@@ -15,7 +15,10 @@ const HEIGHT = 900;
 /** The debug WASM bundle hydrates slowly when every worker loads it at once. */
 const HYDRATE_MS = 20_000;
 
-/** Console errors expected per route: the colour page imports APCA from a CDN for its badges. */
+/**
+ * Console errors expected per route: the colour page imports APCA from a CDN
+ * for its badges, and every test aborts that request.
+ */
 const ALLOWED_CONSOLE: Record<string, readonly RegExp[]> = {
   '/__test/fundamentals/colour': [/esm\.sh/],
 };
@@ -68,6 +71,8 @@ for (const route of ROUTES) {
           }
         });
 
+        // A slow CDN response would hold off `networkidle` past the test timeout.
+        await page.route('https://esm.sh/**', (r) => r.abort());
         await page.setViewportSize({ width, height: HEIGHT });
         await page.goto(route);
         await expect(page.locator('nav[aria-label="QA navigation"]')).toBeVisible({ timeout: HYDRATE_MS });
