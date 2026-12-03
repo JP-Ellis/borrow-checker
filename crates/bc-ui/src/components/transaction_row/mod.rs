@@ -273,11 +273,13 @@ pub fn counterpart_names<'a>(tx: &'a Transaction, perspective: &RowPerspective) 
         .collect()
 }
 
-/// Computes the headline [`Amount`] for `tx` under `perspective`.
+/// Computes the headline amounts for `tx` under `perspective`, netted per
+/// commodity in the order each commodity first appears.
 ///
-/// Returns an `Amount` with an empty currency code (rendered as `—`) when no
-/// focal posting carries a concrete amount. Under `Budget` the result is empty
-/// when core has no contribution.
+/// A rolled-up register can see focal legs in several commodities (an FX
+/// transfer between two children, a share purchase in a broker parent); each
+/// commodity gets its own entry. An empty result renders as `—`: no focal
+/// posting carries an amount, or under `Budget` core has no contribution.
 ///
 /// # Arguments
 ///
@@ -286,40 +288,15 @@ pub fn counterpart_names<'a>(tx: &'a Transaction, perspective: &RowPerspective) 
 ///
 /// # Returns
 ///
-/// The headline [`Amount`] for the given perspective.
+/// One [`Amount`] per commodity.
 #[must_use]
-pub fn headline_amount(tx: &Transaction, perspective: &RowPerspective) -> Amount {
+pub fn headline_amounts(tx: &Transaction, perspective: &RowPerspective) -> Vec<Amount> {
     match perspective {
         RowPerspective::Account { account_ids } => {
-            let mut total = Decimal::ZERO;
-            let mut currency = String::new();
-            let mut any = false;
-            for p in focal_on_accounts(tx, account_ids) {
-                let Some(a) = p.amount.display_amount() else {
-                    continue;
-                };
-                if currency.is_empty() {
-                    currency.clone_from(&a.currency_code);
-                }
-                #[expect(
-                    clippy::arithmetic_side_effects,
-                    reason = "same-commodity focal sum within one transaction"
-                )]
-                {
-                    total += a.value;
-                }
-                any = true;
-            }
-            if any {
-                Amount::new(total, currency)
-            } else {
-                Amount::new(Decimal::ZERO, "")
-            }
+            net_by_commodity(focal_on_accounts(tx, account_ids).flat_map(|p| p.amount.amounts()))
         }
-        RowPerspective::Budget { contribution, .. } => contribution
-            .clone()
-            .unwrap_or_else(|| Amount::new(Decimal::ZERO, "")),
-        RowPerspective::Global => sum_focal(
+        RowPerspective::Budget { contribution, .. } => contribution.iter().cloned().collect(),
+        RowPerspective::Global => net_by_commodity(
             tx.postings
                 .iter()
                 .filter_map(|p| p.amount.stored())
@@ -332,7 +309,7 @@ pub fn headline_amount(tx: &Transaction, perspective: &RowPerspective) -> Amount
 /// comes from exactly one leg and that leg carries one.
 ///
 /// `Account` looks at the focal legs, `Global` at the positive stored legs
-/// (the same legs `headline_amount` sums); `Budget` carries core's sum and
+/// (the same legs `headline_amounts` nets); `Budget` carries core's sum and
 /// has no single price.
 ///
 /// # Arguments
@@ -347,7 +324,7 @@ pub fn headline_amount(tx: &Transaction, perspective: &RowPerspective) -> Amount
 pub fn headline_price(tx: &Transaction, perspective: &RowPerspective) -> Option<Quote> {
     let mut legs = match perspective {
         RowPerspective::Account { account_ids } => focal_on_accounts(tx, account_ids)
-            .filter(|p| p.amount.display_amount().is_some())
+            .filter(|p| !p.amount.amounts().is_empty())
             .collect::<Vec<_>>()
             .into_iter(),
         RowPerspective::Global => tx
@@ -365,21 +342,20 @@ pub fn headline_price(tx: &Transaction, perspective: &RowPerspective) -> Option<
     only.price.clone()
 }
 
-/// Sums a sequence of amounts, taking the currency from the first one.
-///
-/// Returns an [`Amount`] with zero value and empty currency code when the
-/// iterator is empty.
-fn sum_focal<'a>(mut amounts: impl Iterator<Item = &'a Amount>) -> Amount {
-    let Some(first) = amounts.next() else {
-        return Amount::new(Decimal::ZERO, "");
-    };
-    let currency = first.currency_code.clone();
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "summing amounts of the same commodity within a transaction; overflow not reachable in practice"
-    )]
-    let total = amounts.fold(first.value, |acc, a| acc + a.value);
-    Amount::new(total, currency)
+/// Nets `amounts` per commodity, in the order each commodity first appears.
+fn net_by_commodity<'a>(amounts: impl Iterator<Item = &'a Amount>) -> Vec<Amount> {
+    let mut nets: Vec<Amount> = Vec::new();
+    for a in amounts {
+        match nets.iter_mut().find(|n| n.currency_code == a.currency_code) {
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "same-commodity sum within one transaction; overflow not reachable in practice"
+            )]
+            Some(net) => net.value += a.value,
+            None => nets.push(a.clone()),
+        }
+    }
+    nets
 }
 
 /// Renders the Category column cell.
@@ -499,17 +475,24 @@ pub fn TransactionRow(
     let row_view = Memo::new(move |_| tx.with(|t| perspective.with(|p| RowView::new(t, p))));
     let currencies = crate::currency_ctx::use_currency_store();
 
-    let amount_str = move || {
+    // One line per commodity, each coloured by its own sign.
+    let amount_lines = move || {
         row_view.with(|v| {
-            if v.amount.currency_code.is_empty() {
-                "\u{2014}".to_owned()
-            } else {
-                let meta = crate::components::num::meta::display_meta_for(
-                    &v.amount.currency_code,
-                    &currencies.get(),
-                );
-                crate::components::num::format_amount(&v.amount.value, &meta)
+            if v.amounts.is_empty() {
+                return vec![("\u{2014}".to_owned(), Sign::Zero)];
             }
+            let store = currencies.get();
+            v.amounts
+                .iter()
+                .map(|(a, sign)| {
+                    let meta =
+                        crate::components::num::meta::display_meta_for(&a.currency_code, &store);
+                    (
+                        crate::components::num::format_amount(&a.value, &meta),
+                        *sign,
+                    )
+                })
+                .collect::<Vec<_>>()
         })
     };
     let price_str = move || {
@@ -524,14 +507,6 @@ pub fn TransactionRow(
                 })
             })
         })
-    };
-    let amount_class = move || {
-        let sign = match row_view.with(|v| v.sign) {
-            Sign::Positive => style::amt_pos,
-            Sign::Negative => style::amt_neg,
-            Sign::Zero => style::amt_neu,
-        };
-        format!("{} {}", style::amount, sign)
     };
     let date = move || row_view.with(|v| format_date_display(v.date, context_year.get()));
     let name_class = move || match row_view.with(|v| v.name_style) {
@@ -647,9 +622,21 @@ pub fn TransactionRow(
             </div>
             <div class=style::tags_cell>{tag_tokens}</div>
             <CategoryCell label=Signal::derive(move || row_view.with(|v| v.category.clone())) />
-            <span class=amount_class>
+            <span class=style::amount>
                 <span class=style::amt_stack>
-                    <span>{amount_str}</span>
+                    {move || {
+                        amount_lines()
+                            .into_iter()
+                            .map(|(text, sign)| {
+                                let class = match sign {
+                                    Sign::Positive => style::amt_pos,
+                                    Sign::Negative => style::amt_neg,
+                                    Sign::Zero => style::amt_neu,
+                                };
+                                view! { <span class=class>{text}</span> }
+                            })
+                            .collect_view()
+                    }}
                     {move || {
                         let price = price_str();
                         let (split, unbalanced) = row_view.with(|v| (v.split, v.unbalanced));
@@ -1975,7 +1962,7 @@ mod tests {
 
     use super::RowPerspective;
     use super::counterpart_names;
-    use super::headline_amount;
+    use super::headline_amounts;
     use super::headline_price;
     use super::summarise_tags;
 
@@ -2050,14 +2037,13 @@ mod tests {
             posting("a", "checking", Some(-8_420)),
             posting("b", "groceries", Some(8_420)),
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Account {
                 account_ids: vec!["checking".to_owned()],
             },
         );
-        assert_eq!(amt.value, Decimal::new(-8_420, 2));
-        assert_eq!(amt.currency_code, "AUD");
+        assert_eq!(amt, vec![Amount::new(Decimal::new(-8_420, 2), "AUD")]);
     }
 
     #[test]
@@ -2067,7 +2053,7 @@ mod tests {
             posting("b", "holiday", Some(2_000)),
             posting("c", "groceries", Some(6_420)),
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Account {
                 account_ids: vec![
@@ -2077,8 +2063,93 @@ mod tests {
                 ],
             },
         );
-        assert_eq!(amt.value, Decimal::new(-6_420, 2));
-        assert_eq!(amt.currency_code, "AUD");
+        assert_eq!(amt, vec![Amount::new(Decimal::new(-6_420, 2), "AUD")]);
+    }
+
+    /// Builds a stored posting in `code`, `minor` in hundredths.
+    fn leg_in(id: &str, acct: &str, minor: i64, code: &str) -> Posting {
+        Posting::new(
+            id,
+            AccountRef::new(acct, acct),
+            PostingAmount::Stored(Amount::new(Decimal::new(minor, 2), code)),
+            vec![],
+            vec![],
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn account_headline_nets_each_commodity_separately() {
+        let t = tx(vec![
+            leg_in("a", "cash-aud", -10_000, "AUD"),
+            leg_in("b", "cash-usd", 6_500, "USD"),
+            leg_in("c", "fees", 100, "AUD"),
+            leg_in("d", "cash-aud", 50, "AUD"),
+        ]);
+        let amt = headline_amounts(
+            &t,
+            &RowPerspective::Account {
+                account_ids: vec!["cash-aud".to_owned(), "cash-usd".to_owned()],
+            },
+        );
+        assert_eq!(
+            amt,
+            vec![
+                Amount::new(Decimal::new(-9_950, 2), "AUD"),
+                Amount::new(Decimal::new(6_500, 2), "USD"),
+            ]
+        );
+    }
+
+    #[test]
+    fn account_headline_shows_every_commodity_of_a_derived_residual() {
+        let residual = Posting::new(
+            "c",
+            AccountRef::new("checking", "checking"),
+            PostingAmount::Derived(vec![
+                Amount::new(Decimal::new(-637, 2), "AUD"),
+                Amount::new(Decimal::new(-400, 2), "USD"),
+            ]),
+            vec![],
+            vec![],
+            None,
+            None,
+        );
+        let t = tx(vec![
+            leg_in("a", "groceries", 637, "AUD"),
+            leg_in("b", "travel", 400, "USD"),
+            residual,
+        ]);
+        let amt = headline_amounts(
+            &t,
+            &RowPerspective::Account {
+                account_ids: vec!["checking".to_owned()],
+            },
+        );
+        assert_eq!(
+            amt,
+            vec![
+                Amount::new(Decimal::new(-637, 2), "AUD"),
+                Amount::new(Decimal::new(-400, 2), "USD"),
+            ]
+        );
+    }
+
+    #[test]
+    fn global_headline_nets_positive_legs_per_commodity() {
+        let t = tx(vec![
+            leg_in("a", "brokerage", 1_000, "AAPL"),
+            leg_in("b", "fees", 995, "AUD"),
+            leg_in("c", "checking", -100_995, "AUD"),
+        ]);
+        assert_eq!(
+            headline_amounts(&t, &RowPerspective::Global),
+            vec![
+                Amount::new(Decimal::new(1_000, 2), "AAPL"),
+                Amount::new(Decimal::new(995, 2), "AUD"),
+            ]
+        );
     }
 
     #[test]
@@ -2101,14 +2172,13 @@ mod tests {
     #[test]
     fn account_headline_unknown_account_is_empty() {
         let t = tx(vec![posting("a", "checking", Some(-8_420))]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Account {
                 account_ids: vec!["savings".to_owned()],
             },
         );
-        assert_eq!(amt.value, Decimal::ZERO);
-        assert_eq!(amt.currency_code, "");
+        assert_eq!(amt, vec![]);
     }
 
     #[test]
@@ -2117,9 +2187,8 @@ mod tests {
             posting("a", "checking", Some(-8_420)),
             posting("b", "groceries", Some(8_420)),
         ]);
-        let amt = headline_amount(&t, &RowPerspective::Global);
-        assert_eq!(amt.value, Decimal::new(8_420, 2));
-        assert_eq!(amt.currency_code, "AUD");
+        let amt = headline_amounts(&t, &RowPerspective::Global);
+        assert_eq!(amt, vec![Amount::new(Decimal::new(8_420, 2), "AUD")]);
     }
 
     #[test]
@@ -2188,14 +2257,14 @@ mod tests {
             posting("a", "groceries", Some(4_000)),
             posting("b", "bank", Some(-4_000)),
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Budget {
                 counted: vec!["a".to_owned()],
                 contribution: Some(Amount::new(Decimal::new(4_000, 2), "AUD")),
             },
         );
-        assert_eq!(amt, Amount::new(Decimal::new(4_000, 2), "AUD"));
+        assert_eq!(amt, vec![Amount::new(Decimal::new(4_000, 2), "AUD")]);
     }
 
     #[test]
@@ -2204,14 +2273,14 @@ mod tests {
             posting("a", "groceries", Some(4_000)),
             posting("b", "bank", Some(-4_000)),
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Budget {
                 counted: vec!["a".to_owned()],
                 contribution: None,
             },
         );
-        assert_eq!(amt.currency_code, "");
+        assert_eq!(amt, vec![]);
     }
 
     #[test]
@@ -2262,14 +2331,13 @@ mod tests {
             posting("a", "groceries", Some(8_420)),
             derived_posting("b", "checking", -8_420), // elided focal leg
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Account {
                 account_ids: vec!["checking".to_owned()],
             },
         );
-        assert_eq!(amt.value, Decimal::new(-8_420, 2));
-        assert_eq!(amt.currency_code, "AUD");
+        assert_eq!(amt, vec![Amount::new(Decimal::new(-8_420, 2), "AUD")]);
     }
 
     #[test]
@@ -2278,13 +2346,13 @@ mod tests {
             posting("a", "checking", None),
             posting("b", "groceries", None),
         ]);
-        let amt = headline_amount(
+        let amt = headline_amounts(
             &t,
             &RowPerspective::Account {
                 account_ids: vec!["checking".to_owned()],
             },
         );
-        assert_eq!(amt.currency_code, "");
+        assert_eq!(amt, vec![]);
     }
 
     #[rstest]

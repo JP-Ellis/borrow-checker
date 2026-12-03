@@ -786,6 +786,14 @@ pub fn TransactionRowQa() -> impl IntoView {
 
             <h3>"Account — costed leg (AAPL {AUD})"</h3>
             <TransactionRow tx=lot_tx() perspective=account("brokerage") />
+
+            <h3>"Rolled-up — priced leg seen from both accounts (AUD and USD lines)"</h3>
+            <TransactionRow
+                tx=fx_tx()
+                perspective=RowPerspective::Account {
+                    account_ids: vec!["checking".to_owned(), "cash-usd".to_owned()],
+                }
+            />
             <ExpandedDetailQa />
         </div>
     }

@@ -585,6 +585,22 @@ impl PostingAmount {
         !matches!(*self, Self::Stored(_))
     }
 
+    /// Returns every amount this leg carries, stored or derived.
+    ///
+    /// # Returns
+    ///
+    /// The stored amount alone, each commodity of a derived residual, or an
+    /// empty slice for a zero residual and for [`Self::Ambiguous`].
+    #[must_use]
+    #[inline]
+    pub fn amounts(&self) -> &[Amount] {
+        match *self {
+            Self::Stored(ref amount) => core::slice::from_ref(amount),
+            Self::Derived(ref amounts) => amounts,
+            Self::Ambiguous => &[],
+        }
+    }
+
     /// Returns the single amount to display, stored or derived.
     ///
     /// A multi-commodity residual has no single display amount and yields
@@ -2008,6 +2024,24 @@ mod tests {
             None,
             None,
         )
+    }
+
+    #[rstest]
+    #[case::stored(PostingAmount::Stored(Amount::new(Decimal::ONE, "AUD")), 1)]
+    #[case::derived_multi(
+        PostingAmount::Derived(vec![
+            Amount::new(Decimal::ONE, "AUD"),
+            Amount::new(Decimal::TWO, "USD"),
+        ]),
+        2
+    )]
+    #[case::derived_zero(PostingAmount::Derived(vec![]), 0)]
+    #[case::ambiguous(PostingAmount::Ambiguous, 0)]
+    fn amounts_lists_every_commodity_the_leg_carries(
+        #[case] amount: PostingAmount,
+        #[case] count: usize,
+    ) {
+        assert_eq!(amount.amounts().len(), count);
     }
 
     #[test]
