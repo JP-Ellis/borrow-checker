@@ -336,6 +336,49 @@ cost: the stream's per-leg resolve. On `t2`, `account_period_stats` and
 `posting_buckets` together take about 28 ms on `main` and 6 ms on the
 baseline.
 
+## Instruction profile
+
+Valgrind's callgrind counted instructions in a driver that opens the T1 seed
+fixture and runs `default_balances` once to warm SQLite's page cache and
+sqlx's statement cache. The driver then runs the pass N more times. The cost
+per posting is the instruction count at N = 2 minus the count at N = 0,
+divided by 2 passes and 48,000 postings. Instruction counts do not vary with
+machine load. They miss cache misses and branch mispredictions, so they rank
+costs. They do not predict time. Figures are rounded to 2 significant figures
+and count each function with everything it calls.
+
+| Where | Default SQLite build | `SQLITE_DEFAULT_MEMSTATUS=0` |
+| ----- | -------------------- | ---------------------------- |
+| Whole pass | 22,000 | 18,000 |
+| `sqlite3_value_dup` and `sqlite3_value_free` | 13,000 | 9,200 |
+| `sqlite3_step` | 2,400 | 2,400 |
+| `decode_leg` | 2,200 | 2,200 |
+
+**sqlx copies every column of every row.** In sqlx-sqlite 0.9.1,
+`SqliteRow::current` calls `sqlite3_value_dup` on each of the 16 columns the
+stream selects. The copy allocates a cell even for a NULL, and a text column
+allocates its bytes a second time. The row frees every copy when it drops.
+The copy is the largest cost in the pass: about 60% of it on the default
+build. sqlx 0.9.1 offers no borrowed row. The only route around the copy is
+`lock_handle()` and raw `sqlite3` calls, which is unsafe FFI.
+
+**Memory statistics cost a fifth of the pass.** The bundled SQLite defaults to
+`SQLITE_DEFAULT_MEMSTATUS=1`, so every SQLite allocation and free takes a
+global mutex to update counters that nothing in the workspace reads.
+`.cargo/config.toml` builds SQLite with the statistics off, which removes
+the mutex and cuts the pass from about 22,000 to 18,000 instructions per
+posting.
+
+**The stream's own work is small.** `decode_leg`, which includes the commodity
+interner's SipHash and sqlx's typed reads, `resolve`, which includes
+`keyed_residual`, and `TotalsSlot::add` together take about 2,600
+instructions per posting, about 15% of the pass. Reusing the stream's
+per-transaction buffers, the step #244 named first, would save about 1%.
+
+**The bar needs the copy gone.** The 100 ms bar at T1 is 2.75× under the
+seed-tier time. If time tracks instructions, the bar sits near 8,000
+instructions per posting. The row copy alone takes 9,200 of the 18,000.
+
 ## Verdicts
 
 Criteria were fixed in advance, before any measurement, and are restated here
@@ -433,10 +476,16 @@ This admits **two** remedies, and only the second was priced this cycle:
 
 **Remedy 1 should be attempted and measured before remedy 2 is committed to.**
 
-**Pilot-ledger replay: still open.** The resolved-leg stream left
-`default_balances` at about 5 µs per posting, against a 2 µs bar. The next
-step within remedy 1 is reusing the stream's per-transaction buffers. See
-*Replay on a pilot ledger*.
+**Pilot-ledger replay and instruction profile: accepted.** The pilot ledger
+still misses the per-posting bar at about 5 µs per posting. With ~10⁴
+postings, its `default_balances` takes 41 ms, under 100 ms in absolute
+terms. Remedy 1 cannot close the per-posting gap in safe code: sqlx's row
+copy is about half of the pass, and the stream's own work about 15%. Removing the copy
+takes unsafe FFI through sqlx's raw handle or a second SQLite driver.
+Building SQLite without memory statistics cut the pass by about a fifth at no
+code cost. **Revisit** remedy 2 or a raw-handle read when a real ledger's
+`default_balances` nears 100 ms. See *Replay on a pilot ledger* and
+*Instruction profile*.
 
 ### Does #244 resolve #370 and #362?
 
@@ -475,6 +524,7 @@ But two of the three need their *rationale* corrected:
 
 - **#362** is justified for correctness and code shape, **not** for
   performance — its own discriminator ruled the N+1 out as the dominant term.
-- **#244** is justified against *today's* implementation only. The cheaper
-  remedy (optimise the existing pass) was never priced, and the cache does not
-  resolve #370 or #362 regardless.
+- **#244** is accepted without the cache. The instruction profile priced
+  remedy 1: safe code cannot reach the per-posting bar, and the pilot ledger
+  runs well under 100 ms.
+  The cache would not resolve #370 or #362 regardless.
