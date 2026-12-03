@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use crate::components::meta_editor::model::first_text_by_key;
 use crate::components::transaction_row::RowPerspective;
 use crate::components::transaction_row::counterpart_names;
-use crate::components::transaction_row::headline_amount;
+use crate::components::transaction_row::headline_amounts;
 use crate::components::transaction_row::headline_price;
 use crate::components::transaction_row::payee_initial;
 use crate::label::category_label;
@@ -36,6 +36,18 @@ pub enum Sign {
     Zero,
 }
 
+impl Sign {
+    /// The sign of `value`.
+    #[must_use]
+    pub fn of(value: Decimal) -> Self {
+        match value.cmp(&Decimal::ZERO) {
+            core::cmp::Ordering::Greater => Self::Positive,
+            core::cmp::Ordering::Less => Self::Negative,
+            core::cmp::Ordering::Equal => Self::Zero,
+        }
+    }
+}
+
 /// Everything the collapsed row shows, minus formatting that reads other
 /// state: currency display and the context year are applied at render.
 #[expect(
@@ -54,10 +66,9 @@ pub struct RowView {
     pub initial: char,
     /// Counterpart category label.
     pub category: String,
-    /// Headline amount from the perspective's focal postings.
-    pub amount: Amount,
-    /// Sign of `amount`.
-    pub sign: Sign,
+    /// Headline amounts from the perspective's focal postings, one per
+    /// commodity, each with its sign; empty renders as `—`.
+    pub amounts: Vec<(Amount, Sign)>,
     /// The one focal leg's price, if any.
     pub price: Option<Quote>,
     /// Transaction tag paths.
@@ -83,12 +94,13 @@ impl RowView {
             None if !tx.description.is_empty() => (tx.description.clone(), NameStyle::Description),
             None => ("\u{2014}".to_owned(), NameStyle::Payee),
         };
-        let amount = headline_amount(tx, perspective);
-        let sign = match amount.value.cmp(&Decimal::ZERO) {
-            core::cmp::Ordering::Greater => Sign::Positive,
-            core::cmp::Ordering::Less => Sign::Negative,
-            core::cmp::Ordering::Equal => Sign::Zero,
-        };
+        let amounts = headline_amounts(tx, perspective)
+            .into_iter()
+            .map(|a| {
+                let sign = Sign::of(a.value);
+                (a, sign)
+            })
+            .collect();
         Self {
             date: tx.date,
             initial: payee_initial(payee.unwrap_or(&tx.description)),
@@ -96,8 +108,7 @@ impl RowView {
             name_style,
             category: category_label(&counterpart_names(tx, perspective)),
             price: headline_price(tx, perspective),
-            amount,
-            sign,
+            amounts,
             tags: tx.tags.iter().map(|t| t.path.clone()).collect(),
             flagged: tx.reconciliation == Reconciliation::Flagged,
             unreconciled: tx.reconciliation == Reconciliation::Unreconciled,
@@ -254,7 +265,10 @@ mod tests {
             &tx("x", None, Reconciliation::Reconciled, pair(), true),
             &perspective,
         );
-        assert_eq!(view.sign, sign);
+        assert_eq!(
+            view.amounts.iter().map(|&(_, s)| s).collect::<Vec<_>>(),
+            vec![sign]
+        );
     }
 
     #[test]
@@ -272,7 +286,31 @@ mod tests {
             &rolled,
         );
         assert_eq!(view.category, "checking");
-        assert_eq!(view.amount, Amount::new(Decimal::new(1500, 2), "AUD"));
+        assert_eq!(
+            view.amounts,
+            vec![(Amount::new(Decimal::new(1500, 2), "AUD"), Sign::Positive)]
+        );
+    }
+
+    #[test]
+    fn each_commodity_carries_its_own_sign() {
+        let mut usd = posting("cash-usd", 6500);
+        usd.amount = PostingAmount::Stored(Amount::new(Decimal::new(6500, 2), "USD"));
+        let fx = vec![posting("cash-aud", -10_000), usd];
+        let rolled = RowPerspective::Account {
+            account_ids: vec!["cash-aud".to_owned(), "cash-usd".to_owned()],
+        };
+        let view = RowView::new(
+            &tx("x", None, Reconciliation::Reconciled, fx, true),
+            &rolled,
+        );
+        assert_eq!(
+            view.amounts,
+            vec![
+                (Amount::new(Decimal::new(-10_000, 2), "AUD"), Sign::Negative),
+                (Amount::new(Decimal::new(6500, 2), "USD"), Sign::Positive),
+            ]
+        );
     }
 
     #[test]
