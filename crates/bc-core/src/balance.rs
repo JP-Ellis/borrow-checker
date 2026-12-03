@@ -325,6 +325,82 @@ impl AccountTotals {
             })
     }
 
+    /// Whether `id` holds at least one leg of its own, whatever the legs sum to.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The account to check.
+    #[must_use]
+    #[inline]
+    pub fn has_own_legs(&self, id: &AccountId) -> bool {
+        self.own.contains_key(&id.to_string())
+    }
+
+    /// The commodity that names `id`'s subtree when its roll-up nets to zero.
+    ///
+    /// The account's own default commodity, else the concrete commodity the
+    /// subtree's active accounts use most, ties to the lowest code.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The subtree's root account.
+    ///
+    /// # Returns
+    ///
+    /// The commodity code, or `None` if the subtree holds no concrete leg and
+    /// the account has no default.
+    #[must_use]
+    #[inline]
+    pub fn subtree_commodity(&self, id: &AccountId) -> Option<String> {
+        let key = id.to_string();
+        let root = key.as_str();
+        if let Some(row) = self.accounts.get(root)
+            && let Some(code) = self.default_commodity(root, row)
+        {
+            return Some(code);
+        }
+        let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "counts are summed into a BTreeMap, so visit order cannot change the result"
+        )]
+        for (acc_id, own) in &self.own {
+            let active = self.accounts.get(acc_id).is_some_and(|row| row.active);
+            if active && self.is_in_subtree(acc_id, root) {
+                for (code, count) in &own.counts {
+                    let entry = counts.entry(code.as_str()).or_default();
+                    *entry = entry.saturating_add(*count);
+                }
+            }
+        }
+        // `max_by` keeps the last maximum; iterating the `BTreeMap` in reverse
+        // makes that the lowest code.
+        counts
+            .into_iter()
+            .rev()
+            .max_by_key(|(_, count)| *count)
+            .map(|(code, _)| code.to_owned())
+    }
+
+    /// Whether `id` is `root` or one of its descendants.
+    fn is_in_subtree(&self, id: &str, root: &str) -> bool {
+        let mut cursor = Some(id);
+        let mut seen: HashSet<&str> = HashSet::new();
+        while let Some(current) = cursor {
+            if current == root {
+                return true;
+            }
+            if !seen.insert(current) {
+                return false;
+            }
+            cursor = self
+                .accounts
+                .get(current)
+                .and_then(|row| row.parent.as_deref());
+        }
+        false
+    }
+
     /// Active asset and liability accounts' own totals, for net worth.
     ///
     /// Accounts whose totals are all zero are omitted.
@@ -3459,6 +3535,149 @@ mod tests {
 
         assert!(!expected.is_empty(), "the subtree holds balances");
         assert_eq!(actual, expected);
+    }
+
+    /// Creates an asset account under `parent` and returns its id.
+    async fn make_child(
+        pool: &sqlx::SqlitePool,
+        name: &str,
+        parent: &AccountId,
+    ) -> bc_models::AccountId {
+        crate::account::Service::new(pool.clone())
+            .create()
+            .name(name)
+            .account_type(AccountType::Asset)
+            .kind(AccountKind::DepositAccount)
+            .parent_id(parent)
+            .call()
+            .await
+            .expect("create child account")
+    }
+
+    /// An account holds own legs even when they net to zero; a parent whose
+    /// legs all sit on its children holds none.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn has_own_legs_counts_legs_not_their_sum(pool: sqlx::SqlitePool) {
+        let assets = make_account(&pool, "Assets", AccountType::Asset).await;
+        let bank = make_child(&pool, "Bank", &assets).await;
+        let idle = make_account(&pool, "Idle", AccountType::Asset).await;
+        let income = make_account(&pool, "Income", AccountType::Income).await;
+        for (tx, amount) in [("tx_1", "10.00"), ("tx_2", "-10.00")] {
+            insert_tx(&pool, tx, "2026-01-01").await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_b"),
+                tx,
+                &bank.to_string(),
+                Some(amount),
+                Some("AUD"),
+                0,
+            )
+            .await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_i"),
+                tx,
+                &income.to_string(),
+                None,
+                None,
+                1,
+            )
+            .await;
+        }
+
+        let totals = Engine::new(pool).account_totals().await.expect("totals");
+
+        assert!(totals.has_own_legs(&bank), "bank's legs net to zero");
+        assert!(
+            !totals.has_own_legs(&assets),
+            "assets holds only child legs"
+        );
+        assert!(!totals.has_own_legs(&idle), "idle holds no legs");
+    }
+
+    /// A subtree's commodity is the account's own default when it has one.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn subtree_commodity_prefers_the_account_default(pool: sqlx::SqlitePool) {
+        let assets = make_account(&pool, "Assets", AccountType::Asset).await;
+        let bank = make_child(&pool, "Bank", &assets).await;
+        let income = make_account(&pool, "Income", AccountType::Income).await;
+        for (tx, account, code) in [
+            ("tx_1", &assets, "USD"),
+            ("tx_2", &bank, "AUD"),
+            ("tx_3", &bank, "AUD"),
+        ] {
+            insert_tx(&pool, tx, "2026-01-01").await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_a"),
+                tx,
+                &account.to_string(),
+                Some("1.00"),
+                Some(code),
+                0,
+            )
+            .await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_i"),
+                tx,
+                &income.to_string(),
+                None,
+                None,
+                1,
+            )
+            .await;
+        }
+
+        let totals = Engine::new(pool).account_totals().await.expect("totals");
+
+        assert_eq!(totals.subtree_commodity(&assets).as_deref(), Some("USD"));
+    }
+
+    /// Without an own default, a subtree's commodity is the one its legs use
+    /// most, ties to the lowest code; an empty subtree has none.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn subtree_commodity_falls_back_to_the_most_used_in_the_subtree(pool: sqlx::SqlitePool) {
+        let assets = make_account(&pool, "Assets", AccountType::Asset).await;
+        let bank = make_child(&pool, "Bank", &assets).await;
+        let broker = make_child(&pool, "Broker", &assets).await;
+        let idle = make_account(&pool, "Idle", AccountType::Asset).await;
+        let income = make_account(&pool, "Income", AccountType::Income).await;
+        for (tx, account, code) in [
+            ("tx_1", &bank, "USD"),
+            ("tx_2", &broker, "AUD"),
+            ("tx_3", &broker, "AUD"),
+            ("tx_4", &bank, "EUR"),
+            ("tx_5", &bank, "EUR"),
+        ] {
+            insert_tx(&pool, tx, "2026-01-01").await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_a"),
+                tx,
+                &account.to_string(),
+                Some("1.00"),
+                Some(code),
+                0,
+            )
+            .await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_i"),
+                tx,
+                &income.to_string(),
+                None,
+                None,
+                1,
+            )
+            .await;
+        }
+
+        let totals = Engine::new(pool).account_totals().await.expect("totals");
+
+        assert_eq!(totals.subtree_commodity(&assets).as_deref(), Some("AUD"));
+        assert_eq!(totals.subtree_commodity(&idle), None);
     }
 
     /// A leg on an account id absent from `accounts` contributes to no view.
