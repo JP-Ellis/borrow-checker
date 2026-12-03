@@ -24,6 +24,19 @@ function register(page: Page) {
   return page.getByLabel('transaction register');
 }
 
+/**
+ * Waits for web fonts and two frames. The fonts load with `display=swap`, so
+ * a measurement taken before they land reads the fallback font's widths.
+ */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+}
+
 /** Opens the accounts page on `name`, expanding `parents` in the sidebar first. */
 async function openAccount(page: Page, name: string, parents: string[] = []): Promise<void> {
   await page.goto('/');
@@ -88,6 +101,7 @@ test('at 400 px the overflow menu closes on a route change', async ({ page }) =>
 test('at 400 px the top bar fits without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await page.goto('/');
+  await settled(page);
   const fits = await page.getByRole('banner').evaluate((el) => el.scrollWidth <= el.clientWidth);
   expect(fits).toBe(true);
   await expect(page.getByRole('button', { name: /open command palette/ })).toBeVisible();
@@ -124,6 +138,7 @@ for (const width of [360, 400, 768, 1024]) {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('banner').getByText('status:unreconciled').first()).toBeAttached();
       }
+      await settled(page);
       const result = await page.getByRole('banner').evaluate((bar) => {
         const visible = (el: Element) => {
           const r = el.getBoundingClientRect();
