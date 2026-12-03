@@ -1,3 +1,9 @@
+# Every SQLite malloc and free otherwise takes a global mutex to keep memory
+# statistics nothing here reads: about a fifth of the instructions in a
+# whole-ledger balance pass.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
+
 # Cargo profiles cannot vary by platform, so split debuginfo goes here.
 # Linux then keeps each crate's DWARF in one `.dwo` file in the build dir.
 # Every binary references that file instead of embedding a copy.
