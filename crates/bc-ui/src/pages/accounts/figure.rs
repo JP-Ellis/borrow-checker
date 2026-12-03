@@ -28,15 +28,23 @@ impl RowFigure {
 ///
 /// With `include_descendants` the first roll-up entry is shown and the
 /// remaining entries are counted as extra; without it the account's own
-/// balance is shown and nothing is extra.
+/// balance is shown and nothing is extra. Either way, a row with nothing
+/// posted shows the dash and a row whose postings net to zero shows zero.
 ///
 /// # Arguments
 ///
 /// * `own` - The account's own default-commodity balance.
-/// * `rollup` - The subtree roll-up, default commodity first.
+/// * `has_postings` - Whether the account holds postings of its own.
+/// * `rollup` - The subtree roll-up, default commodity first; empty when the
+///   subtree holds no postings.
 /// * `include_descendants` - The page-level "include sub-accounts" toggle.
 #[must_use]
-pub fn row_figure(own: Option<&Amount>, rollup: &[Amount], include_descendants: bool) -> RowFigure {
+pub fn row_figure(
+    own: Option<&Amount>,
+    has_postings: bool,
+    rollup: &[Amount],
+    include_descendants: bool,
+) -> RowFigure {
     if include_descendants {
         RowFigure {
             amount: rollup.first().cloned(),
@@ -44,7 +52,7 @@ pub fn row_figure(own: Option<&Amount>, rollup: &[Amount], include_descendants: 
         }
     } else {
         RowFigure {
-            amount: own.cloned(),
+            amount: own.filter(|_| has_postings).cloned(),
             extra: 0,
         }
     }
@@ -63,33 +71,37 @@ mod tests {
     }
 
     #[rstest]
-    #[case::own_only(Some(amt(1_000, "AUD")), vec![], false, Some(amt(1_000, "AUD")), 0)]
+    #[case::own_only(Some(amt(1_000, "AUD")), true, vec![], false, Some(amt(1_000, "AUD")), 0)]
     #[case::own_ignores_rollup(
         Some(amt(1_000, "AUD")),
+        true,
         vec![amt(5_000, "AUD"), amt(200, "USD"), amt(300, "EUR")],
         false,
         Some(amt(1_000, "AUD")),
         0
     )]
+    #[case::own_without_postings(Some(amt(0, "AUD")), false, vec![], false, None, 0)]
     #[case::rollup_first_and_extra(
         Some(amt(1_000, "AUD")),
+        true,
         vec![amt(5_000, "AUD"), amt(200, "USD"), amt(300, "EUR")],
         true,
         Some(amt(5_000, "AUD")),
         2
     )]
-    #[case::rollup_single(None, vec![amt(5_000, "AUD")], true, Some(amt(5_000, "AUD")), 0)]
-    #[case::rollup_empty(Some(amt(1_000, "AUD")), vec![], true, None, 0)]
-    #[case::nothing(None, vec![], false, None, 0)]
+    #[case::rollup_single(None, false, vec![amt(5_000, "AUD")], true, Some(amt(5_000, "AUD")), 0)]
+    #[case::rollup_empty(Some(amt(1_000, "AUD")), true, vec![], true, None, 0)]
+    #[case::nothing(None, false, vec![], false, None, 0)]
     fn picks_own_or_rollup(
         #[case] own: Option<Amount>,
+        #[case] has_postings: bool,
         #[case] rollup: Vec<Amount>,
         #[case] include_descendants: bool,
         #[case] amount: Option<Amount>,
         #[case] extra: usize,
     ) {
         assert_eq!(
-            row_figure(own.as_ref(), &rollup, include_descendants),
+            row_figure(own.as_ref(), has_postings, &rollup, include_descendants),
             RowFigure { amount, extra }
         );
     }

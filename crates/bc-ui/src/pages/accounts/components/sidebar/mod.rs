@@ -263,25 +263,26 @@ fn SidebarRow(
     let include_descendants = crate::pages::accounts::rollup::use_include_descendants();
     let id = node.id.clone();
     let own = node.balance.clone();
+    let has_postings = node.has_postings;
     let rollup = node.rollup.clone();
 
     let figure = Memo::new(move |_| {
-        crate::pages::accounts::figure::row_figure(own.as_ref(), &rollup, include_descendants.get())
+        crate::pages::accounts::figure::row_figure(
+            own.as_ref(),
+            has_postings,
+            &rollup,
+            include_descendants.get(),
+        )
     });
     let label = Memo::new(move |_| {
         figure.with(|f| {
             f.amount.as_ref().map_or_else(
                 || "\u{2014}".to_owned(),
                 |b| {
-                    let currencies = currencies.get();
-                    let (sym, after) =
-                        crate::currency_ctx::short_symbol(&b.currency_code, &currencies);
-                    let decimals = crate::components::num::meta::display_meta_for(
-                        &b.currency_code,
-                        &currencies,
-                    )
-                    .decimals;
-                    b.format_short(sym.as_deref(), after, decimals)
+                    let meta = currencies.with(|known| {
+                        crate::components::num::meta::display_meta_for(&b.currency_code, known)
+                    });
+                    crate::components::num::format_compact(&b.value, &meta)
                 },
             )
         })
