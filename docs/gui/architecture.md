@@ -1,7 +1,7 @@
 # GUI Architecture
 
-> Written during M7 Phase 1. Update when architectural decisions change, not
-> when the code diverges from it.
+> Update when architectural decisions change, not when the code diverges from
+> it.
 
 ## Crate Roles
 

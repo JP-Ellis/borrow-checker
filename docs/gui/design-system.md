@@ -27,7 +27,7 @@ ______________________________________________________________________
 
 ## Pattern Catalogue
 
-These patterns are the design target for components not yet built. Implement them as Leptos components with co-located `.module.scss` files following the conventions in `component-standards.md`.
+These patterns are the design target. Each entry marks whether it is implemented; build the unmarked ones as Leptos components with co-located `.module.scss` files following the conventions in `component-standards.md`.
 
 ### Primitive Components
 
