@@ -88,7 +88,7 @@ Consequences when writing specs:
 - **Expect nothing else to be reset.** The user config directory and any
   backend state held outside the database carry into the next file.
 - **Read the database via `DB_PATH` from `tests/support/db.ts`**, never a
-  hardcoded `fixtures/test.db` — that path no longer exists.
+  hardcoded path. Each worker opens its own `fixtures/test-<cid>.db`.
 - **Wait before chaining off a lookup** (`await el.waitForDisplayed()`).
   Start-up competes for CPU across workers, so an element that was reliably
   present when tests ran serially may not be yet.

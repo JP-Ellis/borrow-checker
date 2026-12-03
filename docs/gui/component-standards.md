@@ -65,7 +65,7 @@ After any write command (create, amend, void, allocate):
 1. `Ok`: call `.refetch()` on every affected `Resource`
 1. `Err`: surface the `BcError` display string in a dismissible inline banner
 
-No optimistic updates in M7.
+No optimistic updates.
 
 ## No unwrap()
 
