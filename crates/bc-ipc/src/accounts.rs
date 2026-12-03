@@ -93,6 +93,9 @@ pub struct AccountNode {
     /// commodity when it has one, then first-seen order. Empty when the
     /// subtree holds no postings.
     pub rollup: Vec<Amount>,
+    /// Whether the account holds postings of its own, whatever they sum to.
+    /// Separates a zero `balance` from an account with nothing posted.
+    pub has_postings: bool,
     /// `Some(parent_id)` for child accounts, `None` for top-level groups.
     pub parent_id: Option<String>,
     /// Account type (asset, liability, equity, income, or expense).
@@ -113,7 +116,8 @@ impl AccountNode {
     /// * `id` - Stable identifier used in routing.
     /// * `name` - Display name.
     /// * `mask` - Last-four mask, or `None`.
-    /// * `balance` - Account balance.
+    /// * `balance` - Account balance. [`Self::has_postings`] starts as
+    ///   `balance.is_some()`; override it with [`Self::with_has_postings`].
     /// * `parent_id` - Parent account ID, or `None` for top-level.
     /// * `account_type` - Account type.
     /// * `tags` - Tags attached to this account.
@@ -140,6 +144,7 @@ impl AccountNode {
             id: id.into(),
             name: name.into(),
             mask: mask.map(Into::into),
+            has_postings: balance.is_some(),
             balance,
             rollup: Vec::new(),
             parent_id: parent_id.map(Into::into),
@@ -159,6 +164,18 @@ impl AccountNode {
     #[inline]
     pub fn with_rollup(mut self, rollup: Vec<Amount>) -> Self {
         self.rollup = rollup;
+        self
+    }
+
+    /// Returns this node with `has_postings` replaced.
+    ///
+    /// # Arguments
+    ///
+    /// * `has_postings` - Whether the account holds postings of its own.
+    #[must_use]
+    #[inline]
+    pub fn with_has_postings(mut self, has_postings: bool) -> Self {
+        self.has_postings = has_postings;
         self
     }
 }
@@ -1656,6 +1673,28 @@ mod tests {
             node.rollup.first().map(|a| &a.currency_code),
             Some(&String::from("AUD"))
         );
+    }
+
+    #[rstest]
+    #[case::with_balance(Some(Amount::new(Decimal::ZERO, "AUD")), true)]
+    #[case::without_balance(None, false)]
+    fn new_derives_has_postings_from_the_balance(
+        #[case] balance: Option<Amount>,
+        #[case] expected: bool,
+    ) {
+        let node = AccountNode::new(
+            "assets",
+            "Assets",
+            None::<&str>,
+            balance,
+            None::<&str>,
+            AccountType::Asset,
+            vec![],
+            None,
+            None,
+        );
+        assert_eq!(node.has_postings, expected);
+        assert_eq!(node.with_has_postings(!expected).has_postings, !expected);
     }
 
     #[test]

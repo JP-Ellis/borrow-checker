@@ -121,12 +121,21 @@ pub async fn list_accounts(state: &AppState) -> Result<Vec<bc_ipc::AccountNode>,
         .accounts
         .iter()
         .map(|account| {
-            let balance = balances.get(account.id()).map(bc_ipc::Amount::from);
+            let id = account.id();
+            let balance = balances.get(id).map(bc_ipc::Amount::from);
             let default_code = balance.as_ref().map(|b| b.currency_code.clone());
-            let rollup = rollups
-                .get(account.id())
-                .map_or_default(|b| ordered_amounts(b, default_code.as_deref()));
-            bc_ipc::AccountNode::from_model(account, &ctx.forest, balance).with_rollup(rollup)
+            // An empty roll-up entry means the subtree's postings net to zero;
+            // a missing one means it has none. Only the first reads as a zero.
+            let rollup = match rollups.get(id) {
+                Some(b) if b.is_empty() => totals.subtree_commodity(id).map_or_default(|code| {
+                    vec![bc_ipc::Amount::new(rust_decimal::Decimal::ZERO, code)]
+                }),
+                Some(b) => ordered_amounts(b, default_code.as_deref()),
+                None => Vec::new(),
+            };
+            bc_ipc::AccountNode::from_model(account, &ctx.forest, balance)
+                .with_rollup(rollup)
+                .with_has_postings(totals.has_own_legs(id))
         })
         .collect::<Vec<_>>();
 
@@ -2135,6 +2144,69 @@ mod tests {
             nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>(),
             vec![assets.to_string()],
             "the sidebar never shows an archived account"
+        );
+    }
+
+    /// A subtree whose postings net to zero reports a zero figure, and
+    /// `has_postings` separates an account with nothing posted from one whose
+    /// postings net to zero.
+    #[tokio::test]
+    async fn list_accounts_separates_a_zero_sum_from_no_postings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let assets = account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+        let bank = account(&state, "Bank", bc_models::AccountType::Asset, Some(&assets)).await;
+        let income = account(&state, "Income", bc_models::AccountType::Income, None).await;
+        let aud = state
+            .commodities
+            .list_all()
+            .await
+            .expect("commodities")
+            .into_iter()
+            .find(|c| c.code() == "AUD")
+            .expect("AUD is registered")
+            .id()
+            .clone();
+        let savings = state
+            .accounts
+            .create()
+            .name("Savings")
+            .account_type(bc_models::AccountType::Asset)
+            .kind(bc_models::AccountKind::DepositAccount)
+            .commodity_ids(&[aud])
+            .call()
+            .await
+            .expect("savings");
+        let day = jiff::civil::date(2026, 1, 1);
+        transfer(&state, &income, &bank, day, dec!(10.00)).await;
+        transfer(&state, &bank, &income, day, dec!(10.00)).await;
+
+        let nodes: Vec<bc_ipc::AccountNode> = run(&state, commands::LIST_ACCOUNTS, json!({}))
+            .await
+            .expect("list");
+        let figures = |id: &bc_models::AccountId| {
+            let node = nodes
+                .iter()
+                .find(|n| n.id == id.to_string())
+                .expect("node listed");
+            (node.has_postings, node.balance.clone(), node.rollup.clone())
+        };
+        let zero = bc_ipc::Amount::new(dec!(0.00), "AUD");
+
+        assert_eq!(
+            figures(&bank),
+            (true, Some(zero.clone()), vec![zero.clone()]),
+            "bank's postings net to zero"
+        );
+        assert_eq!(
+            figures(&assets),
+            (false, None, vec![zero.clone()]),
+            "assets holds no postings of its own; its subtree nets to zero"
+        );
+        assert_eq!(
+            figures(&savings),
+            (false, Some(zero), vec![]),
+            "savings holds no postings but keeps its configured commodity"
         );
     }
 
