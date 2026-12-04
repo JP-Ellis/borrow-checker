@@ -375,7 +375,7 @@ interner's SipHash and sqlx's typed reads, `resolve`, which includes
 instructions per posting, about 15% of the pass. Reusing the stream's
 per-transaction buffers, the step #244 named first, would save about 1%.
 
-**The bar needs the copy gone.** The 100 ms bar at T1 is 2.75× under the
+**The bar needs the copy gone.** The 100 ms bar at T1 is about 2.7× under the
 seed-tier time. If time tracks instructions, the bar sits near 8,000
 instructions per posting. The row copy alone takes 9,200 of the 18,000.
 
@@ -448,13 +448,13 @@ so is the point of the exercise.** The criterion calls `default_balances` a
 **5.71 µs per posting at T1** is still roughly an order of magnitude above
 what a decode-parse-add loop costs. The pass is not near any hardware floor;
 the measured pass paid an unoptimised constant — sqlx row decode, a `String` allocation
-per amount, a `Decimal` parse, and `HashMap` churn. A **2.75×**
+per amount, a `Decimal` parse, and `HashMap` churn. A **2.8×**
 constant-factor win in the *existing* pass puts T1 under the 100 ms bar
-(274.15 / 2.75 = 99.7 ms) with no cache and no invalidation surface at all.
+(274.15 / 2.8 = 97.9 ms) with no cache and no invalidation surface at all.
 
 **This is the number the quiet re-run moved most, and it moves the argument
 with it.** The contended figures implied a 6.25× win was needed, which is a
-demanding target for constant-factor work. 2.75× is not: borrowed decode and
+demanding target for constant-factor work. 2.8× is not: borrowed decode and
 avoiding one `String` allocation per posting could plausibly deliver it
 alone. The case for trying remedy 1 before committing to the cache is
 correspondingly stronger.
