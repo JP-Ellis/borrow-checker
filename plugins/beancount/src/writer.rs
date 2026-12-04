@@ -125,6 +125,12 @@ impl Offences {
         self.require(is_account(path), path);
     }
 
+    /// Checks the path of an account the archive opens. An `open` directive
+    /// needs a root and at least one more segment.
+    fn opened_account(&mut self, path: &str) {
+        self.require(path.contains(':') && is_account(path), path);
+    }
+
     /// Checks a commodity code.
     fn commodity(&mut self, code: &str) {
         self.require(is_commodity(code), code);
@@ -875,8 +881,46 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::description(
+        ExportAccount::builder()
+            .path("Assets")
+            .extra(vec![
+                MetaEntry::text("bc-account-type", "asset"),
+                MetaEntry::text("bc-description", "Everything owned"),
+            ])
+            .build()
+    )]
+    #[case::tags(
+        ExportAccount::builder()
+            .path("Assets")
+            .extra(vec![
+                MetaEntry::text("bc-account-type", "asset"),
+                MetaEntry::text("bc-tags", "owner:mine"),
+            ])
+            .build()
+    )]
+    #[case::opened_on(
+        ExportAccount::builder()
+            .path("Assets")
+            .opened_on(Date::new(2025, 1, 1))
+            .build()
+    )]
+    #[case::commodities(
+        ExportAccount::builder()
+            .path("Assets")
+            .commodities(vec!["AUD".to_owned()])
+            .build()
+    )]
+    fn a_root_carrying_data_is_reported(#[case] root: ExportAccount) {
+        let mut snap = archive_snapshot();
+        snap.accounts.insert(0, root);
+        let error = write(&snap).expect_err("a root's data has no spelling");
+        assert_eq!(error, ExportError::Unspellable(vec!["Assets".to_owned()]));
+    }
+
     #[test]
-    fn roots_are_not_opened() {
+    fn bare_roots_are_not_opened() {
         let mut snap = archive_snapshot();
         snap.accounts.insert(
             0,
@@ -885,7 +929,7 @@ mod tests {
                 .extra(vec![MetaEntry::text("bc-account-type", "asset")])
                 .build(),
         );
-        let files = write(&snap).expect("a root is not a spelling error");
+        let files = write(&snap).expect("a bare root is not a spelling error");
         let accounts = files
             .iter()
             .find(|f| f.path == "accounts.bean")
