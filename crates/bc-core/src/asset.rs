@@ -1092,7 +1092,7 @@ mod tests {
         let svc = super::Service::new(pool.clone());
         svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2021, 1, 1), &expense_id)
             .await
-            .expect("depreciation does not look at the kind");
+            .expect("depreciation does not look at the account type");
     }
 
     /// Depreciation refuses an account that is not an asset.

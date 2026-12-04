@@ -122,7 +122,7 @@ pub struct ExportAccount {
     /// Commodity codes the account may hold, the first being its default.
     #[builder(default)]
     pub commodities: Vec<String>,
-    /// Host-rendered `bc-` fields, such as the account type. Print them
+    /// Host-rendered `bc-` fields, such as `bc-account-type`. Print them
     /// verbatim as metadata lines.
     #[builder(default)]
     pub extra: Vec<MetaEntry>,
