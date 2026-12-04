@@ -10,6 +10,11 @@
   border-bottom: 1px solid var(--bc-border);
   cursor: pointer;
   user-select: none;
+
+  /* Phone: account · actual · target on one line, the bar below it. */
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    grid-template-columns: minmax(0, 1fr) 90px 90px;
+  }
 }
 
 .row:hover {
@@ -88,6 +93,14 @@
   height: 7px;
   background: var(--bc-surface-alt);
   border-radius: 3px;
+
+  /* Phone: a thin strip spanning the row under the label line. */
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 3px;
+    margin-top: var(--bc-space-1);
+  }
 }
 
 /* Clips the segments to the rounded track; the marks sit outside it so they
