@@ -45,11 +45,7 @@ function rpcCommand(url: string): string | undefined {
  * reason. A real bug is fixed, or filed and named here. An entry whose check
  * no longer fires fails the test, so a fix removes its exemption.
  */
-const SKIP: Record<string, Partial<Record<Check, string>>> = {
-  '/__test/page/budget/budget-row@375': { 'page-scroll': 'budget grid has no phone layout (#706)' },
-  '/__test/page/budget/budget-tree@375': { 'page-scroll': 'budget grid has no phone layout (#706)' },
-  '/__test/page/budget/native-period-list@375': { 'page-scroll': 'budget grid has no phone layout (#706)' },
-};
+const SKIP: Record<string, Partial<Record<Check, string>>> = {};
 
 for (const route of ROUTES) {
   for (const width of WIDTHS) {

@@ -10,11 +10,25 @@
   border-bottom: 1px solid var(--bc-border);
   background: var(--bc-bg);
   font-size: var(--bc-text-caption);
+
+  /* Phone: matches the budget row's label line; the bar hides. */
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    grid-template-columns: minmax(0, 1fr) 90px 90px;
+  }
 }
 
 .sub_row:hover { background: var(--bc-surface-alt); }
 
-.bar_track { height: 3px; background: var(--bc-surface-alt); border-radius: 2px; overflow: hidden; }
+.bar_track {
+  height: 3px;
+  background: var(--bc-surface-alt);
+  border-radius: 2px;
+  overflow: hidden;
+
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    display: none;
+  }
+}
 
 .amounts { text-align: right; font-family: var(--bc-font-mono); font-size: var(--bc-text-caption); }
 

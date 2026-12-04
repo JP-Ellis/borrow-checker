@@ -11,13 +11,22 @@
   color: var(--bc-ink-mute);
   letter-spacing: 0.05em;
   text-transform: uppercase;
+
+  /* Phone: matches the budget row's label line. */
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    grid-template-columns: minmax(0, 1fr) 90px 90px;
+  }
 }
 
 /* grows via 1fr */
 .col_account {}
 
-/* fixed 180px */
-.col_progress {}
+/* fixed 180px; hidden on a phone, where the bar sits under each row */
+.col_progress {
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    display: none;
+  }
+}
 
 .col_actual { text-align: right; }
 
