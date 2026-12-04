@@ -673,7 +673,7 @@ mod tests {
             .account_type(AccountType::Asset)
             .call()
             .await
-            .expect("create DepositAccount");
+            .expect("create asset account");
         let svc = super::Service::new(pool.clone());
         svc.set_loan_terms(&sample_terms(&deposit_id))
             .await

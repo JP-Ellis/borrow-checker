@@ -333,7 +333,7 @@ interface exporter {
         closed-on: option<date>,
         /// Commodity codes the account may hold, the first being its default.
         commodities: list<string>,
-        /// Host-rendered `bc-` fields, such as the account kind. The plugin
+        /// Host-rendered `bc-` fields, such as the account type. The plugin
         /// prints them verbatim as metadata lines.
         extra: list<meta-entry>,
     }

@@ -677,19 +677,8 @@ impl Engine {
     #[inline]
     pub async fn balance_for(&self, account_id: &AccountId, commodity: &str) -> BcResult<Amount> {
         let ids = core::slice::from_ref(account_id);
-        let mut stream = pin!(resolved_transactions(
-            &self.pool,
-            &LegFilter::new(LegScope::Accounts(ids))
-        )?);
-        let mut total = Decimal::ZERO;
-        while let Some(tx) = stream.try_next().await? {
-            for value in values_in(&tx, commodity) {
-                total = total.checked_add(value).ok_or_else(|| {
-                    BcError::BadData("balance overflow: sum exceeds Decimal range".into())
-                })?;
-            }
-        }
-        Ok(Amount::new(total, commodity))
+        self.sum_in(&LegFilter::new(LegScope::Accounts(ids)), commodity)
+            .await
     }
 
     /// Returns the balance of `account_id` in `commodity` over postings dated on or before `as_of`.
@@ -712,7 +701,17 @@ impl Engine {
             BcError::BadData(format!("as-of date {as_of} has no following day: {e}"))
         })?;
         let filter = LegFilter::new(LegScope::Accounts(ids)).window(jiff::civil::Date::MIN, end);
-        let mut stream = pin!(resolved_transactions(&self.pool, &filter)?);
+        self.sum_in(&filter, commodity).await
+    }
+
+    /// Sums the legs `filter` selects that are denominated in `commodity`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database failure, an unparsable stored value, or
+    /// a total overflowing [`Decimal`].
+    async fn sum_in(&self, filter: &LegFilter<'_>, commodity: &str) -> BcResult<Amount> {
+        let mut stream = pin!(resolved_transactions(&self.pool, filter)?);
         let mut total = Decimal::ZERO;
         while let Some(tx) = stream.try_next().await? {
             for value in values_in(&tx, commodity) {
@@ -1446,7 +1445,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn net_worth_includes_manual_asset_valuation(pool: sqlx::SqlitePool) {
+    async fn net_worth_adds_a_valuation_to_posted_balances(pool: sqlx::SqlitePool) {
         use bc_models::ValuationSource;
         use rust_decimal_macros::dec;
 
@@ -1463,14 +1462,14 @@ mod tests {
             .await
             .expect("create asset account");
 
-        // A DepositAccount with a posting-based balance.
+        // An asset account with a posting-based balance.
         let savings_id = acct_svc
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
             .call()
             .await
-            .expect("create DepositAccount");
+            .expect("create savings account");
 
         // Give the savings account a balance via a direct insert.
         let income_id = acct_svc
@@ -4379,7 +4378,7 @@ mod tests {
         );
     }
 
-    /// Creates an active asset `DepositAccount` and an income counterpart.
+    /// Creates an active asset account and an income counterpart.
     async fn wallet_and_income(pool: &sqlx::SqlitePool) -> (AccountId, AccountId) {
         let accounts = crate::account::Service::new(pool.clone());
         let wallet = accounts

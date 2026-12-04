@@ -273,13 +273,7 @@ async fn create(
     tags: Vec<String>,
 ) -> CliResult<()> {
     let tag_ids = resolve_tags(ctx, &tags).await?;
-    let parsed = bc_core::AccountPath::parse(&path).map_err(|err| {
-        if let bc_core::BcError::BadData(msg) = err {
-            crate::error::CliError::Arg(msg)
-        } else {
-            crate::error::CliError::Arg(format!("invalid account path '{path}': {err}"))
-        }
-    })?;
+    let parsed = parse_account_path(&path)?;
 
     let bc_type = account_type.map(|arg| match arg {
         TypeArg::Asset => AccountType::Asset,
@@ -375,6 +369,21 @@ async fn create(
     Ok(())
 }
 
+/// Parses a colon-separated account path.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError::Arg`] if the path is malformed.
+fn parse_account_path(raw: &str) -> CliResult<bc_core::AccountPath> {
+    bc_core::AccountPath::parse(raw).map_err(|err| {
+        if let bc_core::BcError::BadData(msg) = err {
+            crate::error::CliError::Arg(msg)
+        } else {
+            crate::error::CliError::Arg(format!("invalid account path '{raw}': {err}"))
+        }
+    })
+}
+
 /// Resolves tag colon-paths to the IDs of existing tags.
 ///
 /// # Errors
@@ -403,13 +412,7 @@ async fn resolve_tags(ctx: &AppContext, paths: &[String]) -> CliResult<Vec<bc_mo
 /// conflict if the account changed between the read and the write.
 async fn tag_account(ctx: &AppContext, rendered: String, tag: String) -> CliResult<()> {
     let tag_ids = resolve_tags(ctx, core::slice::from_ref(&tag)).await?;
-    let path = bc_core::AccountPath::parse(&rendered).map_err(|err| {
-        if let bc_core::BcError::BadData(msg) = err {
-            crate::error::CliError::Arg(msg)
-        } else {
-            crate::error::CliError::Arg(format!("invalid account path '{rendered}': {err}"))
-        }
-    })?;
+    let path = parse_account_path(&rendered)?;
     let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
     let bc_core::Resolution::Resolved { id, .. } = resolver.resolve(&path) else {
         return Err(crate::error::CliError::Arg(format!(

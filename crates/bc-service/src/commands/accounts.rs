@@ -444,8 +444,7 @@ pub async fn get_account_detail(
 ///
 /// Returns [`bc_ipc::BcError::Validation`] for a malformed ID, an unknown
 /// commodity code or tag, or a request core refuses (an invalid name, a
-/// parent of another type, acquisition fields on an account that is not a
-/// manual asset); [`bc_ipc::BcError::NotFound`] for an unknown parent; or
+/// parent of another type); [`bc_ipc::BcError::NotFound`] for an unknown parent; or
 /// [`bc_ipc::BcError`] if a write or lookup fails.
 pub async fn create_account(
     state: &AppState,
@@ -2448,7 +2447,7 @@ mod tests {
         .await
     }
 
-    /// Creates `Assets` > `Car`, a manual asset carrying every editable field.
+    /// Creates `Assets` > `Car`, an asset carrying every editable field.
     async fn car(state: &AppState) -> bc_ipc::AccountDetail {
         let assets = account(state, "Assets", bc_models::AccountType::Asset, None).await;
         let tag = state

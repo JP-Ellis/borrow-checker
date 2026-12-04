@@ -122,7 +122,7 @@ pub struct ExportAccount {
     /// Commodity codes the account may hold, the first being its default.
     #[builder(default)]
     pub commodities: Vec<String>,
-    /// Host-rendered `bc-` fields, such as the account kind. Print them
+    /// Host-rendered `bc-` fields, such as the account type. Print them
     /// verbatim as metadata lines.
     #[builder(default)]
     pub extra: Vec<MetaEntry>,
@@ -539,7 +539,7 @@ mod tests {
                 closed_on: None,
                 commodities: vec!["AUD".to_owned()],
                 extra: vec![WitMetaEntry {
-                    key: "bc-kind".to_owned(),
+                    key: "bc-account-type".to_owned(),
                     value: WitMetaValue::Text("asset".to_owned()),
                 }],
             }],
