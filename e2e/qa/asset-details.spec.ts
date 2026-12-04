@@ -1,0 +1,30 @@
+/**
+ * Settings → Accounts folds the acquisition editor into an "Asset details"
+ * disclosure on every asset row. It starts open only when an acquisition is
+ * already recorded, and expense rows have none. The accounts QA page renders
+ * a plain asset (Cheque), an acquired asset (Car) and an expense (Food).
+ */
+import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/__test/page/settings/accounts');
+});
+
+test('an asset account offers a collapsed Asset details section', async ({ page }) => {
+  const details = page.getByRole('row', { name: 'Cheque', exact: true }).locator('details');
+  await expect(details).toHaveCount(1);
+  await expect(details.locator('summary')).toHaveText('Asset details');
+  await expect(details).not.toHaveAttribute('open', '');
+});
+
+test('an expense account has no Asset details section', async ({ page }) => {
+  const row = page.getByRole('row', { name: 'Food', exact: true });
+  await expect(row).toBeVisible();
+  await expect(row.locator('details')).toHaveCount(0);
+});
+
+test('an asset with an acquisition starts with Asset details open', async ({ page }) => {
+  const details = page.getByRole('row', { name: 'Car', exact: true }).locator('details');
+  await expect(details).toHaveAttribute('open', '');
+  await expect(details.getByLabel('cost')).toHaveValue('12000');
+});
