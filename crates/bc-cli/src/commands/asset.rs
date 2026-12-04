@@ -23,7 +23,7 @@ pub struct Args {
 #[derive(Debug, Subcommand)]
 #[non_exhaustive]
 pub enum Command {
-    /// Record a point-in-time market valuation for a `ManualAsset` account.
+    /// Record a point-in-time market valuation for an asset account.
     RecordValuation {
         /// Account ID to record a valuation for.
         #[arg(long)]
@@ -40,9 +40,9 @@ pub enum Command {
         /// Business date of the valuation (YYYY-MM-DD, defaults to today).
         #[arg(long, value_name = "YYYY-MM-DD")]
         date: Option<String>,
-        /// Optional counterpart account ID for the auto-balancing transaction.
+        /// Counterpart account ID taking the opposite posting of the valuation gap.
         #[arg(long)]
-        counterpart: Option<String>,
+        counterpart: String,
     },
     /// Calculate and record depreciation for a `ManualAsset` account.
     Depreciate {
@@ -229,7 +229,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     }
 }
 
-/// Records a market valuation for a [`bc_models::AccountKind::ManualAsset`] account.
+/// Records a market valuation for an asset account.
 ///
 /// # Errors
 ///
@@ -242,7 +242,7 @@ async fn record_valuation(
     commodity: String,
     source: SourceArg,
     date: Option<String>,
-    counterpart: Option<String>,
+    counterpart: String,
 ) -> CliResult<()> {
     let account_id = AccountId::from_str(&account)
         .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID: {e}")))?;
@@ -253,13 +253,10 @@ async fn record_valuation(
 
     let recorded_at = parse_date_or_today(date.as_deref())?;
 
-    let counterpart_id = counterpart
-        .as_deref()
-        .map(AccountId::from_str)
-        .transpose()
+    let counterpart_id = AccountId::from_str(&counterpart)
         .map_err(|e| crate::error::CliError::Arg(format!("invalid counterpart ID: {e}")))?;
 
-    let valuation_id = ctx
+    let warned = ctx
         .assets
         .record_valuation(
             &account_id,
@@ -267,17 +264,23 @@ async fn record_valuation(
             &commodity,
             source.into(),
             recorded_at,
-            counterpart_id.as_ref(),
+            &counterpart_id,
         )
         .await?;
+    let warnings: Vec<String> = warned.warnings.iter().map(ToString::to_string).collect();
+    crate::output::warn_all(&warnings);
+    let valuation_id = warned.value;
 
     if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "valuation_id": valuation_id.to_string(),
-            "account_id": account_id.to_string(),
-            "market_value": market_value.to_string(),
-            "commodity": commodity,
-        }));
+        return crate::output::print_json(&crate::output::with_warnings(
+            &serde_json::json!({
+                "valuation_id": valuation_id.to_string(),
+                "account_id": account_id.to_string(),
+                "market_value": market_value.to_string(),
+                "commodity": commodity,
+            }),
+            warnings.as_slice(),
+        )?);
     }
 
     #[expect(clippy::print_stdout, reason = "CLI output")]

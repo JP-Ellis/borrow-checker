@@ -964,6 +964,7 @@ impl From<&Warning> for bc_ipc::WriteWarning {
             | Warning::PostingIntoArchivedAccount { ref account_id, .. }
             | Warning::QuoteInOwnCommodity { ref account_id, .. }
             | Warning::InvertedSpread { ref account_id, .. }
+            | Warning::LaterValuationExists { ref account_id, .. }
             | Warning::DeclarationConflict { ref account_id, .. }
             | Warning::DeclarationNotApplied { ref account_id, .. }
             | Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {
@@ -1278,6 +1279,7 @@ mod tests {
             | crate::Warning::PostingIntoArchivedAccount { ref account_id, .. }
             | crate::Warning::QuoteInOwnCommodity { ref account_id, .. }
             | crate::Warning::InvertedSpread { ref account_id, .. }
+            | crate::Warning::LaterValuationExists { ref account_id, .. }
             | crate::Warning::DeclarationConflict { ref account_id, .. }
             | crate::Warning::DeclarationNotApplied { ref account_id, .. }
             | crate::Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {

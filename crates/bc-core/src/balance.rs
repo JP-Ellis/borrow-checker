@@ -701,6 +701,38 @@ impl Engine {
         Ok(Amount::new(total, commodity))
     }
 
+    /// Returns the balance of `account_id` in `commodity` over postings dated on or before `as_of`.
+    ///
+    /// Zero-valued when no such postings exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::balance_for`].
+    #[inline]
+    pub async fn balance_as_of(
+        &self,
+        account_id: &AccountId,
+        commodity: &str,
+        as_of: jiff::civil::Date,
+    ) -> BcResult<Amount> {
+        let ids = core::slice::from_ref(account_id);
+        // The window is half-open, so its end is the day after `as_of`.
+        let end = as_of.tomorrow().map_err(|e| {
+            BcError::BadData(format!("as-of date {as_of} has no following day: {e}"))
+        })?;
+        let filter = LegFilter::new(LegScope::Accounts(ids)).window(jiff::civil::Date::MIN, end);
+        let mut stream = pin!(resolved_transactions(&self.pool, &filter)?);
+        let mut total = Decimal::ZERO;
+        while let Some(tx) = stream.try_next().await? {
+            for value in values_in(&tx, commodity) {
+                total = total.checked_add(value).ok_or_else(|| {
+                    BcError::BadData("balance overflow: sum exceeds Decimal range".into())
+                })?;
+            }
+        }
+        Ok(Amount::new(total, commodity))
+    }
+
     /// Builds the per-transaction running balances of the accounts in `ids`.
     ///
     /// One pass over the scope's postings: concrete legs plus the residual of
@@ -768,11 +800,10 @@ impl Engine {
 
     /// Computes net worth in `commodity` across all active asset and liability accounts.
     ///
-    /// - [`DepositAccount`], [`Receivable`], [`VirtualAllocation`], [`Group`]: balance from
-    ///   postings, in every commodity the account holds. A [`Group`] is an organisational
-    ///   node whose postings belong on its descendants, so its own balance is normally zero.
-    /// - [`ManualAsset`]: latest recorded market value from `asset_valuations`.
-    /// - Accounts with `AccountType` other than `Asset`/`Liability` are excluded.
+    /// Each account contributes its posting balance in every commodity it holds.
+    /// An asset valuation contributes through the gap it posted when recorded, so
+    /// no separate valuation is read. Accounts with `AccountType` other than
+    /// `Asset`/`Liability` are excluded.
     ///
     /// A holding in another commodity is converted through `fx` when a rate exists and
     /// listed in [`NetWorth::unvalued`] when none does. A missing rate is never an error:
@@ -781,29 +812,17 @@ impl Engine {
     /// # Errors
     ///
     /// Returns [`BcError`] on database or parse failure, or if a sum overflows.
-    ///
-    /// [`DepositAccount`]: bc_models::AccountKind::DepositAccount
-    /// [`Receivable`]: bc_models::AccountKind::Receivable
-    /// [`VirtualAllocation`]: bc_models::AccountKind::VirtualAllocation
-    /// [`ManualAsset`]: bc_models::AccountKind::ManualAsset
-    /// [`Group`]: bc_models::AccountKind::Group
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "intentional fallback with warning for future AccountKind variants"
-    )]
     #[inline]
     pub async fn net_worth(
         &self,
         commodity: &str,
         fx: &dyn crate::fx::FxRateService,
     ) -> BcResult<NetWorth> {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         let accounts = crate::account::Service::new(self.pool.clone())
             .list_active()
             .await?;
-        let asset_svc = crate::asset::Service::new(self.pool.clone());
         let mut holdings = self.holdings_by_account().await?;
 
         let target = bc_models::CommodityCode::new(commodity);
@@ -816,42 +835,16 @@ impl Engine {
 
         // `list_active` orders by name, so rows come out by name then commodity.
         for account in &accounts {
-            match account.account_type() {
-                AccountType::Asset | AccountType::Liability => {}
-                _ => continue,
+            if !matches!(
+                account.account_type(),
+                AccountType::Asset | AccountType::Liability
+            ) {
+                continue;
             }
 
-            let balances = match account.kind() {
-                AccountKind::ManualAsset => {
-                    // The newest recorded market value, in whichever commodity it
-                    // was recorded, stands in for a posting-based balance.
-                    let mut balances = bc_models::Balances::new();
-                    if let Some(valuation) = asset_svc.latest_valuation(account.id()).await? {
-                        add_holding(
-                            &mut balances,
-                            valuation.value(),
-                            valuation.commodity().as_str(),
-                        )?;
-                    }
-                    balances
-                }
-                AccountKind::DepositAccount
-                | AccountKind::Receivable
-                | AccountKind::VirtualAllocation
-                | AccountKind::Group => holdings
-                    .remove(&account.id().to_string())
-                    .unwrap_or_default(),
-                _ => {
-                    tracing::warn!(
-                        account_id = %account.id(),
-                        kind = ?account.kind(),
-                        "unknown AccountKind in net_worth; using posting-based balance"
-                    );
-                    holdings
-                        .remove(&account.id().to_string())
-                        .unwrap_or_default()
-                }
-            };
+            let balances = holdings
+                .remove(&account.id().to_string())
+                .unwrap_or_default();
 
             // `Balances` never holds a zero, so an account with nothing in it
             // would otherwise vanish from the rows; give it one zero row so a
@@ -1520,7 +1513,7 @@ mod tests {
                 "AUD",
                 ValuationSource::ProfessionalAppraisal,
                 jiff::civil::date(2026, 3, 1),
-                None,
+                &income_id,
             )
             .await
             .expect("record valuation");
@@ -4573,10 +4566,11 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn net_worth_reports_a_manual_asset_valued_in_another_commodity(pool: sqlx::SqlitePool) {
+    async fn net_worth_counts_each_commodity_a_valuation_posted(pool: sqlx::SqlitePool) {
         use bc_models::ValuationSource;
 
-        let house = crate::account::Service::new(pool.clone())
+        let accounts = crate::account::Service::new(pool.clone());
+        let house = accounts
             .create()
             .name("House")
             .account_type(AccountType::Asset)
@@ -4584,9 +4578,17 @@ mod tests {
             .call()
             .await
             .expect("create ManualAsset");
+        let revaluation = accounts
+            .create()
+            .name("Revaluation")
+            .account_type(AccountType::Expense)
+            .kind(AccountKind::DepositAccount)
+            .call()
+            .await
+            .expect("create Revaluation");
         let assets = crate::asset::Service::new(pool.clone());
-        // An older AUD valuation superseded by a newer USD one: the newest wins
-        // regardless of commodity, so the AUD figure must not resurface.
+        // Each valuation posts the gap in its own commodity, so both holdings
+        // stay on the account.
         assets
             .record_valuation(
                 &house,
@@ -4594,7 +4596,7 @@ mod tests {
                 "AUD",
                 ValuationSource::ManualEstimate,
                 date(2025, 1, 1),
-                None,
+                &revaluation,
             )
             .await
             .expect("record AUD valuation");
@@ -4605,7 +4607,7 @@ mod tests {
                 "USD",
                 ValuationSource::ProfessionalAppraisal,
                 date(2026, 1, 1),
-                None,
+                &revaluation,
             )
             .await
             .expect("record USD valuation");
@@ -4615,7 +4617,7 @@ mod tests {
             .await
             .expect("net worth");
 
-        assert_eq!(report.total, Amount::new(Decimal::ZERO, "AUD"));
+        assert_eq!(report.total, Amount::new(dec!(400_000), "AUD"));
         assert_eq!(report.unvalued.get("USD"), Some(dec!(300_000)));
         assert_eq!(
             report
@@ -4623,7 +4625,10 @@ mod tests {
                 .iter()
                 .map(|row| (row.balance.clone(), row.valuation.clone()))
                 .collect::<Vec<_>>(),
-            vec![(Amount::new(dec!(300_000), "USD"), Valuation::Unvalued)]
+            vec![
+                (Amount::new(dec!(400_000), "AUD"), Valuation::Native),
+                (Amount::new(dec!(300_000), "USD"), Valuation::Unvalued),
+            ]
         );
     }
 

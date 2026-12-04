@@ -9,6 +9,7 @@ exit_code: 0
   "account_id": "[ACCOUNT_ID]",
   "commodity": "AUD",
   "market_value": "650000.00",
-  "valuation_id": "[VALUATION_ID]"
+  "valuation_id": "[VALUATION_ID]",
+  "warnings": []
 }
 ----- stderr -----

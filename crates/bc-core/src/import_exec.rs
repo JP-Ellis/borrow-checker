@@ -511,6 +511,7 @@ impl WarningKey {
             Warning::PostingIntoArchivedAccount { .. }
             | Warning::DeclarationNotApplied { .. }
             | Warning::InvertedSpread { .. }
+            | Warning::LaterValuationExists { .. }
             | Warning::UnbalancedMerge { .. }
             | Warning::BalanceDrift(_)
             | Warning::BudgetSignFlip { .. } => None,
@@ -4819,6 +4820,7 @@ mod tests {
                 | Warning::DeclarationConflict { .. }
                 | Warning::DeclarationNotApplied { .. }
                 | Warning::InvertedSpread { .. }
+                | Warning::LaterValuationExists { .. }
                 | Warning::UnbalancedMerge { .. }
                 | Warning::BalanceDrift(_)
                 | Warning::BudgetSignFlip { .. } => None,

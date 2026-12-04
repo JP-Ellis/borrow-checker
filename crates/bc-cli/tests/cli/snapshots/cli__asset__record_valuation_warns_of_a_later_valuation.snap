@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/asset.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Valuation recorded: 600000.00 AUD on 2026-03-01 (ID: [VALUATION_ID])
+----- stderr -----
+warning: My House has a valuation dated 2026-06-01; re-record it, as its posted change did not account for this one

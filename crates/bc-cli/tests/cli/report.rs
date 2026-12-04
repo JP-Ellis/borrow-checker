@@ -84,13 +84,36 @@ fn net_worth_includes_manual_asset_at_market_value() {
         .expect("id field")
         .to_owned();
 
-    // Record a valuation.
-    ctx.command()
+    // Record a valuation against an expense counterpart.
+    let counterpart_out = ctx
+        .command()
+        .args([
+            "--json",
+            "account",
+            "create",
+            "Revaluation",
+            "--type",
+            "expense",
+        ])
+        .output()
+        .expect("create counterpart");
+    let counterpart_json: serde_json::Value =
+        serde_json::from_slice(&counterpart_out.stdout).expect("valid JSON");
+    let counterpart_id = counterpart_json
+        .get("account")
+        .and_then(|account| account.get("id"))
+        .and_then(serde_json::Value::as_str)
+        .expect("id field")
+        .to_owned();
+    let valued = ctx
+        .command()
         .args([
             "asset",
             "record-valuation",
             "--account",
             &account_id,
+            "--counterpart",
+            &counterpart_id,
             "--amount",
             "750000.00",
             "--commodity",
@@ -102,6 +125,10 @@ fn net_worth_includes_manual_asset_at_market_value() {
         ])
         .output()
         .expect("record valuation");
+    assert!(
+        valued.status.success(),
+        "record valuation failed: {valued:?}"
+    );
 
     // Net-worth report should include the ManualAsset at its recorded market value.
     let mut cmd = ctx.command();
