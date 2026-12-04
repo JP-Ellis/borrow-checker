@@ -665,7 +665,6 @@ fn read_value(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -1002,7 +1001,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create parent");
@@ -1010,7 +1008,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -1052,7 +1049,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1176,7 +1172,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create parent");
@@ -1184,7 +1179,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -1231,7 +1225,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create parent");
@@ -1239,7 +1232,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -1279,7 +1271,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");

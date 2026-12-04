@@ -1,7 +1,6 @@
 //! Append-only event log and event types.
 
 use bc_models::AccountId;
-use bc_models::AccountKind;
 use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::BudgetId;
@@ -47,8 +46,6 @@ pub enum Event {
         name: String,
         /// Classification in the chart of accounts.
         account_type: AccountType,
-        /// Account maintenance kind.
-        kind: AccountKind,
         /// Optional free-text description.
         description: Option<String>,
         /// Business date the account opened, if declared at creation.
@@ -146,7 +143,7 @@ pub enum Event {
         /// Parent after the change; `None` makes it a root.
         to: Option<AccountId>,
     },
-    /// A manual asset's acquisition record was replaced.
+    /// An account's acquisition record was replaced.
     AccountAcquisitionChanged {
         /// The account whose acquisition record changed.
         id: AccountId,
@@ -345,9 +342,7 @@ pub enum Event {
         /// The removed posting's ID.
         posting_id: PostingId,
     },
-    /// A point-in-time market value was recorded for a [`ManualAsset`] account.
-    ///
-    /// [`ManualAsset`]: bc_models::AccountKind::ManualAsset
+    /// A point-in-time market value was recorded for an asset account.
     AssetValuationRecorded {
         /// Unique identifier for this valuation record.
         id: ValuationId,
@@ -362,9 +357,7 @@ pub enum Event {
         /// Business date of the assessment (not the insertion timestamp).
         recorded_at: Date,
     },
-    /// A depreciation amount was calculated for a [`ManualAsset`] account.
-    ///
-    /// [`ManualAsset`]: bc_models::AccountKind::ManualAsset
+    /// A depreciation amount was calculated for an asset account.
     DepreciationCalculated {
         /// Unique identifier for this depreciation record.
         id: DepreciationId,
@@ -379,13 +372,11 @@ pub enum Event {
         /// End of the depreciation period (inclusive).
         period_end: Date,
     },
-    /// Loan terms were set or updated for a [`Receivable`] account.
+    /// Loan terms were set or updated for an asset account.
     ///
     /// **Note:** `compounding_frequency` and `offset_account_ids` are stored only in the
     /// `loan_terms` and `loan_offset_accounts` projection tables, not in this event.
     /// Event replay alone cannot recover these fields; the projection DB is canonical.
-    ///
-    /// [`Receivable`]: bc_models::AccountKind::Receivable
     LoanTermsSet {
         /// Unique identifier for this loan terms record.
         id: LoanId,
@@ -962,7 +953,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn append_and_replay_account_created(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         let store = SqliteStore::new(pool.clone());
@@ -971,7 +961,6 @@ mod tests {
             id: id.clone(),
             name: "Test".to_owned(),
             account_type: AccountType::Asset,
-            kind: AccountKind::DepositAccount,
             description: None,
             opened_on: None,
         };
@@ -989,7 +978,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn replay_for_returns_events_in_insertion_order(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         let store = SqliteStore::new(pool.clone());
@@ -1000,7 +988,6 @@ mod tests {
                 id: id.clone(),
                 name: "Created".to_owned(),
                 account_type: AccountType::Asset,
-                kind: AccountKind::DepositAccount,
                 description: None,
                 opened_on: None,
             })
@@ -1357,7 +1344,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn account_created_payload_round_trips(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         let store = SqliteStore::new(pool.clone());
@@ -1366,7 +1352,6 @@ mod tests {
             id: id.clone(),
             name: "Round-Trip Account".to_owned(),
             account_type: AccountType::Asset,
-            kind: AccountKind::DepositAccount,
             description: Some("A test description".to_owned()),
             opened_on: Some(date(2020, 1, 1)),
         };
@@ -1394,14 +1379,12 @@ mod tests {
                 id: replayed_id,
                 name,
                 account_type,
-                kind,
                 description,
                 opened_on,
             } => {
                 assert_eq!(replayed_id, id);
                 assert_eq!(name, "Round-Trip Account");
                 assert_eq!(account_type, AccountType::Asset);
-                assert_eq!(kind, AccountKind::DepositAccount);
                 assert_eq!(description, Some("A test description".to_owned()));
                 assert_eq!(opened_on, Some(date(2020, 1, 1)));
             }

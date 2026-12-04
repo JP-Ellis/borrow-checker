@@ -9,7 +9,6 @@ exit_code: 0
   "id": "[ACCOUNT_ID]",
   "name": "Bank Savings",
   "account_type": "asset",
-  "kind": "deposit_account",
   "commodities": [],
   "description": null,
   "parent_id": null,

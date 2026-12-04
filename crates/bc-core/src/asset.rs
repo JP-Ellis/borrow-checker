@@ -651,7 +651,6 @@ impl Service {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::ValuationSource;
     use jiff::civil::Date;
@@ -667,7 +666,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(account_type)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")
@@ -941,7 +939,6 @@ mod tests {
             .create()
             .name("Widget")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
             .acquisition_cost(dec!(1_000))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
@@ -949,13 +946,12 @@ mod tests {
             })
             .call()
             .await
-            .expect("create ManualAsset account");
+            .expect("create asset account");
 
         let expense_id = crate::AccountService::new(pool.clone())
             .create()
             .name("Depreciation")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expense account");
@@ -976,14 +972,13 @@ mod tests {
         assert_eq!(bv, Decimal::ZERO);
     }
 
-    /// Depreciation depends on the acquisition details, not on the account kind.
+    /// Depreciation reads the acquisition details on any asset account.
     #[sqlx::test(migrations = "./migrations")]
-    async fn depreciation_without_manual_asset_kind_succeeds(pool: SqlitePool) {
+    async fn depreciation_reads_the_acquisition_details(pool: SqlitePool) {
         let asset_id = crate::AccountService::new(pool.clone())
             .create()
             .name("Widget")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
             .acquisition_cost(dec!(1_000))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
@@ -996,7 +991,6 @@ mod tests {
             .create()
             .name("Depreciation")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expense account");
@@ -1015,7 +1009,6 @@ mod tests {
             .create()
             .name("Widget")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
             .acquisition_cost(dec!(1_000))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
@@ -1023,13 +1016,12 @@ mod tests {
             })
             .call()
             .await
-            .expect("create ManualAsset account");
+            .expect("create asset account");
 
         let expense_id = crate::AccountService::new(pool.clone())
             .create()
             .name("Depreciation")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expense account");

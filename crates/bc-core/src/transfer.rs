@@ -934,7 +934,6 @@ mod tests {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod db_tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -966,7 +965,6 @@ mod db_tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")

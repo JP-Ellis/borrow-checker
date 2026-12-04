@@ -289,7 +289,6 @@ impl AccountResolver {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -366,7 +365,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await

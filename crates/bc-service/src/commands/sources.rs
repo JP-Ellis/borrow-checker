@@ -119,7 +119,6 @@ pub async fn release_rejected_sources(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_ipc::commands;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -160,7 +159,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await

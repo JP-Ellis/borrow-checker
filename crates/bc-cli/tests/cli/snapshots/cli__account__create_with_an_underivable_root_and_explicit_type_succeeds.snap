@@ -1,10 +1,11 @@
 ---
 source: crates/bc-cli/tests/cli/account.rs
+assertion_line: 92
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 Created account: Cash:Wallet ([ACCOUNT_ID])
-  also created: Cash (Group)
+  also created: Cash
 ----- stderr -----

@@ -25,7 +25,7 @@ pub enum CompoundingFrequency {
     Monthly,
 }
 
-/// Loan terms attached to a [`Receivable`](crate::AccountKind::Receivable) account.
+/// Loan terms attached to an [`Asset`](crate::AccountType::Asset) account.
 ///
 /// # Example
 ///
@@ -52,7 +52,7 @@ pub struct LoanTerms {
     #[builder(default)]
     id: LoanId,
 
-    /// The [`Receivable`](crate::AccountKind::Receivable) account these terms describe.
+    /// The [`Asset`](crate::AccountType::Asset) account these terms describe.
     account_id: AccountId,
 
     /// Original principal amount (in `commodity`).

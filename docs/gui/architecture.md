@@ -117,7 +117,7 @@ notice that retention or a delete removed it.
 
 `/settings?section=accounts` lists every account, archived ones included and dimmed, in sidebar
 tree order. Each row edits its fields in place: name, parent, description, tags, commodities,
-opening date, a closing date on a closed account, and the acquisition record on a manual asset.
+opening date, a closing date on a closed account, and the acquisition record on an asset.
 `+ add account` appends a draft row, whose parent picker offers only open, active accounts of the
 chosen type. Edits and drafts are staged; a dirty-gated save/discard bar counts them and appears
 only while one exists. Save sends each changed row as a patch against the event count it was

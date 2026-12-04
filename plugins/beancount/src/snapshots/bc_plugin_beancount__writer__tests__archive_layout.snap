@@ -14,7 +14,7 @@ include "2025-03.bean"
   bc-name: "Australian dollar"
 
 2025-01-01 open Assets:Bank AUD
-  bc-kind: "asset"
+  bc-account-type: "asset"
 2025-01-01 open Expenses:Food
 
 2025-06-30 close Expenses:Food

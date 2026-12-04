@@ -1,7 +1,6 @@
 //! QA page for [`super::AccountDashboard`].
 
 use bc_ipc::AccountDetail;
-use bc_ipc::AccountKindDto;
 use bc_ipc::AccountNode;
 use bc_ipc::AccountType;
 use bc_ipc::Amount;
@@ -62,14 +61,13 @@ fn no_mask_node() -> AccountNode {
     )
 }
 
-/// The details of `node` as an open deposit account holding AUD.
+/// The details of `node` as an open account holding AUD.
 fn detail_of(node: &AccountNode) -> AccountDetail {
     let mut detail = AccountDetail::builder()
         .id(node.id.clone())
         .name(node.name.clone())
         .path(node.name.clone())
         .account_type(node.account_type)
-        .kind(AccountKindDto::DepositAccount)
         .commodity_codes(vec!["AUD".to_owned()])
         .tags(node.tags.clone())
         .event_count(3)

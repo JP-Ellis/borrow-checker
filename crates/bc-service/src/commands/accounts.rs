@@ -455,7 +455,6 @@ pub async fn create_account(
         name,
         parent_id,
         account_type,
-        kind,
         description,
         commodity_codes,
         tag_ids: raw_tag_ids,
@@ -473,7 +472,6 @@ pub async fn create_account(
         .create()
         .name(&name)
         .account_type(account_type.into())
-        .kind(kind.into())
         .maybe_description(description.as_deref())
         .maybe_parent_id(parent.as_ref())
         .commodity_ids(&commodity_ids)
@@ -1799,7 +1797,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(ty)
-            .kind(bc_models::AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await
@@ -1913,7 +1910,6 @@ mod tests {
                 "name": "Car",
                 "parent_id": assets.to_string(),
                 "account_type": "Asset",
-                "kind": "ManualAsset",
                 "description": "Hatchback",
                 "commodity_codes": ["USD", "AUD"],
                 "tag_ids": [tag.to_string()],
@@ -1932,7 +1928,6 @@ mod tests {
         assert_eq!(created.path, "Assets :: Car");
         assert_eq!(created.parent_id, Some(assets.to_string()));
         assert_eq!(created.account_type, bc_ipc::AccountType::Asset);
-        assert_eq!(created.kind, bc_ipc::AccountKindDto::ManualAsset);
         assert_eq!(created.description.as_deref(), Some("Hatchback"));
         assert_eq!(created.commodity_codes, vec!["USD", "AUD"]);
         assert_eq!(
@@ -2057,7 +2052,6 @@ mod tests {
                     "name": "Other",
                     "parent_id": null,
                     "account_type": "Asset",
-                    "kind": "DepositAccount",
                     "description": null,
                     "commodity_codes": ["XYZ"],
                     "tag_ids": [],
@@ -2101,7 +2095,6 @@ mod tests {
                     "name": "Other",
                     "parent_id": null,
                     "account_type": "Asset",
-                    "kind": "DepositAccount",
                     "description": null,
                     "commodity_codes": [],
                     "tag_ids": [ghost],
@@ -2172,7 +2165,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .commodity_ids(&[aud])
             .call()
             .await
@@ -2471,7 +2463,6 @@ mod tests {
                 "name": "Car",
                 "parent_id": assets.to_string(),
                 "account_type": "Asset",
-                "kind": "ManualAsset",
                 "description": "Hatchback",
                 "commodity_codes": ["AUD"],
                 "tag_ids": [tag.to_string()],

@@ -1,7 +1,6 @@
 //! The new-account draft row of the Settings accounts table.
 
 use bc_ipc::AccountDetail;
-use bc_ipc::AccountKindDto;
 use bc_ipc::AccountType;
 use bc_ipc::TagInfo;
 use leptos::prelude::*;
@@ -13,7 +12,6 @@ use super::rows;
 use super::rows::Drafts;
 use super::rows::RowDraft;
 use super::style;
-use crate::format::kind_label;
 
 /// The root types a new top-level account may take, in sidebar order.
 const ACCOUNT_TYPES: [AccountType; 5] = [
@@ -24,19 +22,10 @@ const ACCOUNT_TYPES: [AccountType; 5] = [
     AccountType::Expense,
 ];
 
-/// The kinds a new account may take; the first is the default.
-const KINDS: [AccountKindDto; 5] = [
-    AccountKindDto::DepositAccount,
-    AccountKindDto::ManualAsset,
-    AccountKindDto::Receivable,
-    AccountKindDto::VirtualAllocation,
-    AccountKindDto::Group,
-];
-
 /// Renders one new-account draft row.
 ///
-/// Kind is editable until the account is saved. The parent picker offers
-/// saved accounts only; with no parent, a type select picks the root type.
+/// The parent picker offers saved accounts only; with no parent, a type
+/// select picks the root type. The acquisition editor appears on an asset.
 #[expect(
     clippy::too_many_lines,
     reason = "Leptos view! macro expands verbosely; logic is straightforward"
@@ -54,7 +43,6 @@ pub(super) fn draft_row(
     let missing = Memo::new(move |_| draft.with(|d| rows::create_args(d).err()));
     let parent = Memo::new(move |_| draft.with(|d| d.parent_id.clone()));
     let account_type = Memo::new(move |_| draft.with(|d| d.account_type));
-    let kind = Memo::new(move |_| draft.with(|d| d.kind));
 
     let parent_options = Memo::new(move |_| {
         bases.with(|b| {
@@ -95,7 +83,7 @@ pub(super) fn draft_row(
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         let chosen = ACCOUNT_TYPES.into_iter().find(|t| t.label() == v);
-                        target.edit(|d| d.account_type = chosen);
+                        target.edit(|d| d.set_type(chosen));
                     }
                 >
                     <option value="" prop:selected=move || account_type.get().is_none()>
@@ -166,34 +154,11 @@ pub(super) fn draft_row(
                 </select>
                 {type_select}
             </td>
-            <td>
-                <select
-                    class=style::fld
-                    aria-label="kind"
-                    on:change=move |ev| {
-                        let v = event_target_value(&ev);
-                        if let Some(chosen) = KINDS.into_iter().find(|k| kind_label(*k) == v) {
-                            target.edit(|d| d.set_kind(chosen));
-                        }
-                    }
-                >
-                    {KINDS
-                        .into_iter()
-                        .map(|k| {
-                            view! {
-                                <option value=kind_label(k) prop:selected=move || kind.get() == k>
-                                    {kind_label(k)}
-                                </option>
-                            }
-                        })
-                        .collect_view()}
-                </select>
-            </td>
             {common_cells(target, draft, all_tags)}
             <td />
             <td>
                 {move || {
-                    (kind.get() == AccountKindDto::ManualAsset)
+                    (account_type.get() == Some(AccountType::Asset))
                         .then(|| acquisition_editor(target, draft))
                 }}
             </td>

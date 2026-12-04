@@ -295,8 +295,6 @@ pub struct CreateAccountArgs {
     pub parent_id: Option<String>,
     /// Account type; a child must match its parent's.
     pub account_type: crate::AccountType,
-    /// How the account is maintained.
-    pub kind: crate::AccountKindDto,
     /// Free-text description.
     pub description: Option<String>,
     /// Allowed commodity codes, in order; the first is the display default.
@@ -305,7 +303,7 @@ pub struct CreateAccountArgs {
     pub tag_ids: Vec<String>,
     /// Date the account opened, or `None` to leave it undeclared.
     pub opened_on: Option<jiff::civil::Date>,
-    /// Acquisition record; valid only on a manual asset.
+    /// Acquisition record, for an account that tracks a physical asset.
     pub acquisition: Option<crate::AcquisitionDto>,
 }
 

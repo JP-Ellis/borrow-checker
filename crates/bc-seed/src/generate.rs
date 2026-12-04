@@ -8,7 +8,6 @@ use bc_core::AccountService;
 use bc_core::CommodityService;
 use bc_core::TransactionService;
 use bc_models::AccountId;
-use bc_models::AccountKind;
 use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::CommodityCode;
@@ -111,14 +110,12 @@ pub async fn run(pool: &sqlx::SqlitePool, config: &Config) -> anyhow::Result<()>
         .create()
         .name("Assets")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
     let expenses = accounts
         .create()
         .name("Expenses")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -129,7 +126,6 @@ pub async fn run(pool: &sqlx::SqlitePool, config: &Config) -> anyhow::Result<()>
                 .create()
                 .name(&format!("Deposit-{index:03}"))
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(&assets)
                 .call()
                 .await?,
@@ -143,7 +139,6 @@ pub async fn run(pool: &sqlx::SqlitePool, config: &Config) -> anyhow::Result<()>
                 .create()
                 .name(&format!("Category-{index:03}"))
                 .account_type(AccountType::Expense)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(&expenses)
                 .call()
                 .await?,

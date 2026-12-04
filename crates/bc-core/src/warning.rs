@@ -787,7 +787,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .commodity_ids(&[aud])
             .call()
             .await
@@ -817,7 +816,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .commodity_ids(&[aud])
             .call()
             .await
@@ -839,7 +837,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -863,7 +860,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -893,7 +889,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -924,7 +919,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -970,7 +964,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1001,7 +994,6 @@ mod tests {
             .create()
             .name("Fees")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1042,7 +1034,6 @@ mod tests {
             .create()
             .name("Fees")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1081,7 +1072,6 @@ mod tests {
             .create()
             .name("Fees")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1107,7 +1097,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -1159,7 +1148,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .commodity_ids(&[aud])
             .opened_on(date(2020, 1, 1))
             .call()

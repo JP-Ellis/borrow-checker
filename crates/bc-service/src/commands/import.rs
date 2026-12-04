@@ -333,7 +333,6 @@ mod tests {
     use bc_core::SourceOutcome;
     use bc_ipc::BcError;
     use bc_ipc::commands;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::CommodityCode;
     use pretty_assertions::assert_eq;
@@ -453,7 +452,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(account_type)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");

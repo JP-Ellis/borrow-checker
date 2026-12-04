@@ -1,10 +1,11 @@
 ---
 source: crates/bc-cli/tests/cli/account_life.rs
+assertion_line: 49
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 Created account: Assets:BankA:Checking ([ACCOUNT_ID])
-  also created: Assets (Group), Assets:BankA (Group)
+  also created: Assets, Assets:BankA
 ----- stderr -----

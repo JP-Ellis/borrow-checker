@@ -3823,7 +3823,6 @@ where
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -3931,7 +3930,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Assets");
@@ -3939,7 +3937,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -3948,7 +3945,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Expenses");
@@ -3956,7 +3952,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&expenses)
             .call()
             .await
@@ -3971,14 +3966,12 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Assets");
         svc.create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -3992,14 +3985,12 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Expenses");
         svc.create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&expenses)
             .call()
             .await
@@ -4018,7 +4009,6 @@ mod tests {
         svc.create()
             .name(name)
             .account_type(ty)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(existing.parent_id())
             .call()
             .await
@@ -5394,7 +5384,6 @@ mod tests {
         svc.create()
             .name("Fun")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(expenses.parent_id())
             .call()
             .await
@@ -6827,7 +6816,6 @@ mod tests {
                     .create()
                     .name(segment)
                     .account_type(account_type)
-                    .kind(AccountKind::DepositAccount)
                     .maybe_parent_id(parent.as_ref())
                     .call()
                     .await

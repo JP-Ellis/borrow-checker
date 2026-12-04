@@ -542,7 +542,6 @@ fn compute_schedule(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::LoanTerms;
     use bc_models::Period;
@@ -551,20 +550,19 @@ mod tests {
     use rust_decimal_macros::dec;
     use sqlx::SqlitePool;
 
-    async fn make_receivable(pool: &SqlitePool) -> AccountId {
+    async fn make_asset_account(pool: &SqlitePool) -> AccountId {
         crate::AccountService::new(pool.clone())
             .create()
             .name("Loan to Friend")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Receivable)
             .call()
             .await
-            .expect("create Receivable account")
+            .expect("create asset account")
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn set_and_retrieve_loan_terms(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
 
         let terms = LoanTerms::builder()
@@ -592,7 +590,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn amortization_schedule_first_payment_splits_correctly(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
 
         let terms = LoanTerms::builder()
@@ -629,7 +627,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn loan_terms_for_returns_none_when_not_set(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
         let result = svc.loan_terms_for(&account_id).await.expect("query");
         assert!(result.is_none());
@@ -637,7 +635,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn amortization_schedule_custom_28_day_period(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
 
         let terms = LoanTerms::builder()
@@ -689,7 +687,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create DepositAccount");
@@ -705,7 +702,6 @@ mod tests {
             .create()
             .name("Credit Card")
             .account_type(AccountType::Liability)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create liability");
@@ -728,7 +724,7 @@ mod tests {
         use bc_models::CompoundingFrequency;
         use bc_models::Period;
 
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
 
         let terms = LoanTerms::builder()
@@ -763,7 +759,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn set_loan_terms_rejects_zero_principal(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
         let terms = LoanTerms::builder()
             .account_id(account_id)
@@ -783,7 +779,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn set_loan_terms_rejects_negative_annual_rate(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
         let terms = LoanTerms::builder()
             .account_id(account_id)
@@ -803,7 +799,7 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn set_loan_terms_rejects_zero_term(pool: SqlitePool) {
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
         let terms = LoanTerms::builder()
             .account_id(account_id)
@@ -828,14 +824,13 @@ mod tests {
         use bc_models::CompoundingFrequency;
         use bc_models::Period;
 
-        let account_id = make_receivable(&pool).await;
+        let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
 
         let offset_id = crate::AccountService::new(pool.clone())
             .create()
             .name("Offset Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create offset account");

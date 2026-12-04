@@ -747,7 +747,7 @@ mod tests {
                     .path("Assets:Bank")
                     .opened_on(Date::new(2025, 1, 1))
                     .commodities(vec!["AUD".to_owned()])
-                    .extra(vec![MetaEntry::text("bc-kind", "asset")])
+                    .extra(vec![MetaEntry::text("bc-account-type", "asset")])
                     .build(),
                 ExportAccount::builder()
                     .path("Expenses:Food")
@@ -876,16 +876,16 @@ mod tests {
     }
 
     #[test]
-    fn root_groups_are_not_opened() {
+    fn roots_are_not_opened() {
         let mut snap = archive_snapshot();
         snap.accounts.insert(
             0,
             ExportAccount::builder()
                 .path("Assets")
-                .extra(vec![MetaEntry::text("bc-kind", "group")])
+                .extra(vec![MetaEntry::text("bc-account-type", "asset")])
                 .build(),
         );
-        let files = write(&snap).expect("a root group is not a spelling error");
+        let files = write(&snap).expect("a root is not a spelling error");
         let accounts = files
             .iter()
             .find(|f| f.path == "accounts.bean")

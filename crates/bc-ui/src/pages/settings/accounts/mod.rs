@@ -12,7 +12,6 @@ pub mod qa;
 pub(crate) mod rows;
 
 use bc_ipc::AccountDetail;
-use bc_ipc::AccountKindDto;
 use bc_ipc::AccountType;
 use bc_ipc::BcError;
 use bc_ipc::TagInfo;
@@ -35,7 +34,6 @@ use stylance::import_style;
 use crate::components::account_lifecycle::ArchiveAccount;
 use crate::components::account_lifecycle::CloseAccount;
 use crate::components::error_banner::ErrorBanner;
-use crate::format::kind_label;
 
 import_style!(style, "accounts.module.scss");
 
@@ -347,7 +345,6 @@ pub fn AccountsTable(
                         <tr>
                             <th>"Account"</th>
                             <th>"Parent"</th>
-                            <th>"Kind"</th>
                             <th>"Description"</th>
                             <th>"Tags"</th>
                             <th>"Commodities"</th>
@@ -550,10 +547,10 @@ fn account_row(
     let draft = row_value(rows, key, |r| r.draft.clone());
     let error = row_value(rows, key, |r| r.error.clone());
     let dirty = row_value(rows, key, Row::is_dirty);
-    // No command changes an account's kind.
-    let kind = base
+    // No command changes a saved account's type.
+    let is_asset = base
         .get_untracked()
-        .map_or(AccountKindDto::Group, |b| b.kind);
+        .is_some_and(|b| b.account_type == AccountType::Asset);
 
     let name_ref = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
@@ -722,7 +719,7 @@ fn account_row(
             };
             view! {
                 <tr class=style::panel_row>
-                    <td colspan="11">{body}</td>
+                    <td colspan="10">{body}</td>
                 </tr>
             }
         })
@@ -797,7 +794,6 @@ fn account_row(
                     {parent_view}
                 </select>
             </td>
-            <td>{kind_label(kind)}</td>
             {common_cells(target, draft, all_tags)}
             <td>
                 {closed
@@ -822,9 +818,7 @@ fn account_row(
                         }
                     })}
             </td>
-            <td>
-                {(kind == AccountKindDto::ManualAsset).then(|| acquisition_editor(target, draft))}
-            </td>
+            <td>{is_asset.then(|| acquisition_editor(target, draft))}</td>
             <td class=format!("{} {}", style::state, state_class(state))>{state}</td>
             <td class=style::actions>{close_action}{archive_action}</td>
         </tr>

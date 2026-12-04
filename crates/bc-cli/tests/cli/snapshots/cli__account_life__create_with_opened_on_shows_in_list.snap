@@ -1,15 +1,16 @@
 ---
 source: crates/bc-cli/tests/cli/account_life.rs
+assertion_line: 70
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
- ID                                 | NAME     | TYPE  | KIND           | OPENED     | CLOSED
-==============================================================================================
- [ACCOUNT_ID] | Assets   | Asset | Group          |            |
-------------------------------------+----------+-------+----------------+------------+--------
- [ACCOUNT_ID] | BankA    | Asset | Group          |            |
-------------------------------------+----------+-------+----------------+------------+--------
- [ACCOUNT_ID] | Checking | Asset | DepositAccount | 2024-01-01 |
+ ID                                 | NAME     | TYPE  | OPENED     | CLOSED
+=============================================================================
+ [ACCOUNT_ID] | Assets   | Asset |            |
+------------------------------------+----------+-------+------------+--------
+ [ACCOUNT_ID] | BankA    | Asset |            |
+------------------------------------+----------+-------+------------+--------
+ [ACCOUNT_ID] | Checking | Asset | 2024-01-01 |
 ----- stderr -----

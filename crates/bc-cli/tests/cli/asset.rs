@@ -19,9 +19,9 @@ fn parse_account_id(stdout: &[u8]) -> String {
         .to_owned()
 }
 
-/// Creates a `ManualAsset` account with acquisition fields and returns its ID.
+/// Creates an asset account with acquisition fields and returns its ID.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn create_manual_asset(ctx: &TestContext, name: &str) -> String {
+fn create_acquired_asset(ctx: &TestContext, name: &str) -> String {
     let out = ctx
         .command()
         .args([
@@ -31,8 +31,6 @@ fn create_manual_asset(ctx: &TestContext, name: &str) -> String {
             name,
             "--type",
             "asset",
-            "--kind",
-            "manual-asset",
             "--acquisition-date",
             "2020-01-01",
             "--acquisition-cost",
@@ -43,13 +41,13 @@ fn create_manual_asset(ctx: &TestContext, name: &str) -> String {
             "0.025",
         ])
         .output()
-        .expect("create ManualAsset");
+        .expect("create acquired asset");
     parse_account_id(&out.stdout)
 }
 
-/// Creates a `ManualAsset` account with no depreciation policy and returns its ID.
+/// Creates an asset account with no depreciation policy and returns its ID.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn create_manual_asset_no_policy(ctx: &TestContext, name: &str) -> String {
+fn create_acquired_asset_no_policy(ctx: &TestContext, name: &str) -> String {
     let out = ctx
         .command()
         .args([
@@ -59,54 +57,32 @@ fn create_manual_asset_no_policy(ctx: &TestContext, name: &str) -> String {
             name,
             "--type",
             "asset",
-            "--kind",
-            "manual-asset",
             "--acquisition-date",
             "2020-01-01",
             "--acquisition-cost",
             "500000.00",
         ])
         .output()
-        .expect("create ManualAsset without policy");
+        .expect("create acquired asset without policy");
     parse_account_id(&out.stdout)
 }
 
-/// Creates a `Receivable` account and returns its ID.
+/// Creates an asset account with no acquisition fields and returns its ID.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn create_receivable(ctx: &TestContext, name: &str) -> String {
-    let out = ctx
-        .command()
-        .args([
-            "--json",
-            "account",
-            "create",
-            name,
-            "--type",
-            "asset",
-            "--kind",
-            "receivable",
-        ])
-        .output()
-        .expect("create Receivable");
-    parse_account_id(&out.stdout)
-}
-
-/// Creates a standard deposit account and returns its ID.
-#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn create_deposit_account(ctx: &TestContext, name: &str) -> String {
+fn create_asset_account(ctx: &TestContext, name: &str) -> String {
     let out = ctx
         .command()
         .args(["--json", "account", "create", name, "--type", "asset"])
         .output()
-        .expect("create DepositAccount");
+        .expect("create asset account");
     parse_account_id(&out.stdout)
 }
 
 #[test]
 fn record_valuation_happy_path() {
     let ctx = TestContext::new();
-    let account_id = create_manual_asset(&ctx, "My House");
-    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
+    let account_id = create_acquired_asset(&ctx, "My House");
+    let counterpart_id = create_asset_account(&ctx, "Revaluation");
 
     let mut cmd = ctx.command();
     cmd.args([
@@ -158,8 +134,8 @@ fn record_valuation(ctx: &TestContext, account: &str, counterpart: &str, amount:
 #[test]
 fn record_valuation_on_a_deposit_account_succeeds() {
     let ctx = TestContext::new();
-    let deposit_id = create_deposit_account(&ctx, "Savings");
-    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
+    let deposit_id = create_asset_account(&ctx, "Savings");
+    let counterpart_id = create_asset_account(&ctx, "Revaluation");
 
     record_valuation(&ctx, &deposit_id, &counterpart_id, "10000.00", "2026-03-01");
 }
@@ -167,7 +143,7 @@ fn record_valuation_on_a_deposit_account_succeeds() {
 #[test]
 fn record_valuation_requires_a_counterpart() {
     let ctx = TestContext::new();
-    let account_id = create_manual_asset(&ctx, "My House");
+    let account_id = create_acquired_asset(&ctx, "My House");
 
     let mut cmd = ctx.command();
     cmd.args([
@@ -188,8 +164,8 @@ fn record_valuation_requires_a_counterpart() {
 #[test]
 fn record_valuation_warns_of_a_later_valuation() {
     let ctx = TestContext::new();
-    let account_id = create_manual_asset(&ctx, "My House");
-    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
+    let account_id = create_acquired_asset(&ctx, "My House");
+    let counterpart_id = create_asset_account(&ctx, "Revaluation");
     record_valuation(
         &ctx,
         &account_id,
@@ -221,7 +197,7 @@ fn record_valuation_warns_of_a_later_valuation() {
 #[test]
 fn set_loan_terms_happy_path() {
     let ctx = TestContext::new();
-    let account_id = create_receivable(&ctx, "Loan to Friend");
+    let account_id = create_asset_account(&ctx, "Loan to Friend");
 
     let mut cmd = ctx.command();
     cmd.args([
@@ -288,7 +264,7 @@ fn set_loan_terms_on_liability_fails() {
 #[test]
 fn amortization_shows_schedule() {
     let ctx = TestContext::new();
-    let account_id = create_receivable(&ctx, "Loan with Schedule");
+    let account_id = create_asset_account(&ctx, "Loan with Schedule");
 
     // First set loan terms.
     ctx.command()
@@ -323,7 +299,7 @@ fn amortization_shows_schedule() {
 fn depreciate_without_acquisition_details_fails() {
     let ctx = TestContext::new();
     // An account with no acquisition details has nothing to depreciate.
-    let deposit_id = create_deposit_account(&ctx, "No Acquisition");
+    let deposit_id = create_asset_account(&ctx, "No Acquisition");
 
     let expense_id = ctx
         .command()
@@ -362,8 +338,8 @@ fn depreciate_without_acquisition_details_fails() {
 #[test]
 fn depreciate_no_policy_returns_error() {
     let ctx = TestContext::new();
-    // Create a ManualAsset with acquisition fields but no depreciation policy.
-    let asset_id = create_manual_asset_no_policy(&ctx, "Undepreciated Asset");
+    // Create an asset with acquisition fields but no depreciation policy.
+    let asset_id = create_acquired_asset_no_policy(&ctx, "Undepreciated Asset");
 
     let expense_id = ctx
         .command()

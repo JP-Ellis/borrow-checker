@@ -1,9 +1,10 @@
 ---
 source: crates/bc-cli/src/commands/report.rs
+assertion_line: 673
 expression: "NetWorthView::new(&report).render()"
 ---
- ACCOUNT | KIND    | BALANCE | CCY | IN AUD 
-============================================
- Savings | deposit | 100.00  | AUD | 100.00 
+ ACCOUNT | BALANCE | CCY | IN AUD 
+==================================
+ Savings | 100.00  | AUD | 100.00 
 
 Net Worth: 100.00 AUD

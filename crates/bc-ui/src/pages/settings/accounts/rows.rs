@@ -10,7 +10,6 @@ use std::collections::HashSet;
 use std::str::FromStr as _;
 
 use bc_ipc::AccountDetail;
-use bc_ipc::AccountKindDto;
 use bc_ipc::AccountPatchDto;
 use bc_ipc::AccountType;
 use bc_ipc::AcquisitionDto;
@@ -114,7 +113,7 @@ pub(crate) struct RowDraft {
     pub opened_on: Option<Date>,
     /// Closing date; edited only on a closed account.
     pub closed_on: Option<Date>,
-    /// The whole acquisition record of a manual asset.
+    /// The whole acquisition record; edited only on an asset account.
     pub acquisition: Option<AcquisitionDto>,
     /// Cost text that does not parse as a number, kept as typed.
     pub unparsed_cost: Option<String>,
@@ -123,12 +122,10 @@ pub(crate) struct RowDraft {
     /// Account type; on a new account `None` until a parent or a type is
     /// chosen. Fixed once saved.
     pub account_type: Option<AccountType>,
-    /// How the account is maintained. Fixed once saved.
-    pub kind: AccountKindDto,
 }
 
 impl Default for RowDraft {
-    /// A blank new-account draft: a deposit account with no type yet.
+    /// A blank new-account draft with no type yet.
     #[inline]
     fn default() -> Self {
         Self {
@@ -143,7 +140,6 @@ impl Default for RowDraft {
             unparsed_cost: None,
             unparsed_rate: None,
             account_type: None,
-            kind: AccountKindDto::DepositAccount,
         }
     }
 }
@@ -178,16 +174,16 @@ impl RowDraft {
         draft
     }
 
-    /// Sets a new account's kind. Any other kind than manual asset drops the
-    /// acquisition record and its unparsed text, since only a manual asset
-    /// holds one.
+    /// Sets a new account's type. Any type other than asset drops the
+    /// acquisition record and its unparsed text, since the editor shows only
+    /// on an asset.
     ///
     /// # Arguments
     ///
-    /// * `kind` - The chosen kind.
-    pub(crate) fn set_kind(&mut self, kind: AccountKindDto) {
-        self.kind = kind;
-        if kind != AccountKindDto::ManualAsset {
+    /// * `account_type` - The chosen type, or `None` for none yet.
+    pub(crate) fn set_type(&mut self, account_type: Option<AccountType>) {
+        self.account_type = account_type;
+        if account_type != Some(AccountType::Asset) {
             self.acquisition = None;
             self.unparsed_cost = None;
             self.unparsed_rate = None;
@@ -207,7 +203,7 @@ impl RowDraft {
             parent_id.and_then(|id| new_parents(details, None).into_iter().find(|d| d.id == id));
         self.parent_id = parent.map(|p| p.id.clone());
         if let Some(p) = parent {
-            self.account_type = Some(p.account_type);
+            self.set_type(Some(p.account_type));
         }
     }
 }
@@ -227,7 +223,6 @@ impl From<&AccountDetail> for RowDraft {
             unparsed_cost: None,
             unparsed_rate: None,
             account_type: Some(details.account_type),
-            kind: details.kind,
         }
     }
 }
@@ -391,7 +386,7 @@ pub(crate) fn new_parents(
 /// The create request for a new account's draft.
 ///
 /// Name and description are trimmed; a blank description is none. The
-/// acquisition record goes only with a manual asset, and only when it holds
+/// acquisition record goes only with an asset account, and only when it holds
 /// something.
 ///
 /// # Arguments
@@ -414,12 +409,11 @@ pub(crate) fn create_args(draft: &RowDraft) -> Result<CreateAccountArgs, String>
     let acquisition = draft
         .acquisition
         .clone()
-        .filter(|a| draft.kind == AccountKindDto::ManualAsset && *a != AcquisitionDto::default());
+        .filter(|a| account_type == AccountType::Asset && *a != AcquisitionDto::default());
     Ok(CreateAccountArgs::builder()
         .name(name.to_owned())
         .maybe_parent_id(draft.parent_id.clone())
         .account_type(account_type)
-        .kind(draft.kind)
         .maybe_description((!description.is_empty()).then(|| description.to_owned()))
         .commodity_codes(draft.commodity_codes.clone())
         .tag_ids(draft.tags.iter().map(|t| t.id.clone()).collect())
@@ -629,7 +623,6 @@ mod tests {
             .path(name)
             .maybe_parent_id(parent.map(str::to_owned))
             .account_type(account_type)
-            .kind(AccountKindDto::Group)
             .commodity_codes(vec![])
             .tags(vec![])
             .event_count(0)
@@ -723,9 +716,8 @@ mod tests {
 
     // MARK: Editing
 
-    fn manual_asset() -> AccountDetail {
+    fn acquired_asset() -> AccountDetail {
         let mut d = account("car", "Car", Some("assets"), AccountType::Asset);
-        d.kind = AccountKindDto::ManualAsset;
         d.acquisition = Some(
             AcquisitionDto::builder()
                 .date(date(2024, 3, 1))
@@ -746,7 +738,7 @@ mod tests {
         d.tags = vec![TagInfo::new("t1", "joint")];
         d.opened_on = Some(date(2024, 1, 1));
         assert_eq!(diff(&d, &RowDraft::from(&d)), None);
-        let car = manual_asset();
+        let car = acquired_asset();
         assert_eq!(diff(&car, &RowDraft::from(&car)), None);
     }
 
@@ -819,7 +811,7 @@ mod tests {
 
     #[test]
     fn acquisition_change_sends_whole_record() {
-        let car = manual_asset();
+        let car = acquired_asset();
         let mut draft = RowDraft::from(&car);
         if let Some(acq) = draft.acquisition.as_mut() {
             acq.cost = Some(dec!(11500));
@@ -868,7 +860,7 @@ mod tests {
 
     #[test]
     fn emptied_acquisition_is_no_change() {
-        let mut car = manual_asset();
+        let mut car = acquired_asset();
         car.acquisition = None;
         let mut draft = RowDraft::from(&car);
         draft.acquisition = Some(AcquisitionDto::default());
@@ -891,7 +883,7 @@ mod tests {
 
     #[test]
     fn unparsed_cost_keeps_an_otherwise_clean_row_dirty() {
-        let car = manual_asset();
+        let car = acquired_asset();
         let mut draft = RowDraft::from(&car);
         assert!(!is_dirty(&car, &draft));
         draft.unparsed_cost = Some("12,000".to_owned());
@@ -1097,7 +1089,6 @@ mod tests {
         assert_eq!(args.name, "Travel");
         assert_eq!(args.parent_id, None);
         assert_eq!(args.account_type, AccountType::Expense);
-        assert_eq!(args.kind, AccountKindDto::DepositAccount);
         assert_eq!(args.description, None);
         assert_eq!(args.tag_ids, vec!["t2".to_owned(), "t1".to_owned()]);
     }
@@ -1145,19 +1136,19 @@ mod tests {
     }
 
     #[test]
-    fn acquisition_only_for_manual_asset() {
+    fn acquisition_only_for_an_asset() {
         let record = AcquisitionDto::builder()
             .date(date(2026, 10, 1))
             .cost(dec!(9000))
             .build();
         let mut draft = RowDraft {
             name: "Boat".to_owned(),
-            account_type: Some(AccountType::Asset),
+            account_type: Some(AccountType::Expense),
             acquisition: Some(record.clone()),
             ..RowDraft::default()
         };
         assert_eq!(create_args(&draft).expect("complete").acquisition, None);
-        draft.kind = AccountKindDto::ManualAsset;
+        draft.account_type = Some(AccountType::Asset);
         assert_eq!(
             create_args(&draft).expect("complete").acquisition,
             Some(record)
@@ -1167,17 +1158,17 @@ mod tests {
     }
 
     #[test]
-    fn leaving_manual_asset_drops_the_acquisition() {
+    fn leaving_asset_drops_the_acquisition() {
         let record = AcquisitionDto::builder().cost(dec!(9000)).build();
         let mut draft = RowDraft::default();
-        draft.set_kind(AccountKindDto::ManualAsset);
+        draft.set_type(Some(AccountType::Asset));
         draft.acquisition = Some(record.clone());
         draft.unparsed_rate = Some("a fifth".to_owned());
-        draft.set_kind(AccountKindDto::ManualAsset);
+        draft.set_type(Some(AccountType::Asset));
         assert_eq!(draft.acquisition, Some(record));
         assert!(draft.has_unparsed());
-        draft.set_kind(AccountKindDto::Receivable);
-        assert_eq!(draft.kind, AccountKindDto::Receivable);
+        draft.set_type(Some(AccountType::Liability));
+        assert_eq!(draft.account_type, Some(AccountType::Liability));
         assert_eq!(draft.acquisition, None);
         assert!(!draft.has_unparsed());
     }
@@ -1222,8 +1213,8 @@ mod tests {
         assert_eq!(
             drafts
                 .get(second)
-                .map(|r| (r.draft.name.as_str(), r.draft.kind)),
-            Some(("Bonus", AccountKindDto::DepositAccount))
+                .map(|r| (r.draft.name.as_str(), r.draft.account_type)),
+            Some(("Bonus", Some(AccountType::Income)))
         );
         drafts.clear();
         assert_eq!(drafts.rows().len(), 0);

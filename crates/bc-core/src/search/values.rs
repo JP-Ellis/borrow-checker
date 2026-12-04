@@ -59,7 +59,6 @@ impl Service {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -134,7 +133,6 @@ mod tests {
                     .create()
                     .name(name)
                     .account_type(ty)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect("account"),
