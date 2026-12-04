@@ -64,7 +64,7 @@ fn commodity() -> impl Strategy<Value = String> {
 }
 
 fn account() -> impl Strategy<Value = String> {
-    vec("[A-Z0-9][A-Za-z0-9-]{0,6}", 1..4).prop_map(|segments| segments.join(":"))
+    vec("[A-Z0-9][A-Za-z0-9-]{0,6}", 2..5).prop_map(|segments| segments.join(":"))
 }
 
 /// An account path the reader types as an account: it holds a `:` and starts

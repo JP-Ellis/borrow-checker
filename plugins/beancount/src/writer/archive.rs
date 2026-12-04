@@ -142,7 +142,7 @@ fn check_names(snapshot: &ExportSnapshot) -> Result<(), ExportError> {
         offences.metadata(&commodity.extra);
     }
     for account in snapshot.accounts.iter().filter(|a| !is_bare_root(a)) {
-        offences.opened_account(&account.path);
+        offences.account(&account.path);
         for code in &account.commodities {
             offences.commodity(code);
         }

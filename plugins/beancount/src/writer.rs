@@ -120,14 +120,9 @@ impl Offences {
         }
     }
 
-    /// Checks an account path.
+    /// Checks an account path. Beancount names an account with a root and at
+    /// least one more segment, so a bare root has no spelling.
     fn account(&mut self, path: &str) {
-        self.require(is_account(path), path);
-    }
-
-    /// Checks the path of an account the archive opens. An `open` directive
-    /// needs a root and at least one more segment.
-    fn opened_account(&mut self, path: &str) {
         self.require(path.contains(':') && is_account(path), path);
     }
 
@@ -606,6 +601,30 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::posting(
+        ExportTransaction::builder()
+            .handle("tx-1")
+            .date(Date::new(2025, 3, 4))
+            .description("One segment")
+            .reconciliation(Reconciliation::Unreconciled)
+            .postings(vec![
+                ExportPosting::builder()
+                    .account("Assets")
+                    .amount(Amount::new(dec!(1.00), "AUD"))
+                    .build(),
+                ExportPosting::builder()
+                    .account("Assets:Bank")
+                    .amount(Amount::new(dec!(-1.00), "AUD"))
+                    .build(),
+            ])
+            .build()
+    )]
+    fn a_one_segment_account_is_unspellable(#[case] tx: ExportTransaction) {
+        let error = write(&snapshot(vec![tx])).expect_err("a root has no spelling");
+        assert_eq!(error, ExportError::Unspellable(vec!["Assets".to_owned()]));
+    }
+
     #[test]
     fn price_or_cost_on_an_elided_leg_is_unspellable() {
         let tx = ExportTransaction::builder()
@@ -857,6 +876,31 @@ mod tests {
                 .contains(&format!("{written} balance Assets:Bank")),
             "{}",
             month.contents
+        );
+    }
+
+    #[test]
+    fn a_one_segment_balance_or_budget_account_is_unspellable() {
+        let mut snap = archive_snapshot();
+        snap.budgets = vec![
+            ExportBudget::builder()
+                .account("Expenses")
+                .effective_from(Date::new(2025, 1, 1))
+                .period("monthly")
+                .target(Amount::new(dec!(600.00), "AUD"))
+                .build(),
+        ];
+        snap.balances = vec![
+            ExportBalance::builder()
+                .date(Date::new(2025, 1, 31))
+                .account("Assets")
+                .amount(Amount::new(dec!(10.00), "AUD"))
+                .build(),
+        ];
+        let error = write(&snap).expect_err("a root has no spelling");
+        assert_eq!(
+            error,
+            ExportError::Unspellable(vec!["Expenses".to_owned(), "Assets".to_owned()])
         );
     }
 
