@@ -141,8 +141,8 @@ fn check_names(snapshot: &ExportSnapshot) -> Result<(), ExportError> {
         offences.commodity(&commodity.code);
         offences.metadata(&commodity.extra);
     }
-    for account in snapshot.accounts.iter().filter(|a| !is_root(a)) {
-        offences.account(&account.path);
+    for account in snapshot.accounts.iter().filter(|a| !is_bare_root(a)) {
+        offences.opened_account(&account.path);
         for code in &account.commodities {
             offences.commodity(code);
         }
@@ -278,13 +278,23 @@ fn push_extra(out: &mut String, extra: &[MetaEntry]) -> Result<(), ExportError> 
     Ok(())
 }
 
-/// Reports whether `account` is a one-segment root such as `Assets`.
+/// Reports whether `account` is a one-segment root such as `Assets` that
+/// carries nothing beyond its type.
 ///
 /// Beancount names an account with a root and at least one more segment, so it
-/// has no spelling for a root. Importing the root's children recreates it. A
-/// posting against a root still fails the transaction name check.
-fn is_root(account: &ExportAccount) -> bool {
+/// has no spelling for a root. Importing the root's children recreates a bare
+/// root, so leaving it out loses nothing. A root with dates, commodities or
+/// other `bc-` fields stays in, so the name check reports it rather than
+/// dropping that data.
+fn is_bare_root(account: &ExportAccount) -> bool {
     !account.path.contains(':')
+        && account.opened_on.is_none()
+        && account.closed_on.is_none()
+        && account.commodities.is_empty()
+        && account
+            .extra
+            .iter()
+            .all(|entry| entry.key == "bc-account-type")
 }
 
 /// Renders `accounts.bean`, opening [`SYNTHETIC_ACCOUNT`] on `fallback` when
@@ -306,7 +316,7 @@ fn accounts(
         commodities,
         extra,
         ..
-    } in snapshot.accounts.iter().filter(|a| !is_root(a))
+    } in snapshot.accounts.iter().filter(|a| !is_bare_root(a))
     {
         let opened = opened_on.as_ref().unwrap_or(fallback);
         out.push_str(&format!("{} open {path}", date(opened)));
@@ -322,7 +332,7 @@ fn accounts(
         push_meta(&mut out, 2, SYNTHETIC_KEY, "TRUE");
     }
     out.push('\n');
-    for account in snapshot.accounts.iter().filter(|a| !is_root(a)) {
+    for account in snapshot.accounts.iter().filter(|a| !is_bare_root(a)) {
         if let Some(ref closed) = account.closed_on {
             out.push_str(&format!("{} close {}\n", date(closed), account.path));
         }
