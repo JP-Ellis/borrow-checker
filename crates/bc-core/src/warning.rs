@@ -122,6 +122,18 @@ pub enum Warning {
         /// The date of the later valuation.
         later: Date,
     },
+    /// An account is valued in one commodity while holding another.
+    ///
+    /// Net worth adds the valuation's balance and the other commodity's
+    /// balance, so the account counts twice until the other one is cleared.
+    OtherCommodityHeld {
+        /// The valued account.
+        account_id: AccountId,
+        /// The account's colon-joined path, for display.
+        account_path: String,
+        /// The other commodity, with a nonzero balance as of the valuation date.
+        commodity: String,
+    },
     /// An importer declaration disagrees with the stored account.
     ///
     /// Declarations never overwrite a stored value, so the stored value stays.
@@ -395,6 +407,14 @@ impl std::fmt::Display for Warning {
             } => write!(
                 f,
                 "{account_path} has a valuation dated {later}; re-record it, as its posted change did not account for this one"
+            ),
+            Self::OtherCommodityHeld {
+                ref account_path,
+                ref commodity,
+                ..
+            } => write!(
+                f,
+                "{account_path} also holds {commodity}; net worth counts both until that balance is cleared"
             ),
         }
     }

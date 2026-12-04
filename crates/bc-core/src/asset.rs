@@ -19,6 +19,7 @@ use crate::BcError;
 use crate::BcResult;
 use crate::Warned;
 use crate::Warning;
+use crate::account::require_asset;
 use crate::db::to_db_str;
 use crate::events::Event;
 use crate::events::insert_event;
@@ -110,11 +111,14 @@ impl Service {
     ///
     /// The [`ValuationId`] of the newly created record, with a
     /// [`Warning::LaterValuationExists`] when the account already has a
-    /// valuation in `commodity` dated after `recorded_at`.
+    /// valuation in `commodity` dated after `recorded_at`, and one
+    /// [`Warning::OtherCommodityHeld`] per other commodity the account holds
+    /// as of `recorded_at`.
     ///
     /// # Errors
     ///
     /// Returns [`BcError::NotFound`] when `account_id` does not exist,
+    /// [`BcError::InvalidAccountType`] when it is not an asset account,
     /// [`BcError::BadData`] when `market_value` is not positive or
     /// `counterpart_id` equals `account_id`, and [`BcError`] on event append,
     /// serialisation, or database failure.
@@ -135,6 +139,7 @@ impl Service {
         let path = account_path(&mut *self.pool.acquire().await?, account_id)
             .await?
             .ok_or_else(|| BcError::NotFound(format!("account {account_id}")))?;
+        require_asset(&self.pool, account_id, "record asset valuation").await?;
 
         if market_value <= Decimal::ZERO {
             return Err(BcError::BadData("market_value must be positive".into()));
@@ -161,7 +166,7 @@ impl Service {
         .bind(recorded_at.to_string())
         .fetch_one(&self.pool)
         .await?;
-        let warnings: Vec<Warning> = later
+        let mut warnings: Vec<Warning> = later
             .map(|raw| {
                 raw.parse::<Date>()
                     .map_err(|e| BcError::BadData(format!("invalid recorded_at '{raw}': {e}")))
@@ -169,11 +174,34 @@ impl Service {
             .transpose()?
             .map(|next| Warning::LaterValuationExists {
                 account_id: account_id.clone(),
-                account_path: path,
+                account_path: path.clone(),
                 later: next,
             })
             .into_iter()
             .collect();
+
+        let others: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT commodity FROM postings \
+             WHERE account_id = ? AND commodity IS NOT NULL AND commodity != ? \
+             ORDER BY commodity",
+        )
+        .bind(account_id.to_string())
+        .bind(commodity)
+        .fetch_all(&self.pool)
+        .await?;
+        let engine = BalanceEngine::new(self.pool.clone());
+        for other in others {
+            let balance = engine
+                .balance_as_of(account_id, &other, recorded_at)
+                .await?;
+            if !balance.value().is_zero() {
+                warnings.push(Warning::OtherCommodityHeld {
+                    account_id: account_id.clone(),
+                    account_path: path.clone(),
+                    commodity: other,
+                });
+            }
+        }
 
         let id = ValuationId::new();
         let now = Timestamp::now();
@@ -207,9 +235,8 @@ impl Service {
         .execute(&mut *tx)
         .await?;
 
-        // Post the gap against the counterpart when there is one.
+        // Post the gap against the counterpart when it is nonzero.
         if !change.is_zero() {
-            let cpt_id = counterpart_id;
             let tx_id = TransactionId::new();
             let reconciliation_str = to_db_str(Reconciliation::Reconciled)?;
 
@@ -258,7 +285,7 @@ impl Service {
             )
             .bind(counterpart_posting_id.to_string())
             .bind(tx_id.to_string())
-            .bind(cpt_id.to_string())
+            .bind(counterpart_id.to_string())
             .bind(neg_change.to_string())
             .bind(commodity)
             .execute(&mut *tx)
@@ -402,6 +429,7 @@ impl Service {
     ///
     /// # Errors
     ///
+    /// Returns [`BcError::InvalidAccountType`] if `account_id` is not an asset account.
     /// Returns [`BcError::BadData`] if `acquisition_cost`, `acquisition_date`, or
     /// `depreciation_policy` are not set, or if `as_of` is before the period start.
     /// Returns [`BcError`] on event append, serialisation, or database insert failure.
@@ -417,6 +445,7 @@ impl Service {
         as_of: Date,
         expense_account_id: &AccountId,
     ) -> BcResult<()> {
+        require_asset(&self.pool, account_id, "record depreciation").await?;
         let acct_svc = crate::account::Service::new(self.pool.clone());
         let account = acct_svc.find_by_id(account_id).await?;
 
@@ -656,11 +685,12 @@ mod tests {
     use jiff::civil::Date;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
     use sqlx::SqlitePool;
 
-    /// Creates an account of `account_type` named `name` with the default kind.
+    /// Creates an account of `account_type` named `name`.
     async fn make_account(pool: &SqlitePool, name: &str, account_type: AccountType) -> AccountId {
         crate::AccountService::new(pool.clone())
             .create()
@@ -868,6 +898,70 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_on_a_liability_fails_and_posts_nothing(pool: SqlitePool) {
+        let liability = make_account(&pool, "Loan", AccountType::Liability).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+
+        let result = super::Service::new(pool.clone())
+            .record_valuation(
+                &liability,
+                dec!(1_000),
+                "AUD",
+                ValuationSource::ManualEstimate,
+                date(2026, 1, 1),
+                &cpt,
+            )
+            .await;
+
+        assert!(
+            matches!(
+                result,
+                Err(crate::BcError::InvalidAccountType {
+                    operation: "record asset valuation",
+                    account_type: AccountType::Liability,
+                    ..
+                })
+            ),
+            "expected InvalidAccountType, got {result:?}"
+        );
+        assert_eq!(transaction_count(&pool).await, 0);
+        let valuations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM asset_valuations")
+            .fetch_one(&pool)
+            .await
+            .expect("count valuations");
+        assert_eq!(valuations, 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_in_another_commodity_warns_about_the_held_one(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        purchase(&pool, &asset, dec!(30_000), "2024-01-10").await;
+
+        let warned = value(&pool, &asset, &cpt, dec!(500), "USD", date(2025, 1, 10)).await;
+
+        assert_eq!(
+            warned.warnings,
+            vec![crate::Warning::OtherCommodityHeld {
+                account_id: asset.clone(),
+                account_path: "House".to_owned(),
+                commodity: "AUD".to_owned(),
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_in_the_held_commodity_carries_no_commodity_warning(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        purchase(&pool, &asset, dec!(30_000), "2024-01-10").await;
+
+        let warned = value(&pool, &asset, &cpt, dec!(24_000), "AUD", date(2025, 1, 10)).await;
+
+        assert_eq!(warned.warnings, vec![]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn latest_valuation_returns_most_recent(pool: SqlitePool) {
         let asset = make_account(&pool, "House", AccountType::Asset).await;
         let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
@@ -999,6 +1093,51 @@ mod tests {
         svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2021, 1, 1), &expense_id)
             .await
             .expect("depreciation does not look at the kind");
+    }
+
+    /// Depreciation refuses an account that is not an asset.
+    #[rstest]
+    #[case::liability(AccountType::Liability)]
+    #[case::expense(AccountType::Expense)]
+    #[sqlx::test(migrations = "./migrations")]
+    async fn depreciation_on_a_non_asset_account_fails(
+        #[case] account_type: AccountType,
+        #[ignore] pool: SqlitePool,
+    ) {
+        let account_id = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Widget")
+            .account_type(account_type)
+            .acquisition_date(jiff::civil::date(2020, 1, 1))
+            .acquisition_cost(dec!(1_000))
+            .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
+                annual_rate: dec!(0.1),
+            })
+            .call()
+            .await
+            .expect("create account");
+        let expense_id = make_account(&pool, "Depreciation", AccountType::Expense).await;
+
+        let result = super::Service::new(pool.clone())
+            .record_depreciation(
+                &account_id,
+                "AUD",
+                jiff::civil::date(2021, 1, 1),
+                &expense_id,
+            )
+            .await;
+
+        assert!(
+            matches!(
+                result,
+                Err(crate::BcError::InvalidAccountType {
+                    operation: "record depreciation",
+                    ..
+                })
+            ),
+            "expected InvalidAccountType, got {result:?}"
+        );
+        assert_eq!(transaction_count(&pool).await, 0);
     }
 
     /// A negative `annual_rate` produces a negative computed amount, which must be
