@@ -58,7 +58,7 @@ fn summary_calendar_year_empty() {
 }
 
 #[test]
-fn net_worth_includes_manual_asset_at_market_value() {
+fn net_worth_counts_a_valued_asset_at_its_valuation() {
     let ctx = TestContext::new();
 
     // Create an asset account with a valuation.

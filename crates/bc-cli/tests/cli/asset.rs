@@ -132,7 +132,7 @@ fn record_valuation(ctx: &TestContext, account: &str, counterpart: &str, amount:
 }
 
 #[test]
-fn record_valuation_on_a_deposit_account_succeeds() {
+fn record_valuation_on_an_account_without_acquisition_details_succeeds() {
     let ctx = TestContext::new();
     let deposit_id = create_asset_account(&ctx, "Savings");
     let counterpart_id = create_asset_account(&ctx, "Revaluation");

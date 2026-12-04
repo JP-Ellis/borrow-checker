@@ -49,7 +49,7 @@ fn create_root_account() {
 }
 
 #[test]
-fn create_then_list_shows_group_ancestors() {
+fn account_list_shows_every_ancestor_of_a_created_path() {
     let ctx = TestContext::new();
 
     ctx.command()
@@ -97,20 +97,6 @@ fn create_with_a_malformed_path_is_rejected() {
     let ctx = TestContext::new();
     let mut cmd = ctx.command();
     cmd.args(["account", "create", "Assets::Checking"]);
-    cmd_snapshot!(ctx, &mut cmd);
-}
-
-#[test]
-fn create_nested_path_shows_in_list() {
-    let ctx = TestContext::new();
-
-    ctx.command()
-        .args(["account", "create", "Expenses:Food:Restaurants"])
-        .output()
-        .expect("create");
-
-    let mut cmd = ctx.command();
-    cmd.args(["account", "list"]);
     cmd_snapshot!(ctx, &mut cmd);
 }
 
@@ -366,6 +352,73 @@ fn account_create_with_unknown_tag_creates_nothing() {
         serde_json::from_slice::<serde_json::Value>(&listed.stdout).expect("valid JSON"),
         serde_json::json!([])
     );
+}
+
+#[test]
+fn account_create_over_an_untagged_account_with_a_tag_conflicts() {
+    let ctx = TestContext::new();
+    create_tag(&ctx, "x");
+    let first = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me"])
+        .output()
+        .expect("first create");
+    assert!(first.status.success(), "first create failed");
+
+    let output = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "x"])
+        .output()
+        .expect("second create");
+
+    assert!(!output.status.success(), "create should conflict");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("already exists with different tags"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn account_create_over_an_account_with_other_tags_conflicts() {
+    let ctx = TestContext::new();
+    create_tag(&ctx, "x");
+    create_tag(&ctx, "y");
+    let first = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "x"])
+        .output()
+        .expect("first create");
+    assert!(first.status.success(), "first create failed");
+
+    let output = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "y"])
+        .output()
+        .expect("second create");
+
+    assert!(!output.status.success(), "create should conflict");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("already exists with different tags"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn account_create_over_an_account_with_the_same_tags_reuses_it() {
+    let ctx = TestContext::new();
+    let x = create_tag(&ctx, "x");
+    for _ in 0_u8..2 {
+        let output = ctx
+            .command()
+            .args(["account", "create", "Assets:Bank:Me", "--tag", "x"])
+            .output()
+            .expect("create");
+        assert!(output.status.success(), "create failed: {output:?}");
+    }
+
+    pretty_assertions::assert_eq!(account_tag_ids(&ctx, "Assets:Bank:Me"), vec![x]);
 }
 
 #[test]
