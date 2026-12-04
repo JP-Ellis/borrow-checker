@@ -1,4 +1,4 @@
-//! Account management sub-commands: list, create, archive, balance.
+//! Account management sub-commands: list, create, tag, archive, balance.
 
 use core::str::FromStr as _;
 
@@ -65,6 +65,21 @@ pub enum Command {
         /// undated.
         #[arg(long = "opened-on", value_name = "YYYY-MM-DD")]
         opened_on: Option<jiff::civil::Date>,
+        /// Tag to attach to the account (colon-path of an existing tag).
+        /// Repeatable. Applied only when the account is created; an account
+        /// that already exists is left unchanged.
+        #[arg(long = "tag", value_name = "PATH")]
+        tags: Vec<String>,
+    },
+    /// Add an existing tag to an existing account.
+    ///
+    /// The account keeps its other tags; adding a tag it already carries is a
+    /// no-op.
+    Tag {
+        /// Colon-joined path of the account (e.g. `Assets:BankA:Checking`).
+        path: String,
+        /// Colon-path of an existing tag.
+        tag: String,
     },
     /// Archive an account (hides it from active lists; data is preserved).
     ///
@@ -184,6 +199,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             depreciation_policy,
             annual_rate,
             opened_on,
+            tags,
         } => {
             create(
                 ctx,
@@ -196,9 +212,11 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
                 depreciation_policy,
                 annual_rate,
                 opened_on,
+                tags,
             )
             .await
         }
+        Command::Tag { path, tag } => tag_account(ctx, path, tag).await,
         Command::Archive { id, cascade } => archive(ctx, id, cascade).await,
         Command::Close { id, on, cascade } => close(ctx, id, on, cascade).await,
         Command::Reopen { id } => reopen(ctx, id).await,
@@ -293,7 +311,9 @@ async fn create(
     depreciation_policy: Option<DepreciationPolicyArg>,
     annual_rate: Option<String>,
     opened_on: Option<jiff::civil::Date>,
+    tags: Vec<String>,
 ) -> CliResult<()> {
+    let tag_ids = resolve_tags(ctx, &tags).await?;
     let parsed = bc_core::AccountPath::parse(&path).map_err(|err| {
         if let bc_core::BcError::BadData(msg) = err {
             crate::error::CliError::Arg(msg)
@@ -362,6 +382,7 @@ async fn create(
         .maybe_acquisition_cost(acq_cost)
         .maybe_depreciation_policy(depr_policy)
         .maybe_opened_on(opened_on)
+        .tag_ids(tag_ids)
         .build();
 
     let outcome = ctx
@@ -400,6 +421,78 @@ async fn create(
                 .join(", ");
             println!("  also created: {list}");
         }
+    }
+    Ok(())
+}
+
+/// Resolves tag colon-paths to the IDs of existing tags.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError::Arg`] if a path is not a valid
+/// [`bc_models::TagPath`], and [`crate::error::CliError::Core`] with
+/// `NotFound` if no tag has that path.
+async fn resolve_tags(ctx: &AppContext, paths: &[String]) -> CliResult<Vec<bc_models::TagId>> {
+    let mut ids = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let path = raw
+            .parse::<bc_models::TagPath>()
+            .map_err(|e| crate::error::CliError::Arg(format!("invalid tag path '{raw}': {e}")))?;
+        ids.push(ctx.tags.resolve_existing(&path).await?);
+    }
+    Ok(ids)
+}
+
+/// Adds an existing tag to an existing account, keeping its other tags.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError::Arg`] if either path is malformed or no
+/// account has the given path. Propagates [`crate::error::CliError`] from the
+/// tag or account service, including `NotFound` for an unknown tag and a
+/// conflict if the account changed between the read and the write.
+async fn tag_account(ctx: &AppContext, rendered: String, tag: String) -> CliResult<()> {
+    let tag_ids = resolve_tags(ctx, core::slice::from_ref(&tag)).await?;
+    let path = bc_core::AccountPath::parse(&rendered).map_err(|err| {
+        if let bc_core::BcError::BadData(msg) = err {
+            crate::error::CliError::Arg(msg)
+        } else {
+            crate::error::CliError::Arg(format!("invalid account path '{rendered}': {err}"))
+        }
+    })?;
+    let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
+    let bc_core::Resolution::Resolved { id, .. } = resolver.resolve(&path) else {
+        return Err(crate::error::CliError::Arg(format!(
+            "no account at path '{rendered}'"
+        )));
+    };
+
+    let events = ctx.accounts.event_count(&id).await?;
+    let mut merged = ctx.accounts.find_by_id(&id).await?.tag_ids().to_vec();
+    for tag_id in tag_ids {
+        if !merged.contains(&tag_id) {
+            merged.push(tag_id);
+        }
+    }
+    ctx.accounts
+        .update(
+            &id,
+            events,
+            bc_core::AccountPatch::builder().tag_ids(merged).build(),
+        )
+        .await?;
+
+    if ctx.json {
+        return crate::output::print_json(&serde_json::json!({
+            "id": id.to_string(),
+            "account": rendered,
+            "tag": tag,
+        }));
+    }
+
+    #[expect(clippy::print_stdout, reason = "CLI output")]
+    {
+        println!("Tagged account: {rendered} ({id}) with {tag}");
     }
     Ok(())
 }

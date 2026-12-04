@@ -317,3 +317,162 @@ fn balance_invalid_account_id_returns_error() {
     cmd.args(["account", "balance", "not-a-valid-id"]);
     cmd_snapshot!(ctx, &mut cmd);
 }
+
+/// Creates a tag and returns its ID (via `--json`).
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn create_tag(ctx: &TestContext, path: &str) -> String {
+    let output = ctx
+        .command()
+        .args(["--json", "tag", "create", path])
+        .output()
+        .expect("tag create");
+    assert!(output.status.success(), "tag create {path} failed");
+    serde_json::from_slice::<String>(&output.stdout).expect("tag id as JSON string")
+}
+
+/// Returns the tag IDs on the account at `path`, sorted, from `account list --json`.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn account_tag_ids(ctx: &TestContext, path: &str) -> Vec<String> {
+    let name = path.rsplit(':').next().expect("path has a segment");
+    let output = ctx
+        .command()
+        .args(["--json", "account", "list"])
+        .output()
+        .expect("account list");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let account = json
+        .as_array()
+        .expect("array")
+        .iter()
+        .find(|account| account["name"] == name)
+        .expect("account listed");
+    let mut ids: Vec<String> = account["tag_ids"]
+        .as_array()
+        .expect("tag_ids array")
+        .iter()
+        .map(|id| id.as_str().expect("string id").to_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn account_create_with_tag() {
+    let ctx = TestContext::new();
+    let allocation = create_tag(&ctx, "allocation");
+
+    let output = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "allocation"])
+        .output()
+        .expect("create");
+    assert!(output.status.success(), "create failed");
+
+    pretty_assertions::assert_eq!(account_tag_ids(&ctx, "Assets:Bank:Me"), vec![allocation]);
+}
+
+#[test]
+fn account_create_with_unknown_tag_creates_nothing() {
+    let ctx = TestContext::new();
+
+    let output = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "missing"])
+        .output()
+        .expect("create");
+    assert!(!output.status.success(), "create should fail");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("missing"));
+
+    let listed = ctx
+        .command()
+        .args(["--json", "account", "list"])
+        .output()
+        .expect("list");
+    pretty_assertions::assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&listed.stdout).expect("valid JSON"),
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn account_tag_is_additive_and_idempotent() {
+    let ctx = TestContext::new();
+    let tag_a = create_tag(&ctx, "a");
+    let tag_b = create_tag(&ctx, "b");
+
+    let created = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me", "--tag", "a"])
+        .output()
+        .expect("create");
+    assert!(created.status.success(), "create failed");
+
+    for _ in 0_u8..2 {
+        let tagged = ctx
+            .command()
+            .args(["account", "tag", "Assets:Bank:Me", "b"])
+            .output()
+            .expect("tag");
+        assert!(tagged.status.success(), "account tag failed");
+    }
+
+    let mut expected = vec![tag_a, tag_b];
+    expected.sort();
+    pretty_assertions::assert_eq!(account_tag_ids(&ctx, "Assets:Bank:Me"), expected);
+}
+
+#[test]
+fn account_tag_unknown_tag_fails() {
+    let ctx = TestContext::new();
+    let created = ctx
+        .command()
+        .args(["account", "create", "Assets:Bank:Me"])
+        .output()
+        .expect("create");
+    assert!(created.status.success(), "create failed");
+
+    let tags_before = ctx
+        .command()
+        .args(["tag", "list"])
+        .output()
+        .expect("tag list");
+
+    let output = ctx
+        .command()
+        .args(["account", "tag", "Assets:Bank:Me", "missing"])
+        .output()
+        .expect("tag");
+    assert!(!output.status.success(), "tag should fail");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("missing"));
+
+    let tags_after = ctx
+        .command()
+        .args(["tag", "list"])
+        .output()
+        .expect("tag list");
+    pretty_assertions::assert_eq!(tags_before.stdout, tags_after.stdout);
+}
+
+#[test]
+fn account_tag_unknown_account_fails() {
+    let ctx = TestContext::new();
+    create_tag(&ctx, "a");
+
+    let output = ctx
+        .command()
+        .args(["account", "tag", "Assets:Bank:Nope", "a"])
+        .output()
+        .expect("tag");
+    assert!(!output.status.success(), "tag should fail");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Assets:Bank:Nope"));
+
+    let listed = ctx
+        .command()
+        .args(["--json", "account", "list"])
+        .output()
+        .expect("list");
+    pretty_assertions::assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&listed.stdout).expect("valid JSON"),
+        serde_json::json!([])
+    );
+}

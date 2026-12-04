@@ -12,6 +12,7 @@ Usage: borrow-checker account [OPTIONS] <COMMAND>
 Commands:
   list           List all active accounts
   create         Create an account from a colon-path, minting any missing ancestors
+  tag            Add an existing tag to an existing account
   archive        Archive an account (hides it from active lists; data is preserved)
   close          Close an account on a business date (does not hide it from lists)
   reopen         Reopen a closed account
