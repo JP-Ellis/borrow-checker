@@ -677,7 +677,7 @@ mod tests {
         let svc = super::Service::new(pool.clone());
         svc.set_loan_terms(&sample_terms(&deposit_id))
             .await
-            .expect("an asset account takes loan terms whatever its kind");
+            .expect("an asset account takes loan terms whatever its account type");
     }
 
     #[sqlx::test(migrations = "./migrations")]
