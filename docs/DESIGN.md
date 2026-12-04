@@ -159,7 +159,7 @@ No two sibling accounts share a name (`idx_accounts_sibling_unique`, a `UNIQUE` 
 
 An account carries two optional business dates, `opened_on` and `closed_on`. Neither is `archived_at`, which controls visibility in active lists and says nothing about when an account existed: an account closed years ago still belongs in reports covering the years it was open. A transaction dated outside a declared life warns and is written — a date outside an account's bounds is more often a wrong declaration than a wrong transaction, and refusing the posting would lose data to fix metadata. A closed account may not have an open descendant, and an archived account may not have an unarchived one — the two guards read the column they are named for, so archiving a subtree says nothing about whether it is closed. `close` and `archive` reject by default, naming the descendants that block them, and cascade on request.
 
-**Balances derive from postings.** Every account's balance is the sum of its postings, whether it holds cash, a house or a loan to a friend. A recorded valuation posts the gap between the stated value and the posting balance as of the valuation date against a counterpart account. A valuation dated before an existing later one saves and warns that the later one's posted change did not account for it. A valuation in a commodity the account holds alongside another warns that net worth counts both. Valuation and depreciation require an asset account. Acquisition details (date, cost and depreciation policy) mark an account as a physical asset. Depreciation reads them. Labels such as `receivable` or `offset` are tags on the account.
+**Balances derive from postings.** Every account's balance is the sum of its postings, whether it holds cash, a house or a loan to a friend. A recorded valuation posts the gap between the stated value and the posting balance as of the valuation date against a counterpart account. A valuation dated before an existing later one saves and warns that the later one's posted change did not account for it. A valuation in a commodity the account holds alongside another warns that net worth counts both. Valuation and depreciation require an asset account. Acquisition details (date, cost and depreciation policy) are optional data on an asset account. Depreciation reads them and fails without them. Labels such as `receivable` or `offset` are tags on the account.
 
 An import profile carries a name, an importer identifier and a config blob. It holds no account reference.
 
@@ -797,7 +797,7 @@ ______________________________________________________________________
 Thin binary over `bc-core`. Commands:
 
 ```
-borrow-checker account [list|create|archive|close|reopen|set-opened-on|balance]
+borrow-checker account [list|create|tag|archive|close|reopen|set-opened-on|balance]
 borrow-checker transaction [list|add|edit|reverse|delete|apply]
 borrow-checker asset [record-valuation|depreciate|set-loan-terms|amortization|book-value]
 borrow-checker profile [create|list|show|edit|remove]
