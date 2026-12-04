@@ -151,6 +151,8 @@ test('renaming a parent updates its children\'s parent picker', async ({ page })
 
 test('an unparsed cost blocks only its own row', async ({ page }) => {
   await openAccountsSettings(page);
+  // Car has no acquisition yet, so its Asset details start collapsed.
+  await row(page, 'Car').getByText('Asset details', { exact: true }).click();
   const cost = field(page, 'Car', 'cost');
   await cost.fill('12,000');
   await cost.blur();
@@ -164,6 +166,7 @@ test('an unparsed cost blocks only its own row', async ({ page }) => {
 
   await page.reload();
   await expect(field(page, 'Sewer', 'description')).toHaveValue('Wastewater');
+  await row(page, 'Car').getByText('Asset details', { exact: true }).click();
   await expect(field(page, 'Car', 'cost')).not.toHaveValue('12,000');
 });
 

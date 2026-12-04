@@ -219,7 +219,14 @@
   &:focus-visible { @include focus.focus-ring(2px); }
 }
 
+.asset_details > summary {
+  cursor: pointer;
+  color: var(--bc-ink-dim);
+  font-size: var(--bc-text-caption);
+}
+
 .acq {
+  margin-top: var(--bc-space-1);
   display: flex;
   align-items: center;
   gap: var(--bc-space-1);

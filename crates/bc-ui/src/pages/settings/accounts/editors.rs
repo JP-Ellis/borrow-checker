@@ -217,7 +217,8 @@ fn policy_rate(policy: Option<&DepreciationPolicyDto>) -> Option<Decimal> {
     }
 }
 
-/// A manual asset's acquisition fields: date, cost, policy and rate.
+/// A manual asset's acquisition fields (date, cost, policy and rate) inside an
+/// "Asset details" disclosure.
 ///
 /// Each edit changes one field of the draft's whole record, so a save sends
 /// the untouched fields at their current values.
@@ -235,128 +236,135 @@ pub(super) fn acquisition_editor(target: Target, draft: Signal<RowDraft>) -> imp
         });
     };
 
+    // Open on first render only when an acquisition is already recorded; the
+    // browser then keeps the user's toggle across edits.
+    let open = draft.with_untracked(|d| d.acquisition.is_some());
+
     view! {
-        <div class=style::acq>
-            <input
-                class=format!("{} {}", style::fld, style::fld_date)
-                r#type="date"
-                aria-label="acquired"
-                prop:value=move || rows::date_text(acquisition().date)
-                on:change=move |ev| {
-                    let v = parse_date(&event_target_value(&ev));
-                    edit(Box::new(move |a| a.date = v));
-                }
-            />
-            <input
-                class=format!("{} {}", style::fld, style::fld_num)
-                inputmode="decimal"
-                aria-label="cost"
-                placeholder="cost"
-                aria-invalid=move || draft.with(|d| d.unparsed_cost.is_some()).to_string()
-                prop:value=move || {
-                    draft
-                        .with(|d| d.unparsed_cost.clone())
-                        .unwrap_or_else(|| acquisition().cost.map_or_default(|c| c.to_string()))
-                }
-                on:change=move |ev| {
-                    let text = event_target_value(&ev);
-                    target
-                        .edit(|d| match rows::parse_decimal(&text) {
-                            Ok(cost) => {
-                                d.unparsed_cost = None;
-                                d.acquisition.get_or_insert_with(Default::default).cost = cost;
-                            }
-                            Err(_) => d.unparsed_cost = Some(text),
-                        });
-                }
-            />
-            {move || field_error(draft.with(|d| d.unparsed_cost.clone()))}
-            <select
-                class=style::fld
-                aria-label="depreciation"
-                on:change=move |ev| {
-                    let choice = event_target_value(&ev);
-                    edit(
-                        Box::new(move |a| {
-                            let rate = policy_rate(a.depreciation_policy.as_ref())
-                                .unwrap_or_default();
-                            a.depreciation_policy = match choice.as_str() {
-                                "none" => Some(DepreciationPolicyDto::None),
-                                "straight_line" => {
-                                    Some(DepreciationPolicyDto::StraightLine {
-                                        annual_rate: rate,
-                                    })
-                                }
-                                "declining_balance" => {
-                                    Some(DepreciationPolicyDto::DecliningBalance {
-                                        annual_rate: rate,
-                                    })
-                                }
-                                _ => None,
-                            };
-                        }),
-                    );
-                    if policy_rate(
-                            draft
-                                .with_untracked(|d| d.acquisition.clone())
-                                .and_then(|a| a.depreciation_policy)
-                                .as_ref(),
-                        )
-                        .is_none()
-                    {
-                        target.edit(|d| d.unparsed_rate = None);
+        <details class=style::asset_details open=open>
+            <summary>"Asset details"</summary>
+            <div class=style::acq>
+                <input
+                    class=format!("{} {}", style::fld, style::fld_date)
+                    r#type="date"
+                    aria-label="acquired"
+                    prop:value=move || rows::date_text(acquisition().date)
+                    on:change=move |ev| {
+                        let v = parse_date(&event_target_value(&ev));
+                        edit(Box::new(move |a| a.date = v));
                     }
-                }
-            >
+                />
+                <input
+                    class=format!("{} {}", style::fld, style::fld_num)
+                    inputmode="decimal"
+                    aria-label="cost"
+                    placeholder="cost"
+                    aria-invalid=move || draft.with(|d| d.unparsed_cost.is_some()).to_string()
+                    prop:value=move || {
+                        draft
+                            .with(|d| d.unparsed_cost.clone())
+                            .unwrap_or_else(|| acquisition().cost.map_or_default(|c| c.to_string()))
+                    }
+                    on:change=move |ev| {
+                        let text = event_target_value(&ev);
+                        target
+                            .edit(|d| match rows::parse_decimal(&text) {
+                                Ok(cost) => {
+                                    d.unparsed_cost = None;
+                                    d.acquisition.get_or_insert_with(Default::default).cost = cost;
+                                }
+                                Err(_) => d.unparsed_cost = Some(text),
+                            });
+                    }
+                />
+                {move || field_error(draft.with(|d| d.unparsed_cost.clone()))}
+                <select
+                    class=style::fld
+                    aria-label="depreciation"
+                    on:change=move |ev| {
+                        let choice = event_target_value(&ev);
+                        edit(
+                            Box::new(move |a| {
+                                let rate = policy_rate(a.depreciation_policy.as_ref())
+                                    .unwrap_or_default();
+                                a.depreciation_policy = match choice.as_str() {
+                                    "none" => Some(DepreciationPolicyDto::None),
+                                    "straight_line" => {
+                                        Some(DepreciationPolicyDto::StraightLine {
+                                            annual_rate: rate,
+                                        })
+                                    }
+                                    "declining_balance" => {
+                                        Some(DepreciationPolicyDto::DecliningBalance {
+                                            annual_rate: rate,
+                                        })
+                                    }
+                                    _ => None,
+                                };
+                            }),
+                        );
+                        if policy_rate(
+                                draft
+                                    .with_untracked(|d| d.acquisition.clone())
+                                    .and_then(|a| a.depreciation_policy)
+                                    .as_ref(),
+                            )
+                            .is_none()
+                        {
+                            target.edit(|d| d.unparsed_rate = None);
+                        }
+                    }
+                >
+                    {move || {
+                        let current = policy_key(acquisition().depreciation_policy.as_ref());
+                        [
+                            ("", "(no policy)"),
+                            ("none", "none"),
+                            ("straight_line", "straight line"),
+                            ("declining_balance", "declining balance"),
+                        ]
+                            .into_iter()
+                            .map(|(value, label)| {
+                                view! {
+                                    <option value=value prop:selected=value == current>
+                                        {label}
+                                    </option>
+                                }
+                            })
+                            .collect_view()
+                    }}
+                </select>
                 {move || {
-                    let current = policy_key(acquisition().depreciation_policy.as_ref());
-                    [
-                        ("", "(no policy)"),
-                        ("none", "none"),
-                        ("straight_line", "straight line"),
-                        ("declining_balance", "declining balance"),
-                    ]
-                        .into_iter()
-                        .map(|(value, label)| {
+                    policy_rate(acquisition().depreciation_policy.as_ref())
+                        .map(|rate| {
                             view! {
-                                <option value=value prop:selected=value == current>
-                                    {label}
-                                </option>
+                                <input
+                                    class=format!("{} {}", style::fld, style::fld_num)
+                                    inputmode="decimal"
+                                    aria-label="annual rate"
+                                    title="annual rate as a fraction, e.g. 0.25"
+                                    aria-invalid=move || {
+                                        draft.with(|d| d.unparsed_rate.is_some()).to_string()
+                                    }
+                                    prop:value=move || {
+                                        draft
+                                            .with(|d| d.unparsed_rate.clone())
+                                            .unwrap_or_else(|| rate.to_string())
+                                    }
+                                    on:change=move |ev| {
+                                        let text = event_target_value(&ev);
+                                        target.edit(|d| set_rate(d, &text));
+                                        if text.trim().is_empty() {
+                                            reset_input(&ev, &rate.to_string());
+                                        }
+                                    }
+                                />
+                                {move || field_error(draft.with(|d| d.unparsed_rate.clone()))}
                             }
                         })
-                        .collect_view()
                 }}
-            </select>
-            {move || {
-                policy_rate(acquisition().depreciation_policy.as_ref())
-                    .map(|rate| {
-                        view! {
-                            <input
-                                class=format!("{} {}", style::fld, style::fld_num)
-                                inputmode="decimal"
-                                aria-label="annual rate"
-                                title="annual rate as a fraction, e.g. 0.25"
-                                aria-invalid=move || {
-                                    draft.with(|d| d.unparsed_rate.is_some()).to_string()
-                                }
-                                prop:value=move || {
-                                    draft
-                                        .with(|d| d.unparsed_rate.clone())
-                                        .unwrap_or_else(|| rate.to_string())
-                                }
-                                on:change=move |ev| {
-                                    let text = event_target_value(&ev);
-                                    target.edit(|d| set_rate(d, &text));
-                                    if text.trim().is_empty() {
-                                        reset_input(&ev, &rate.to_string());
-                                    }
-                                }
-                            />
-                            {move || field_error(draft.with(|d| d.unparsed_rate.clone()))}
-                        }
-                    })
-            }}
-        </div>
+            </div>
+        </details>
     }
 }
 
