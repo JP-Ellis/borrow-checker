@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: invalid account kind for set loan terms: account [ACCOUNT_ID] is DepositAccount
+error: invalid account type for set loan terms: account [ACCOUNT_ID] is Liability

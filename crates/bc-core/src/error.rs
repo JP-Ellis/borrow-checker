@@ -31,15 +31,15 @@ pub enum BcError {
     /// The account is not closed and cannot be reopened.
     #[error("account is not closed: {0}")]
     NotClosed(AccountId),
-    /// An operation is not valid for the given account kind.
-    #[error("invalid account kind for {operation}: account {account_id} is {kind:?}")]
-    InvalidAccountKind {
+    /// An operation is not valid for the given account type.
+    #[error("invalid account type for {operation}: account {account_id} is {account_type:?}")]
+    InvalidAccountType {
         /// The operation that was attempted.
         operation: &'static str,
         /// The account that was rejected.
         account_id: bc_models::AccountId,
-        /// The kind that was found.
-        kind: bc_models::AccountKind,
+        /// The type that was found.
+        account_type: bc_models::AccountType,
     },
     /// A supplied parameter violates a business rule.
     #[error("invalid input: {0}")]

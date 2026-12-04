@@ -2611,22 +2611,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_account_acquisition_on_a_deposit_account_is_validation() {
+    async fn update_account_acquisition_on_a_deposit_account_succeeds() {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
         let bank = account(&state, "Bank", bc_models::AccountType::Asset, None).await;
 
-        let result = patch(
+        patch(
             &state,
             &bank.to_string(),
             json!({ "acquisition": { "date": "2026-02-01", "cost": "100.00" } }),
         )
-        .await;
-
-        assert!(
-            matches!(result, Err(bc_ipc::BcError::Validation(_))),
-            "{result:?}"
-        );
+        .await
+        .expect("any account carries acquisition details");
     }
 
     /// A good name with a closing date on an open account: core refuses the

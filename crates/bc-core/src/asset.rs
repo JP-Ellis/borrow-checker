@@ -395,14 +395,13 @@ impl Service {
     ///
     /// # Arguments
     ///
-    /// * `account_id` - The `ManualAsset` account to depreciate.
+    /// * `account_id` - The account to depreciate.
     /// * `commodity` - Commodity of the depreciation (e.g. `"AUD"`).
     /// * `as_of` - End of the depreciation period (inclusive).
     /// * `expense_account_id` - The expense account to debit.
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::InvalidAccountKind`] if the account is not a `ManualAsset`.
     /// Returns [`BcError::BadData`] if `acquisition_cost`, `acquisition_date`, or
     /// `depreciation_policy` are not set, or if `as_of` is before the period start.
     /// Returns [`BcError`] on event append, serialisation, or database insert failure.
@@ -418,25 +417,6 @@ impl Service {
         as_of: Date,
         expense_account_id: &AccountId,
     ) -> BcResult<()> {
-        // Verify the account is a ManualAsset before accessing ManualAsset-specific fields.
-        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM accounts WHERE id = ?")
-            .bind(account_id.to_string())
-            .fetch_optional(&self.pool)
-            .await?;
-
-        match kind.as_deref() {
-            None => return Err(BcError::NotFound(format!("account {account_id}"))),
-            Some(k) if k != "manual_asset" => {
-                let parsed = crate::db::from_db_str::<bc_models::AccountKind>(k)?;
-                return Err(BcError::InvalidAccountKind {
-                    operation: "record depreciation",
-                    account_id: account_id.clone(),
-                    kind: parsed,
-                });
-            }
-            Some(_) => {}
-        }
-
         let acct_svc = crate::account::Service::new(self.pool.clone());
         let account = acct_svc.find_by_id(account_id).await?;
 
@@ -994,6 +974,37 @@ mod tests {
             .expect("book_value query")
             .expect("book_value should be Some after depreciation");
         assert_eq!(bv, Decimal::ZERO);
+    }
+
+    /// Depreciation depends on the acquisition details, not on the account kind.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn depreciation_without_manual_asset_kind_succeeds(pool: SqlitePool) {
+        let asset_id = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Widget")
+            .account_type(AccountType::Asset)
+            .kind(AccountKind::DepositAccount)
+            .acquisition_date(jiff::civil::date(2020, 1, 1))
+            .acquisition_cost(dec!(1_000))
+            .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
+                annual_rate: dec!(0.1),
+            })
+            .call()
+            .await
+            .expect("create asset account");
+        let expense_id = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Depreciation")
+            .account_type(AccountType::Expense)
+            .kind(AccountKind::DepositAccount)
+            .call()
+            .await
+            .expect("create expense account");
+
+        let svc = super::Service::new(pool.clone());
+        svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2021, 1, 1), &expense_id)
+            .await
+            .expect("depreciation does not look at the kind");
     }
 
     /// A negative `annual_rate` produces a negative computed amount, which must be

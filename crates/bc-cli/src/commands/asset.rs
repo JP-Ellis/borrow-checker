@@ -44,7 +44,7 @@ pub enum Command {
         #[arg(long)]
         counterpart: String,
     },
-    /// Calculate and record depreciation for a `ManualAsset` account.
+    /// Calculate and record depreciation for an asset account.
     Depreciate {
         /// Account ID to depreciate.
         #[arg(long)]
@@ -59,7 +59,7 @@ pub enum Command {
         #[arg(long)]
         expense_account: String,
     },
-    /// Set or update loan terms for a Receivable account.
+    /// Set or update loan terms for an asset account.
     SetLoanTerms {
         /// Account ID to attach loan terms to.
         #[arg(long)]
@@ -92,13 +92,13 @@ pub enum Command {
         #[arg(long = "offset-account", value_name = "ACCOUNT_ID")]
         offset_accounts: Vec<String>,
     },
-    /// Display the full amortization schedule for a Receivable account.
+    /// Display the full amortization schedule for an asset account.
     Amortization {
         /// Account ID with loan terms set.
         #[arg(long)]
         account: String,
     },
-    /// Display the book value for a `ManualAsset` account.
+    /// Display the book value for an asset account.
     ///
     /// `book_value = acquisition_cost - SUM(recorded depreciation amounts)`.
     /// Returns nothing if no acquisition cost has been set.
@@ -292,7 +292,7 @@ async fn record_valuation(
     Ok(())
 }
 
-/// Calculates and records depreciation for a [`bc_models::AccountKind::ManualAsset`] account.
+/// Calculates and records depreciation for an asset account.
 ///
 /// # Errors
 ///
@@ -329,7 +329,7 @@ async fn depreciate(
     Ok(())
 }
 
-/// Sets or updates loan terms for a Receivable account.
+/// Sets or updates loan terms for an asset account.
 ///
 /// # Errors
 ///
@@ -431,7 +431,7 @@ async fn set_loan_terms(
     Ok(())
 }
 
-/// Displays the full amortization schedule for a Receivable account.
+/// Displays the full amortization schedule for an asset account.
 ///
 /// # Errors
 ///
@@ -495,7 +495,7 @@ async fn amortization(ctx: &AppContext, account: String) -> CliResult<()> {
     Ok(())
 }
 
-/// Displays the book value for a [`bc_models::AccountKind::ManualAsset`] account.
+/// Displays the book value for an asset account.
 ///
 /// # Errors
 ///

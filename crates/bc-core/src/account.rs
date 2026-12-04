@@ -425,8 +425,7 @@ pub struct AccountPatch {
     pub opened_on: Option<Option<jiff::civil::Date>>,
     /// Corrected closing date. Valid only on an account that is already closed.
     pub closed_on: Option<jiff::civil::Date>,
-    /// Replacement acquisition record. Valid only on a
-    /// [`AccountKind::ManualAsset`] account.
+    /// Replacement acquisition record.
     pub acquisition: Option<Acquisition>,
 }
 
@@ -772,27 +771,20 @@ async fn set_closed_on_in_tx(
 ///
 /// # Errors
 ///
-/// Returns [`BcError::BadData`] if the account is not a
-/// [`AccountKind::ManualAsset`], or if a stored value does not parse.
+/// Returns [`BcError::BadData`] if a stored value does not parse.
 /// Returns [`BcError`] on event append or database failure.
 async fn set_acquisition_in_tx(
     conn: &mut sqlx::SqliteConnection,
     id: &AccountId,
     acquisition: &Acquisition,
 ) -> BcResult<()> {
-    let (kind, date, cost, policy): (String, Option<String>, Option<String>, Option<String>) =
-        sqlx::query_as(
-            "SELECT kind, acquisition_date, acquisition_cost, depreciation_policy \
+    let (date, cost, policy): (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT acquisition_date, acquisition_cost, depreciation_policy \
              FROM accounts WHERE id = ?",
-        )
-        .bind(id.to_string())
-        .fetch_one(&mut *conn)
-        .await?;
-    if from_db_str::<AccountKind>(&kind)? != AccountKind::ManualAsset {
-        return Err(BcError::BadData(
-            "acquisition and depreciation fields are only valid for ManualAsset accounts".into(),
-        ));
-    }
+    )
+    .bind(id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
 
     let from = Acquisition {
         date: date
@@ -1234,9 +1226,9 @@ impl Service {
     /// * `parent_id` - Optional parent account ID for sub-accounts.
     /// * `commodity_ids` - Ordered list of allowed commodity IDs; first entry is the default.
     /// * `tag_ids` - Tags to attach to the account.
-    /// * `acquisition_date` - Date the asset was acquired (only for [`AccountKind::ManualAsset`]).
-    /// * `acquisition_cost` - Cost of acquisition (only for [`AccountKind::ManualAsset`]).
-    /// * `depreciation_policy` - Depreciation method (only for [`AccountKind::ManualAsset`]).
+    /// * `acquisition_date` - Date the asset was acquired.
+    /// * `acquisition_cost` - Cost of acquisition.
+    /// * `depreciation_policy` - Depreciation method.
     /// * `opened_on` - Business date the account opened; `None` leaves it undeclared.
     ///
     /// # Errors
@@ -1244,8 +1236,6 @@ impl Service {
     /// Returns [`BcError`] on event append or database insert failure.
     /// Returns [`BcError::BadData`] if `name` is empty, whitespace-only or
     /// padded, or contains `:`.
-    /// Returns [`BcError::BadData`] if `acquisition_date`, `acquisition_cost`, or
-    /// `depreciation_policy` is `Some` and `kind` is not [`bc_models::AccountKind::ManualAsset`].
     /// Returns [`BcError::BadData`] if `parent_id` names an account whose type
     /// differs from `account_type`, or one that is closed or archived.
     /// Returns [`BcError::NotFound`] if `parent_id` names no account.
@@ -1730,8 +1720,7 @@ impl Service {
     /// closed or archived one; if the final name is taken by a sibling,
     /// archived siblings and roots included; if `closed_on` is set on an open
     /// account, or precedes the opening date; if `opened_on` falls after the
-    /// closing date; if `acquisition` is set on an account that is not a
-    /// [`AccountKind::ManualAsset`]; or if a stored value does not parse.
+    /// closing date; or if a stored value does not parse.
     /// Returns [`BcError`] on event append or database failure.
     #[inline]
     pub async fn update(
@@ -2405,9 +2394,9 @@ impl Service {
 /// * `parent_id` - Optional parent account ID for sub-accounts.
 /// * `commodity_ids` - Ordered list of allowed commodity IDs; first entry is the default.
 /// * `tag_ids` - Tags to attach to the account.
-/// * `acquisition_date` - Date the asset was acquired (only for [`AccountKind::ManualAsset`]).
-/// * `acquisition_cost` - Cost of acquisition (only for [`AccountKind::ManualAsset`]).
-/// * `depreciation_policy` - Depreciation method (only for [`AccountKind::ManualAsset`]).
+/// * `acquisition_date` - Date the asset was acquired.
+/// * `acquisition_cost` - Cost of acquisition.
+/// * `depreciation_policy` - Depreciation method.
 /// * `opened_on` - Business date the account opened; `None` leaves it undeclared.
 ///
 /// # Returns
@@ -2418,8 +2407,6 @@ impl Service {
 ///
 /// Returns [`BcError::BadData`] if `name` is empty, whitespace-only or padded,
 /// or contains `:`;
-/// [`BcError::BadData`] if `acquisition_date`, `acquisition_cost`, or
-/// `depreciation_policy` is `Some` and `kind` is not [`AccountKind::ManualAsset`];
 /// [`BcError::BadData`] if `parent_id` names an account whose type differs from
 /// `account_type`, or one that is closed or archived;
 /// [`BcError::NotFound`] if `parent_id` names no account;
@@ -2444,15 +2431,6 @@ async fn create_in_tx(
     opened_on: Option<jiff::civil::Date>,
 ) -> BcResult<AccountId> {
     validate_account_name(name)?;
-    if kind != AccountKind::ManualAsset
-        && (acquisition_date.is_some()
-            || acquisition_cost.is_some()
-            || depreciation_policy.is_some())
-    {
-        return Err(BcError::BadData(
-            "acquisition and depreciation fields are only valid for ManualAsset accounts".into(),
-        ));
-    }
 
     // A child's type must match its parent's. Checking the immediate parent is
     // enough: every write path holds this invariant, so a parent's stored type
@@ -3127,61 +3105,55 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn create_with_acquisition_cost_for_deposit_account_returns_error(
-        pool: sqlx::SqlitePool,
-    ) {
+    async fn acquisition_on_any_account_is_accepted(pool: sqlx::SqlitePool) {
         let svc = Service::new(pool);
-        let result = svc
-            .create()
-            .name("Checking")
-            .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
-            .acquisition_cost(rust_decimal::Decimal::new(100_000, 2))
-            .call()
-            .await;
-        assert!(
-            matches!(result, Err(BcError::BadData(_))),
-            "expected BadData error, got: {result:?}"
-        );
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
-    async fn create_with_acquisition_date_for_deposit_account_returns_error(
-        pool: sqlx::SqlitePool,
-    ) {
-        let svc = Service::new(pool);
-        let result = svc
+        let policy = bc_models::DepreciationPolicy::StraightLine {
+            annual_rate: rust_decimal::Decimal::new(2, 1),
+        };
+        let id = svc
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
             .kind(bc_models::AccountKind::DepositAccount)
             .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
+            .acquisition_cost(rust_decimal::Decimal::new(100_000, 2))
+            .depreciation_policy(&policy)
             .call()
-            .await;
-        assert!(
-            matches!(result, Err(BcError::BadData(_))),
-            "expected BadData error, got: {result:?}"
+            .await
+            .expect("create carries acquisition fields whatever the kind");
+        let found = svc.find_by_id(&id).await.expect("find");
+        assert_eq!(
+            found.acquisition_cost(),
+            Some(rust_decimal::Decimal::new(100_000, 2))
         );
-    }
+        assert_eq!(found.depreciation_policy(), Some(&policy));
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn create_with_depreciation_policy_for_deposit_account_returns_error(
-        pool: sqlx::SqlitePool,
-    ) {
-        let svc = Service::new(pool);
-        let result = svc
+        let other = svc
             .create()
-            .name("Checking")
+            .name("Savings")
             .account_type(bc_models::AccountType::Asset)
             .kind(bc_models::AccountKind::DepositAccount)
-            .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
-                annual_rate: rust_decimal::Decimal::new(2, 1),
-            })
             .call()
-            .await;
-        assert!(
-            matches!(result, Err(BcError::BadData(_))),
-            "expected BadData error, got: {result:?}"
+            .await
+            .expect("create");
+        let count = svc.event_count(&other).await.expect("count");
+        svc.update(
+            &other,
+            count,
+            AccountPatch::builder()
+                .acquisition(
+                    Acquisition::builder()
+                        .cost(rust_decimal::Decimal::new(1000, 0))
+                        .build(),
+                )
+                .build(),
+        )
+        .await
+        .expect("update carries acquisition fields whatever the kind");
+        let patched = svc.find_by_id(&other).await.expect("find");
+        assert_eq!(
+            patched.acquisition_cost(),
+            Some(rust_decimal::Decimal::new(1000, 0))
         );
     }
 
@@ -5116,26 +5088,6 @@ mod tests {
             let found = svc.find_by_id(&checking).await.expect("find");
             assert_eq!(found.opened_on(), Some(date(2010, 1, 1)));
             assert_eq!(found.closed_on(), Some(date(2015, 1, 1)));
-        }
-
-        #[sqlx::test(migrations = "./migrations")]
-        async fn acquisition_patch_on_deposit_account_is_rejected(pool: SqlitePool) {
-            let svc = Service::new(pool);
-            let (_assets, _bank_a, checking) = three_deep(&svc).await;
-            let count = svc.event_count(&checking).await.expect("count");
-
-            let error = svc
-                .update(
-                    &checking,
-                    count,
-                    AccountPatch::builder()
-                        .acquisition(Acquisition::builder().cost(dec!(1000)).build())
-                        .build(),
-                )
-                .await
-                .expect_err("only a manual asset carries acquisition fields");
-
-            assert!(matches!(error, BcError::BadData(_)));
         }
 
         #[sqlx::test(migrations = "./migrations")]
