@@ -622,7 +622,7 @@ fn refusal(error: BcError) -> BcResult<String> {
         | BcError::Serialisation(_)
         | BcError::Migration(_)
         | BcError::DiscardBlocked { .. }
-        | BcError::InvalidAccountKind { .. }
+        | BcError::InvalidAccountType { .. }
         | BcError::NotMergeable { .. }
         | BcError::NotUnmergeable { .. }) => Err(other),
     }

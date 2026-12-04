@@ -78,7 +78,7 @@ impl From<crate::BcError> for bc_ipc::BcError {
             | Core::AlreadyClosed(_)
             | Core::NotClosed(_)
             | Core::NotArchived(_)
-            | Core::InvalidAccountKind { .. }
+            | Core::InvalidAccountType { .. }
             | Core::TagInUse(_)
             | Core::MarkerConflict { .. }
             | Core::CommodityInUse(_)

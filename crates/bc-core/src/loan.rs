@@ -118,7 +118,7 @@ impl Service {
     /// Returns [`BcError::BadData`] if `terms.annual_rate()` is negative.
     /// Returns [`BcError::BadData`] if `terms.term_months()` is zero.
     /// Returns [`BcError::NotFound`] if the account does not exist.
-    /// Returns [`BcError::InvalidAccountKind`] if the account is not a `Receivable`.
+    /// Returns [`BcError::InvalidAccountType`] if the account is not an asset account.
     /// Returns [`BcError`] on serialisation or database failure.
     #[inline]
     pub async fn set_loan_terms(&self, terms: &LoanTerms) -> BcResult<()> {
@@ -138,23 +138,22 @@ impl Service {
             ));
         }
 
-        // Verify the account is a Receivable.
-        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM accounts WHERE id = ?")
-            .bind(terms.account_id().to_string())
-            .fetch_optional(&self.pool)
-            .await?;
+        let account_type: Option<String> =
+            sqlx::query_scalar("SELECT account_type FROM accounts WHERE id = ?")
+                .bind(terms.account_id().to_string())
+                .fetch_optional(&self.pool)
+                .await?;
 
-        match kind.as_deref() {
-            None => return Err(BcError::NotFound(format!("account {}", terms.account_id()))),
-            Some(k) if k != "receivable" => {
-                let parsed = crate::db::from_db_str::<bc_models::AccountKind>(k)?;
-                return Err(BcError::InvalidAccountKind {
-                    operation: "set loan terms",
-                    account_id: terms.account_id().clone(),
-                    kind: parsed,
-                });
-            }
-            Some(_) => {}
+        let Some(raw) = account_type else {
+            return Err(BcError::NotFound(format!("account {}", terms.account_id())));
+        };
+        let parsed = crate::db::from_db_str::<bc_models::AccountType>(&raw)?;
+        if parsed != bc_models::AccountType::Asset {
+            return Err(BcError::InvalidAccountType {
+                operation: "set loan terms",
+                account_id: terms.account_id().clone(),
+                account_type: parsed,
+            });
         }
 
         let id = terms.id().clone();
@@ -672,8 +671,20 @@ mod tests {
         );
     }
 
+    fn sample_terms(account_id: &AccountId) -> LoanTerms {
+        LoanTerms::builder()
+            .account_id(account_id.clone())
+            .principal(dec!(10_000))
+            .annual_rate(dec!(0.05))
+            .start_date(jiff::civil::date(2026, 1, 1))
+            .term_months(12_u32)
+            .repayment_frequency(Period::Monthly)
+            .commodity("AUD")
+            .build()
+    }
+
     #[sqlx::test(migrations = "./migrations")]
-    async fn set_loan_terms_on_deposit_account_fails(pool: SqlitePool) {
+    async fn set_loan_terms_on_asset_account_succeeds(pool: SqlitePool) {
         let deposit_id = crate::AccountService::new(pool.clone())
             .create()
             .name("Savings")
@@ -683,19 +694,32 @@ mod tests {
             .await
             .expect("create DepositAccount");
         let svc = super::Service::new(pool.clone());
-        let terms = LoanTerms::builder()
-            .account_id(deposit_id.clone())
-            .principal(dec!(10_000))
-            .annual_rate(dec!(0.05))
-            .start_date(jiff::civil::date(2026, 1, 1))
-            .term_months(12_u32)
-            .repayment_frequency(Period::Monthly)
-            .commodity("AUD")
-            .build();
-        let result = svc.set_loan_terms(&terms).await;
+        svc.set_loan_terms(&sample_terms(&deposit_id))
+            .await
+            .expect("an asset account takes loan terms whatever its kind");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn set_loan_terms_on_liability_fails(pool: SqlitePool) {
+        let liability_id = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Credit Card")
+            .account_type(AccountType::Liability)
+            .kind(AccountKind::DepositAccount)
+            .call()
+            .await
+            .expect("create liability");
+        let svc = super::Service::new(pool.clone());
+        let result = svc.set_loan_terms(&sample_terms(&liability_id)).await;
         assert!(
-            matches!(result, Err(crate::BcError::InvalidAccountKind { .. })),
-            "expected InvalidAccountKind, got {result:?}"
+            matches!(
+                result,
+                Err(crate::BcError::InvalidAccountType {
+                    account_type: AccountType::Liability,
+                    ..
+                })
+            ),
+            "expected InvalidAccountType, got {result:?}"
         );
     }
 

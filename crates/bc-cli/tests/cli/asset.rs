@@ -247,9 +247,21 @@ fn set_loan_terms_happy_path() {
 }
 
 #[test]
-fn set_loan_terms_wrong_account_kind_fails() {
+fn set_loan_terms_on_liability_fails() {
     let ctx = TestContext::new();
-    let deposit_id = create_deposit_account(&ctx, "Not A Receivable");
+    let out = ctx
+        .command()
+        .args([
+            "--json",
+            "account",
+            "create",
+            "Credit Card",
+            "--type",
+            "liability",
+        ])
+        .output()
+        .expect("create liability");
+    let deposit_id = parse_account_id(&out.stdout);
 
     let mut cmd = ctx.command();
     cmd.args([
@@ -308,10 +320,10 @@ fn amortization_shows_schedule() {
 }
 
 #[test]
-fn depreciate_wrong_account_kind_fails() {
+fn depreciate_without_acquisition_details_fails() {
     let ctx = TestContext::new();
-    // Verify that trying to depreciate a DepositAccount returns InvalidAccountKind.
-    let deposit_id = create_deposit_account(&ctx, "Not A ManualAsset");
+    // An account with no acquisition details has nothing to depreciate.
+    let deposit_id = create_deposit_account(&ctx, "No Acquisition");
 
     let expense_id = ctx
         .command()

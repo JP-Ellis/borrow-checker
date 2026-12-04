@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: invalid account kind for record depreciation: account [ACCOUNT_ID] is DepositAccount
+error: data error: account is missing acquisition_cost — set it when creating the account
