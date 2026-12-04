@@ -1190,6 +1190,43 @@ async fn cascade_paths(
     Ok(cascade)
 }
 
+/// Confirms `account_id` names an asset account.
+///
+/// # Arguments
+///
+/// * `pool` - The database to read the account type from.
+/// * `account_id` - The account to check.
+/// * `operation` - The attempted operation, named in the error.
+///
+/// # Errors
+///
+/// Returns [`BcError::NotFound`] when the account does not exist,
+/// [`BcError::InvalidAccountType`] when it is not an asset, and [`BcError`] on
+/// database failure.
+pub(crate) async fn require_asset(
+    pool: &SqlitePool,
+    account_id: &AccountId,
+    operation: &'static str,
+) -> BcResult<()> {
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT account_type FROM accounts WHERE id = ?")
+            .bind(account_id.to_string())
+            .fetch_optional(pool)
+            .await?;
+    let Some(raw) = stored else {
+        return Err(BcError::NotFound(format!("account {account_id}")));
+    };
+    let account_type = from_db_str::<AccountType>(&raw)?;
+    if account_type != AccountType::Asset {
+        return Err(BcError::InvalidAccountType {
+            operation,
+            account_id: account_id.clone(),
+            account_type,
+        });
+    }
+    Ok(())
+}
+
 /// Service for creating and managing accounts.
 #[derive(Debug, Clone)]
 pub struct Service {
@@ -3035,6 +3072,10 @@ mod tests {
         assert_eq!(
             found.acquisition_cost(),
             Some(rust_decimal::Decimal::new(100_000, 2))
+        );
+        assert_eq!(
+            found.acquisition_date(),
+            Some(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
         );
         assert_eq!(found.depreciation_policy(), Some(&policy));
 

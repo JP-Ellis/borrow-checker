@@ -138,23 +138,7 @@ impl Service {
             ));
         }
 
-        let account_type: Option<String> =
-            sqlx::query_scalar("SELECT account_type FROM accounts WHERE id = ?")
-                .bind(terms.account_id().to_string())
-                .fetch_optional(&self.pool)
-                .await?;
-
-        let Some(raw) = account_type else {
-            return Err(BcError::NotFound(format!("account {}", terms.account_id())));
-        };
-        let parsed = crate::db::from_db_str::<bc_models::AccountType>(&raw)?;
-        if parsed != bc_models::AccountType::Asset {
-            return Err(BcError::InvalidAccountType {
-                operation: "set loan terms",
-                account_id: terms.account_id().clone(),
-                account_type: parsed,
-            });
-        }
+        crate::account::require_asset(&self.pool, terms.account_id(), "set loan terms").await?;
 
         let id = terms.id().clone();
         let now = jiff::Timestamp::now();

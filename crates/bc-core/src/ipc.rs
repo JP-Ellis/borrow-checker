@@ -967,6 +967,7 @@ impl From<&Warning> for bc_ipc::WriteWarning {
             | Warning::QuoteInOwnCommodity { ref account_id, .. }
             | Warning::InvertedSpread { ref account_id, .. }
             | Warning::LaterValuationExists { ref account_id, .. }
+            | Warning::OtherCommodityHeld { ref account_id, .. }
             | Warning::DeclarationConflict { ref account_id, .. }
             | Warning::DeclarationNotApplied { ref account_id, .. }
             | Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {
@@ -1259,6 +1260,11 @@ mod tests {
         derived: dec!(90),
         kind: crate::warning::DriftKind::Closing,
     }), true)]
+    #[case::other_commodity_held(crate::Warning::OtherCommodityHeld {
+        account_id: AccountId::new(),
+        account_path: "Assets:House".to_owned(),
+        commodity: "AUD".to_owned(),
+    }, true)]
     #[case::unbalanced_merge(crate::Warning::UnbalancedMerge {
         residual: Amount::new(dec!(1.50), CommodityCode::new("AUD")),
     }, false)]
@@ -1281,6 +1287,7 @@ mod tests {
             | crate::Warning::QuoteInOwnCommodity { ref account_id, .. }
             | crate::Warning::InvertedSpread { ref account_id, .. }
             | crate::Warning::LaterValuationExists { ref account_id, .. }
+            | crate::Warning::OtherCommodityHeld { ref account_id, .. }
             | crate::Warning::DeclarationConflict { ref account_id, .. }
             | crate::Warning::DeclarationNotApplied { ref account_id, .. }
             | crate::Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {
@@ -1874,6 +1881,47 @@ mod tests {
             }),
             { ".**.id" => "[id]" }
         );
+    }
+
+    /// Builds the detail DTO for `account`, which has no parent, tags or events.
+    fn detail_of(account: &bc_models::Account) -> bc_ipc::AccountDetail {
+        let map = HashMap::from([(account.id().to_string(), account)]);
+        <bc_ipc::AccountDetail as super::AccountDetailExt>::from_model(
+            account,
+            &map,
+            &bc_models::TagForest::default(),
+            &HashMap::new(),
+            0,
+        )
+    }
+
+    #[test]
+    fn account_detail_has_no_acquisition_when_no_acquisition_field_is_set() {
+        let account = bc_models::Account::builder()
+            .name("Savings")
+            .account_type(bc_models::AccountType::Asset)
+            .build();
+
+        assert_eq!(detail_of(&account).acquisition, None);
+    }
+
+    #[test]
+    fn account_detail_has_an_acquisition_when_only_the_depreciation_policy_is_set() {
+        let policy = bc_models::DepreciationPolicy::StraightLine {
+            annual_rate: dec!(0.2),
+        };
+        let account = bc_models::Account::builder()
+            .name("Widget")
+            .account_type(bc_models::AccountType::Asset)
+            .depreciation_policy(policy)
+            .build();
+
+        let acquisition = detail_of(&account)
+            .acquisition
+            .expect("a depreciation policy alone yields an acquisition");
+        assert_eq!(acquisition.date, None);
+        assert_eq!(acquisition.cost, None);
+        assert!(acquisition.depreciation_policy.is_some());
     }
 
     #[test]

@@ -512,6 +512,7 @@ impl WarningKey {
             | Warning::DeclarationNotApplied { .. }
             | Warning::InvertedSpread { .. }
             | Warning::LaterValuationExists { .. }
+            | Warning::OtherCommodityHeld { .. }
             | Warning::UnbalancedMerge { .. }
             | Warning::BalanceDrift(_)
             | Warning::BudgetSignFlip { .. } => None,
@@ -4811,6 +4812,7 @@ mod tests {
                 | Warning::DeclarationNotApplied { .. }
                 | Warning::InvertedSpread { .. }
                 | Warning::LaterValuationExists { .. }
+                | Warning::OtherCommodityHeld { .. }
                 | Warning::UnbalancedMerge { .. }
                 | Warning::BalanceDrift(_)
                 | Warning::BudgetSignFlip { .. } => None,
