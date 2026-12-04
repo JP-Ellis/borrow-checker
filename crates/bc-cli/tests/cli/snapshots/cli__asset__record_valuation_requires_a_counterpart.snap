@@ -1,0 +1,14 @@
+---
+source: crates/bc-cli/tests/cli/asset.rs
+expression: output
+---
+success: false
+exit_code: 2
+----- stdout -----
+----- stderr -----
+error: the following required arguments were not provided:
+  --counterpart <COUNTERPART>
+
+Usage: borrow-checker asset record-valuation --account <ACCOUNT> --amount <AMOUNT> --commodity <COMMODITY> --source <SOURCE> --counterpart <COUNTERPART>
+
+For more information, try '--help'.

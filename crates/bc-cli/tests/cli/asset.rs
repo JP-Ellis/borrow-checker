@@ -106,6 +106,7 @@ fn create_deposit_account(ctx: &TestContext, name: &str) -> String {
 fn record_valuation_happy_path() {
     let ctx = TestContext::new();
     let account_id = create_manual_asset(&ctx, "My House");
+    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
 
     let mut cmd = ctx.command();
     cmd.args([
@@ -114,6 +115,8 @@ fn record_valuation_happy_path() {
         "record-valuation",
         "--account",
         &account_id,
+        "--counterpart",
+        &counterpart_id,
         "--amount",
         "650000.00",
         "--commodity",
@@ -126,19 +129,85 @@ fn record_valuation_happy_path() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
+/// Records a valuation of `amount` AUD on `date`, panicking on failure.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn record_valuation(ctx: &TestContext, account: &str, counterpart: &str, amount: &str, date: &str) {
+    let out = ctx
+        .command()
+        .args([
+            "asset",
+            "record-valuation",
+            "--account",
+            account,
+            "--counterpart",
+            counterpart,
+            "--amount",
+            amount,
+            "--commodity",
+            "AUD",
+            "--source",
+            "manual-estimate",
+            "--date",
+            date,
+        ])
+        .output()
+        .expect("record valuation");
+    assert!(out.status.success(), "record valuation failed: {out:?}");
+}
+
 #[test]
-fn record_valuation_wrong_account_kind_fails() {
+fn record_valuation_on_a_deposit_account_succeeds() {
     let ctx = TestContext::new();
     let deposit_id = create_deposit_account(&ctx, "Savings");
+    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
+
+    record_valuation(&ctx, &deposit_id, &counterpart_id, "10000.00", "2026-03-01");
+}
+
+#[test]
+fn record_valuation_requires_a_counterpart() {
+    let ctx = TestContext::new();
+    let account_id = create_manual_asset(&ctx, "My House");
 
     let mut cmd = ctx.command();
     cmd.args([
         "asset",
         "record-valuation",
         "--account",
-        &deposit_id,
+        &account_id,
         "--amount",
         "10000.00",
+        "--commodity",
+        "AUD",
+        "--source",
+        "manual-estimate",
+    ]);
+    cmd_snapshot!(ctx, &mut cmd);
+}
+
+#[test]
+fn record_valuation_warns_of_a_later_valuation() {
+    let ctx = TestContext::new();
+    let account_id = create_manual_asset(&ctx, "My House");
+    let counterpart_id = create_deposit_account(&ctx, "Revaluation");
+    record_valuation(
+        &ctx,
+        &account_id,
+        &counterpart_id,
+        "650000.00",
+        "2026-06-01",
+    );
+
+    let mut cmd = ctx.command();
+    cmd.args([
+        "asset",
+        "record-valuation",
+        "--account",
+        &account_id,
+        "--counterpart",
+        &counterpart_id,
+        "--amount",
+        "600000.00",
         "--commodity",
         "AUD",
         "--source",

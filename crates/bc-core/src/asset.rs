@@ -14,11 +14,15 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use sqlx::SqlitePool;
 
+use crate::BalanceEngine;
 use crate::BcError;
 use crate::BcResult;
+use crate::Warned;
+use crate::Warning;
 use crate::db::to_db_str;
 use crate::events::Event;
 use crate::events::insert_event;
+use crate::metadata::account_path;
 
 /// Service for recording asset valuations and calculating depreciation.
 #[derive(Debug, Clone)]
@@ -80,38 +84,43 @@ impl Service {
         Self { pool }
     }
 
-    /// Records a point-in-time market value for a [`bc_models::AccountKind::ManualAsset`] account.
+    /// Records a point-in-time market value for an asset account.
     ///
     /// Atomically:
     /// 1. Appends an [`Event::AssetValuationRecorded`] to the event log.
     /// 2. Inserts a row into `asset_valuations`.
-    /// 3. If `counterpart_id` is `Some` and the **change** from the previous valuation is
-    ///    non-zero, inserts a double-entry transaction with two postings:
-    ///    - `asset_account` receives `+change`
-    ///    - `counterpart_account` receives `-change`
+    /// 3. When the gap between `market_value` and the account's posting balance
+    ///    in `commodity` as of `recorded_at` is non-zero, inserts a
+    ///    double-entry transaction dated `recorded_at`:
+    ///    - `account_id` receives `+gap`
+    ///    - `counterpart_id` receives `-gap`
     ///
-    ///    On the first valuation with a counterpart, the full market value is used as the
-    ///    change (treating the initial opening as $0).
+    /// A valuation in a commodity the account has never held posts its full value.
     ///
     /// # Arguments
     ///
-    /// * `account_id` - The `ManualAsset` account being valued.
+    /// * `account_id` - The account being valued.
     /// * `market_value` - Assessed market value (positive).
     /// * `commodity` - Commodity of the valuation (e.g. `"AUD"`).
     /// * `source` - Authority for this valuation.
     /// * `recorded_at` - Business date of the assessment.
-    /// * `counterpart_id` - Optional equity/liability account for the balancing posting.
+    /// * `counterpart_id` - Account taking the opposite posting of the gap.
     ///
     /// # Returns
     ///
-    /// The [`ValuationId`] of the newly created record.
+    /// The [`ValuationId`] of the newly created record, with a
+    /// [`Warning::LaterValuationExists`] when the account already has a
+    /// valuation in `commodity` dated after `recorded_at`.
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] on event append, serialisation, or database insert failure.
+    /// Returns [`BcError::NotFound`] when `account_id` does not exist,
+    /// [`BcError::BadData`] when `market_value` is not positive or
+    /// `counterpart_id` equals `account_id`, and [`BcError`] on event append,
+    /// serialisation, or database failure.
     #[expect(
         clippy::too_many_lines,
-        reason = "record_valuation inherently spans account kind check, event logging, projection insert, and double-entry transaction; refactoring into helpers would obscure the atomic operation"
+        reason = "record_valuation inherently spans event logging, projection insert, and double-entry transaction; refactoring into helpers would obscure the atomic operation"
     )]
     #[inline]
     pub async fn record_valuation(
@@ -121,30 +130,50 @@ impl Service {
         commodity: &str,
         source: ValuationSource,
         recorded_at: Date,
-        counterpart_id: Option<&AccountId>,
-    ) -> BcResult<ValuationId> {
-        // Verify the account is a ManualAsset.
-        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM accounts WHERE id = ?")
-            .bind(account_id.to_string())
-            .fetch_optional(&self.pool)
-            .await?;
-
-        match kind.as_deref() {
-            None => return Err(BcError::NotFound(format!("account {account_id}"))),
-            Some(k) if k != "manual_asset" => {
-                let parsed = crate::db::from_db_str::<bc_models::AccountKind>(k)?;
-                return Err(BcError::InvalidAccountKind {
-                    operation: "record asset valuation",
-                    account_id: account_id.clone(),
-                    kind: parsed,
-                });
-            }
-            Some(_) => {}
-        }
+        counterpart_id: &AccountId,
+    ) -> BcResult<Warned<ValuationId>> {
+        let path = account_path(&mut *self.pool.acquire().await?, account_id)
+            .await?
+            .ok_or_else(|| BcError::NotFound(format!("account {account_id}")))?;
 
         if market_value <= Decimal::ZERO {
             return Err(BcError::BadData("market_value must be positive".into()));
         }
+        if counterpart_id == account_id {
+            return Err(BcError::BadData(
+                "valuation counterpart must differ from the valued account".into(),
+            ));
+        }
+
+        let held = BalanceEngine::new(self.pool.clone())
+            .balance_as_of(account_id, commodity, recorded_at)
+            .await?;
+        let change = market_value
+            .checked_sub(held.value())
+            .ok_or_else(|| BcError::BadData("valuation gap overflows Decimal".into()))?;
+
+        let later: Option<String> = sqlx::query_scalar(
+            "SELECT MIN(recorded_at) FROM asset_valuations \
+             WHERE account_id = ? AND commodity = ? AND recorded_at > ?",
+        )
+        .bind(account_id.to_string())
+        .bind(commodity)
+        .bind(recorded_at.to_string())
+        .fetch_one(&self.pool)
+        .await?;
+        let warnings: Vec<Warning> = later
+            .map(|raw| {
+                raw.parse::<Date>()
+                    .map_err(|e| BcError::BadData(format!("invalid recorded_at '{raw}': {e}")))
+            })
+            .transpose()?
+            .map(|next| Warning::LaterValuationExists {
+                account_id: account_id.clone(),
+                account_path: path,
+                later: next,
+            })
+            .into_iter()
+            .collect();
 
         let id = ValuationId::new();
         let now = Timestamp::now();
@@ -160,34 +189,6 @@ impl Service {
         };
 
         let mut tx = self.pool.begin().await?;
-
-        // Query the previous market value BEFORE inserting, so we can compute the delta.
-        // This must happen inside the transaction to get a consistent snapshot.
-        let prev_row: Option<(String,)> = sqlx::query_as(
-            "SELECT market_value \
-             FROM asset_valuations \
-             WHERE account_id = ? AND commodity = ? \
-             ORDER BY recorded_at DESC, created_at DESC \
-             LIMIT 1",
-        )
-        .bind(account_id.to_string())
-        .bind(commodity)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let previous_market_value = prev_row
-            .map(|(s,)| {
-                s.parse::<Decimal>()
-                    .map_err(|e| BcError::BadData(format!("invalid market_value '{s}': {e}")))
-            })
-            .transpose()?
-            .unwrap_or(Decimal::ZERO);
-
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "subtracting two well-bounded market values; overflow is not possible in practice"
-        )]
-        let change = market_value - previous_market_value;
 
         insert_event(&event, &mut tx).await?;
 
@@ -206,11 +207,9 @@ impl Service {
         .execute(&mut *tx)
         .await?;
 
-        // If a counterpart account is supplied and the change is non-zero, insert a
-        // double-entry transaction to record the unrealised gain/loss.
-        if let Some(cpt_id) = counterpart_id
-            && !change.is_zero()
-        {
+        // Post the gap against the counterpart when there is one.
+        if !change.is_zero() {
+            let cpt_id = counterpart_id;
             let tx_id = TransactionId::new();
             let reconciliation_str = to_db_str(Reconciliation::Reconciled)?;
 
@@ -274,7 +273,7 @@ impl Service {
             %commodity,
             "asset valuation recorded"
         );
-        Ok(id)
+        Ok(Warned::new(id, warnings))
     }
 
     /// Returns the most recent valuation for `account_id` in whatever commodity
@@ -675,242 +674,280 @@ mod tests {
     use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::ValuationSource;
+    use jiff::civil::Date;
+    use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
     use sqlx::SqlitePool;
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn record_valuation_on_deposit_account_fails(pool: SqlitePool) {
-        let deposit_id = crate::AccountService::new(pool.clone())
+    /// Creates an account of `account_type` named `name` with the default kind.
+    async fn make_account(pool: &SqlitePool, name: &str, account_type: AccountType) -> AccountId {
+        crate::AccountService::new(pool.clone())
             .create()
-            .name("Savings")
-            .account_type(AccountType::Asset)
+            .name(name)
+            .account_type(account_type)
             .kind(AccountKind::DepositAccount)
             .call()
             .await
-            .expect("create DepositAccount");
-        let svc = super::Service::new(pool.clone());
-        let result = svc
-            .record_valuation(
-                &deposit_id,
-                dec!(1_000),
-                "AUD",
-                ValuationSource::ManualEstimate,
-                jiff::civil::date(2026, 1, 1),
-                None,
-            )
-            .await;
-        assert!(
-            matches!(result, Err(crate::BcError::InvalidAccountKind { .. })),
-            "expected InvalidAccountKind, got {result:?}"
-        );
+            .expect("create account")
     }
 
-    async fn make_manual_asset(pool: &SqlitePool) -> AccountId {
-        crate::AccountService::new(pool.clone())
-            .create()
-            .name("House")
-            .account_type(AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
-            .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(650_000))
-            .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
-                annual_rate: dec!(0.025),
-            })
-            .call()
+    /// Posts `amount` AUD into `asset` on `date`, funded from a fresh `Savings` account.
+    async fn purchase(pool: &SqlitePool, asset: &AccountId, amount: Decimal, date: &str) {
+        let savings = make_account(pool, "Savings", AccountType::Asset).await;
+        sqlx::query("INSERT INTO transactions (id, date, description, reconciliation, created_at) VALUES ('tx_buy', ?, 'Purchase', 'reconciled', '2024-01-10T00:00:00Z')")
+            .bind(date)
+            .execute(pool)
             .await
-            .expect("create ManualAsset account")
+            .expect("insert transaction");
+        sqlx::query("INSERT INTO postings (id, transaction_id, account_id, amount, commodity, position) VALUES ('p_buy_a', 'tx_buy', ?, ?, 'AUD', 0)")
+            .bind(asset.to_string())
+            .bind(amount.to_string())
+            .execute(pool)
+            .await
+            .expect("insert asset posting");
+        sqlx::query("INSERT INTO postings (id, transaction_id, account_id, amount, commodity, position) VALUES ('p_buy_b', 'tx_buy', ?, ?, 'AUD', 1)")
+            .bind(savings.to_string())
+            .bind(
+                Decimal::ZERO
+                    .checked_sub(amount)
+                    .expect("negation is in range")
+                    .to_string(),
+            )
+            .execute(pool)
+            .await
+            .expect("insert funding posting");
+    }
+
+    /// Counts the rows in `transactions`.
+    async fn transaction_count(pool: &SqlitePool) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM transactions")
+            .fetch_one(pool)
+            .await
+            .expect("count transactions")
+    }
+
+    /// Records a valuation of `value` in `commodity`, asserting it succeeds.
+    async fn value(
+        pool: &SqlitePool,
+        asset: &AccountId,
+        counterpart: &AccountId,
+        value: Decimal,
+        commodity: &str,
+        on: Date,
+    ) -> crate::Warned<bc_models::ValuationId> {
+        super::Service::new(pool.clone())
+            .record_valuation(
+                asset,
+                value,
+                commodity,
+                ValuationSource::ManualEstimate,
+                on,
+                counterpart,
+            )
+            .await
+            .expect("record valuation")
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn record_valuation_persists_to_db(pool: SqlitePool) {
-        let account_id = make_manual_asset(&pool).await;
-        let svc = super::Service::new(pool.clone());
+    async fn first_valuation_posts_gap_against_purchase(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        purchase(&pool, &asset, dec!(30_000), "2024-01-10").await;
 
-        svc.record_valuation(
-            &account_id,
-            dec!(700_000),
-            "AUD",
-            ValuationSource::ProfessionalAppraisal,
-            jiff::civil::date(2026, 3, 31),
-            None, // no counterpart — no auto-transaction
-        )
-        .await
-        .expect("record valuation should succeed");
+        value(&pool, &asset, &cpt, dec!(24_000), "AUD", date(2025, 1, 10)).await;
 
-        let latest = svc
-            .latest_valuation(&account_id)
+        let engine = crate::BalanceEngine::new(pool.clone());
+        assert_eq!(
+            engine
+                .balance_for(&asset, "AUD")
+                .await
+                .expect("asset")
+                .value(),
+            dec!(24_000)
+        );
+        assert_eq!(
+            engine.balance_for(&cpt, "AUD").await.expect("cpt").value(),
+            dec!(6_000)
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_in_new_commodity_posts_full_value(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+
+        value(&pool, &asset, &cpt, dec!(500), "USD", date(2025, 1, 10)).await;
+
+        let balance = crate::BalanceEngine::new(pool.clone())
+            .balance_for(&asset, "USD")
             .await
-            .expect("query valuation");
-        assert_eq!(latest, Some(bc_models::Amount::new(dec!(700_000), "AUD")));
+            .expect("asset");
+        assert_eq!(balance.value(), dec!(500));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_equal_to_balance_posts_nothing(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        purchase(&pool, &asset, dec!(30_000), "2024-01-10").await;
+        let before = transaction_count(&pool).await;
+
+        value(&pool, &asset, &cpt, dec!(30_000), "AUD", date(2025, 1, 10)).await;
+
+        assert_eq!(transaction_count(&pool).await, before);
+        let latest = super::Service::new(pool.clone())
+            .latest_valuation(&asset)
+            .await
+            .expect("latest");
+        assert_eq!(latest, Some(bc_models::Amount::new(dec!(30_000), "AUD")));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_counterpart_must_differ(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+
+        let result = super::Service::new(pool.clone())
+            .record_valuation(
+                &asset,
+                dec!(1_000),
+                "AUD",
+                ValuationSource::ManualEstimate,
+                date(2025, 1, 10),
+                &asset,
+            )
+            .await;
+
+        assert!(
+            matches!(result, Err(crate::BcError::BadData(_))),
+            "expected BadData, got {result:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn backdated_valuation_measures_against_balance_as_of(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        purchase(&pool, &asset, dec!(30_000), "2024-01-10").await;
+        let first = value(&pool, &asset, &cpt, dec!(28_000), "AUD", date(2025, 6, 1)).await;
+        assert_eq!(first.warnings, vec![]);
+
+        let backdated = value(&pool, &asset, &cpt, dec!(29_000), "AUD", date(2024, 6, 1)).await;
+
+        let later_warnings: Vec<_> = backdated
+            .warnings
+            .iter()
+            .filter_map(|w| {
+                if let crate::Warning::LaterValuationExists { later, .. } = *w {
+                    Some(later)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(later_warnings, vec![date(2025, 6, 1)]);
+        assert_eq!(backdated.warnings.len(), 1);
+        // 29_000 against the 30_000 balance on 2024-06-01 posts -1_000.
+        let posted: String = sqlx::query_scalar(
+            "SELECT p.amount FROM postings p JOIN transactions t ON t.id = p.transaction_id \
+             WHERE p.account_id = ? AND t.date = '2024-06-01'",
+        )
+        .bind(asset.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("posted amount");
+        assert_eq!(posted.parse::<Decimal>().expect("decimal"), dec!(-1_000));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_valuation_with_no_later_one_carries_no_warning(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+
+        let warned = value(&pool, &asset, &cpt, dec!(500), "AUD", date(2025, 1, 10)).await;
+
+        assert_eq!(warned.warnings, vec![]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn valuation_on_any_asset_account_is_allowed(pool: SqlitePool) {
+        let deposit = make_account(&pool, "Savings", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+
+        let result = super::Service::new(pool.clone())
+            .record_valuation(
+                &deposit,
+                dec!(1_000),
+                "AUD",
+                ValuationSource::ManualEstimate,
+                date(2026, 1, 1),
+                &cpt,
+            )
+            .await;
+
+        assert!(result.is_ok(), "expected Ok, got {result:?}");
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn latest_valuation_returns_most_recent(pool: SqlitePool) {
-        let account_id = make_manual_asset(&pool).await;
-        let svc = super::Service::new(pool.clone());
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        value(&pool, &asset, &cpt, dec!(500_000), "AUD", date(2024, 1, 1)).await;
+        value(&pool, &asset, &cpt, dec!(650_000), "AUD", date(2025, 6, 1)).await;
 
-        svc.record_valuation(
-            &account_id,
-            dec!(500_000),
-            "AUD",
-            ValuationSource::ManualEstimate,
-            jiff::civil::date(2024, 1, 1),
-            None,
-        )
-        .await
-        .expect("first valuation");
-
-        svc.record_valuation(
-            &account_id,
-            dec!(650_000),
-            "AUD",
-            ValuationSource::MarketData,
-            jiff::civil::date(2025, 6, 1),
-            None,
-        )
-        .await
-        .expect("second valuation");
-
-        let latest = svc.latest_valuation(&account_id).await.expect("query");
+        let latest = super::Service::new(pool.clone())
+            .latest_valuation(&asset)
+            .await
+            .expect("query");
         assert_eq!(latest, Some(bc_models::Amount::new(dec!(650_000), "AUD")));
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn latest_valuation_ignores_commodity(pool: SqlitePool) {
-        let account_id = make_manual_asset(&pool).await;
-        let svc = super::Service::new(pool.clone());
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        value(&pool, &asset, &cpt, dec!(500_000), "AUD", date(2024, 1, 1)).await;
+        value(&pool, &asset, &cpt, dec!(300_000), "USD", date(2025, 6, 1)).await;
 
-        svc.record_valuation(
-            &account_id,
-            dec!(500_000),
-            "AUD",
-            ValuationSource::ManualEstimate,
-            jiff::civil::date(2024, 1, 1),
-            None,
-        )
-        .await
-        .expect("first valuation");
-
-        svc.record_valuation(
-            &account_id,
-            dec!(300_000),
-            "USD",
-            ValuationSource::MarketData,
-            jiff::civil::date(2025, 6, 1),
-            None,
-        )
-        .await
-        .expect("second valuation");
-
-        let latest = svc.latest_valuation(&account_id).await.expect("query");
+        let latest = super::Service::new(pool.clone())
+            .latest_valuation(&asset)
+            .await
+            .expect("query");
         assert_eq!(latest, Some(bc_models::Amount::new(dec!(300_000), "USD")));
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn latest_valuation_none_when_no_valuations(pool: SqlitePool) {
-        let account_id = make_manual_asset(&pool).await;
-        let svc = super::Service::new(pool.clone());
-        let latest = svc.latest_valuation(&account_id).await.expect("query");
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let latest = super::Service::new(pool.clone())
+            .latest_valuation(&asset)
+            .await
+            .expect("query");
         assert_eq!(latest, None);
     }
 
+    /// A second valuation posts only the change since the running balance.
     #[sqlx::test(migrations = "./migrations")]
-    async fn record_valuation_with_counterpart_creates_transaction(pool: SqlitePool) {
-        // Create the asset account
-        let asset_id = make_manual_asset(&pool).await;
+    async fn second_valuation_posts_only_the_change(pool: SqlitePool) {
+        let asset = make_account(&pool, "House", AccountType::Asset).await;
+        let cpt = make_account(&pool, "Revaluation", AccountType::Expense).await;
+        value(&pool, &asset, &cpt, dec!(700_000), "AUD", date(2026, 3, 31)).await;
+        value(&pool, &asset, &cpt, dec!(750_000), "AUD", date(2026, 6, 30)).await;
 
-        // Create an equity counterpart account
-        let counterpart_id = crate::AccountService::new(pool.clone())
-            .create()
-            .name("Unrealized")
-            .account_type(AccountType::Equity)
-            .kind(AccountKind::DepositAccount)
-            .call()
-            .await
-            .expect("create equity account");
-
-        let svc = super::Service::new(pool.clone());
-        svc.record_valuation(
-            &asset_id,
-            dec!(700_000),
-            "AUD",
-            ValuationSource::ProfessionalAppraisal,
-            jiff::civil::date(2026, 3, 31),
-            Some(&counterpart_id),
-        )
-        .await
-        .expect("record valuation with counterpart");
-
-        // Check the balance on the equity counterpart (should be non-zero)
-        let balance = crate::BalanceEngine::new(pool.clone())
-            .balance_for(&counterpart_id, "AUD")
-            .await
-            .expect("balance query");
-        // The counterpart receives the opposite posting — if asset goes up, equity goes down
-        assert_eq!(balance.value(), dec!(-700_000));
-    }
-
-    /// Second valuation should only post the delta, not the full absolute value.
-    ///
-    /// First valuation: `700_000` → posts +`700_000` to asset, -`700_000` to counterpart.
-    /// Second valuation: `750_000` → change is +`50_000` → posts +`50_000` to asset, -`50_000` to counterpart.
-    /// Net counterpart balance: -`700_000` + -`50_000` = -`750_000`.
-    #[sqlx::test(migrations = "./migrations")]
-    async fn record_valuation_second_valuation_posts_delta(pool: SqlitePool) {
-        let asset_id = make_manual_asset(&pool).await;
-
-        let counterpart_id = crate::AccountService::new(pool.clone())
-            .create()
-            .name("Unrealized")
-            .account_type(AccountType::Equity)
-            .kind(AccountKind::DepositAccount)
-            .call()
-            .await
-            .expect("create equity account");
-
-        let svc = super::Service::new(pool.clone());
-
-        // First valuation: full market value posted as change (previous = 0)
-        svc.record_valuation(
-            &asset_id,
-            dec!(700_000),
-            "AUD",
-            ValuationSource::ProfessionalAppraisal,
-            jiff::civil::date(2026, 3, 31),
-            Some(&counterpart_id),
-        )
-        .await
-        .expect("first valuation");
-
-        // Second valuation: only the delta (750_000 - 700_000 = 50_000) should be posted
-        svc.record_valuation(
-            &asset_id,
-            dec!(750_000),
-            "AUD",
-            ValuationSource::MarketData,
-            jiff::civil::date(2026, 6, 30),
-            Some(&counterpart_id),
-        )
-        .await
-        .expect("second valuation");
-
-        let balance_engine = crate::BalanceEngine::new(pool.clone());
-
-        // Asset balance should reflect cumulative postings: +700_000 + 50_000 = +750_000
-        let asset_balance = balance_engine
-            .balance_for(&asset_id, "AUD")
-            .await
-            .expect("asset balance query");
-        assert_eq!(asset_balance.value(), dec!(750_000));
-
-        // Counterpart balance: -700_000 + -50_000 = -750_000
-        let counterpart_balance = balance_engine
-            .balance_for(&counterpart_id, "AUD")
-            .await
-            .expect("counterpart balance query");
-        assert_eq!(counterpart_balance.value(), dec!(-750_000));
+        let engine = crate::BalanceEngine::new(pool.clone());
+        assert_eq!(
+            engine
+                .balance_for(&asset, "AUD")
+                .await
+                .expect("asset")
+                .value(),
+            dec!(750_000)
+        );
+        assert_eq!(
+            engine.balance_for(&cpt, "AUD").await.expect("cpt").value(),
+            dec!(-750_000)
+        );
     }
 
     /// Depreciation amount is clamped to `[0, book_value]`.

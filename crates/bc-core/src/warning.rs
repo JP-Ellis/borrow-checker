@@ -110,6 +110,18 @@ pub enum Warning {
         /// The stated last day of the spread.
         spread_until: Date,
     },
+    /// An asset has a valuation dated after the one just recorded.
+    ///
+    /// The later valuation's posted change was measured without the new one,
+    /// so re-recording the later valuation restores the balance it states.
+    LaterValuationExists {
+        /// The valued account.
+        account_id: AccountId,
+        /// The account's colon-joined path, for display.
+        account_path: String,
+        /// The date of the later valuation.
+        later: Date,
+    },
     /// An importer declaration disagrees with the stored account.
     ///
     /// Declarations never overwrite a stored value, so the stored value stays.
@@ -375,6 +387,14 @@ impl std::fmt::Display for Warning {
                 f,
                 "{account_path} spreads from {spread_from} until {spread_until}, which ends before \
                  it starts; accrual figures leave the posting out"
+            ),
+            Self::LaterValuationExists {
+                ref account_path,
+                later,
+                ..
+            } => write!(
+                f,
+                "{account_path} has a valuation dated {later}; re-record it, as its posted change did not account for this one"
             ),
         }
     }
