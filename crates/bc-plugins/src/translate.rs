@@ -1479,7 +1479,7 @@ mod tests {
                 closed_on: Some(date(2024, 12, 31)),
                 commodities: vec!["AUD".to_owned(), "USD".to_owned()],
                 extra: vec![entry(
-                    "bc-kind",
+                    "bc-account-type",
                     resolved(MetaValue::Text("asset".to_owned())),
                 )],
             }],

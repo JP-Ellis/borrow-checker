@@ -1,5 +1,5 @@
 //! The field editors the Settings account rows share: the edit target, the
-//! description, tag, commodity and opening-date cells, and a manual asset's
+//! description, tag, commodity and opening-date cells, and an asset account's
 //! acquisition fields.
 
 use std::str::FromStr as _;
@@ -217,7 +217,7 @@ fn policy_rate(policy: Option<&DepreciationPolicyDto>) -> Option<Decimal> {
     }
 }
 
-/// A manual asset's acquisition fields (date, cost, policy and rate) inside an
+/// An asset account's acquisition fields (date, cost, policy and rate) inside an
 /// "Asset details" disclosure.
 ///
 /// Each edit changes one field of the draft's whole record, so a save sends
