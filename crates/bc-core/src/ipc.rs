@@ -814,7 +814,10 @@ impl AccountDetailExt for bc_ipc::AccountDetail {
         } else {
             display_path(&segments)
         };
-        let acquisition = (account.kind() == bc_models::AccountKind::ManualAsset).then(|| {
+        let acquisition = (account.acquisition_date().is_some()
+            || account.acquisition_cost().is_some()
+            || account.depreciation_policy().is_some())
+        .then(|| {
             bc_ipc::AcquisitionDto::builder()
                 .maybe_date(account.acquisition_date())
                 .maybe_cost(account.acquisition_cost())
@@ -827,7 +830,6 @@ impl AccountDetailExt for bc_ipc::AccountDetail {
             .path(path)
             .maybe_parent_id(account.parent_id().map(ToString::to_string))
             .account_type(account.account_type().into())
-            .kind(account.kind().into())
             .maybe_description(account.description())
             .commodity_codes(
                 account
@@ -1174,7 +1176,6 @@ mod tests {
     use std::collections::HashMap;
 
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::Balances;
@@ -2083,7 +2084,6 @@ mod tests {
             .id(acct.clone())
             .name("Brokerage")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .build();
         let map = HashMap::from([(acct.to_string(), &account)]);
         let forest = bc_models::TagForest::default();
@@ -2470,7 +2470,6 @@ mod tests {
             .create()
             .name("Old Savings")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2478,7 +2477,6 @@ mod tests {
             .create()
             .name("Everyday")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2513,7 +2511,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await

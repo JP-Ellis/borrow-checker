@@ -890,7 +890,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(ty)
-            .kind(bc_models::AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await

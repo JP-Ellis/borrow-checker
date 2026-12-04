@@ -182,56 +182,6 @@ impl AccountNode {
 
 // MARK: Account management
 
-/// How an account is maintained, matching `bc_models::AccountKind` 1:1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum AccountKindDto {
-    /// Reconciles against a bank, card or brokerage statement.
-    DepositAccount,
-    /// A real asset valued by hand, with no statement.
-    ManualAsset,
-    /// Money a third party owes.
-    Receivable,
-    /// A subdivision of its parent's balance.
-    VirtualAllocation,
-    /// An organisational node that holds no postings of its own.
-    Group,
-}
-
-#[cfg(feature = "models")]
-impl From<bc_models::AccountKind> for AccountKindDto {
-    #[inline]
-    #[expect(
-        clippy::match_same_arms,
-        reason = "bc_models::AccountKind is #[non_exhaustive]; the wildcard fallback to the \
-                  default kind covers future variants"
-    )]
-    fn from(value: bc_models::AccountKind) -> Self {
-        match value {
-            bc_models::AccountKind::DepositAccount => Self::DepositAccount,
-            bc_models::AccountKind::ManualAsset => Self::ManualAsset,
-            bc_models::AccountKind::Receivable => Self::Receivable,
-            bc_models::AccountKind::VirtualAllocation => Self::VirtualAllocation,
-            bc_models::AccountKind::Group => Self::Group,
-            _ => Self::DepositAccount,
-        }
-    }
-}
-
-#[cfg(feature = "models")]
-impl From<AccountKindDto> for bc_models::AccountKind {
-    #[inline]
-    fn from(value: AccountKindDto) -> Self {
-        match value {
-            AccountKindDto::DepositAccount => Self::DepositAccount,
-            AccountKindDto::ManualAsset => Self::ManualAsset,
-            AccountKindDto::Receivable => Self::Receivable,
-            AccountKindDto::VirtualAllocation => Self::VirtualAllocation,
-            AccountKindDto::Group => Self::Group,
-        }
-    }
-}
-
 #[cfg(feature = "models")]
 impl From<AccountType> for bc_models::AccountType {
     #[inline]
@@ -246,7 +196,7 @@ impl From<AccountType> for bc_models::AccountType {
     }
 }
 
-/// A manual asset's depreciation method, matching
+/// An asset's depreciation method, matching
 /// `bc_models::DepreciationPolicy` 1:1.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -304,7 +254,7 @@ impl From<&DepreciationPolicyDto> for bc_models::DepreciationPolicy {
     }
 }
 
-/// A manual asset's acquisition record.
+/// An account's acquisition record, which marks it as a physical asset.
 ///
 /// On a write it replaces the whole record: a `None` field clears it.
 #[derive(bon::Builder, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,8 +287,6 @@ pub struct AccountDetail {
     pub parent_id: Option<String>,
     /// Account type.
     pub account_type: AccountType,
-    /// How the account is maintained.
-    pub kind: AccountKindDto,
     /// Free-text description.
     pub description: Option<String>,
     /// Allowed commodity codes, in order; the first is the display default
@@ -353,7 +301,7 @@ pub struct AccountDetail {
     /// Whether the account is archived.
     #[builder(default)]
     pub archived: bool,
-    /// Acquisition record; `Some` only for a manual asset.
+    /// Acquisition record; `Some` when any acquisition field is set.
     pub acquisition: Option<AcquisitionDto>,
     /// Events recorded against the account, the optimistic-concurrency base.
     pub event_count: u64,
@@ -449,7 +397,8 @@ pub struct AccountPatchDto {
     /// Corrected closing date; valid only on an account already closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_on: Option<Date>,
-    /// Replacement acquisition record; valid only on a manual asset.
+    /// Replacement acquisition record, for an account that tracks a physical
+    /// asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acquisition: Option<AcquisitionDto>,
 }

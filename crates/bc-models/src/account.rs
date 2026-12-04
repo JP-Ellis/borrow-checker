@@ -7,53 +7,6 @@ use crate::TagId;
 
 crate::define_id!(AccountId, "account");
 
-/// The maintenance kind of an account — governs how its balance is updated.
-///
-/// Re-exported from the crate root as [`crate::AccountKind`].
-///
-/// # Example
-///
-/// ```
-/// use bc_models::AccountKind;
-///
-/// let kind = AccountKind::DepositAccount;
-/// assert_eq!(kind, AccountKind::DepositAccount);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    /// Reconciles against a bank/card/brokerage statement.
-    /// May have an import profile. This is the default kind.
-    ///
-    /// Examples: checking account, savings, credit card, investment portfolio.
-    DepositAccount,
-    /// Manually-maintained real asset with no bank statement.
-    /// Balance is driven by periodic valuation events.
-    ///
-    /// Examples: real property, vehicle, private equity stake.
-    ManualAsset,
-    /// Money owed to you by a third party.
-    /// Tracked via ordinary transactions; may carry optional loan terms.
-    ///
-    /// Examples: personal loan to a friend, loan to a family trust.
-    Receivable,
-    /// Virtual allocation with no independent existence.
-    /// Subdivides a parent account's balance.
-    ///
-    /// Examples: earmarked sub-accounts within an offset account.
-    VirtualAllocation,
-    /// Organisational node that holds no postings of its own.
-    ///
-    /// Created implicitly as an ancestor when a nested account path is
-    /// materialised (`Assets:BankA` when creating `Assets:BankA:Checking`), or
-    /// explicitly via `--kind group`. It exists to give the tree its shape;
-    /// balances belong to its descendants.
-    ///
-    /// Examples: `Assets`, `Assets:BankA`, `Expenses:Food`.
-    Group,
-}
-
 /// The classification of an account in the chart of accounts.
 ///
 /// Re-exported from the crate root as [`crate::AccountType`].
@@ -125,15 +78,6 @@ pub struct Account {
     )]
     account_type: Type,
 
-    /// Account maintenance kind — governs how this account's balance is updated.
-    ///
-    /// Defaults to [`Kind::DepositAccount`]. Import profiles carry no account
-    /// reference — `profile_id` lives on `import_batches`, so a profile is
-    /// applied to a run rather than to an account — and nothing restricts which
-    /// kind a profile is used against.
-    #[builder(default = Kind::DepositAccount)]
-    kind: Kind,
-
     /// Commodities this account is declared to hold, in display order. The
     /// declaration is advisory: a posting in a commodity outside a non-empty
     /// list is written anyway and raises a `bc_core::Warning`, so this is not
@@ -162,16 +106,16 @@ pub struct Account {
     #[builder(default)]
     tag_ids: Vec<TagId>,
 
-    /// Date the asset was acquired. Only meaningful for [`Kind::ManualAsset`] accounts.
-    /// Used as the depreciation baseline start date.
+    /// Date the asset was acquired. Used as the depreciation baseline start
+    /// date. Setting any acquisition field marks the account as a physical asset.
     acquisition_date: Option<jiff::civil::Date>,
 
-    /// Cost of acquisition in the account's primary commodity. Only meaningful for
-    /// [`Kind::ManualAsset`] accounts. Used as the straight-line depreciation basis.
+    /// Cost of acquisition in the account's primary commodity. Used as the
+    /// straight-line depreciation basis.
     acquisition_cost: Option<rust_decimal::Decimal>,
 
     /// Depreciation method applied to this asset. `None` means no depreciation is
-    /// tracked. Only meaningful for [`Kind::ManualAsset`] accounts.
+    /// tracked.
     depreciation_policy: Option<crate::valuation::DepreciationPolicy>,
 
     /// Timestamp recorded when this account was first persisted. Defaults to
@@ -239,13 +183,6 @@ impl Account {
     #[must_use]
     pub fn account_type(&self) -> Type {
         self.account_type
-    }
-
-    /// Returns the account kind.
-    #[inline]
-    #[must_use]
-    pub fn kind(&self) -> Kind {
-        self.kind
     }
 
     /// Returns the allowed commodities (empty = unrestricted).
@@ -451,46 +388,6 @@ mod tests {
     }
 
     #[test]
-    fn account_kind_defaults_to_deposit_account() {
-        let acct = Account::builder()
-            .name("Checking")
-            .account_type(Type::Asset)
-            .build();
-        assert_eq!(acct.kind(), Kind::DepositAccount);
-    }
-
-    #[test]
-    fn account_kind_can_be_set_explicitly() {
-        let acct = Account::builder()
-            .name("House")
-            .account_type(Type::Asset)
-            .kind(Kind::ManualAsset)
-            .build();
-        assert_eq!(acct.kind(), Kind::ManualAsset);
-    }
-
-    #[test]
-    fn account_kind_variants_exist() {
-        _ = (
-            Kind::DepositAccount,
-            Kind::ManualAsset,
-            Kind::Receivable,
-            Kind::VirtualAllocation,
-        );
-    }
-
-    #[test]
-    #[expect(
-        clippy::no_effect_underscore_binding,
-        reason = "intentional: verifies Kind is Copy by using the same value twice"
-    )]
-    fn account_kind_is_copy() {
-        let k = Kind::DepositAccount;
-        let _a = k;
-        let _b = k; // only compiles if Kind is Copy
-    }
-
-    #[test]
     fn account_type_variants_exist() {
         _ = (
             Type::Asset,
@@ -558,7 +455,6 @@ mod tests {
         let acct = Account::builder()
             .name("House")
             .account_type(Type::Asset)
-            .kind(Kind::ManualAsset)
             .build();
         assert!(acct.acquisition_date().is_none());
         assert!(acct.acquisition_cost().is_none());
@@ -573,7 +469,6 @@ mod tests {
         let acct = Account::builder()
             .name("House")
             .account_type(Type::Asset)
-            .kind(Kind::ManualAsset)
             .acquisition_date(date(2020, 6, 1))
             .acquisition_cost(dec!(650_000))
             .depreciation_policy(DepreciationPolicy::StraightLine {
@@ -586,15 +481,6 @@ mod tests {
             acct.depreciation_policy(),
             Some(DepreciationPolicy::StraightLine { .. })
         ));
-    }
-
-    #[test]
-    fn group_kind_round_trips_through_serde() {
-        let json = serde_json::to_string(&Kind::Group).expect("serialise Kind::Group");
-        assert_eq!(json, "\"group\"");
-
-        let parsed: Kind = serde_json::from_str("\"group\"").expect("deserialise Kind::Group");
-        assert_eq!(parsed, Kind::Group);
     }
 
     #[test]

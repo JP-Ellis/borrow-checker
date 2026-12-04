@@ -13,7 +13,6 @@ use std::collections::HashSet;
 
 use bc_models::Account;
 use bc_models::AccountId;
-use bc_models::AccountKind;
 use bc_models::Commodity;
 use bc_models::CommodityCode;
 use bc_models::CommodityId;
@@ -728,11 +727,6 @@ impl Driver<'_> {
                 .id(id.clone())
                 .name(segment.clone())
                 .account_type(account_type)
-                .kind(if is_leaf {
-                    AccountKind::DepositAccount
-                } else {
-                    AccountKind::Group
-                })
                 .maybe_parent_id(parent.clone())
                 .commodities(if is_leaf {
                     commodity_ids.clone()

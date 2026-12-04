@@ -1,5 +1,6 @@
 ---
 source: crates/bc-cli/tests/cli/report.rs
+assertion_line: 421
 expression: output
 ---
 success: true
@@ -12,7 +13,6 @@ exit_code: 0
       "balance": "0.5",
       "commodity": "BTC",
       "in_total": null,
-      "kind": "deposit",
       "valuation": "unvalued"
     }
   ],

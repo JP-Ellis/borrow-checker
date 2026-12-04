@@ -432,7 +432,6 @@ fn account_entries<'a>(
 fn account_entry(account: &Account, catalog: &Catalog) -> BcResult<AccountEntry> {
     let mut extra = Extra::default();
     extra.text("account-type", variant_name(&account.account_type())?);
-    extra.text("kind", variant_name(&account.kind())?);
     if let Some(description) = account.description() {
         extra.text("description", description);
     }
@@ -791,7 +790,6 @@ mod tests {
     use std::collections::HashSet;
 
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::BudgetIntent;
@@ -1274,7 +1272,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("wallet");
@@ -1282,7 +1279,6 @@ mod tests {
             .create()
             .name("Coins")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&wallet)
             .call()
             .await
@@ -1469,7 +1465,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .description("Account 123456789")
             .commodity_ids(core::slice::from_ref(aud_commodity.id()))
             .call()
@@ -1488,7 +1483,6 @@ mod tests {
             savings.extra,
             vec![
                 text_entry("bc-account-type", "asset"),
-                text_entry("bc-kind", "deposit-account"),
                 text_entry("bc-description", "Account 123456789"),
             ]
         );

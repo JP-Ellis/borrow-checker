@@ -691,8 +691,8 @@ mod tests {
     async fn insert_account(pool: &SqlitePool, name: &str) -> AccountId {
         let id = AccountId::new();
         sqlx::query(
-            "INSERT INTO accounts (id, name, account_type, kind, created_at) \
-             VALUES (?, ?, 'asset', 'deposit_account', '2026-01-01T00:00:00Z')",
+            "INSERT INTO accounts (id, name, account_type, created_at) \
+             VALUES (?, ?, 'asset', '2026-01-01T00:00:00Z')",
         )
         .bind(id.to_string())
         .bind(name)

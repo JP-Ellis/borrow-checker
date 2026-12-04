@@ -25,7 +25,7 @@ pub enum Source {
     AgreedValue,
 }
 
-/// Depreciation method applied to a [`ManualAsset`](crate::AccountKind::ManualAsset) account.
+/// Depreciation method applied to an asset account.
 ///
 /// Re-exported from the crate root as [`crate::DepreciationPolicy`].
 ///

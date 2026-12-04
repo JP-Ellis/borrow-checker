@@ -270,7 +270,6 @@ mod tests {
     use std::collections::BTreeMap;
 
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -304,7 +303,6 @@ mod tests {
                     .create()
                     .name(name)
                     .account_type(AccountType::Asset)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect("account"),
@@ -391,7 +389,6 @@ mod tests {
                     .create()
                     .name(name)
                     .account_type(AccountType::Asset)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect("account"),

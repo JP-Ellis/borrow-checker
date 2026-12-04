@@ -2793,7 +2793,6 @@ pub(crate) async fn insert_posting_row(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -2831,7 +2830,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("expense");
@@ -2839,7 +2837,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("asset");
@@ -2893,7 +2890,6 @@ mod tests {
             .create()
             .name("Widgets")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("expense");
@@ -2901,7 +2897,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("asset");
@@ -2959,7 +2954,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("expense");
@@ -2967,7 +2961,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("asset");
@@ -3051,7 +3044,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income account should succeed");
@@ -3059,7 +3051,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Checking account should succeed");
@@ -3083,7 +3074,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -3122,7 +3112,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -3130,7 +3119,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -3171,7 +3159,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -3209,7 +3196,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -3255,7 +3241,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -3289,7 +3274,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .opened_on(date(2020, 1, 1))
             .call()
             .await
@@ -3352,7 +3336,6 @@ mod tests {
             .create()
             .name("Brokerage")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Brokerage account should succeed");
@@ -3360,7 +3343,6 @@ mod tests {
             .create()
             .name("Cash")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Cash account should succeed");
@@ -3430,7 +3412,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc a");
@@ -3438,7 +3419,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc b");
@@ -3858,7 +3838,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create A should succeed");
@@ -3866,7 +3845,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create B should succeed");
@@ -3895,7 +3873,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create A should succeed");
@@ -3903,7 +3880,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create B should succeed");
@@ -3957,7 +3933,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create A should succeed");
@@ -3965,7 +3940,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create B should succeed");
@@ -4010,7 +3984,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("a");
@@ -4018,7 +3991,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("b");
@@ -4068,7 +4040,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("a");
@@ -4076,7 +4047,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("b");
@@ -4127,7 +4097,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create checking");
@@ -4135,7 +4104,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expenses");
@@ -4222,7 +4190,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create A should succeed");
@@ -4230,7 +4197,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create B should succeed");
@@ -4280,7 +4246,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("a");
@@ -4288,7 +4253,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("b");
@@ -4322,7 +4286,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("a");
@@ -4330,7 +4293,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("b");
@@ -4367,7 +4329,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income account should succeed");
@@ -4375,7 +4336,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Checking account should succeed");
@@ -4561,7 +4521,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -4569,7 +4528,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -4609,7 +4567,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")
@@ -4711,7 +4668,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -4746,7 +4702,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -4754,7 +4709,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -4774,7 +4728,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -4782,7 +4735,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -4851,7 +4803,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -4859,7 +4810,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -4959,7 +4909,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -4967,7 +4916,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -5371,7 +5319,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create checking account");
@@ -5379,7 +5326,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expenses account");
@@ -5759,7 +5705,6 @@ mod tests {
             .create()
             .name("Brokerage")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create brokerage");
@@ -5767,7 +5712,6 @@ mod tests {
             .create()
             .name("Cash")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create cash");
@@ -5859,7 +5803,6 @@ mod tests {
             .create()
             .name("Brokerage")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create brokerage");
@@ -5867,7 +5810,6 @@ mod tests {
             .create()
             .name("Cash")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create cash");
@@ -6224,7 +6166,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account A");
@@ -6232,7 +6173,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account B");
@@ -6589,7 +6529,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create checking account");
@@ -6597,7 +6536,6 @@ mod tests {
             .create()
             .name("Expenses")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create expense account");
@@ -6670,7 +6608,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("gym");
@@ -6678,7 +6615,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -6739,7 +6675,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("gym");
@@ -6747,7 +6682,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -6881,7 +6815,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("gym");
@@ -6889,7 +6822,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -6962,7 +6894,6 @@ mod tests {
             .create()
             .name("Health")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("health");
@@ -6970,7 +6901,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");

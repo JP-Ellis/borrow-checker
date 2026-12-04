@@ -6,7 +6,6 @@ use std::pin::pin;
 
 use bc_models::Account;
 use bc_models::AccountId;
-use bc_models::AccountKind;
 use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::Balances;
@@ -41,8 +40,6 @@ struct AccountRow {
     name: String,
     /// Account type stored as `snake_case` string.
     account_type: String,
-    /// Account maintenance kind stored as `snake_case` string.
-    kind: String,
     /// Optional description.
     description: Option<String>,
     /// Raw parent account ID string, if this account has a parent.
@@ -51,7 +48,7 @@ struct AccountRow {
     created_at: String,
     /// ISO 8601 archive timestamp if archived.
     archived_at: Option<String>,
-    /// Acquisition date for `ManualAsset` accounts (YYYY-MM-DD), if recorded.
+    /// Acquisition date (YYYY-MM-DD), if recorded.
     acquisition_date: Option<String>,
     /// Acquisition cost as a decimal string, if recorded.
     acquisition_cost: Option<String>,
@@ -85,8 +82,6 @@ impl TryFrom<AccountRow> for Account {
             .map_err(|e| BcError::BadData(format!("invalid account id '{}': {e}", row.id)))?;
 
         let account_type = from_db_str::<AccountType>(&row.account_type)?;
-
-        let kind = from_db_str::<AccountKind>(&row.kind)?;
 
         let created_at = row.created_at.parse::<Timestamp>().map_err(|e| {
             BcError::BadData(format!("invalid created_at '{}': {e}", row.created_at))
@@ -159,7 +154,6 @@ impl TryFrom<AccountRow> for Account {
             .id(id)
             .name(row.name)
             .account_type(account_type)
-            .kind(kind)
             .commodities(row.commodities)
             .tag_ids(row.tag_ids)
             .maybe_description(row.description)
@@ -384,7 +378,7 @@ async fn descendants_of(
     .map_err(BcError::from)
 }
 
-/// A manual asset's acquisition record.
+/// An account's acquisition record, which marks it as a physical asset.
 ///
 /// A patch replaces the whole record: a `None` field clears that column.
 ///
@@ -759,7 +753,7 @@ async fn set_closed_on_in_tx(
     Ok(())
 }
 
-/// Replaces a manual asset's acquisition record on an open connection.
+/// Replaces an account's acquisition record on an open connection.
 ///
 /// A record equal to the stored one writes nothing.
 ///
@@ -1221,7 +1215,6 @@ impl Service {
     ///
     /// * `name` - Display name for the new account.
     /// * `account_type` - Classification in the chart of accounts.
-    /// * `kind` - Account maintenance kind.
     /// * `description` - Optional free-text description.
     /// * `parent_id` - Optional parent account ID for sub-accounts.
     /// * `commodity_ids` - Ordered list of allowed commodity IDs; first entry is the default.
@@ -1245,7 +1238,6 @@ impl Service {
         &self,
         name: &str,
         account_type: AccountType,
-        kind: AccountKind,
         description: Option<&str>,
         parent_id: Option<&AccountId>,
         #[builder(default)] commodity_ids: &[CommodityId],
@@ -1260,7 +1252,6 @@ impl Service {
             &mut tx,
             name,
             account_type,
-            kind,
             description,
             parent_id,
             commodity_ids,
@@ -1813,7 +1804,7 @@ impl Service {
     #[inline]
     pub async fn find_by_id(&self, id: &AccountId) -> BcResult<Account> {
         let mut row = sqlx::query_as::<_, AccountRow>(
-            "SELECT id, name, account_type, kind, description, parent_id, created_at, archived_at, \
+            "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
              acquisition_date, acquisition_cost, depreciation_policy, \
              opened_on, closed_on \
              FROM accounts WHERE id = ?",
@@ -1866,7 +1857,7 @@ impl Service {
     #[inline]
     pub async fn list_active(&self) -> BcResult<Vec<Account>> {
         let mut account_rows = sqlx::query_as::<_, AccountRow>(
-            "SELECT id, name, account_type, kind, description, parent_id, created_at, archived_at, \
+            "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
              acquisition_date, acquisition_cost, depreciation_policy, \
              opened_on, closed_on \
              FROM accounts WHERE archived_at IS NULL ORDER BY name ASC",
@@ -1929,7 +1920,7 @@ impl Service {
     #[inline]
     pub async fn list_all(&self) -> BcResult<Vec<Account>> {
         let mut account_rows = sqlx::query_as::<_, AccountRow>(
-            "SELECT id, name, account_type, kind, description, parent_id, created_at, archived_at, \
+            "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
              acquisition_date, acquisition_cost, depreciation_policy, \
              opened_on, closed_on \
              FROM accounts ORDER BY name ASC",
@@ -2156,8 +2147,8 @@ impl Service {
     /// two paths sharing an ancestor create it once. The whole batch is one
     /// transaction: a failure on any path rolls back every path.
     ///
-    /// Missing ancestors are minted as [`AccountKind::Group`] with no other
-    /// attributes; only the leaf takes the attributes from its [`PathSpec`].
+    /// Missing ancestors are minted with no attributes beyond their type; only
+    /// the leaf takes the attributes from its [`PathSpec`].
     /// Every path takes a single account type, resolved in order: the existing
     /// root's type, then the spec's explicit type, then the root segment name.
     ///
@@ -2261,7 +2252,6 @@ impl Service {
                             &mut db_tx,
                             segment,
                             account_type,
-                            spec.kind().unwrap_or(AccountKind::DepositAccount),
                             spec.description(),
                             parent.as_ref(),
                             spec.commodity_ids(),
@@ -2277,7 +2267,6 @@ impl Service {
                             &mut db_tx,
                             segment,
                             account_type,
-                            AccountKind::Group,
                             None,
                             parent.as_ref(),
                             &[],
@@ -2302,11 +2291,6 @@ impl Service {
                             .id(new_id.clone())
                             .name(segment.clone())
                             .account_type(account_type)
-                            .kind(if is_leaf {
-                                spec.kind().unwrap_or(AccountKind::DepositAccount)
-                            } else {
-                                AccountKind::Group
-                            })
                             .maybe_description(spec.description().filter(|_| is_leaf))
                             .maybe_parent_id(parent.clone())
                             .commodities(if is_leaf {
@@ -2389,7 +2373,6 @@ impl Service {
 /// * `conn` - The open transaction to write through.
 /// * `name` - Display name for the new account.
 /// * `account_type` - Classification in the chart of accounts.
-/// * `kind` - Account maintenance kind.
 /// * `description` - Optional free-text description.
 /// * `parent_id` - Optional parent account ID for sub-accounts.
 /// * `commodity_ids` - Ordered list of allowed commodity IDs; first entry is the default.
@@ -2420,7 +2403,6 @@ async fn create_in_tx(
     conn: &mut sqlx::SqliteConnection,
     name: &str,
     account_type: AccountType,
-    kind: AccountKind,
     description: Option<&str>,
     parent_id: Option<&AccountId>,
     commodity_ids: &[CommodityId],
@@ -2477,7 +2459,6 @@ async fn create_in_tx(
         id: id.clone(),
         name: name.to_owned(),
         account_type,
-        kind,
         description: description.map(str::to_owned),
         opened_on,
     };
@@ -2485,14 +2466,13 @@ async fn create_in_tx(
     insert_event(&event, conn).await?;
 
     sqlx::query(
-        "INSERT INTO accounts (id, name, account_type, kind, description, parent_id, created_at, \
+        "INSERT INTO accounts (id, name, account_type, description, parent_id, created_at, \
          acquisition_date, acquisition_cost, depreciation_policy, opened_on) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.to_string())
     .bind(name)
     .bind(to_db_str(account_type)?)
-    .bind(to_db_str(kind)?)
     .bind(description)
     .bind(parent_id.map(AccountId::to_string))
     .bind(now.to_string())
@@ -2564,8 +2544,8 @@ pub(crate) fn derive_account_type(root: &str) -> Option<AccountType> {
 /// compared against an existing account, so re-running a bare
 /// `create_paths` over an existing tree is a clean no-op.
 ///
-/// Ancestors are never configured from a `PathSpec` — they are always minted as
-/// [`AccountKind::Group`] with no other attributes.
+/// Ancestors are never configured from a `PathSpec` — they are always minted
+/// with no attributes beyond their type.
 ///
 /// # Example
 ///
@@ -2577,7 +2557,7 @@ pub(crate) fn derive_account_type(root: &str) -> Option<AccountType> {
 ///     .path(AccountPath::parse("Assets:BankA:Checking")?)
 ///     .build();
 /// assert_eq!(spec.path().to_string(), "Assets:BankA:Checking");
-/// assert_eq!(spec.kind(), None);
+/// assert_eq!(spec.account_type(), None);
 /// # Ok::<(), bc_core::BcError>(())
 /// ```
 #[derive(bon::Builder, Debug, Clone)]
@@ -2587,9 +2567,6 @@ pub struct PathSpec {
     path: AccountPath,
     /// Explicit account type. `None` derives it from the root segment.
     account_type: Option<AccountType>,
-    /// Leaf kind. `None` means unspecified — [`AccountKind::DepositAccount`] when
-    /// creating, and not compared when reusing.
-    kind: Option<AccountKind>,
     /// Leaf description.
     #[builder(into)]
     description: Option<String>,
@@ -2599,11 +2576,11 @@ pub struct PathSpec {
     /// Tags to attach to the leaf.
     #[builder(default)]
     tag_ids: Vec<TagId>,
-    /// Acquisition date (only for [`AccountKind::ManualAsset`] leaves).
+    /// Acquisition date for the leaf.
     acquisition_date: Option<jiff::civil::Date>,
-    /// Acquisition cost (only for [`AccountKind::ManualAsset`] leaves).
+    /// Acquisition cost for the leaf.
     acquisition_cost: Option<rust_decimal::Decimal>,
-    /// Depreciation policy (only for [`AccountKind::ManualAsset`] leaves).
+    /// Depreciation policy for the leaf.
     depreciation_policy: Option<bc_models::DepreciationPolicy>,
     /// Business date the leaf opened. `None` means unspecified — undeclared
     /// when creating, and not compared when reusing.
@@ -2623,13 +2600,6 @@ impl PathSpec {
     #[must_use]
     pub fn account_type(&self) -> Option<AccountType> {
         self.account_type
-    }
-
-    /// Returns the requested leaf kind, if one was given.
-    #[inline]
-    #[must_use]
-    pub fn kind(&self) -> Option<AccountKind> {
-        self.kind
     }
 
     /// Returns the requested leaf description, if one was given.
@@ -2731,14 +2701,6 @@ fn conflict_of(
             existing.account_type()
         ));
     }
-    if let Some(kind) = spec.kind()
-        && existing.kind() != kind
-    {
-        return Some(format!(
-            "account '{rendered}' already exists with kind {:?} (requested {kind:?})",
-            existing.kind()
-        ));
-    }
     if let Some(description) = spec.description()
         && existing.description() != Some(description)
     {
@@ -2825,7 +2787,6 @@ mod tests {
         let spec = PathSpec::builder().path(path).build();
 
         assert_eq!(spec.account_type(), None);
-        assert_eq!(spec.kind(), None);
         assert_eq!(spec.description(), None);
         assert_eq!(spec.commodity_ids(), []);
         assert_eq!(spec.tag_ids(), []);
@@ -2842,7 +2803,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create via builder");
@@ -2856,7 +2816,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .opened_on(jiff::civil::date(2020, 1, 1))
             .call()
             .await
@@ -2874,7 +2833,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .opened_on(jiff::civil::date(2020, 1, 1))
             .call()
             .await
@@ -2901,7 +2859,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::Group)
             .call()
             .await
             .expect("create parent");
@@ -2910,7 +2867,6 @@ mod tests {
             .create()
             .name("CardX")
             .account_type(bc_models::AccountType::Liability)
-            .kind(bc_models::AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -2929,7 +2885,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::Group)
             .call()
             .await
             .expect("create parent");
@@ -2937,32 +2892,10 @@ mod tests {
         svc.create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
             .expect("a matching child type must be accepted");
-    }
-
-    #[test]
-    fn account_kind_round_trips() {
-        use bc_models::AccountKind;
-        for (kind, expected) in [
-            (AccountKind::DepositAccount, "deposit_account"),
-            (AccountKind::ManualAsset, "manual_asset"),
-            (AccountKind::Receivable, "receivable"),
-            (AccountKind::VirtualAllocation, "virtual_allocation"),
-        ] {
-            let s = to_db_str(kind).expect("known variant should serialise");
-            assert_eq!(s, expected);
-            let back = from_db_str::<AccountKind>(&s).expect("known string should deserialise");
-            assert_eq!(back, kind);
-        }
-    }
-
-    #[test]
-    fn account_kind_from_str_rejects_unknown() {
-        from_db_str::<AccountKind>("bogus").expect_err("unknown string should fail");
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -2972,7 +2905,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -2991,7 +2923,6 @@ mod tests {
             .create()
             .name("Old Account")
             .account_type(bc_models::AccountType::Liability)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -3002,24 +2933,6 @@ mod tests {
 
         let found = svc.find_by_id(&id).await.expect("find should succeed");
         assert!(!found.is_active());
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
-    async fn create_account_with_kind_persists(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
-        let svc = Service::new(pool.clone());
-        let id = svc
-            .create()
-            .name("House")
-            .account_type(bc_models::AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
-            .call()
-            .await
-            .expect("create should succeed");
-
-        let found = svc.find_by_id(&id).await.expect("find should succeed");
-        assert_eq!(found.account_type(), bc_models::AccountType::Asset);
-        assert_eq!(found.kind(), AccountKind::ManualAsset);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3047,7 +2960,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -3092,7 +3004,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .commodity_ids(core::slice::from_ref(&commodity_id))
             .tag_ids(core::slice::from_ref(&tag_id))
             .call()
@@ -3114,13 +3025,12 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
             .acquisition_cost(rust_decimal::Decimal::new(100_000, 2))
             .depreciation_policy(&policy)
             .call()
             .await
-            .expect("create carries acquisition fields whatever the kind");
+            .expect("create carries acquisition fields on any account");
         let found = svc.find_by_id(&id).await.expect("find");
         assert_eq!(
             found.acquisition_cost(),
@@ -3132,7 +3042,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create");
@@ -3149,7 +3058,7 @@ mod tests {
                 .build(),
         )
         .await
-        .expect("update carries acquisition fields whatever the kind");
+        .expect("update carries acquisition fields on any account");
         let patched = svc.find_by_id(&other).await.expect("find");
         assert_eq!(
             patched.acquisition_cost(),
@@ -3158,13 +3067,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn create_manual_asset_with_acquisition_fields_succeeds(pool: sqlx::SqlitePool) {
+    async fn create_with_acquisition_fields_succeeds(pool: sqlx::SqlitePool) {
         let svc = Service::new(pool.clone());
         let result = svc
             .create()
             .name("House")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::ManualAsset)
             .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
             .acquisition_cost(rust_decimal::Decimal::new(100_000, 0))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
@@ -3204,7 +3112,6 @@ mod tests {
             .create()
             .name("Active")
             .account_type(bc_models::AccountType::Asset)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -3212,7 +3119,6 @@ mod tests {
             .create()
             .name("Archived")
             .account_type(bc_models::AccountType::Expense)
-            .kind(bc_models::AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -3233,7 +3139,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create parent");
@@ -3241,7 +3146,6 @@ mod tests {
         svc.create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -3251,7 +3155,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await;
@@ -3278,7 +3181,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect_err("the name is not a path segment");
@@ -3296,7 +3198,6 @@ mod tests {
         svc.create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("first root");
@@ -3305,7 +3206,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await;
 
@@ -3322,7 +3222,6 @@ mod tests {
             .create()
             .name("Live")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create live");
@@ -3330,7 +3229,6 @@ mod tests {
             .create()
             .name("Gone")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create gone");
@@ -3390,16 +3288,6 @@ mod tests {
                 account.account_type(),
                 AccountType::Asset,
                 "every segment inherits the root's type"
-            );
-        }
-        let leaf_id = out.ids.get("Assets:BankA:Checking").expect("leaf id");
-        let leaf = all.iter().find(|a| a.id() == leaf_id).expect("leaf");
-        assert_eq!(leaf.kind(), AccountKind::DepositAccount);
-        for ancestor in all.iter().filter(|a| a.id() != leaf_id) {
-            assert_eq!(
-                ancestor.kind(),
-                AccountKind::Group,
-                "auto-created ancestors are Group nodes"
             );
         }
     }
@@ -3528,45 +3416,6 @@ mod tests {
         );
         assert!(out.ids.contains_key("Assets:BankA:Checking"));
         assert_eq!(svc.list_all().await.expect("list").len(), 3);
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
-    async fn a_matching_kind_on_an_existing_leaf_is_a_no_op(pool: SqlitePool) {
-        let svc = Service::new(pool.clone());
-        svc.create_paths(&[spec("Assets:BankA:Checking")])
-            .await
-            .expect("first run");
-
-        let out = svc
-            .create_paths(&[PathSpec::builder()
-                .path(AccountPath::parse("Assets:BankA:Checking").expect("valid"))
-                .kind(AccountKind::DepositAccount)
-                .build()])
-            .await
-            .expect("a matching kind agrees");
-
-        assert_eq!(out.created, Vec::<String>::new());
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
-    async fn a_conflicting_kind_on_an_existing_leaf_is_rejected(pool: SqlitePool) {
-        let svc = Service::new(pool.clone());
-        svc.create_paths(&[spec("Assets:BankA:Checking")])
-            .await
-            .expect("first run");
-
-        let error = svc
-            .create_paths(&[PathSpec::builder()
-                .path(AccountPath::parse("Assets:BankA:Checking").expect("valid"))
-                .kind(AccountKind::ManualAsset)
-                .build()])
-            .await
-            .expect_err("a contradicting kind must not be silently dropped");
-
-        assert!(
-            matches!(error, BcError::InvalidInput(ref m) if m.contains("Assets:BankA:Checking")),
-            "the error must name the path, got: {error:?}"
-        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3737,7 +3586,6 @@ mod tests {
         let make_spec = || {
             PathSpec::builder()
                 .path(AccountPath::parse("Assets:BankA:House").expect("valid"))
-                .kind(AccountKind::ManualAsset)
                 .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
                 .acquisition_cost(rust_decimal::Decimal::new(100_000, 0))
                 .build()
@@ -3772,13 +3620,12 @@ mod tests {
         let out = svc
             .create_paths(&[PathSpec::builder()
                 .path(AccountPath::parse("Assets:BankA:House").expect("valid"))
-                .kind(AccountKind::ManualAsset)
                 .acquisition_date(date)
                 .acquisition_cost(cost)
                 .depreciation_policy(policy.clone())
                 .build()])
             .await
-            .expect("create a manual asset leaf with valuation fields");
+            .expect("create an asset leaf with valuation fields");
 
         let leaf_id = out.ids.get("Assets:BankA:House").expect("leaf id");
         let leaf = svc.find_by_id(leaf_id).await.expect("find leaf");
@@ -3909,13 +3756,12 @@ mod tests {
         // that let an ancestor inherit them would pass every other test.
         svc.create_paths(&[PathSpec::builder()
             .path(AccountPath::parse("Assets:BankA:House").expect("valid"))
-            .kind(AccountKind::ManualAsset)
             .acquisition_date(date)
             .acquisition_cost(cost)
             .depreciation_policy(policy)
             .build()])
             .await
-            .expect("create a second manual asset leaf");
+            .expect("create a second asset leaf");
 
         let after_house = svc.list_all().await.expect("list");
         let house = after_house
@@ -3950,7 +3796,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Group)
             .call()
             .await
             .expect("create Assets");
@@ -3958,7 +3803,6 @@ mod tests {
             .create()
             .name("BankA")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Group)
             .parent_id(&assets)
             .call()
             .await
@@ -3967,7 +3811,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&bank_a)
             .call()
             .await
@@ -4057,7 +3900,6 @@ mod tests {
             .create()
             .name("BankA")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Group)
             .call()
             .await
             .expect("create parent");
@@ -4066,7 +3908,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -4128,7 +3969,6 @@ mod tests {
             .create()
             .name("BankA")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Group)
             .call()
             .await
             .expect("create parent");
@@ -4137,7 +3977,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&parent)
             .call()
             .await
@@ -4212,7 +4051,6 @@ mod tests {
             .create()
             .name("Sub")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&checking)
             .call()
             .await
@@ -4235,7 +4073,6 @@ mod tests {
             .create()
             .name("Sub")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&checking)
             .call()
             .await
@@ -4655,7 +4492,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("root");
@@ -4663,7 +4499,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&root)
             .call()
             .await
@@ -4672,7 +4507,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&child)
             .call()
             .await
@@ -4681,7 +4515,6 @@ mod tests {
             .create()
             .name("Old")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&root)
             .call()
             .await
@@ -4690,7 +4523,6 @@ mod tests {
             .create()
             .name("Defunct")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&root)
             .call()
             .await
@@ -4699,7 +4531,6 @@ mod tests {
             .create()
             .name("Survivor")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&archived_mid)
             .call()
             .await
@@ -4772,7 +4603,7 @@ mod tests {
                 .kind
         }
 
-        /// A leaf deposit account that opened on 2020-01-01 and closed on 2025-01-01.
+        /// A leaf account that opened on 2020-01-01 and closed on 2025-01-01.
         async fn closed_checking(svc: &Service) -> AccountId {
             let (_assets, _bank_a, checking) = three_deep(svc).await;
             svc.set_opened_on(&checking, Some(date(2020, 1, 1)))
@@ -4832,7 +4663,6 @@ mod tests {
                 .create()
                 .name("Checking")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .description("Everyday spending")
                 .commodity_ids(core::slice::from_ref(&aud))
                 .tag_ids(core::slice::from_ref(&tag))
@@ -4875,7 +4705,6 @@ mod tests {
                 .create()
                 .name("Car")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::ManualAsset)
                 .acquisition_date(date(2021, 3, 1))
                 .acquisition_cost(dec!(20000.00))
                 .depreciation_policy(&policy)
@@ -5091,13 +4920,12 @@ mod tests {
         }
 
         #[sqlx::test(migrations = "./migrations")]
-        async fn acquisition_patch_on_manual_asset_replaces_every_field(pool: SqlitePool) {
+        async fn acquisition_patch_replaces_every_field(pool: SqlitePool) {
             let svc = Service::new(pool.clone());
             let car = svc
                 .create()
                 .name("Car")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::ManualAsset)
                 .acquisition_cost(dec!(20000))
                 .call()
                 .await
@@ -5139,7 +4967,6 @@ mod tests {
                 .create()
                 .name("Assets")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::Group)
                 .call()
                 .await
                 .expect("create Assets");
@@ -5147,7 +4974,6 @@ mod tests {
                 .create()
                 .name("Savings")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::Group)
                 .parent_id(&assets)
                 .call()
                 .await
@@ -5156,7 +4982,6 @@ mod tests {
                 .create()
                 .name("Holiday")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(&savings)
                 .call()
                 .await
@@ -5169,7 +4994,6 @@ mod tests {
             svc.create()
                 .name(name)
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(parent)
                 .call()
                 .await
@@ -5337,7 +5161,6 @@ mod tests {
                 .create()
                 .name("Assets")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::Group)
                 .call()
                 .await
                 .expect("create Assets");
@@ -5345,7 +5168,6 @@ mod tests {
                 .create()
                 .name("Expenses")
                 .account_type(AccountType::Expense)
-                .kind(AccountKind::Group)
                 .call()
                 .await
                 .expect("create Expenses");
@@ -5353,7 +5175,6 @@ mod tests {
                 .create()
                 .name("Gifts")
                 .account_type(AccountType::Expense)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(&expenses)
                 .call()
                 .await
@@ -5509,7 +5330,6 @@ mod tests {
             svc.create()
                 .name("BankA")
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::Group)
                 .call()
                 .await
                 .expect("create root BankA");
@@ -5732,12 +5552,11 @@ mod tests {
             .expect("seed posting");
         }
 
-        /// Creates an asset deposit account named `name` under `parent`.
+        /// Creates an asset account named `name` under `parent`.
         async fn child(svc: &Service, name: &str, parent: &AccountId) -> AccountId {
             svc.create()
                 .name(name)
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(parent)
                 .call()
                 .await
@@ -5848,7 +5667,6 @@ mod tests {
                 .create()
                 .name("Income")
                 .account_type(AccountType::Income)
-                .kind(AccountKind::Group)
                 .call()
                 .await
                 .expect("create Income");

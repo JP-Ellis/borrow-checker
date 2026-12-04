@@ -2,7 +2,6 @@
 
 use core::str::FromStr as _;
 
-use bc_models::AccountKind;
 use bc_models::AccountType;
 use bc_models::DepreciationPolicy;
 use clap::Subcommand;
@@ -28,30 +27,25 @@ pub enum Command {
     List,
     /// Create an account from a colon-path, minting any missing ancestors.
     ///
-    /// Ancestors are created as `group` accounts. The account type is derived
-    /// from the root segment (Assets, Liabilities, Equity, Income, Expenses)
-    /// unless `--type` is given.
+    /// Missing ancestors are created with only a name and type. The account
+    /// type is derived from the root segment (Assets, Liabilities, Equity,
+    /// Income, Expenses) unless `--type` is given.
     Create {
         /// The colon-joined account path to create (e.g. `Assets:BankA:Checking`).
         path: String,
         /// Account type. Derived from the root segment when omitted.
         #[arg(long, value_enum)]
         r#type: Option<TypeArg>,
-        /// Account maintenance kind for the leaf. Defaults to `deposit-account`
-        /// when the account is created; when it already exists, an omitted kind
-        /// is not compared.
-        #[arg(long, value_enum)]
-        kind: Option<KindArg>,
         /// Optional free-text description.
         #[arg(long)]
         description: Option<String>,
-        /// Acquisition date for `ManualAsset` accounts (YYYY-MM-DD).
+        /// Date the asset was acquired (YYYY-MM-DD).
         #[arg(long, value_name = "YYYY-MM-DD")]
         acquisition_date: Option<String>,
-        /// Acquisition cost for `ManualAsset` accounts (decimal).
+        /// Cost of acquiring the asset (decimal).
         #[arg(long)]
         acquisition_cost: Option<String>,
-        /// Depreciation method for `ManualAsset` accounts.
+        /// Depreciation method for the asset.
         #[arg(long, value_enum)]
         depreciation_policy: Option<DepreciationPolicyArg>,
         /// Annual depreciation rate as a fraction (e.g. 0.10 = 10%).
@@ -66,8 +60,8 @@ pub enum Command {
         #[arg(long = "opened-on", value_name = "YYYY-MM-DD")]
         opened_on: Option<jiff::civil::Date>,
         /// Tag to attach to the account (colon-path of an existing tag).
-        /// Repeatable. Applied only when the account is created; an account
-        /// that already exists is left unchanged.
+        /// Repeatable. An existing account is reused when its stored tags
+        /// match the given set, and rejected as a conflict when they differ.
         #[arg(long = "tag", value_name = "PATH")]
         tags: Vec<String>,
     },
@@ -147,25 +141,6 @@ pub enum TypeArg {
     Expense,
 }
 
-/// CLI representation of [`bc_models::AccountKind`].
-#[non_exhaustive]
-#[derive(Debug, Clone, clap::ValueEnum)]
-pub enum KindArg {
-    /// Standard bank/card/brokerage account (may have an import profile).
-    #[value(name = "deposit-account")]
-    DepositAccount,
-    /// Manually-valued real asset (property, vehicle).
-    #[value(name = "manual-asset")]
-    ManualAsset,
-    /// Money owed to you by a third party.
-    Receivable,
-    /// Sub-account that subdivides a parent account's balance.
-    #[value(name = "virtual-allocation")]
-    VirtualAllocation,
-    /// Organisational node that holds no postings of its own.
-    Group,
-}
-
 /// CLI representation of [`bc_models::DepreciationPolicy`] (without the `annual_rate` field).
 ///
 /// The annual rate is supplied via a separate `--annual-rate` flag.
@@ -192,7 +167,6 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
         Command::Create {
             path,
             r#type,
-            kind,
             description,
             acquisition_date,
             acquisition_cost,
@@ -205,7 +179,6 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
                 ctx,
                 path,
                 r#type,
-                kind,
                 description,
                 acquisition_date,
                 acquisition_cost,
@@ -259,19 +232,10 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
                 bc_models::AccountType::Expense => "Expense",
                 _ => "Unknown",
             };
-            let kind_str = match account.kind() {
-                bc_models::AccountKind::DepositAccount => "DepositAccount",
-                bc_models::AccountKind::ManualAsset => "ManualAsset",
-                bc_models::AccountKind::Receivable => "Receivable",
-                bc_models::AccountKind::VirtualAllocation => "VirtualAllocation",
-                bc_models::AccountKind::Group => "Group",
-                _ => "Unknown",
-            };
             vec![
                 account.id().to_string(),
                 account.name().to_owned(),
                 type_str.to_owned(),
-                kind_str.to_owned(),
                 account
                     .opened_on()
                     .map_or_else(String::new, |date| date.to_string()),
@@ -281,7 +245,7 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
             ]
         })
         .collect();
-    crate::output::print_table(&["ID", "NAME", "TYPE", "KIND", "OPENED", "CLOSED"], &rows);
+    crate::output::print_table(&["ID", "NAME", "TYPE", "OPENED", "CLOSED"], &rows);
     Ok(())
 }
 
@@ -296,15 +260,10 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
     clippy::too_many_arguments,
     reason = "all parameters come from CLI flags"
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass over CLI flags into a PathSpec; splitting would obscure the flow"
-)]
 async fn create(
     ctx: &AppContext,
     path: String,
     account_type: Option<TypeArg>,
-    kind: Option<KindArg>,
     description: Option<String>,
     acquisition_date: Option<String>,
     acquisition_cost: Option<String>,
@@ -328,14 +287,6 @@ async fn create(
         TypeArg::Equity => AccountType::Equity,
         TypeArg::Income => AccountType::Income,
         TypeArg::Expense => AccountType::Expense,
-    });
-
-    let bc_kind = kind.map(|arg| match arg {
-        KindArg::DepositAccount => AccountKind::DepositAccount,
-        KindArg::ManualAsset => AccountKind::ManualAsset,
-        KindArg::Receivable => AccountKind::Receivable,
-        KindArg::VirtualAllocation => AccountKind::VirtualAllocation,
-        KindArg::Group => AccountKind::Group,
     });
 
     let acq_date = acquisition_date
@@ -376,7 +327,6 @@ async fn create(
     let spec = bc_core::PathSpec::builder()
         .path(parsed)
         .maybe_account_type(bc_type)
-        .maybe_kind(bc_kind)
         .maybe_description(description)
         .maybe_acquisition_date(acq_date)
         .maybe_acquisition_cost(acq_cost)
@@ -416,7 +366,7 @@ async fn create(
         if !ancestors.is_empty() {
             let list = ancestors
                 .iter()
-                .map(|p| format!("{p} (Group)"))
+                .map(|p| p.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             println!("  also created: {list}");

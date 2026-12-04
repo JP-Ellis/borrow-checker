@@ -61,7 +61,7 @@ fn summary_calendar_year_empty() {
 fn net_worth_includes_manual_asset_at_market_value() {
     let ctx = TestContext::new();
 
-    // Create a ManualAsset account.
+    // Create an asset account with a valuation.
     let out = ctx
         .command()
         .args([
@@ -71,11 +71,9 @@ fn net_worth_includes_manual_asset_at_market_value() {
             "Family Home",
             "--type",
             "asset",
-            "--kind",
-            "manual-asset",
         ])
         .output()
-        .expect("create ManualAsset");
+        .expect("create asset account");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
     let account_id = json
         .get("account")
@@ -130,7 +128,7 @@ fn net_worth_includes_manual_asset_at_market_value() {
         "record valuation failed: {valued:?}"
     );
 
-    // Net-worth report should include the ManualAsset at its recorded market value.
+    // Net-worth report should include the asset at its recorded market value.
     let mut cmd = ctx.command();
     cmd.args(["--json", "report", "net-worth"]);
     cmd_snapshot!(ctx, &mut cmd);

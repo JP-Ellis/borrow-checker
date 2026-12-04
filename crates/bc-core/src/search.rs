@@ -884,7 +884,6 @@ mod search_tests {
     use core::num::NonZeroUsize;
 
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -993,7 +992,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1001,7 +999,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1041,7 +1038,6 @@ mod search_tests {
                     .create()
                     .name(name)
                     .account_type(account_type)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect(name),
@@ -1096,7 +1092,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1104,7 +1099,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1161,7 +1155,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1169,7 +1162,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1201,7 +1193,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1209,7 +1200,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1251,7 +1241,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1259,7 +1248,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1287,7 +1275,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1295,7 +1282,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1329,7 +1315,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1337,7 +1322,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1364,7 +1348,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1372,7 +1355,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1401,7 +1383,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1409,7 +1390,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1440,7 +1420,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1448,7 +1427,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1478,7 +1456,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1486,7 +1463,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1536,7 +1512,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1544,7 +1519,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1598,7 +1572,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1606,7 +1579,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1691,7 +1663,6 @@ mod search_tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Bank");
@@ -1699,7 +1670,6 @@ mod search_tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Food");
@@ -1761,7 +1731,6 @@ mod search_tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Bank");
@@ -1769,7 +1738,6 @@ mod search_tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Food");
@@ -1810,7 +1778,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1818,7 +1785,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1856,7 +1822,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -1864,7 +1829,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -1872,7 +1836,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -1911,7 +1874,6 @@ mod search_tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Income");
@@ -1919,7 +1881,6 @@ mod search_tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Wallet");
@@ -1927,7 +1888,6 @@ mod search_tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Savings");
@@ -1985,7 +1945,6 @@ mod search_tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Income");
@@ -1993,7 +1952,6 @@ mod search_tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Wallet");
@@ -2001,7 +1959,6 @@ mod search_tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("Savings");
@@ -2066,7 +2023,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2074,7 +2030,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2125,7 +2080,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2133,7 +2087,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2219,7 +2172,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2227,7 +2179,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2281,7 +2232,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2289,7 +2239,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2329,7 +2278,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2337,7 +2285,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2386,7 +2333,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2394,7 +2340,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2463,7 +2408,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2471,7 +2415,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2479,7 +2422,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -2521,7 +2463,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2529,7 +2470,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2574,7 +2514,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2582,7 +2521,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2590,7 +2528,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -2657,7 +2594,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2665,7 +2601,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2731,7 +2666,6 @@ mod search_tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -2739,7 +2673,6 @@ mod search_tests {
             .create()
             .name("Dining")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&food)
             .call()
             .await
@@ -2765,7 +2698,6 @@ mod search_tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("A");
@@ -2773,7 +2705,6 @@ mod search_tests {
             .create()
             .name("B")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("B");
@@ -2788,7 +2719,6 @@ mod search_tests {
             .create()
             .name("Fuel")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("fuel");
@@ -3087,7 +3017,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -3126,7 +3055,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -3134,7 +3062,6 @@ mod search_tests {
             .create()
             .name("D")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("D");
@@ -3380,7 +3307,6 @@ mod search_tests {
             .create()
             .name("C")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("C");
@@ -3861,7 +3787,6 @@ mod search_tests {
                 own.create()
                     .name(name)
                     .account_type(ty)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect(name)

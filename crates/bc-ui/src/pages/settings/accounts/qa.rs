@@ -1,10 +1,9 @@
 //! QA showcase for [`super::AccountsTable`] — mock accounts, no IPC.
 //!
-//! The set includes a manual asset with an acquisition record, so the
-//! acquisition editor renders.
+//! The set includes an asset with an acquisition record, so the acquisition
+//! editor renders with values.
 
 use bc_ipc::AccountDetail;
-use bc_ipc::AccountKindDto;
 use bc_ipc::AccountType;
 use bc_ipc::AcquisitionDto;
 use bc_ipc::DepreciationPolicyDto;
@@ -22,7 +21,6 @@ fn mock(
     path: &str,
     parent: Option<&str>,
     account_type: AccountType,
-    kind: AccountKindDto,
     commodities: &[&str],
 ) -> AccountDetail {
     let name = path.rsplit(" :: ").next().unwrap_or(path);
@@ -32,7 +30,6 @@ fn mock(
         .path(path)
         .maybe_parent_id(parent.map(str::to_owned))
         .account_type(account_type)
-        .kind(kind)
         .commodity_codes(commodities.iter().map(|c| (*c).to_owned()).collect())
         .tags(vec![])
         .opened_on(date(2024, 1, 1))
@@ -40,7 +37,7 @@ fn mock(
         .build()
 }
 
-/// Mock set: nested assets, a manual asset, a closed account, an archived
+/// Mock set: nested assets, an acquired asset, a closed account, an archived
 /// account and an expense branch, listed out of tree order.
 fn mock_accounts() -> Vec<AccountDetail> {
     let mut car = mock(
@@ -48,7 +45,6 @@ fn mock_accounts() -> Vec<AccountDetail> {
         "Assets :: Car",
         Some("assets"),
         AccountType::Asset,
-        AccountKindDto::ManualAsset,
         &["AUD"],
     );
     car.acquisition = Some(
@@ -65,7 +61,6 @@ fn mock_accounts() -> Vec<AccountDetail> {
         "Assets :: Bank :: Old",
         Some("bank"),
         AccountType::Asset,
-        AccountKindDto::DepositAccount,
         &["AUD"],
     );
     closed.closed_on = Some(date(2025, 6, 30));
@@ -74,7 +69,6 @@ fn mock_accounts() -> Vec<AccountDetail> {
         "Assets :: Bank :: Legacy",
         Some("bank"),
         AccountType::Asset,
-        AccountKindDto::DepositAccount,
         &["USD", "AUD"],
     );
     archived.closed_on = Some(date(2023, 12, 31));
@@ -86,41 +80,24 @@ fn mock_accounts() -> Vec<AccountDetail> {
             "Expenses :: Food",
             Some("expenses"),
             AccountType::Expense,
-            AccountKindDto::Group,
             &[],
         ),
         closed,
-        mock(
-            "expenses",
-            "Expenses",
-            None,
-            AccountType::Expense,
-            AccountKindDto::Group,
-            &[],
-        ),
+        mock("expenses", "Expenses", None, AccountType::Expense, &[]),
         mock(
             "cheque",
             "Assets :: Bank :: Cheque",
             Some("bank"),
             AccountType::Asset,
-            AccountKindDto::DepositAccount,
             &["AUD"],
         ),
         archived,
-        mock(
-            "assets",
-            "Assets",
-            None,
-            AccountType::Asset,
-            AccountKindDto::Group,
-            &[],
-        ),
+        mock("assets", "Assets", None, AccountType::Asset, &[]),
         mock(
             "bank",
             "Assets :: Bank",
             Some("assets"),
             AccountType::Asset,
-            AccountKindDto::Group,
             &[],
         ),
     ]

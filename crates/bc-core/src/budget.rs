@@ -1930,7 +1930,6 @@ pub(crate) fn prorated_target(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod budget_service_tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::BudgetIntent;
@@ -1960,7 +1959,6 @@ mod budget_service_tests {
             .create()
             .name("Dining")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1991,7 +1989,6 @@ mod budget_service_tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -2027,7 +2024,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2058,7 +2054,6 @@ mod budget_service_tests {
             .create()
             .name("Salary")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2106,7 +2101,6 @@ mod budget_service_tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2136,7 +2130,6 @@ mod budget_service_tests {
             .create()
             .name("Fun")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2180,7 +2173,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2188,7 +2180,6 @@ mod budget_service_tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("offset");
@@ -2301,7 +2292,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2309,7 +2299,6 @@ mod budget_service_tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("offset");
@@ -2382,7 +2371,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2390,7 +2378,6 @@ mod budget_service_tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("offset");
@@ -2482,7 +2469,6 @@ mod budget_service_tests {
             .create()
             .name("Interest")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2490,7 +2476,6 @@ mod budget_service_tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("offset");
@@ -2552,7 +2537,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2619,7 +2603,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2681,7 +2664,6 @@ mod budget_service_tests {
             .create()
             .name("Groceries")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("acc");
@@ -2721,7 +2703,6 @@ mod budget_service_tests {
             .create()
             .name("Rent")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2777,7 +2758,6 @@ mod budget_service_tests {
             .create()
             .name("Utilities")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -2819,7 +2799,6 @@ mod budget_service_tests {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod elided_actuals_tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::Budget;
@@ -2866,7 +2845,6 @@ mod elided_actuals_tests {
             .create()
             .name(name)
             .account_type(account_type)
-            .kind(AccountKind::DepositAccount)
             .maybe_parent_id(parent)
             .call()
             .await
@@ -3370,8 +3348,8 @@ mod elided_actuals_tests {
         let food = account(&pool, "Food", AccountType::Expense, None).await;
         // A child of Food whose stored id does not parse as an `AccountId`.
         sqlx::query(
-            "INSERT INTO accounts (id, name, account_type, kind, parent_id, created_at) \
-             VALUES ('acc_bad', 'Bad', 'expense', 'deposit_account', ?, \
+            "INSERT INTO accounts (id, name, account_type, parent_id, created_at) \
+             VALUES ('acc_bad', 'Bad', 'expense', ?, \
              '2026-01-01T00:00:00Z')",
         )
         .bind(food.to_string())
@@ -4753,7 +4731,6 @@ mod load_plan_tests {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod spread_attribution_tests {
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::Budget;
@@ -4811,7 +4788,6 @@ mod spread_attribution_tests {
                     .create()
                     .name(name)
                     .account_type(account_type)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect("account"),

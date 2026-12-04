@@ -2075,7 +2075,6 @@ mod tests {
     use std::fmt::Write as _;
 
     use bc_models::AccountId;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::BudgetIntent;
@@ -2183,7 +2182,6 @@ mod tests {
                         .create()
                         .name(segment)
                         .account_type(account_type)
-                        .kind(AccountKind::DepositAccount)
                         .maybe_parent_id(parent.as_ref())
                         .call()
                         .await
@@ -3315,7 +3313,6 @@ mod tests {
             .create()
             .name("Restaurants")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -3323,7 +3320,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -3387,7 +3383,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("gym");
@@ -3395,7 +3390,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -3443,7 +3437,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food account");
@@ -3451,7 +3444,6 @@ mod tests {
             .create()
             .name("Restaurants")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&food)
             .call()
             .await
@@ -3513,7 +3505,6 @@ mod tests {
             .create()
             .name("Restaurants")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("account");
@@ -3521,7 +3512,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -3601,7 +3591,6 @@ mod tests {
             .create()
             .name("Health")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("health");
@@ -3609,7 +3598,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -3749,7 +3737,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("wallet");
@@ -3757,7 +3744,6 @@ mod tests {
             .create()
             .name("Source")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("source");
@@ -3839,7 +3825,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("savings");
@@ -3847,7 +3832,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("bank");
@@ -3932,7 +3916,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -3940,7 +3923,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("bank");
@@ -4033,7 +4015,6 @@ mod tests {
             .create()
             .name("Gym")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("gym");
@@ -4041,7 +4022,6 @@ mod tests {
             .create()
             .name("Checking")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("checking");
@@ -4122,7 +4102,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -4130,7 +4109,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("bank");
@@ -4218,7 +4196,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -4279,7 +4256,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -4320,7 +4296,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -4389,7 +4364,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("food");
@@ -4397,7 +4371,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("bank");

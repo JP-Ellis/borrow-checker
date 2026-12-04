@@ -37,7 +37,6 @@ mod transfers;
 pub mod transport;
 
 pub use accounts::AccountDetail;
-pub use accounts::AccountKindDto;
 pub use accounts::AccountNode;
 pub use accounts::AccountPatchDto;
 pub use accounts::AccountRef;

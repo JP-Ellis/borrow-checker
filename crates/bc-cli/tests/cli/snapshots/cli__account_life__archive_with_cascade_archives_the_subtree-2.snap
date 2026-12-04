@@ -1,11 +1,12 @@
 ---
 source: crates/bc-cli/tests/cli/account_life.rs
+assertion_line: 291
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
- ID                                 | NAME   | TYPE  | KIND  | OPENED | CLOSED
-===============================================================================
- [ACCOUNT_ID] | Assets | Asset | Group |        |
+ ID                                 | NAME   | TYPE  | OPENED | CLOSED
+=======================================================================
+ [ACCOUNT_ID] | Assets | Asset |        |
 ----- stderr -----

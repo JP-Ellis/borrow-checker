@@ -46,8 +46,8 @@ function seedMixedBudget(): void {
 
         db.transaction(() => {
             db.prepare(
-                `INSERT INTO accounts (id, name, account_type, kind, parent_id, created_at)
-                 VALUES (?, ?, 'expense', 'deposit_account', ?, ?)`,
+                `INSERT INTO accounts (id, name, account_type, parent_id, created_at)
+                 VALUES (?, ?, 'expense', ?, ?)`,
             ).run(account, BUDGET_NAME, expenses, CREATED_AT);
             db.prepare('INSERT INTO budgets (id, account_id, created_at) VALUES (?, ?, ?)')
                 .run(budget, account, CREATED_AT);

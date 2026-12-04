@@ -510,8 +510,6 @@ pub struct NetWorthRow {
     pub account_id: AccountId,
     /// The account's display name.
     pub name: String,
-    /// The account's kind, so a caller can label a manual asset differently.
-    pub kind: bc_models::AccountKind,
     /// The balance in its own commodity.
     pub balance: Amount,
     /// Whether, and how, `balance` reached the total.
@@ -614,17 +612,10 @@ impl NetWorthRow {
     /// Creates a row; see the field docs for what each part means.
     #[must_use]
     #[inline]
-    pub fn new(
-        account_id: AccountId,
-        name: String,
-        kind: bc_models::AccountKind,
-        balance: Amount,
-        valuation: Valuation,
-    ) -> Self {
+    pub fn new(account_id: AccountId, name: String, balance: Amount, valuation: Valuation) -> Self {
         Self {
             account_id,
             name,
-            kind,
             balance,
             valuation,
         }
@@ -882,7 +873,6 @@ impl Engine {
                 report.rows.push(NetWorthRow::new(
                     account.id().clone(),
                     account.name().to_owned(),
-                    account.kind(),
                     balance,
                     valuation,
                 ));
@@ -1384,7 +1374,6 @@ impl Engine {
 mod tests {
     use core::num::NonZeroUsize;
 
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -1409,7 +1398,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet account should succeed");
@@ -1417,7 +1405,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income account should succeed");
@@ -1446,7 +1433,6 @@ mod tests {
             .create()
             .name("Empty")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create should succeed");
@@ -1466,24 +1452,22 @@ mod tests {
 
         let acct_svc = crate::account::Service::new(pool.clone());
 
-        // A ManualAsset with a recorded valuation.
+        // An asset with a recorded valuation.
         let house_id = acct_svc
             .create()
             .name("House")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
             .acquisition_cost(dec!(500_000))
             .call()
             .await
-            .expect("create ManualAsset");
+            .expect("create asset account");
 
         // A DepositAccount with a posting-based balance.
         let savings_id = acct_svc
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create DepositAccount");
@@ -1493,7 +1477,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income");
@@ -1531,7 +1514,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn default_balances_returns_real_balance(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use rust_decimal_macros::dec;
 
@@ -1546,7 +1528,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1591,7 +1572,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn default_balances_zero_for_account_without_balance_row(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         sqlx::query("INSERT INTO commodities (id, code, decimals, is_iso, symbol_after) VALUES ('com_aud2', 'AUD', 2, 1, 0)")
@@ -1604,7 +1584,6 @@ mod tests {
             .create()
             .name("Empty")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1631,7 +1610,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn default_balances_omits_account_without_commodity(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
 
         let acct_svc = crate::account::Service::new(pool.clone());
@@ -1639,7 +1617,6 @@ mod tests {
             .create()
             .name("NoCommodity")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1656,7 +1633,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn posting_flows_splits_inflow_and_outflow(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use jiff::civil::date;
         use rust_decimal_macros::dec;
@@ -1666,7 +1642,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet");
@@ -1674,7 +1649,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income");
@@ -1730,7 +1704,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn posting_flows_includes_all_reconciliation_states(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use jiff::civil::date;
 
@@ -1739,7 +1712,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet");
@@ -1776,7 +1748,6 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn posting_flows_respects_date_boundary(pool: sqlx::SqlitePool) {
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use jiff::civil::date;
         use rust_decimal_macros::dec;
@@ -1786,7 +1757,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet");
@@ -1840,7 +1810,6 @@ mod tests {
     async fn posting_buckets_returns_correct_count(pool: sqlx::SqlitePool) {
         use core::num::NonZeroUsize;
 
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use bc_models::Period;
         use jiff::civil::date;
@@ -1850,7 +1819,6 @@ mod tests {
             .create()
             .name("Test")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1885,7 +1853,6 @@ mod tests {
     async fn posting_buckets_assigns_postings_to_correct_bucket(pool: sqlx::SqlitePool) {
         use core::num::NonZeroUsize;
 
-        use bc_models::AccountKind;
         use bc_models::AccountType;
         use bc_models::Period;
         use jiff::civil::date;
@@ -1896,7 +1863,6 @@ mod tests {
             .create()
             .name("Test")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");
@@ -1974,7 +1940,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet should succeed");
@@ -1982,7 +1947,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income should succeed");
@@ -2031,7 +1995,6 @@ mod tests {
             .create()
             .name("Other")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Other account should succeed");
@@ -2076,7 +2039,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet should succeed");
@@ -2115,7 +2077,6 @@ mod tests {
                 svc.create()
                     .name(name)
                     .account_type(ty)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect(name)
@@ -2209,7 +2170,6 @@ mod tests {
                 svc.create()
                     .name(name)
                     .account_type(ty)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect(name)
@@ -2321,7 +2281,6 @@ mod tests {
                 svc.create()
                     .name(name)
                     .account_type(ty)
-                    .kind(AccountKind::DepositAccount)
                     .call()
                     .await
                     .expect(name)
@@ -2407,7 +2366,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet should succeed");
@@ -2415,7 +2373,6 @@ mod tests {
             .create()
             .name("Other")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Other account should succeed");
@@ -2613,7 +2570,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2621,7 +2577,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2661,7 +2616,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2669,7 +2623,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2677,7 +2630,6 @@ mod tests {
             .create()
             .name("Fun")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Fun");
@@ -2711,7 +2663,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2719,7 +2670,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2748,7 +2698,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2756,7 +2705,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2791,7 +2739,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2799,7 +2746,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2807,7 +2753,6 @@ mod tests {
             .create()
             .name("Rent")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Rent");
@@ -2878,7 +2823,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -2886,7 +2830,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -2992,7 +2935,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -3000,7 +2942,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -3057,7 +2998,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Bank");
@@ -3065,7 +3005,6 @@ mod tests {
             .create()
             .name("Food")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Food");
@@ -3307,7 +3246,6 @@ mod tests {
                 .create()
                 .name(name)
                 .account_type(ty)
-                .kind(AccountKind::DepositAccount)
                 .maybe_parent_id(parent.map(|p| &accounts[p]))
                 .call()
                 .await
@@ -3540,7 +3478,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(parent)
             .call()
             .await
@@ -3813,7 +3750,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(account_type)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")
@@ -4409,7 +4345,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::Group)
             .call()
             .await
             .expect("create the group account");
@@ -4451,7 +4386,6 @@ mod tests {
             .create()
             .name("Wallet")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Wallet");
@@ -4459,7 +4393,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Income");
@@ -4574,15 +4507,13 @@ mod tests {
             .create()
             .name("House")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::ManualAsset)
             .call()
             .await
-            .expect("create ManualAsset");
+            .expect("create asset account");
         let revaluation = accounts
             .create()
             .name("Revaluation")
             .account_type(AccountType::Expense)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create Revaluation");
@@ -4672,7 +4603,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("assets");
@@ -4680,7 +4610,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -4689,7 +4618,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&bank)
             .call()
             .await
@@ -4698,7 +4626,6 @@ mod tests {
             .create()
             .name("Broker")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -4707,7 +4634,6 @@ mod tests {
             .create()
             .name("Old")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -4716,7 +4642,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("income");
@@ -4813,7 +4738,6 @@ mod tests {
             .create()
             .name("Assets")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("assets");
@@ -4821,7 +4745,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&assets)
             .call()
             .await
@@ -4830,7 +4753,6 @@ mod tests {
             .create()
             .name("Savings")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&bank)
             .call()
             .await
@@ -4839,7 +4761,6 @@ mod tests {
             .create()
             .name("Income")
             .account_type(AccountType::Income)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("income");
@@ -4889,7 +4810,6 @@ mod tests {
             .create()
             .name("A")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("a");
@@ -4897,7 +4817,6 @@ mod tests {
             .create()
             .name("B")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .parent_id(&a)
             .call()
             .await

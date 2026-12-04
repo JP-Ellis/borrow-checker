@@ -1,0 +1,16 @@
+---
+source: crates/bc-cli/tests/cli/account.rs
+assertion_line: 114
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+ ID                                 | NAME        | TYPE    | OPENED | CLOSED
+==============================================================================
+ [ACCOUNT_ID] | Expenses    | Expense |        |
+------------------------------------+-------------+---------+--------+--------
+ [ACCOUNT_ID] | Food        | Expense |        |
+------------------------------------+-------------+---------+--------+--------
+ [ACCOUNT_ID] | Restaurants | Expense |        |
+----- stderr -----

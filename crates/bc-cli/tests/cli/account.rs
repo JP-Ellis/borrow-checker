@@ -101,37 +101,11 @@ fn create_with_a_malformed_path_is_rejected() {
 }
 
 #[test]
-fn create_with_a_conflicting_kind_is_rejected() {
+fn create_nested_path_shows_in_list() {
     let ctx = TestContext::new();
 
     ctx.command()
-        .args(["account", "create", "Assets:BankA:Checking"])
-        .output()
-        .expect("first create");
-
-    let mut cmd = ctx.command();
-    cmd.args([
-        "account",
-        "create",
-        "Assets:BankA:Checking",
-        "--kind",
-        "manual-asset",
-    ]);
-    cmd_snapshot!(ctx, &mut cmd);
-}
-
-#[test]
-fn create_with_kind_group_shows_in_list() {
-    let ctx = TestContext::new();
-
-    ctx.command()
-        .args([
-            "account",
-            "create",
-            "Expenses:Food:Restaurants",
-            "--kind",
-            "group",
-        ])
+        .args(["account", "create", "Expenses:Food:Restaurants"])
         .output()
         .expect("create");
 

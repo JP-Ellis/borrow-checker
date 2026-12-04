@@ -223,7 +223,6 @@ mod tests {
     use bc_core::Cascade;
     use bc_core::PathSpec;
     use bc_ipc::TagInfo;
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -248,7 +247,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(account_type)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")

@@ -206,7 +206,6 @@ pub(super) fn assemble(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::MetaEntry;
     use bc_models::MetaType;
@@ -248,7 +247,6 @@ mod tests {
             .create()
             .name("Cash")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account");

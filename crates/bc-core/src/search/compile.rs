@@ -502,7 +502,6 @@ fn value_test(m: &str, test: &MetaTest) -> Fragment {
 mod tests {
     use std::collections::HashSet;
 
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::MetaEntry;
@@ -635,8 +634,7 @@ mod tests {
         let builder = accounts
             .create()
             .name(name)
-            .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount);
+            .account_type(AccountType::Asset);
         match parent {
             Some(p) => builder.parent_id(p).call().await,
             None => builder.call().await,

@@ -593,7 +593,6 @@ where
     reason = "tests index fixtures of known length"
 )]
 mod tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use pretty_assertions::assert_eq;
     use rust_decimal_macros::dec;
@@ -786,11 +785,7 @@ mod tests {
         parent: Option<&AccountId>,
     ) -> AccountId {
         let svc = crate::account::Service::new(pool.clone());
-        let builder = svc
-            .create()
-            .name(name)
-            .account_type(account_type)
-            .kind(AccountKind::DepositAccount);
+        let builder = svc.create().name(name).account_type(account_type);
         match parent {
             Some(p) => builder.parent_id(p).call().await,
             None => builder.call().await,

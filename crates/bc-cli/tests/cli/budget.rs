@@ -36,14 +36,7 @@ fn create_budget_monthly_and_list() {
 fn create_account(ctx: &TestContext, name: &str) -> String {
     let out = ctx
         .command()
-        .args([
-            "--json",
-            "account",
-            "create",
-            name,
-            "--kind",
-            "deposit-account",
-        ])
+        .args(["--json", "account", "create", name])
         .output()
         .expect("account create executed");
     assert!(

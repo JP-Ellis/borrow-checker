@@ -1,6 +1,7 @@
 ---
 source: crates/bc-cli/src/commands/report.rs
-expression: "NetWorthView::new(&net_worth_report()).to_json()"
+assertion_line: 653
+expression: "NetWorthView::new(&net_worth_report()).to_json().expect(\"valid json\")"
 ---
 {
   "accounts": [
@@ -9,7 +10,6 @@ expression: "NetWorthView::new(&net_worth_report()).to_json()"
       "balance": "300000",
       "commodity": "USD",
       "in_total": "450000",
-      "kind": "manual asset",
       "valuation": "converted"
     },
     {
@@ -17,7 +17,6 @@ expression: "NetWorthView::new(&net_worth_report()).to_json()"
       "balance": "100.00",
       "commodity": "AUD",
       "in_total": "100.00",
-      "kind": "deposit",
       "valuation": "native"
     },
     {
@@ -25,7 +24,6 @@ expression: "NetWorthView::new(&net_worth_report()).to_json()"
       "balance": "0.5",
       "commodity": "BTC",
       "in_total": null,
-      "kind": "deposit",
       "valuation": "unvalued"
     }
   ],

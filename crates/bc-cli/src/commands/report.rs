@@ -337,18 +337,6 @@ impl<'a> NetWorthView<'a> {
         Self { report }
     }
 
-    /// Returns a stable, user-friendly string for an [`bc_models::AccountKind`].
-    fn kind_label(kind: bc_models::AccountKind) -> &'static str {
-        match kind {
-            bc_models::AccountKind::DepositAccount => "deposit",
-            bc_models::AccountKind::ManualAsset => "manual asset",
-            bc_models::AccountKind::Receivable => "receivable",
-            bc_models::AccountKind::VirtualAllocation => "virtual",
-            bc_models::AccountKind::Group => "group",
-            _ => "unknown",
-        }
-    }
-
     /// The amount a row contributed to the total, or `None` if it was unvalued.
     fn in_total(row: &bc_core::NetWorthRow) -> Option<Decimal> {
         #[expect(
@@ -384,7 +372,6 @@ impl<'a> NetWorthView<'a> {
             .map(|row| {
                 vec![
                     row.name.clone(),
-                    Self::kind_label(row.kind).to_owned(),
                     row.balance.value().to_string(),
                     row.balance.commodity().to_string(),
                     Self::in_total(row).map_or_else(|| "-".to_owned(), |v| v.to_string()),
@@ -392,7 +379,7 @@ impl<'a> NetWorthView<'a> {
             })
             .collect();
         out.push_str(&crate::output::format_table(
-            &["ACCOUNT", "KIND", "BALANCE", "CCY", &in_total],
+            &["ACCOUNT", "BALANCE", "CCY", &in_total],
             &rows,
         ));
         let _ = writeln!(
@@ -445,7 +432,6 @@ impl<'a> NetWorthView<'a> {
                 };
                 serde_json::json!({
                     "account": row.name,
-                    "kind": Self::kind_label(row.kind),
                     "balance": row.balance.value().to_string(),
                     "commodity": row.balance.commodity(),
                     "valuation": valuation,
@@ -617,11 +603,10 @@ mod tests {
     /// A three-account report: a native AUD account, a BTC holding no rate
     /// could value, and a USD-valued house that a rate converted.
     fn net_worth_report() -> bc_core::NetWorth {
-        let row = |name: &str, kind, balance: bc_models::Amount, valuation| {
+        let row = |name: &str, balance: bc_models::Amount, valuation| {
             bc_core::NetWorthRow::new(
                 bc_models::AccountId::new(),
                 name.to_owned(),
-                kind,
                 balance,
                 valuation,
             )
@@ -639,19 +624,16 @@ mod tests {
             vec![
                 row(
                     "House",
-                    bc_models::AccountKind::ManualAsset,
                     bc_models::Amount::new(dec!(300000), "USD"),
                     bc_core::Valuation::Converted(bc_models::Amount::new(dec!(450000), "AUD")),
                 ),
                 row(
                     "Savings",
-                    bc_models::AccountKind::DepositAccount,
                     bc_models::Amount::new(dec!(100.00), "AUD"),
                     bc_core::Valuation::Native,
                 ),
                 row(
                     "Wallet",
-                    bc_models::AccountKind::DepositAccount,
                     bc_models::Amount::new(dec!(0.5), "BTC"),
                     bc_core::Valuation::Unvalued,
                 ),
@@ -682,7 +664,6 @@ mod tests {
             vec![bc_core::NetWorthRow::new(
                 bc_models::AccountId::new(),
                 "Savings".to_owned(),
-                bc_models::AccountKind::DepositAccount,
                 bc_models::Amount::new(dec!(100.00), "AUD"),
                 bc_core::Valuation::Native,
             )],

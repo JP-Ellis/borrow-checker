@@ -97,9 +97,9 @@ The core owns two layers:
 | `transactions` | Projected read model |
 | `balances` | Projected read model (table exists in M1 schema as a planned cache; M1 queries the `postings` table live — this cache will be populated in a later milestone for performance) |
 | `budgets` | Projected read model — budget lines anchored to accounts _(delivered in Milestone 5)_ |
-| `asset_valuations` | Projected read model — latest market value per ManualAsset account _(delivered in Milestone 5A)_ |
-| `asset_depreciations` | Projected read model — depreciation history per ManualAsset account _(delivered in Milestone 5A)_ |
-| `loan_terms` | Projected read model — loan terms per Receivable account _(delivered in Milestone 5A)_ |
+| `asset_valuations` | Projected read model — latest market value per asset account _(delivered in Milestone 5A)_ |
+| `asset_depreciations` | Projected read model — depreciation history per asset account _(delivered in Milestone 5A)_ |
+| `loan_terms` | Projected read model — loan terms per asset account _(delivered in Milestone 5A)_ |
 | `import_profiles` | Account-bound importer configurations _(delivered in Milestone 2)_ |
 | `meta` | Schema version, user preferences, last-sync cursor |
 
@@ -159,17 +159,9 @@ No two sibling accounts share a name (`idx_accounts_sibling_unique`, a `UNIQUE` 
 
 An account carries two optional business dates, `opened_on` and `closed_on`. Neither is `archived_at`, which controls visibility in active lists and says nothing about when an account existed: an account closed years ago still belongs in reports covering the years it was open. A transaction dated outside a declared life warns and is written — a date outside an account's bounds is more often a wrong declaration than a wrong transaction, and refusing the posting would lose data to fix metadata. A closed account may not have an open descendant, and an archived account may not have an unarchived one — the two guards read the column they are named for, so archiving a subtree says nothing about whether it is closed. `close` and `archive` reject by default, naming the descendants that block them, and cascade on request.
 
-**Account kind** governs how a leaf account's balance is maintained:
+**Balances derive from postings.** Every account's balance is the sum of its postings, whether it holds cash, a house or a loan to a friend. A recorded valuation posts the gap from the running balance against a counterpart account. Acquisition details (date, cost and depreciation policy) mark an account as a physical asset. Depreciation reads them. Labels such as `receivable` or `offset` are tags on the account.
 
-| Kind | Description |
-| ---------------- | ----------- |
-| `DepositAccount` | Reconciles against a bank/card/brokerage statement. May have an import profile. Examples: checking, savings, credit card, investment portfolio. |
-| `ManualAsset` | Manually-maintained real asset with no bank statement. Balance driven by valuation events. Examples: real property, vehicle, private equity stake. |
-| `Receivable` | Money owed to you by a third party. Tracked via ordinary transactions (disbursement + repayments). May carry optional loan terms for amortization assistance. Examples: personal loan to a friend, loan to a trust. |
-| `VirtualAllocation` | No independent existence. Subdivides a parent account's balance. Examples: earmarked sub-accounts within an offset account. |
-| `Group` | Organisational node that holds no postings of its own. Created implicitly as a path ancestor when `account create` materialises a nested path, or explicitly via `--kind group`. Examples: `Assets`, `Assets:BankA`, `Expenses:Food`. |
-
-An import profile carries a name, an importer identifier and a config blob; it holds no account reference, and nothing restricts which account kind a profile is applied to. `DepositAccount` is the kind the import workflow expects, by convention rather than by a check.
+An import profile carries a name, an importer identifier and a config blob. It holds no account reference.
 
 **Cross-cutting labels via an entity-based tag model:**
 

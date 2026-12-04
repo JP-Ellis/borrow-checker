@@ -873,7 +873,6 @@ fn parse_source_row(row: SourceRow) -> BcResult<SourceRef> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::AccountKind;
     use bc_models::AccountType;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
@@ -888,7 +887,6 @@ mod tests {
             .create()
             .name("Bank")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")
@@ -904,7 +902,6 @@ mod tests {
             .create()
             .name(name)
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create account")
@@ -921,7 +918,6 @@ mod tests {
             .create()
             .name(&format!("Counter-{}", AccountId::new()))
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create counter");
@@ -1127,7 +1123,6 @@ mod tests {
             .create()
             .name("Stranger")
             .account_type(AccountType::Asset)
-            .kind(AccountKind::DepositAccount)
             .call()
             .await
             .expect("create stranger");

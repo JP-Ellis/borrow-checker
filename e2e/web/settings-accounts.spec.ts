@@ -51,13 +51,12 @@ type Detail = { id: string; name: string; path: string; event_count: number };
 async function createUnderAssets(
   page: Page,
   name: string,
-  kind: string,
   extra: { commodity_codes?: string[]; opened_on?: string } = {},
 ): Promise<string> {
   const details = await rpc<Detail[]>(page, 'list_account_details', {});
   const assets = details.find((d) => d.path === 'Assets');
   expect(assets).toBeDefined();
-  return createUnder(page, name, assets!.id, kind, extra);
+  return createUnder(page, name, assets!.id, extra);
 }
 
 /** Creates an asset account under `parentId`, returning its ID. */
@@ -65,14 +64,12 @@ async function createUnder(
   page: Page,
   name: string,
   parentId: string,
-  kind: string,
   extra: { commodity_codes?: string[]; opened_on?: string } = {},
 ): Promise<string> {
   const created = await rpc<Detail>(page, 'create_account', {
     name,
     parent_id: parentId,
     account_type: 'Asset',
-    kind,
     description: null,
     commodity_codes: [],
     tag_ids: [],
@@ -170,8 +167,8 @@ test('an unparsed cost blocks only its own row', async ({ page }) => {
   await expect(field(page, 'Car', 'cost')).not.toHaveValue('12,000');
 });
 
-test('add an envelope under a group', async ({ page }) => {
-  await createUnderAssets(page, 'Sabbatical', 'Group');
+test('add an account under a parent', async ({ page }) => {
+  await createUnderAssets(page, 'Sabbatical');
   await openAccountsSettings(page);
 
   await page.getByRole('button', { name: '+ add account' }).click();
@@ -183,7 +180,6 @@ test('add an envelope under a group', async ({ page }) => {
   });
   // The parent fixes the type, so the type select goes away.
   await expect(draft.getByRole('combobox', { name: 'type', exact: true })).toHaveCount(0);
-  await draft.getByRole('combobox', { name: 'kind', exact: true }).selectOption({ label: 'virtual' });
   await draft.getByRole('combobox', { name: 'add commodity', exact: true }).selectOption('AUD');
   await draft.getByLabel('opened', { exact: true }).fill('2026-11-01');
   await page.getByRole('button', { name: 'save 1 change' }).click();
@@ -191,7 +187,6 @@ test('add an envelope under a group', async ({ page }) => {
   await expect(draft).toHaveCount(0);
   const saved = row(page, 'Ferry Fares');
   await expect(saved).toBeVisible();
-  await expect(saved.getByRole('cell', { name: 'virtual', exact: true })).toBeVisible();
   await expect(
     saved.getByRole('combobox', { name: 'parent', exact: true }).locator('option:checked'),
   ).toHaveText('Assets :: Sabbatical');
@@ -209,9 +204,9 @@ test('add an envelope under a group', async ({ page }) => {
 });
 
 test('parent picker hides closed and archived accounts', async ({ page }) => {
-  const closed = await createUnderAssets(page, 'Mothballed', 'DepositAccount');
+  const closed = await createUnderAssets(page, 'Mothballed');
   await rpc(page, 'close_account', { id: closed, on: '2026-10-31', cascade: false });
-  const archived = await createUnderAssets(page, 'Shelved', 'DepositAccount');
+  const archived = await createUnderAssets(page, 'Shelved');
   await rpc(page, 'archive_account', { id: archived, cascade: false });
   await openAccountsSettings(page);
   // Both still list as saved rows.
@@ -271,8 +266,8 @@ function stateCell(page: Page, account: string) {
 }
 
 test('close with open child requires ticking close these too', async ({ page }) => {
-  const parent = await createUnderAssets(page, 'Lighthouse', 'Group');
-  await createUnder(page, 'Keeper', parent, 'DepositAccount');
+  const parent = await createUnderAssets(page, 'Lighthouse');
+  await createUnder(page, 'Keeper', parent);
   await openAccountsSettings(page);
 
   await row(page, 'Lighthouse').getByRole('button', { name: 'close…' }).click();
@@ -291,8 +286,8 @@ test('close with open child requires ticking close these too', async ({ page }) 
 });
 
 test('close shows remaining balance and closes anyway', async ({ page }) => {
-  const jar = await createUnderAssets(page, 'Piggybank', 'DepositAccount');
-  const seed = await createUnderAssets(page, 'Piggyseed', 'DepositAccount');
+  const jar = await createUnderAssets(page, 'Piggybank');
+  const seed = await createUnderAssets(page, 'Piggyseed');
   await transfer(page, jar, seed, '2020-01-15', '50.00');
   await openAccountsSettings(page);
 
@@ -330,7 +325,7 @@ test('close shows remaining balance and closes anyway', async ({ page }) => {
 });
 
 test('archive without close date shows nudge', async ({ page }) => {
-  await createUnderAssets(page, 'Driftwood', 'DepositAccount');
+  await createUnderAssets(page, 'Driftwood');
   await openAccountsSettings(page);
 
   await row(page, 'Driftwood').getByRole('button', { name: 'archive…' }).click();
@@ -345,7 +340,7 @@ test('archive without close date shows nudge', async ({ page }) => {
 });
 
 test('unarchive restores the row', async ({ page }) => {
-  const id = await createUnderAssets(page, 'Flotsam', 'DepositAccount');
+  const id = await createUnderAssets(page, 'Flotsam');
   await rpc(page, 'archive_account', { id, cascade: false });
   await openAccountsSettings(page);
   await expect(stateCell(page, 'Flotsam')).toHaveText('archived');
@@ -359,7 +354,7 @@ test('unarchive restores the row', async ({ page }) => {
 });
 
 test('lifecycle actions are disabled on a dirty row', async ({ page }) => {
-  await createUnderAssets(page, 'Jetsam', 'DepositAccount');
+  await createUnderAssets(page, 'Jetsam');
   await openAccountsSettings(page);
   const close = row(page, 'Jetsam').getByRole('button', { name: 'close…' });
   const archive = row(page, 'Jetsam').getByRole('button', { name: 'archive…' });
@@ -380,8 +375,8 @@ test('lifecycle actions are disabled on a dirty row', async ({ page }) => {
 });
 
 test('a slow preview for an earlier date never overwrites a newer one', async ({ page }) => {
-  const pool = await createUnderAssets(page, 'Tidepool', 'DepositAccount');
-  const water = await createUnderAssets(page, 'Tidewater', 'DepositAccount');
+  const pool = await createUnderAssets(page, 'Tidepool');
+  const water = await createUnderAssets(page, 'Tidewater');
   await transfer(page, pool, water, '2020-01-15', '50.00');
 
   // Hold the preview for today until the one for 2020-01-01 has landed.
@@ -409,8 +404,8 @@ test('a slow preview for an earlier date never overwrites a newer one', async ({
 });
 
 test('a failed preview warns and the close still refuses an open child', async ({ page }) => {
-  const parent = await createUnderAssets(page, 'Foghorn', 'Group');
-  await createUnder(page, 'Foghut', parent, 'DepositAccount');
+  const parent = await createUnderAssets(page, 'Foghorn');
+  await createUnder(page, 'Foghut', parent);
   await page.route('**/rpc/preview_close_account', (route) =>
     route.fulfill({ status: 500, body: 'preview offline' }),
   );
@@ -428,7 +423,7 @@ test('a failed preview warns and the close still refuses an open child', async (
 });
 
 test('a failed reload after a save shows a retry that recovers', async ({ page }) => {
-  await createUnderAssets(page, 'Periwinkle', 'DepositAccount');
+  await createUnderAssets(page, 'Periwinkle');
   await openAccountsSettings(page);
   let failing = true;
   await page.route('**/rpc/list_account_details', (route) =>
@@ -488,7 +483,7 @@ function dashboard(page: Page) {
 }
 
 test('closed account is dimmed with its close date in the sidebar', async ({ page }) => {
-  const id = await createUnderAssets(page, 'Lanternfish', 'DepositAccount');
+  const id = await createUnderAssets(page, 'Lanternfish');
   await rpc(page, 'close_account', { id, on: '2026-10-31', cascade: false });
   await page.goto('/accounts');
 
@@ -503,8 +498,8 @@ test('closed account is dimmed with its close date in the sidebar', async ({ pag
   await expect(link).toHaveCSS('opacity', '1');
 });
 
-test('dashboard shows kind, commodity and dates', async ({ page }) => {
-  const id = await createUnderAssets(page, 'Anglerfish', 'DepositAccount', {
+test('dashboard shows commodity and dates', async ({ page }) => {
+  const id = await createUnderAssets(page, 'Anglerfish', {
     commodity_codes: ['AUD'],
     opened_on: '2026-01-05',
   });
@@ -512,14 +507,14 @@ test('dashboard shows kind, commodity and dates', async ({ page }) => {
   await page.goto(`/accounts/${id}`);
 
   await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText(
-    'deposit · AUD · opened 2026-01-05 · closed 2026-10-31',
+    'AUD · opened 2026-01-05 · closed 2026-10-31',
   );
 });
 
 test('dashboard close shows reopen afterwards', async ({ page }) => {
-  const id = await createUnderAssets(page, 'Barnacle', 'DepositAccount');
+  const id = await createUnderAssets(page, 'Barnacle', { commodity_codes: ['AUD'] });
   await page.goto(`/accounts/${id}`);
-  await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText('deposit');
+  await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText('AUD');
 
   await dashboard(page).getByRole('button', { name: 'close…' }).click();
   const panel = page.getByRole('region', { name: 'close account' });
@@ -530,7 +525,7 @@ test('dashboard close shows reopen afterwards', async ({ page }) => {
   await expect(reopen).toBeVisible();
   await expect(dashboard(page).getByRole('link', { name: '+ sub-account' })).toHaveCount(0);
   await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText(
-    `deposit · closed ${localToday()}`,
+    `AUD · closed ${localToday()}`,
   );
   await expect(sidebar(page).getByRole('link').filter({ hasText: 'Barnacle' })).toContainText(
     `closed ${localToday()}`,
@@ -539,11 +534,11 @@ test('dashboard close shows reopen afterwards', async ({ page }) => {
   await reopen.click();
   await expect(dashboard(page).getByRole('button', { name: 'close…' })).toBeVisible();
   await expect(dashboard(page).getByRole('link', { name: '+ sub-account' })).toBeVisible();
-  await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText('deposit');
+  await expect(dashboard(page).getByTestId('dashboard-meta')).toHaveText('AUD');
 });
 
 test('dashboard archive opens the archived row, which unarchives', async ({ page }) => {
-  const id = await createUnderAssets(page, 'Hermitcrab', 'DepositAccount');
+  const id = await createUnderAssets(page, 'Hermitcrab');
   await page.goto(`/accounts/${id}`);
 
   await dashboard(page).getByRole('button', { name: 'archive…' }).click();

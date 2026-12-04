@@ -15,7 +15,7 @@
 -- NOT NULL column via ALTER). They are NOT part of the intended schema: every
 -- INSERT supplies these values explicitly, and a silent default would mask
 -- missing data. The affected columns are `commodities.decimals`,
--- `commodities.is_iso`, `commodities.symbol_after`, `accounts.kind`, and
+-- `commodities.is_iso`, `commodities.symbol_after`, and
 -- `loan_terms.compounding_frequency`. Defaults that ARE genuine schema
 -- defaults (e.g. `position` ordering columns, `import_profiles.config`) are
 -- retained below.
@@ -41,17 +41,12 @@ CREATE INDEX idx_events_kind         ON events (kind);
 
 -- Projected read model for accounts (rebuilt from events).
 --
--- `kind` has no DEFAULT: it is always written explicitly. There is
--- deliberately no CHECK constraint on it — validation lives in the domain
--- model (bc-models), not the DB layer.
---
 -- The illiquid-asset metadata columns (acquisition_*, depreciation_policy)
 -- are optional and only populated for asset accounts.
 CREATE TABLE accounts (
     id                  TEXT NOT NULL PRIMARY KEY,
     name                TEXT NOT NULL,
     account_type        TEXT NOT NULL,
-    kind                TEXT NOT NULL,
     description         TEXT,
     parent_id           TEXT REFERENCES accounts(id),
     created_at          TEXT NOT NULL,
@@ -349,7 +344,7 @@ CREATE TABLE import_profiles (
 
 -- MARK: Asset valuations
 
--- Point-in-time market valuations for ManualAsset accounts.
+-- Point-in-time market valuations for asset accounts.
 CREATE TABLE asset_valuations (
     id           TEXT PRIMARY KEY NOT NULL,
     account_id   TEXT NOT NULL REFERENCES accounts(id),
@@ -379,7 +374,7 @@ CREATE INDEX asset_depreciations_account_period
 
 -- MARK: Loan terms
 
--- Loan terms for Receivable accounts. Only the latest row per account_id is
+-- Loan terms for asset accounts. Only the latest row per account_id is
 -- authoritative (last write wins). `compounding_frequency` has no DEFAULT: it
 -- is always written explicitly.
 CREATE TABLE loan_terms (

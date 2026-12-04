@@ -1,14 +1,15 @@
 ---
 source: crates/bc-cli/src/commands/report.rs
+assertion_line: 648
 expression: "NetWorthView::new(&net_worth_report()).render()"
 ---
- ACCOUNT | KIND         | BALANCE | CCY | IN AUD 
-=================================================
- House   | manual asset | 300000  | USD | 450000 
----------+--------------+---------+-----+--------
- Savings | deposit      | 100.00  | AUD | 100.00 
----------+--------------+---------+-----+--------
- Wallet  | deposit      | 0.5     | BTC | -      
+ ACCOUNT | BALANCE | CCY | IN AUD 
+==================================
+ House   | 300000  | USD | 450000 
+---------+---------+-----+--------
+ Savings | 100.00  | AUD | 100.00 
+---------+---------+-----+--------
+ Wallet  | 0.5     | BTC | -      
 
 Net Worth: 450100.00 AUD
 

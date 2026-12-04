@@ -10,7 +10,6 @@ use bc_core::BudgetService;
 use bc_core::TagService;
 use bc_core::TransactionService;
 use bc_models::AccountId;
-use bc_models::AccountKind;
 use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::BudgetIntent;
@@ -166,7 +165,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Assets")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -174,7 +172,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Liabilities")
         .account_type(AccountType::Liability)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -182,7 +179,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Equity")
         .account_type(AccountType::Equity)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -190,7 +186,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Income")
         .account_type(AccountType::Income)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -198,7 +193,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Expenses")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .call()
         .await?;
 
@@ -206,7 +200,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Checking")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&assets_id)
         .call()
         .await?;
@@ -215,7 +208,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Savings")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&assets_id)
         .call()
         .await?;
@@ -227,7 +219,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Archive")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&assets_id)
         .call()
         .await?;
@@ -236,7 +227,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Car")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::ManualAsset)
         .parent_id(&assets_id)
         .call()
         .await?;
@@ -245,7 +235,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("CreditCard")
         .account_type(AccountType::Liability)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&liabilities_id)
         .call()
         .await?;
@@ -254,7 +243,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("CarLoan")
         .account_type(AccountType::Liability)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&liabilities_id)
         .call()
         .await?;
@@ -263,7 +251,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("OpeningBalance")
         .account_type(AccountType::Equity)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&equity_id)
         .call()
         .await?;
@@ -275,7 +262,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("ArchiveOpening")
         .account_type(AccountType::Equity)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&equity_id)
         .call()
         .await?;
@@ -284,7 +270,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Salary")
         .account_type(AccountType::Income)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&income_id)
         .call()
         .await?;
@@ -293,7 +278,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Interest")
         .account_type(AccountType::Income)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&income_id)
         .call()
         .await?;
@@ -302,7 +286,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Freelance")
         .account_type(AccountType::Income)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&income_id)
         .call()
         .await?;
@@ -311,7 +294,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Groceries")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -320,7 +302,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Dining")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -329,7 +310,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Utilities")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -338,7 +318,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Electricity")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&utilities_id)
         .call()
         .await?;
@@ -347,7 +326,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Water")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&utilities_id)
         .call()
         .await?;
@@ -356,7 +334,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Drinking")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&water_id)
         .call()
         .await?;
@@ -365,7 +342,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Sewer")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&water_id)
         .call()
         .await?;
@@ -374,7 +350,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Transport")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -383,7 +358,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Subscriptions")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -392,7 +366,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Telecommunications")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&subscriptions_id)
         .call()
         .await?;
@@ -401,7 +374,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Healthcare")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -410,7 +382,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Entertainment")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -419,7 +390,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Uncategorised")
         .account_type(AccountType::Expense)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&expenses_id)
         .call()
         .await?;
@@ -2038,7 +2008,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("SplitCard")
         .account_type(AccountType::Liability)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&liabilities_id)
         .call()
         .await?;
@@ -2046,7 +2015,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
         .create()
         .name("Split")
         .account_type(AccountType::Asset)
-        .kind(AccountKind::DepositAccount)
         .parent_id(&assets_id)
         .call()
         .await?;
@@ -2057,7 +2025,6 @@ pub async fn seed(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
                 .create()
                 .name(name)
                 .account_type(AccountType::Asset)
-                .kind(AccountKind::DepositAccount)
                 .parent_id(&split_id)
                 .call()
                 .await?,
