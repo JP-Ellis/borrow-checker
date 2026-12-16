@@ -89,7 +89,7 @@ jobs:
           libayatana-appindicator3-dev librsvg2-dev
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           # A run may only restore caches from its own ref or the default
           # branch, so a cache written on a pull request is unreadable by every
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           # rustfmt and leptosfmt compile nothing, so the cache held only a
           # registry copy while consuming part of the repository's 10 GB.
@@ -129,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run test
@@ -150,7 +150,7 @@ jobs:
           libayatana-appindicator3-dev librsvg2-dev
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       # bean-check validates the Beancount archive export; the test fails
@@ -184,7 +184,7 @@ jobs:
 
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run E2E desktop tests
@@ -208,7 +208,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install e2e dependencies
@@ -233,7 +233,7 @@ jobs:
           libayatana-appindicator3-dev librsvg2-dev
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         timeout-minutes: 10
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410  # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: rustup toolchain install beta --no-self-update
