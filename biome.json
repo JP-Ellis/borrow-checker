@@ -1,6 +1,6 @@
 {
   "files": {
-    "includes": ["**/*.json", "**/*.jsonc"]
+    "includes": ["**/*.json", "**/*.jsonc", "**/*.yml", "**/*.yaml", "!**/aube-lock.yaml"]
   },
   "formatter": {
     "enabled": true,
