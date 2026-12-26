@@ -1,0 +1,25 @@
+# The web server's image. `mise run build:image` stages the build context in
+# target/image/.
+#
+# The base's glibc must be at least the build host's: 26.04 matches the
+# `ubuntu-latest` runner.
+FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY borrow-checker borrow-checker-server /usr/local/bin/
+COPY plugins/ /usr/lib/borrow-checker/plugins/
+
+# The container runs as any uid, with its state mounted at HOME.
+ENV BORROW_CHECKER_PLUGIN_DIR=/usr/lib/borrow-checker/plugins \
+    HOME=/var/lib/borrow-checker \
+    XDG_DATA_HOME=/var/lib/borrow-checker/data \
+    XDG_CONFIG_HOME=/var/lib/borrow-checker/config \
+    BC_IMPORT__DOCUMENTS_ROOT=/var/lib/borrow-checker/documents
+
+ARG REVISION
+LABEL org.opencontainers.image.revision="$REVISION"
+
+CMD ["borrow-checker-server"]

@@ -121,6 +121,31 @@ trunk serve --features http --dist dist-web \
     "cargo build --release -p bc-server",
   ]
 
+  [tasks."build:image"]
+  description = "Build the server's container image (CONTAINER_ENGINE: podman or docker)"
+  run = [
+    { task = "build:server" },
+    "cargo build --release -p bc-cli",
+    { task = "build-plugins" },
+    '''
+#!/usr/bin/env bash
+set -euo pipefail
+# A fresh build context, so nothing stale ships. The plugins are named after
+# their crates because target/plugins/ can hold a removed plugin's artifact.
+rm -rf target/image
+mkdir -p target/image/plugins
+install -m 755 target/release/borrow-checker target/release/borrow-checker-server target/image/
+for manifest in plugins/*/Cargo.toml; do
+  install -m 644 "target/plugins/$(basename "$(dirname "$manifest")").wasm" target/image/plugins/
+done
+"${CONTAINER_ENGINE:-podman}" build \
+  --build-arg "REVISION=$(git rev-parse HEAD)" \
+  --file deploy/Containerfile \
+  --tag localhost/borrow-checker-server:dev \
+  target/image
+''',
+  ]
+
   # MARK: Testing
 
   [tasks.test]
