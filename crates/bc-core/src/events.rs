@@ -958,8 +958,9 @@ mod tests {
     /// Lines are only ever appended.
     const EVENTS_V1: &str = include_str!("fixtures/events-v1.jsonl");
 
-    /// A transaction as the import batch tables store it.
-    const TRANSACTION_V1: &str = include_str!("fixtures/transaction-v1.json");
+    /// Transactions as the import batch tables store them. A new field gets a new
+    /// `transaction-v{n}.json`, listed here.
+    const TRANSACTIONS: &[&str] = &[include_str!("fixtures/transaction-v1.json")];
 
     /// Every variant's tag, from serde's unknown-variant error.
     fn event_kinds() -> BTreeSet<String> {
@@ -997,6 +998,27 @@ mod tests {
         }
     }
 
+    /// Every object key in `value` at any depth, as a path from `path`. Array
+    /// elements share one path.
+    fn key_paths(value: &Value, path: &str) -> BTreeSet<String> {
+        match value {
+            Value::Object(fields) => fields
+                .iter()
+                .flat_map(|(key, child)| {
+                    let child_path = format!("{path}.{key}");
+                    let mut paths = key_paths(child, &child_path);
+                    paths.insert(child_path);
+                    paths
+                })
+                .collect(),
+            Value::Array(items) => items
+                .iter()
+                .flat_map(|item| key_paths(item, &format!("{path}[]")))
+                .collect(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => BTreeSet::new(),
+        }
+    }
+
     #[test]
     fn the_v1_fixture_covers_every_event_kind() {
         let covered: BTreeSet<String> = EVENTS_V1
@@ -1022,11 +1044,53 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_v1_transaction_keeps_every_field() {
-        let stored: Value = serde_json::from_str(TRANSACTION_V1).expect("json");
-        let transaction: Transaction = serde_json::from_str(TRANSACTION_V1).expect("transaction");
-        let back = serde_json::to_value(&transaction).expect("serialise");
-        assert_keeps(&stored, &back, "transaction");
+    fn stored_transactions_keep_every_field() {
+        for json in TRANSACTIONS {
+            let stored: Value = serde_json::from_str(json).expect("json");
+            let transaction: Transaction = serde_json::from_str(json).expect("transaction");
+            let back = serde_json::to_value(&transaction).expect("serialise");
+            assert_keeps(&stored, &back, "transaction");
+        }
+    }
+
+    #[test]
+    fn the_v1_fixture_holds_every_event_field() {
+        let mut stored = BTreeSet::new();
+        let mut written = BTreeSet::new();
+        for line in EVENTS_V1.lines() {
+            let event: Event = serde_json::from_str(line).expect(line);
+            let back = serde_json::to_value(&event).expect("serialise");
+            stored.extend(key_paths(
+                &serde_json::from_str(line).expect("json"),
+                event.kind(),
+            ));
+            written.extend(key_paths(&back, event.kind()));
+        }
+        let missing: Vec<_> = written.difference(&stored).collect();
+        assert!(
+            missing.is_empty(),
+            "append a line to fixtures/events-v1.jsonl that holds {missing:?}"
+        );
+    }
+
+    #[test]
+    fn the_transaction_fixtures_hold_every_field() {
+        let mut stored = BTreeSet::new();
+        let mut written = BTreeSet::new();
+        for json in TRANSACTIONS {
+            let transaction: Transaction = serde_json::from_str(json).expect("transaction");
+            let back = serde_json::to_value(&transaction).expect("serialise");
+            stored.extend(key_paths(
+                &serde_json::from_str(json).expect("json"),
+                "transaction",
+            ));
+            written.extend(key_paths(&back, "transaction"));
+        }
+        let missing: Vec<_> = written.difference(&stored).collect();
+        assert!(
+            missing.is_empty(),
+            "add a fixtures/transaction-v{{n}}.json to TRANSACTIONS that holds {missing:?}"
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]

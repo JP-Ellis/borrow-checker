@@ -527,9 +527,11 @@ fn compute_schedule(
 mod tests {
     use bc_models::AccountId;
     use bc_models::AccountType;
+    use bc_models::CompoundingFrequency;
     use bc_models::LoanTerms;
     use bc_models::Period;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
     use sqlx::SqlitePool;
@@ -542,6 +544,17 @@ mod tests {
             .call()
             .await
             .expect("create asset account")
+    }
+
+    #[rstest]
+    #[case::daily("daily", CompoundingFrequency::Daily)]
+    #[case::monthly("monthly", CompoundingFrequency::Monthly)]
+    fn compounding_frequency_keeps_its_stored_name(
+        #[case] stored: &str,
+        #[case] frequency: CompoundingFrequency,
+    ) {
+        assert_eq!(super::compounding_from_db(stored).expect("read"), frequency);
+        assert_eq!(super::compounding_to_db(frequency).expect("write"), stored);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -584,7 +597,7 @@ mod tests {
             .start_date(jiff::civil::date(2026, 1, 1))
             .term_months(120_u32)
             .repayment_frequency(Period::Monthly)
-            .compounding_frequency(bc_models::CompoundingFrequency::Monthly)
+            .compounding_frequency(CompoundingFrequency::Monthly)
             .commodity("AUD")
             .build();
 
@@ -633,7 +646,7 @@ mod tests {
                 weeks: None,
                 months: None,
             })
-            .compounding_frequency(bc_models::CompoundingFrequency::Monthly)
+            .compounding_frequency(CompoundingFrequency::Monthly)
             .commodity("AUD")
             .build();
 
