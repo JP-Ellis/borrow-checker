@@ -42,7 +42,7 @@ jobs:
     if: always()
     needs:
       - committed
-      - migrations
+      - stored-formats
       - prek
       - lint
       - format
@@ -70,14 +70,14 @@ jobs:
         with:
           args: --no-merge-commit
 
-  migrations:
-    name: Migrations
+  stored-formats:
+    name: Stored formats
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: scripts/check-migrations.sh "$BASE_REV"
+      - run: scripts/check-stored-formats.sh "$BASE_REV"
         env:
           BASE_REV: >-
             ${{ github.event_name == 'pull_request'
