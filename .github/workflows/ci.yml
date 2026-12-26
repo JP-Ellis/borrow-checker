@@ -42,6 +42,7 @@ jobs:
     if: always()
     needs:
       - committed
+      - migrations
       - prek
       - lint
       - format
@@ -68,6 +69,20 @@ jobs:
       - uses: crate-ci/committed@02af07ed1d11ad69a96ab75f08c9831a4e2c00da # v1.1.12
         with:
           args: --no-merge-commit
+
+  migrations:
+    name: Migrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: scripts/check-migrations.sh "$BASE_REV"
+        env:
+          BASE_REV: >-
+            ${{ github.event_name == 'pull_request'
+            && format('origin/{0}', github.base_ref)
+            || github.event.before }}
 
   prek:
     name: Prek
