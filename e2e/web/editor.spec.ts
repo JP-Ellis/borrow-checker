@@ -128,6 +128,29 @@ test('a failed reconciliation is reported and kept in the draft', async ({ page 
   await expect(saveButton(page)).toBeVisible();
 });
 
+test('an expired sign-in is reported and the draft survives', async ({ page }) => {
+  await openGroceries(page, 'Coles');
+  await page.route('**/rpc/set_reconciliation', (route) => route.fulfill({ status: 401, body: '' }));
+  const pill = page.getByTestId('status-pill');
+
+  const before = await pill.innerText();
+  await pill.click();
+  const requested = await pill.innerText();
+  expect(requested).not.toBe(before);
+  const refetch = page.waitForResponse('**/rpc/get_transaction');
+  await saveButton(page).click();
+  await refetch;
+
+  await expect(page.getByText("Couldn't save: your sign-in has expired")).toBeVisible();
+  await expect(pill).toHaveText(requested);
+
+  // Signed in again, the kept draft saves.
+  await page.unroute('**/rpc/set_reconciliation');
+  await saveButton(page).click();
+  await expect(saveButton(page)).toBeHidden();
+  await expect(pill).toHaveText(requested);
+});
+
 test('a failed refetch after a save requires a reload', async ({ page }) => {
   await openGroceries(page, 'Woolworths');
   let failNext = true;

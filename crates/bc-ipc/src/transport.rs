@@ -6,6 +6,9 @@ use crate::BcError;
 
 /// Decodes an RPC response: `2xx` carries `T`, anything else a [`BcError`].
 ///
+/// A 401 comes from a proxy that handles sign-in, never from `bc-server`, so
+/// its body is ignored.
+///
 /// # Arguments
 ///
 /// * `status` - HTTP status code.
@@ -17,14 +20,17 @@ use crate::BcError;
 ///
 /// # Errors
 ///
-/// Returns the server's [`BcError`] for a non-2xx status, or
-/// [`BcError::Internal`] naming the status when a body does not decode.
+/// Returns [`BcError::SignedOut`] for a 401, the server's [`BcError`] for any
+/// other non-2xx status, or [`BcError::Internal`] naming the status when a body
+/// does not decode.
 #[inline]
 pub fn decode<T>(status: u16, body: &str) -> Result<T, BcError>
 where
     T: DeserializeOwned,
 {
-    if (200..300).contains(&status) {
+    if status == 401 {
+        Err(BcError::SignedOut)
+    } else if (200..300).contains(&status) {
         serde_json::from_str(body)
             .map_err(|e| BcError::Internal(format!("HTTP {status}: undecodable response: {e}")))
     } else {
@@ -58,6 +64,14 @@ mod tests {
         #[case] expected: BcError,
     ) {
         assert_eq!(decode::<()>(status, body), Err(expected));
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::html("<html>Unauthorized</html>")]
+    #[case::bc_error(r#"{"Internal":"boom"}"#)]
+    fn a_401_means_the_sign_in_expired(#[case] body: &str) {
+        assert_eq!(decode::<()>(401, body), Err(BcError::SignedOut));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use thiserror::Error;
 
 /// Serialisable error type returned by all Tauri commands.
 ///
-/// All variants carry `String` payloads so the type stays `Send + Sync` and
+/// Every payload is owned data, so the type stays `Send + Sync` and
 /// serialises cleanly across the IPC boundary without native-only error sources.
 ///
 /// # Example
@@ -42,6 +42,12 @@ pub enum Error {
     /// Query text did not parse or resolve.
     #[error("invalid query: {}", joined(.0))]
     Query(Vec<QueryProblem>),
+
+    /// The sign-in in front of the server has expired.
+    ///
+    /// A new tab keeps this page, and any unsaved edit, open while signing in.
+    #[error("your sign-in has expired. Open this site in a new tab to sign in, then try again.")]
+    SignedOut,
 }
 
 /// One problem with query text: what is wrong, and the byte range
