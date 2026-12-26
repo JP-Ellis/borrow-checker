@@ -1196,11 +1196,16 @@ pub fn TransactionDetail(
                                 on_warned_cb.run(warned);
                             }
                             audit_version.update(|v| *v = v.wrapping_add(1));
+                            let outcome = if recon_error.is_some() {
+                                "Saved, but the status change was not. Couldn't"
+                            } else {
+                                "Saved, but couldn't"
+                            };
                             // Some errors end in a full stop already.
                             let detail = e.to_string();
                             error.set(Some(format!(
-                                "Saved, but couldn't refresh the transaction: {}. \
-                                 Reload to keep editing.",
+                                "{outcome} refresh the transaction: {}. \
+                                 Use \"Discard and reload\" to keep editing.",
                                 detail.trim_end_matches('.')
                             )));
                         }

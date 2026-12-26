@@ -130,25 +130,41 @@ test('a failed reconciliation is reported and kept in the draft', async ({ page 
 
 test('an expired sign-in is reported and the draft survives', async ({ page }) => {
   await openGroceries(page, 'Coles');
-  await page.route('**/rpc/set_reconciliation', (route) => route.fulfill({ status: 401, body: '' }));
+  const desc = page.getByPlaceholder('description');
   const pill = page.getByTestId('status-pill');
-
+  await desc.fill('Typed before the sign-in expired');
   const before = await pill.innerText();
   await pill.click();
   const requested = await pill.innerText();
   expect(requested).not.toBe(before);
-  const refetch = page.waitForResponse('**/rpc/get_transaction');
+
+  await page.route('**/rpc/**', (route) => route.fulfill({ status: 401, body: '' }));
   await saveButton(page).click();
-  await refetch;
 
   await expect(page.getByText("Couldn't save: your sign-in has expired")).toBeVisible();
+  await expect(desc).toHaveValue('Typed before the sign-in expired');
   await expect(pill).toHaveText(requested);
 
   // Signed in again, the kept draft saves.
-  await page.unroute('**/rpc/set_reconciliation');
+  await page.unroute('**/rpc/**');
   await saveButton(page).click();
   await expect(saveButton(page)).toBeHidden();
+  await openGroceries(page, 'Coles');
+  await expect(desc).toHaveValue('Typed before the sign-in expired');
   await expect(pill).toHaveText(requested);
+});
+
+test('a lost status change is reported when the refetch also fails', async ({ page }) => {
+  await openGroceries(page, 'Woolworths');
+  for (const cmd of ['set_reconciliation', 'get_transaction']) {
+    await page.route(`**/rpc/${cmd}`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: INJECTED }));
+  }
+
+  await page.getByTestId('status-pill').click();
+  await saveButton(page).click();
+
+  await expect(page.getByText('Saved, but the status change was not.')).toBeVisible();
 });
 
 test('a failed refetch after a save requires a reload', async ({ page }) => {
@@ -167,6 +183,7 @@ test('a failed refetch after a save requires a reload', async ({ page }) => {
   await saveButton(page).click();
 
   await expect(page.getByText("Saved, but couldn't refresh the transaction")).toBeVisible();
+  await expect(page.getByText('Use "Discard and reload" to keep editing.')).toBeVisible();
   await expect(saveButton(page)).toBeHidden();
   const reload = page.getByRole('button', { name: 'discard and reload' });
   await expect(reload).toBeVisible();
