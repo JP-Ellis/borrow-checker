@@ -1,16 +1,16 @@
 # Migrations
 
-The schema currently lives in a single migration, `0001_initial_schema.sql`.
+A merged migration never changes, comments included, because sqlx compares
+checksums against those stored in each database. Every schema change is a new
+file named `{yyyymmddHHMM}_{description}.sql`.
 
-The application has never been deployed, so no database exists that needs
-upgrading. While that remains true, the schema is edited in place (or the
-migrations are re-squashed) rather than accreting incremental migrations —
-there is no history to preserve. See the header comment in
-`0001_initial_schema.sql` for details, including why some `NOT NULL` columns
-intentionally have no `DEFAULT`.
+Each new migration ships with a test that applies the earlier migrations,
+inserts representative rows, applies the new one and asserts that the rows
+survive.
 
-> **Pre-deployment note:** Sequential `{num}_{description}` naming is used
-> while no production deployment has occurred. Once first deployed, this file
-> becomes immutable and subsequent migrations switch to
-> `{yyyymmddHHMM}_{description}` naming to avoid merge conflicts. Numbers
-> across branches may collide before merge and must be reconciled then.
+JSON columns follow the same rule, because stored rows outlive the code that
+wrote them. A new field needs `#[serde(default)]` or a migration that rewrites
+the old rows. The `-v1` fixtures in `../src/fixtures/` are append-only.
+
+The header comment of `0001_initial_schema.sql` explains why some `NOT NULL`
+columns have no `DEFAULT`.

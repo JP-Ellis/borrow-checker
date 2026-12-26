@@ -1,20 +1,10 @@
--- Initial consolidated schema.
+-- Initial schema.
 --
--- This single migration is a squash of what were originally 23 incremental
--- migrations (0001–0023). The application has never been deployed and no
--- database exists in the wild, so there is no migration history to preserve:
--- the schema can be reshaped freely here without any data-migration concerns.
--- Once the app is first deployed this file becomes immutable and further
--- changes must be additive migrations (see README.md for the numbering switch
--- to timestamps at that point).
+-- This file is immutable. Changes are new migrations; see README.md.
 --
--- IMPORTANT — defaults: several columns below are `NOT NULL` with NO `DEFAULT`,
--- even though the original incremental migrations gave them a default. Those
--- defaults only ever existed to backfill pre-existing rows when a column was
--- retrofitted onto a populated table (SQLite requires a default to add a
--- NOT NULL column via ALTER). They are NOT part of the intended schema: every
--- INSERT supplies these values explicitly, and a silent default would mask
--- missing data. The affected columns are `commodities.decimals`,
+-- IMPORTANT — defaults: several columns below are `NOT NULL` with NO `DEFAULT`.
+-- Every INSERT supplies these values explicitly, and a silent default would
+-- mask missing data. The affected columns are `commodities.decimals`,
 -- `commodities.is_iso`, `commodities.symbol_after`, and
 -- `loan_terms.compounding_frequency`. Defaults that ARE genuine schema
 -- defaults (e.g. `position` ordering columns, `import_profiles.config`) are

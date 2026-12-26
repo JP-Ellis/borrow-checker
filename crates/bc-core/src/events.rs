@@ -942,14 +942,91 @@ pub(crate) async fn insert_event(event: &Event, conn: &mut sqlx::SqliteConnectio
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use std::collections::BTreeSet;
+
     use bc_models::AccountId;
     use bc_models::CommodityCode;
     use bc_models::SourceRefId;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rust_decimal::Decimal;
+    use serde_json::Value;
 
     use super::*;
+
+    /// One stored payload per event kind. Lines are only ever appended.
+    const EVENTS_V1: &str = include_str!("fixtures/events-v1.jsonl");
+
+    /// A transaction as the import batch tables store it.
+    const TRANSACTION_V1: &str = include_str!("fixtures/transaction-v1.json");
+
+    /// Every variant's tag, from serde's unknown-variant error.
+    fn event_kinds() -> BTreeSet<String> {
+        let err = serde_json::from_str::<Event>(r#"{"type":"?"}"#)
+            .expect_err("unknown tag")
+            .to_string();
+        // "unknown variant `?`, expected one of `A`, `B`, ..."
+        err.split('`')
+            .skip(3)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Asserts that every key and value in `stored` survives in `back`, at any
+    /// depth. `back` may hold extra object keys. Arrays match element by element.
+    fn assert_keeps(stored: &Value, back: &Value, path: &str) {
+        match (stored, back) {
+            (Value::Object(expected), Value::Object(actual)) => {
+                for (key, value) in expected {
+                    let child = format!("{path}.{key}");
+                    let kept = actual
+                        .get(key)
+                        .unwrap_or_else(|| panic!("{child}: key dropped"));
+                    assert_keeps(value, kept, &child);
+                }
+            }
+            (Value::Array(expected), Value::Array(actual)) => {
+                assert_eq!(expected.len(), actual.len(), "{path}: array length");
+                for (index, (value, kept)) in expected.iter().zip(actual).enumerate() {
+                    assert_keeps(value, kept, &format!("{path}[{index}]"));
+                }
+            }
+            _ => assert_eq!(stored, back, "{path}: value changed"),
+        }
+    }
+
+    #[test]
+    fn the_v1_fixture_covers_every_event_kind() {
+        let covered: BTreeSet<String> = EVENTS_V1
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<Event>(line)
+                    .expect(line)
+                    .kind()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(covered, event_kinds());
+    }
+
+    #[test]
+    fn stored_v1_payloads_keep_every_field() {
+        for line in EVENTS_V1.lines() {
+            let stored: Value = serde_json::from_str(line).expect("json");
+            let event: Event = serde_json::from_str(line).expect(line);
+            let back = serde_json::to_value(&event).expect("serialise");
+            assert_keeps(&stored, &back, event.kind());
+        }
+    }
+
+    #[test]
+    fn a_stored_v1_transaction_keeps_every_field() {
+        let stored: Value = serde_json::from_str(TRANSACTION_V1).expect("json");
+        let transaction: Transaction = serde_json::from_str(TRANSACTION_V1).expect("transaction");
+        let back = serde_json::to_value(&transaction).expect("serialise");
+        assert_keeps(&stored, &back, "transaction");
+    }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn append_and_replay_account_created(pool: sqlx::SqlitePool) {

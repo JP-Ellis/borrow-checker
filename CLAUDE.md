@@ -117,9 +117,9 @@ a file whose sidecar does not match it, and a file naming an account renamed
 or moved since export. It also refuses each transaction changed, reconciled
 or deleted since export.
 
-**Schema changes may break.** The app has never been deployed. Fold changes
-into the existing migrations; write no compatibility shims or data
-migrations.
+**Stored data is live.** Merged migrations never change, so a schema change is
+a new, tested migration. A new field in stored JSON needs `#[serde(default)]` or
+a migration that rewrites old rows. See `crates/bc-core/migrations/README.md`.
 
 ## Workflow
 
