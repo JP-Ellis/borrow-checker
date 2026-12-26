@@ -1196,9 +1196,12 @@ pub fn TransactionDetail(
                                 on_warned_cb.run(warned);
                             }
                             audit_version.update(|v| *v = v.wrapping_add(1));
+                            // Some errors end in a full stop already.
+                            let detail = e.to_string();
                             error.set(Some(format!(
-                                "Saved, but couldn't refresh the transaction: {e}. \
-                                 Reload to keep editing."
+                                "Saved, but couldn't refresh the transaction: {}. \
+                                 Reload to keep editing.",
+                                detail.trim_end_matches('.')
                             )));
                         }
                     }
@@ -1935,6 +1938,7 @@ const CONFLICT_MESSAGE: &str = "This transaction changed since you opened it. \
 fn friendly_save_error(error: &bc_ipc::BcError) -> String {
     match error {
         bc_ipc::BcError::Validation(message) => format!("Couldn't save: {message}"),
+        bc_ipc::BcError::SignedOut => format!("Couldn't save: {error}"),
         bc_ipc::BcError::Conflict(_) => CONFLICT_MESSAGE.to_owned(),
         bc_ipc::BcError::NotFound(_) | bc_ipc::BcError::Internal(_) | _ => {
             format!("Couldn't save changes: {error}")
