@@ -165,11 +165,15 @@ the web UI.
 ## Roll back
 
 To roll back, run the older version: in a container, its commit hash. If the
-newer version applied no database migration, that is all.
+newer version applied no database migration, no file needs restoring.
 
-If it did apply one, the older version refuses to start, saying a migration
-`was previously applied but is missing`. Restore the backup taken before the
-migration by copying the file:
+The newer version may still have stored a kind of event or a value that the
+older one does not know. A view that reads it then fails with an error. The
+data is intact: go back to the newer version.
+
+If the newer version did apply a migration, the older version refuses to
+start, saying a migration `was previously applied but is missing`. Restore the
+backup taken before the migration by copying the file:
 
 1. Stop the server. Do this promptly if it keeps restarting after an upgrade:
    each start with a migration still pending writes a new backup and rotates
