@@ -84,6 +84,14 @@ done
 [[ $status == 200 ]] || fail "GET / returned $status: $(head -c 200 "$state/index.html")"
 grep -q '<html' "$state/index.html" || fail "GET / did not return an HTML page"
 
+# Trunk names both files after a content hash, so read their paths off the page.
+for pattern in "/bc-ui-[^'\"]*\.js" "/bc-ui-[^'\"]*_bg\.wasm"; do
+  asset=$(grep -o -m 1 "$pattern" "$state/index.html" | head -n 1) ||
+    fail "GET / names no file matching $pattern"
+  curl --fail --silent --show-error --max-time 30 --output /dev/null \
+    "http://$address$asset" || fail "GET $asset failed"
+done
+
 # MARK: Plugins
 
 plugins=$(curl --silent --show-error --fail-with-body --max-time 30 \
