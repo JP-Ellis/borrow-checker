@@ -133,21 +133,21 @@ pub async fn open_db_with_backup(path: &Path, policy: &BackupPolicy) -> BcResult
     Ok(pool)
 }
 
-/// Returns `true` if the bundled migrator has versions beyond those recorded in
-/// `_sqlx_migrations` (or that table does not yet exist).
+/// Returns `true` if any bundled migration is absent from `_sqlx_migrations`
+/// (or that table does not yet exist).
+///
+/// sqlx applies every absent migration, including one older than the newest
+/// applied.
 async fn has_pending_migrations(pool: &SqlitePool) -> BcResult<bool> {
     // Missing table (fresh DB) ⇒ everything is pending; treat query error as such.
-    let applied: Option<i64> = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
-        .fetch_optional(pool)
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
+        .fetch_all(pool)
         .await
-        .unwrap_or(None)
-        .flatten();
-    let latest = sqlx::migrate!("./migrations")
+        .unwrap_or_default();
+    Ok(sqlx::migrate!("./migrations")
         .migrations
         .iter()
-        .map(|m| m.version)
-        .max();
-    Ok(latest > applied)
+        .any(|m| !applied.contains(&m.version)))
 }
 
 // Schema tables (managed by migrations in ./migrations/):
@@ -280,6 +280,19 @@ mod tests {
                 || std::fs::read_dir(&backups).map_or(0, core::iter::Iterator::count) == 0,
             "a brand-new database has nothing to back up"
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_migration_older_than_the_newest_applied_one_is_pending(pool: sqlx::SqlitePool) {
+        sqlx::query(
+            "UPDATE _sqlx_migrations SET version = 999912312359
+             WHERE version = (SELECT min(version) FROM _sqlx_migrations)",
+        )
+        .execute(&pool)
+        .await
+        .expect("replace the oldest applied version with a later one");
+
+        assert!(super::has_pending_migrations(&pool).await.expect("check"));
     }
 
     #[sqlx::test(migrations = "./migrations")]
