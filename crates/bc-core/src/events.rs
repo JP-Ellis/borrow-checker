@@ -954,7 +954,8 @@ mod tests {
 
     use super::*;
 
-    /// One stored payload per event kind. Lines are only ever appended.
+    /// Stored payloads covering every event kind and every nested enum value.
+    /// Lines are only ever appended.
     const EVENTS_V1: &str = include_str!("fixtures/events-v1.jsonl");
 
     /// A transaction as the import batch tables store it.
