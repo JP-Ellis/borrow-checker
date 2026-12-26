@@ -258,3 +258,55 @@ jobs:
       - run: mise run test
         env:
           RUSTUP_TOOLCHAIN: beta
+
+  # Publishes each green main commit, then moves `deploy` to it. Deployments
+  # follow `deploy`, so it only ever names a commit with a pullable image.
+  image:
+    name: Image
+    needs: complete
+    # `complete` runs under always(), and `committed` is skipped on a push, so
+    # test the gate's own result.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.complete.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      CONTAINER_ENGINE: docker
+      # An attestation makes each push three package versions, so pruning by
+      # count could delete part of an image that is still tagged.
+      BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        timeout-minutes: 10
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The release build of bc-ui has warnings that lint does not see, and
+          # the action denies warnings by default.
+          build-warnings: warn
+      - run: mise run build:image
+      - name: Smoke-test the image
+        run: scripts/smoke-image.sh localhost/borrow-checker-server:dev
+      - name: Push the image
+        run: |
+          docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+          docker tag localhost/borrow-checker-server:dev "$IMAGE"
+          docker push "$IMAGE"
+          docker logout ghcr.io
+        env:
+          ACTOR: ${{ github.actor }}
+          IMAGE: ghcr.io/jp-ellis/borrow-checker-server:${{ github.sha }}
+          TOKEN: ${{ github.token }}
+      - name: Advance the deploy branch
+        run: scripts/advance-deploy.sh "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
+        with:
+          package-name: borrow-checker-server
+          package-type: container
+          min-versions-to-keep: 100

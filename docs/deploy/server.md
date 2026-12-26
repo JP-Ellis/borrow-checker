@@ -115,3 +115,80 @@ The web UI restores only from the open ledger's own pool,
 backups and files at the root of the backup directory are refused. After you
 change the backup directory in the web UI, restart the server before
 restoring from the new directory.
+
+## Run in a container
+
+When a push to `main` passes CI and its image passes a smoke test, its last
+commit is published as
+`ghcr.io/jp-ellis/borrow-checker-server:<full commit hash>`. The `deploy`
+branch points at the newest published commit. Only the newest 100 images are
+kept.
+
+The image holds `borrow-checker-server`, which it runs by default, the
+`borrow-checker` CLI and the importer plugins. It sets these variables:
+
+| Variable | Value |
+| --------------------------- | -------------------------------------- |
+| `BORROW_CHECKER_PLUGIN_DIR` | `/usr/lib/borrow-checker/plugins` |
+| `HOME` | `/var/lib/borrow-checker` |
+| `XDG_DATA_HOME` | `/var/lib/borrow-checker/data` |
+| `XDG_CONFIG_HOME` | `/var/lib/borrow-checker/config` |
+| `BC_IMPORT__DOCUMENTS_ROOT` | `/var/lib/borrow-checker/documents` |
+
+All state lives under `/var/lib/borrow-checker`. Mount a directory there that
+the container's user can write. It holds:
+
+- `data/borrow-checker/db.sqlite`, the ledger, with `backups/` beside it
+- `config/borrow-checker/config.toml`, the optional config file
+- `documents/`, the files that imports read
+
+The server listens on loopback unless told otherwise, so set `BC_SERVER__BIND`
+in a container. The server has no authentication. Publish the port only to a
+reverse proxy, and let the proxy supply sign-in. If browsers reach the proxy by
+name, list that name in `BC_SERVER__ALLOWED_HOSTS` (see
+[Request checks](#request-checks)).
+
+```sh
+docker run --detach --name borrow-checker --restart always \
+  --read-only --tmpfs /tmp \
+  --user "$(id -u):$(id -g)" \
+  --volume /srv/borrow-checker:/var/lib/borrow-checker \
+  --env BC_SERVER__BIND=0.0.0.0:7171 \
+  --env BC_SERVER__ALLOWED_HOSTS=ledger.example.com \
+  --publish 127.0.0.1:7171:7171 \
+  ghcr.io/jp-ellis/borrow-checker-server:<full commit hash>
+```
+
+A restart policy such as `--restart always` is what completes a restore from
+the web UI.
+
+## Roll back
+
+To roll back, run the older version: in a container, its commit hash. If the
+newer version applied no database migration, that is all.
+
+If it did apply one, the older version refuses to start, saying a migration
+`was previously applied but is missing`. Restore the backup taken before the
+migration by copying the file:
+
+1. Stop the server. Do this promptly if it keeps restarting after an upgrade:
+   each start with a migration still pending writes a new backup and rotates
+   old ones out.
+1. Find `<timestamp>.pre-migration.sqlite` in the ledger's backup directory,
+   `{backup-dir}/{ledger-id}/`. With the default config in a container, that
+   is under `data/borrow-checker/backups/`. Take the first one written after
+   you last ran the version you are returning to.
+1. Move `db.sqlite`, `db.sqlite-wal` and `db.sqlite-shm` (those present) aside
+   together, into a new, empty directory.
+1. Copy the backup to where `db.sqlite` was.
+1. Start the older version.
+
+Edits made after the backup are lost.
+
+The web UI and CLI of the older version cannot do this restore, because both
+open the live database first. The web UI of the newer version cannot either:
+the server migrates the restored database again as it restarts.
+
+The backup is written unless `auto-pre-migration` is off in the `[backup]`
+config. Retention applies to it (five per kind by default), so copy it
+elsewhere if you may need it later.
