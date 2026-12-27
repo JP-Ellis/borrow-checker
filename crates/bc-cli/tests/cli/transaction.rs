@@ -2818,10 +2818,10 @@ fn edit_refuses_a_date_after_a_posting_flag() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-// MARK: stored form of an add
+// MARK: stored form
 
-/// Every column a `transaction add` fills, one line per row, for the ledger's
-/// only transaction. An absent value reads as `-`.
+/// Every column `transaction add` and `edit` fill, one line per row, for the
+/// ledger's only transaction. An absent value reads as `-`.
 const STORED_ROWS: &[&str] = &[
     "SELECT concat_ws(' ', date, description, reconciliation, ifnull(reverses, '-')) \
      FROM transactions",
@@ -2844,6 +2844,20 @@ const STORED_ROWS: &[&str] = &[
      JOIN postings p ON p.id = x.posting_id JOIN accounts a ON a.id = p.account_id \
      ORDER BY p.position, t.name",
 ];
+
+/// Reads [`STORED_ROWS`] back.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+async fn stored_rows(pool: &sqlx::SqlitePool) -> Vec<String> {
+    let mut stored: Vec<String> = Vec::new();
+    for query in STORED_ROWS {
+        let rows: Vec<String> = sqlx::query_scalar(*query)
+            .fetch_all(pool)
+            .await
+            .expect("read the stored rows");
+        stored.extend(rows);
+    }
+    stored
+}
 
 #[tokio::test]
 async fn add_stores_every_leg_as_typed() {
@@ -2883,14 +2897,142 @@ async fn add_stores_every_leg_as_typed() {
     );
 
     let pool = open_pool(&ctx).await;
-    let mut stored: Vec<String> = Vec::new();
-    for query in STORED_ROWS {
-        let rows: Vec<String> = sqlx::query_scalar(*query)
+    insta::assert_snapshot!(stored_rows(&pool).await.join("\n"));
+}
+
+/// Records the transaction [`edit_stores_what_its_flags_name`] edits, with leg
+/// 0 imported, and returns its JSON.
+///
+/// Its legs hold, in order: an import reference; a spread, repeated metadata
+/// and a tag; a lot and a price; a total price; and an elided amount.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+async fn add_mixed_basket(
+    ctx: &TestContext,
+    pool: &sqlx::SqlitePool,
+    checking: &str,
+) -> serde_json::Value {
+    let added = recorded(&stdout_of(
+        ctx.command()
+            .args(["--json", "transaction", "add", "--date", "2026-03-01"])
+            .args(["--description", "Mixed basket", "--tag", "trip:example"])
+            .args(["--meta", "note=x", "--meta", "payee=Example Market"])
+            .args(["--meta", "note=y", "--meta", "invoice=1502"])
+            .args(["--posting", "Assets:Checking", "-50.00", "AUD"])
+            .args(["--posting", "Expenses:Groceries", "30.00", "AUD"])
+            .args(["--spread", "2026-01-01", "2026-12-31", "--tag", "person:a"])
+            .args(["--meta", "note=first", "--meta", "receipt=A1"])
+            .args(["--meta", "note=second"])
+            .args(["--posting", "Assets:Brokerage", "2", "AAPL"])
+            .args(["--cost", "105.10", "AUD", "--lot-date", "2024-03-01"])
+            .args(["--lot-label", "lot-a", "--price", "150", "AUD"])
+            .args(["--posting", "Expenses:Groceries", "4.00", "USD"])
+            .args(["--total-price", "6.370", "AUD"])
+            .args(["--posting", "Expenses:Household"]),
+    ));
+    let ids = posting_fields(&added, "id");
+    attach_import_source(
+        pool,
+        &id_of(&added),
+        ids.first().expect("a first leg"),
+        checking,
+        jiff::civil::date(2026, 3, 1),
+        bc_models::Amount::new(dec!(-50.00), bc_models::CommodityCode::new("AUD")),
+    )
+    .await;
+    added
+}
+
+/// What `edit` must leave in the database, whatever it prints.
+#[rstest]
+#[case("one_amount", &["--set", "Expenses:Groceries", "30.00", "AUD", "--amount", "45.50", "AUD"])]
+#[case("quotes_and_spread_set", &[
+    "--set", "Expenses:Groceries", "30.00", "AUD", "--total-cost", "31.0", "AUD",
+    "--lot-date", "2026-02-01", "--lot-label", "lot-b", "--price", "1.250", "NZD",
+    "--set", "Assets:Checking", "--spread", "2026-03-01", "2026-03-31",
+])]
+#[case("quotes_and_spread_replaced", &[
+    "--set", "Assets:Brokerage", "--cost", "99.90", "AUD", "--total-price", "301.0", "AUD",
+    "--set", "Expenses:Groceries", "30.00", "AUD", "--spread", "2026-03-01", "2026-03-31",
+])]
+#[case("lot_label_replaced", &["--set", "Assets:Brokerage", "--lot-label", "lot-b"])]
+#[case("quotes_and_spread_cleared", &[
+    "--set", "Assets:Brokerage", "--no-cost", "--no-price",
+    "--set", "Expenses:Groceries", "4", "USD", "--no-price",
+    "--set", "Expenses:Groceries", "30", "AUD", "--no-spread",
+])]
+#[case("metadata", &[
+    "--meta", "note=only", "--meta", "invoice=unknown", "--meta", "due=2026-04-15",
+    "--clear-meta", "payee",
+    "--set", "Expenses:Groceries", "30.00", "AUD", "--clear-meta", "note",
+    "--meta", "receipt=B2", "--meta", "receipt=B3",
+    "--set", "Assets:Checking", "--meta", "note=a=b",
+])]
+#[case("tags", &[
+    "--tag", "trip:other", "--untag", "trip:example",
+    "--set", "Expenses:Groceries", "30.00", "AUD", "--tag", "person:b", "--untag", "person:a",
+    "--set", "Assets:Brokerage", "--tag", "person:a", "--untag", "never:made",
+])]
+#[case("legs_added_and_removed", &[
+    "--add", "Expenses:Household", "7.0", "AUD", "--tag", "person:b", "--meta", "note=new",
+    "--spread", "2026-03-01", "2026-03-31", "--total-cost", "8", "AUD", "--lot-label", "lot-c",
+    "--price", "2", "AUD",
+    "--remove", "Expenses:Groceries", "30.00", "AUD",
+    "--add", "Expenses:Household", "1", "AUD",
+])]
+#[case("imported_leg_removed", &[
+    "--remove", "Assets:Checking",
+    "--set", "Expenses:Household", "--amount", "-12.30", "AUD",
+])]
+#[case("imported_leg_changed", &[
+    "--date", "2026-03-02", "--description", "Weekly shop",
+    "--set", "Assets:Checking", "--account", "Expenses:Household",
+    "--amount", "-45", "AUD",
+])]
+#[tokio::test]
+async fn edit_stores_what_its_flags_name(#[case] name: &str, #[case] flags: &[&str]) {
+    let ctx = TestContext::new();
+    let (checking, _groceries) = setup_accounts(&ctx);
+    setup_brokerage(&ctx);
+    create_household(&ctx);
+    let pool = open_pool(&ctx).await;
+    let added = add_mixed_basket(&ctx, &pool, &checking).await;
+
+    let edit = ["transaction", "edit", &id_of(&added)];
+    stdout_of(ctx.command().args(edit).args(flags));
+
+    let mut stored = stored_rows(&pool).await;
+    let legs = posting_fields(&added, "id");
+    let kept: Vec<Option<String>> = sqlx::query_scalar("SELECT id FROM postings ORDER BY position")
+        .fetch_all(&pool)
+        .await
+        .expect("posting ids");
+    let referenced: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT posting_id FROM transaction_sources")
             .fetch_all(&pool)
             .await
-            .expect("read the stored rows");
-        stored.extend(rows);
-    }
-
-    insta::assert_snapshot!(stored.join("\n"));
+            .expect("import references");
+    let was = |ids: Vec<Option<String>>| -> Vec<String> {
+        ids.into_iter()
+            .map(|id| match id {
+                None => "none".to_owned(),
+                Some(linked) => legs
+                    .iter()
+                    .position(|leg| *leg == linked)
+                    .map_or_else(|| "new".to_owned(), |at| at.to_string()),
+            })
+            .collect()
+    };
+    stored.push(format!("legs as added: {}", was(kept).join(" ")));
+    stored.push(format!(
+        "imported leg as added: {}",
+        was(referenced).join(" ")
+    ));
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM events WHERE aggregate_id = ? ORDER BY seq")
+            .bind(id_of(&added))
+            .fetch_all(&pool)
+            .await
+            .expect("events");
+    stored.push(format!("events: {}", events.join(" ")));
+    insta::assert_snapshot!(format!("edit_stores_{name}"), stored.join("\n"));
 }

@@ -1,0 +1,22 @@
+---
+source: crates/bc-cli/tests/cli/transaction.rs
+expression: "stored.join(\"\\n\")"
+---
+2026-03-01 Mixed basket reconciled -
+0 Checking -50.00 AUD price - - - cost - - - - - spread - -
+1 Groceries 30.00 AUD price - - - cost - - - - - spread 2026-01-01 2026-12-31
+2 Brokerage 2 AAPL price 150 AUD unit cost 105.10 AUD unit 2024-03-01 lot-b spread - -
+3 Groceries 4.00 USD price 6.370 AUD total cost - - - - - spread - -
+4 Household - - price - - - cost - - - - - spread - -
+transaction note text x 0
+transaction payee text Example Market 0
+transaction note text y 0
+transaction invoice number 1502 0
+Groceries note text first 0
+Groceries receipt text A1 0
+Groceries note text second 0
+transaction tagged example
+Groceries tagged a
+legs as added: 0 1 2 3 4
+imported leg as added: 0
+events: TransactionCreated TransactionSourceAttached PostingAnnotationChanged
