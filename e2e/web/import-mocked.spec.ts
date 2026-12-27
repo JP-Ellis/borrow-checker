@@ -4,69 +4,9 @@
  * command is answered by `page.route`; the database is never written. Bodies
  * follow the serde shapes pinned by bc-api's import snapshots.
  */
-import type { Page } from '@playwright/test';
-
 import { expect, test } from './support/app.js';
+import { BATCH, COUNTS, importedBody, LEG, previewBody, row, serveBatches, serveProfiles } from './support/import.js';
 import { reply } from './support/rpc.js';
-
-const COUNTS = {
-  removed_postings: 0, removed_transactions: 0, detached_adopted: 0, freed_tombstones: 0,
-  other_batch_references_removed: 0, other_batch_references_tombstoned: 0, edited_postings: 0,
-  reconciled_postings: 0, flagged_postings: 0, removed_tags: 0, kept_tags: 0,
-  removed_accounts: 0, kept_accounts: 0, reverted_fields: 0,
-  reverted_edits: 0, kept_edits: 0, kept_added_postings: 0, restored_transactions: 0,
-};
-
-const BATCH = {
-  id: 'batch-0001', profile: 'mock-bank', importer: 'csv',
-  started_at: '2026-10-10T01:00:00Z', finished_at: '2026-10-10T01:00:05Z',
-  state: { kind: 'complete' },
-  counts: { new_transactions: 4, attached_postings: 0, skipped_postings: 0 },
-  discard: null,
-};
-
-const LEG = { account: 'Assets:Mock Bank:Checking', amount: { value: '-12.00', currency_code: 'AUD' }, fate: { kind: 'new' } };
-
-function row(n: number, fate: object, extra: object = {}): object {
-  return {
-    location: `statement.csv data row ${n}`, date: '2026-01-05', description: `Woolworths Metro ${n}`,
-    fate, legs: [LEG], diagnostics: [], ...extra,
-  };
-}
-
-function previewBody(rows: object[], extra: object = {}): object {
-  return {
-    profile: 'mock-bank', fingerprint: '00000000000000aa', sources: [],
-    new_transactions: 0, attached_postings: 0, already_imported: 0, skipped_postings: 0,
-    skipped_rejected: 0, unresolved_accounts: [], unresolved_commodities: [], skips_by_cause: [], warnings: [],
-    would_create_accounts: [], declared: [], would_create_tags: [], account_totals: [], rows,
-    balance_checks: [], other_diagnostics: [], ...extra,
-  };
-}
-
-function importedBody(extra: object = {}): object {
-  return {
-    kind: 'imported', batch_id: 'batch-0002', sources: [], new_transactions: 0, attached_postings: 0,
-    skipped_postings: 0, skipped_rejected: 0, skips_by_cause: [], unresolved_accounts: [], unresolved_commodities: [],
-    created_tags: [], created_accounts: [], declared: [], balance_checks: [], snapshot: null,
-    ...extra,
-  };
-}
-
-async function serveProfiles(page: Page, documentsRootSet = true): Promise<void> {
-  await page.route('**/rpc/list_import_profiles', (route) => route.fulfill({ json: reply({
-    documents_root_set: documentsRootSet,
-    profiles: [
-      { name: 'mock-bank', importer: 'csv', installed: true, config_text: '{\n  "account": "123456789"\n}' },
-      { name: 'mock-card', importer: 'ofx', installed: false, config_text: '' },
-    ],
-  }) }));
-}
-
-/** Serves `list_import_batches` from `batches()`, read on every call. */
-async function serveBatches(page: Page, batches: () => object[]): Promise<void> {
-  await page.route('**/rpc/list_import_batches', (route) => route.fulfill({ json: reply(batches()) }));
-}
 
 test('a missing importer and an unset documents root disable Preview', async ({ page }) => {
   await serveProfiles(page, false);
@@ -176,20 +116,6 @@ test('a drifting row carries a marker, and the balance checks list under the sum
   await page.getByTestId('import-commit').click();
   const outcome = page.getByTestId('import-outcome');
   await expect(outcome.getByTestId('import-balance-checks').locator('li')).toHaveText(BALANCE_CHECK_LINES);
-});
-
-test('an unregistered commodity links to Settings → Currencies', async ({ page }) => {
-  await serveProfiles(page);
-  await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
-    [row(1, { kind: 'skipped', cause: 'unregistered commodity' })],
-    { skipped_postings: 1, unresolved_commodities: [{ name: 'XYZ', postings: 1 }],
-      skips_by_cause: [{ cause: 'unregistered commodity', postings: 1 }] },
-  ) }) }));
-  await page.goto('/import?profile=mock-bank');
-  await page.getByTestId('import-blockers').getByRole('link', { name: /Currencies/ }).click();
-  await expect(page).toHaveURL(/\/settings\?section=currencies$/);
-  await expect(page.getByTestId('settings-nav-currencies')).toHaveAttribute('aria-current', 'page');
 });
 
 test('a preview that only declares accounts commits them', async ({ page }) => {
@@ -460,19 +386,6 @@ test('a commit after a ?batch= visit keeps its outcome in view', async ({ page }
   await expect(page.getByTestId('import-batch-row-batch-0041')).toBeAttached();
   await expect(page.getByTestId('import-outcome')).toBeInViewport();
   await expect(page.getByTestId('import-batch-row-batch-0001')).not.toBeInViewport();
-});
-
-test('a link to a missing snapshot says retention or a delete removed it', async ({ page }) => {
-  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: reply([{
-    file_name: '20261010-020000000.pre-discard.sqlite',
-    path: '/backups/ledger_x/20261010-020000000.pre-discard.sqlite',
-    kind: 'pre-discard', created_at: '2026-10-10T02:00:00', size_bytes: 1024,
-  }]) }));
-  await page.goto('/settings?section=backup&backup=%2Fbackups%2Fledger_x%2F20261001-020000000.pre-discard.sqlite');
-  await expect(page.getByTestId('backup-missing')).toHaveText(
-    'That snapshot is no longer in the backup pool; retention or a delete removed it.',
-  );
-  await expect(page.getByTestId('backup-list').locator('li[data-highlighted="true"]')).toHaveCount(0);
 });
 
 test('a deleted leg releases by its tombstone, and a failed release keeps the preview', async ({ page }) => {
