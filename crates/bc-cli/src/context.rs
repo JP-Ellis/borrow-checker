@@ -31,10 +31,6 @@ pub struct AppContext {
     pub balances: bc_core::BalanceEngine,
     /// Import profile service.
     pub profiles: bc_core::ImportProfileService,
-    /// Asset valuation and depreciation service.
-    pub assets: bc_core::AssetService,
-    /// Loan terms and amortization service.
-    pub loans: bc_core::LoanService,
     /// Rate source for reports that value one commodity in another.
     pub fx: std::sync::Arc<dyn bc_core::FxRateService>,
     /// Tag service.
@@ -91,8 +87,6 @@ impl AppContext {
             sources: core.sources,
             balances: core.balances,
             profiles: core.profiles,
-            assets: core.assets,
-            loans: core.loans,
             fx: core.fx,
             tags: core.tags,
             metadata: core.metadata,

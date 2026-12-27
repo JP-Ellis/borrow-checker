@@ -37,3 +37,18 @@ pub(crate) fn parse_date_or_today(s: Option<&str>) -> crate::error::CliResult<ji
         None => Ok(jiff::ZonedDateTime::now().date()),
     }
 }
+
+/// Spells an API display path as the CLI does.
+///
+/// # Arguments
+///
+/// * `display` - A path such as `Assets :: Bank`, as an
+///   [`AccountRef`](bc_api::AccountRef) or an
+///   [`AccountDetail`](bc_api::AccountDetail) names it.
+///
+/// # Returns
+///
+/// The path as typed on the command line, such as `Assets:Bank`.
+pub(crate) fn colon_path(display: &str) -> String {
+    display.replace(" :: ", ":")
+}

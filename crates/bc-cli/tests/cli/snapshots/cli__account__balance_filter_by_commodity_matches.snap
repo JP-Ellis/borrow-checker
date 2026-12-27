@@ -5,20 +5,51 @@ expression: output
 success: true
 exit_code: 0
 ----- stdout -----
-[
-  {
-    "balance": "100",
-    "commodity": "AUD",
-    "id": "[ACCOUNT_ID]",
-    "name": "Savings",
-    "type": "asset"
-  },
-  {
-    "balance": "-100",
-    "commodity": "AUD",
-    "id": "[ACCOUNT_ID]",
-    "name": "Groceries",
-    "type": "expense"
-  }
-]
+{
+  "value": [
+    {
+      "id": "[ACCOUNT_ID]",
+      "name": "Savings",
+      "mask": null,
+      "balance": {
+        "value": "100",
+        "currency_code": "AUD"
+      },
+      "rollup": [
+        {
+          "value": "100",
+          "currency_code": "AUD"
+        }
+      ],
+      "has_postings": true,
+      "parent_id": null,
+      "account_type": "Asset",
+      "tags": [],
+      "opened_on": null,
+      "closed_on": null
+    },
+    {
+      "id": "[ACCOUNT_ID]",
+      "name": "Groceries",
+      "mask": null,
+      "balance": {
+        "value": "-100",
+        "currency_code": "AUD"
+      },
+      "rollup": [
+        {
+          "value": "-100",
+          "currency_code": "AUD"
+        }
+      ],
+      "has_postings": true,
+      "parent_id": null,
+      "account_type": "Expense",
+      "tags": [],
+      "opened_on": null,
+      "closed_on": null
+    }
+  ],
+  "warnings": []
+}
 ----- stderr -----

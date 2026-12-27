@@ -5,6 +5,8 @@
     reason = "integration test file — tests/ directory is implicitly cfg(test)"
 )]
 
+use rstest::rstest;
+
 use crate::cmd_snapshot;
 use crate::common::TestContext;
 
@@ -12,8 +14,7 @@ use crate::common::TestContext;
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn parse_account_id(stdout: &[u8]) -> String {
     let json: serde_json::Value = serde_json::from_slice(stdout).expect("valid JSON");
-    json.get("account")
-        .and_then(|account| account.get("id"))
+    json.pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned()
@@ -373,4 +374,37 @@ fn depreciate_no_policy_returns_error() {
         &expense_id,
     ]);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+#[rstest]
+#[case::by_path(true)]
+#[case::by_id(false)]
+fn an_asset_is_depreciated_by_path_or_id(#[case] by_path: bool) {
+    let ctx = TestContext::new();
+    let car_id = create_acquired_asset(&ctx, "Assets:Car");
+    ctx.command()
+        .args(["account", "create", "Expenses:Depreciation"])
+        .output()
+        .expect("create expense account");
+    let car = if by_path { "Assets:Car" } else { &car_id };
+
+    let recorded = ctx
+        .command()
+        .args(["asset", "depreciate", "--account", car])
+        .args(["--expense-account", "Expenses:Depreciation"])
+        .args(["--commodity", "AUD", "--date", "2020-12-31"])
+        .output()
+        .expect("depreciate");
+    assert!(recorded.status.success(), "{recorded:?}");
+    let reported = ctx
+        .command()
+        .args(["asset", "book-value", "--account", car])
+        .args(["--commodity", "AUD"])
+        .output()
+        .expect("book value");
+
+    pretty_assertions::assert_eq!(
+        String::from_utf8_lossy(&reported.stdout),
+        "Book value: 487474.33264887063655030800821 AUD\n"
+    );
 }

@@ -2,6 +2,7 @@
 
 import type {
   AccountPatchDto,
+  AmortizationSchedule,
   BalanceCheckStatusInfo,
   BatchState,
   BcError,
@@ -11,6 +12,7 @@ import type {
   ClosePreviewDto,
   CommitResult,
   Cost,
+  CreatedAccounts,
   DeclarationKindInfo,
   DepreciationPolicyDto,
   DiscardPreview,
@@ -21,9 +23,11 @@ import type {
   Period,
   PostingAmount,
   PreviewResult,
+  RecordValuationArgs,
   RejectedRow,
   Reply,
   RowFateInfo,
+  SetLoanTermsArgs,
   SourceStatusInfo,
 } from '../../web/src/lib/api/generated/contract.js';
 import type { Wire } from './wire.js';
@@ -75,6 +79,72 @@ import type { Wire } from './wire.js';
   ],
   "postings_after": 1
 }) satisfies Wire<ClosePreviewDto>;
+({
+  "account": {
+    "id": "account_2",
+    "name": "Car",
+    "path": "Assets :: Car",
+    "parent_id": "account_1",
+    "account_type": "Asset",
+    "description": null,
+    "commodity_codes": [
+      "AUD"
+    ],
+    "tags": [],
+    "opened_on": "2026-01-31",
+    "closed_on": null,
+    "archived": false,
+    "acquisition": null,
+    "event_count": 1
+  },
+  "created": true,
+  "also_created": [
+    {
+      "id": "account_1",
+      "name": "Assets"
+    }
+  ]
+}) satisfies Wire<CreatedAccounts>;
+({
+  "account": "Assets:Car",
+  "counterpart": "Equity:Revaluation",
+  "value": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  },
+  "source": "manual_estimate",
+  "date": "2026-01-31"
+}) satisfies Wire<RecordValuationArgs>;
+({
+  "account": "Assets:Loan",
+  "principal": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  },
+  "annual_rate": "0.065",
+  "start_date": "2026-01-31",
+  "term_months": 12,
+  "repayment_frequency": {
+    "type": "monthly"
+  },
+  "compounding_frequency": "daily",
+  "offset_accounts": [
+    "Assets:Offset"
+  ]
+}) satisfies Wire<SetLoanTermsArgs>;
+({
+  "commodity": "AUD",
+  "rows": [
+    {
+      "payment_number": 1,
+      "date": "2026-01-31",
+      "total_payment": "10.50",
+      "principal": "10.00",
+      "interest": "0.50",
+      "remaining_balance": "0"
+    }
+  ]
+}) satisfies Wire<AmortizationSchedule>;
 ({
   "Stored": {
     "value": "10.50",

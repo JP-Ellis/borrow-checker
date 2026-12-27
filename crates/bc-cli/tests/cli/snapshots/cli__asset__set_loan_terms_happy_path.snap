@@ -6,8 +6,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "account_id": "[ACCOUNT_ID]",
-  "set": true,
-  "term_months": 24
+  "value": null,
+  "warnings": []
 }
 ----- stderr -----

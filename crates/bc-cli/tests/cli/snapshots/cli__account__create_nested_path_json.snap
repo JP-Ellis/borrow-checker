@@ -1,32 +1,39 @@
 ---
 source: crates/bc-cli/tests/cli/account.rs
-assertion_line: 40
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 {
-  "account": {
-    "account_type": "asset",
-    "acquisition_cost": null,
-    "acquisition_date": null,
-    "archived_at": null,
-    "closed_on": null,
-    "commodities": [],
-    "created_at": "[TIMESTAMP]",
-    "depreciation_policy": null,
-    "description": null,
-    "id": "[ACCOUNT_ID]",
-    "name": "Checking",
-    "opened_on": null,
-    "parent_id": "[ACCOUNT_ID]",
-    "tag_ids": []
+  "value": {
+    "account": {
+      "id": "[ACCOUNT_ID]",
+      "name": "Checking",
+      "path": "Assets :: BankA :: Checking",
+      "parent_id": "[ACCOUNT_ID]",
+      "account_type": "Asset",
+      "description": null,
+      "commodity_codes": [],
+      "tags": [],
+      "opened_on": null,
+      "closed_on": null,
+      "archived": false,
+      "acquisition": null,
+      "event_count": 1
+    },
+    "created": true,
+    "also_created": [
+      {
+        "id": "[ACCOUNT_ID]",
+        "name": "Assets"
+      },
+      {
+        "id": "[ACCOUNT_ID]",
+        "name": "Assets :: BankA"
+      }
+    ]
   },
-  "also_created": [
-    "Assets",
-    "Assets:BankA"
-  ],
-  "created": true
+  "warnings": []
 }
 ----- stderr -----

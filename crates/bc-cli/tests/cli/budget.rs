@@ -45,8 +45,7 @@ fn create_account(ctx: &TestContext, name: &str) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    json.get("account")
-        .and_then(|account| account.get("id"))
+    json.pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("account id")
         .to_owned()

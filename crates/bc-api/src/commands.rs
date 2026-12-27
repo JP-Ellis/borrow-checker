@@ -9,8 +9,25 @@
     reason = "a caller builds arguments by literal, so a new field breaks every caller"
 )]
 
+mod account;
+mod asset;
 mod budget;
 
+pub use account::ArchiveAccountArgs;
+pub use account::CloseAccountArgs;
+pub use account::CreateAccountArgs;
+pub use account::CreateAccountPathArgs;
+pub use account::GetAccountDetailArgs;
+pub use account::PreviewArchiveAccountArgs;
+pub use account::PreviewCloseAccountArgs;
+pub use account::ReopenAccountArgs;
+pub use account::UnarchiveAccountArgs;
+pub use account::UpdateAccountArgs;
+pub use asset::AmortizationScheduleArgs;
+pub use asset::BookValueArgs;
+pub use asset::RecordDepreciationArgs;
+pub use asset::RecordValuationArgs;
+pub use asset::SetLoanTermsArgs;
 pub use budget::AmendBudgetArgs;
 pub use budget::ArchiveBudgetArgs;
 pub use budget::BudgetStatusArgs;
@@ -83,11 +100,18 @@ registry! {
     /// in tree order.
     ListAccountDetails = "list_account_details", NoArgs => Vec<crate::AccountDetail>;
 
-    /// Gets one account with its editable fields.
+    /// Gets one account, named by ID or colon path, with its editable fields.
     GetAccountDetail = "get_account_detail", GetAccountDetailArgs => crate::AccountDetail;
 
     /// Creates an account.
     CreateAccount = "create_account", CreateAccountArgs => crate::AccountDetail;
+
+    /// Creates an account from a colon path, with any missing ancestors.
+    ///
+    /// An account already at the path is reused when every attribute given
+    /// matches it, and refused when one differs. Ancestors get only a name and
+    /// a type.
+    CreateAccountPath = "create_account_path", CreateAccountPathArgs => crate::CreatedAccounts;
 
     /// Applies a patch to an account whose event count is unchanged.
     UpdateAccount = "update_account", UpdateAccountArgs => crate::AccountDetail;
@@ -109,6 +133,30 @@ registry! {
 
     /// Previews what archiving an account would do.
     PreviewArchiveAccount = "preview_archive_account", PreviewArchiveAccountArgs => crate::ArchivePreviewDto;
+
+    // MARK: Assets
+
+    /// Records an asset account's market value on a date, returning the
+    /// valuation's ID.
+    ///
+    /// The gap between `value` and the account's balance on `date` is posted
+    /// against `counterpart`.
+    RecordValuation = "record_valuation", RecordValuationArgs => String;
+
+    /// Records an asset account's depreciation since the last one recorded, or
+    /// since it was acquired.
+    RecordDepreciation = "record_depreciation", RecordDepreciationArgs => ();
+
+    /// Sets the loan terms of an asset account, replacing any earlier ones.
+    SetLoanTerms = "set_loan_terms", SetLoanTermsArgs => ();
+
+    /// Computes a loan's repayments from its latest terms and the current
+    /// balances of its offset accounts.
+    AmortizationSchedule = "amortization_schedule", AmortizationScheduleArgs => crate::AmortizationSchedule;
+
+    /// Reports an asset account's acquisition cost less its recorded
+    /// depreciation, or `None` without an acquisition cost.
+    BookValue = "book_value", BookValueArgs => Option<crate::Amount>;
 
     // MARK: Transactions
 
@@ -353,98 +401,6 @@ impl From<serde::de::IgnoredAny> for NoArgs {
     fn from(_: serde::de::IgnoredAny) -> Self {
         Self {}
     }
-}
-
-/// Arguments for the `get_account_detail` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct GetAccountDetailArgs {
-    /// Account ID.
-    pub id: String,
-}
-
-/// Arguments for the `create_account` command.
-#[derive(bon::Builder, Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct CreateAccountArgs {
-    /// Display name.
-    pub name: String,
-    /// Parent account ID, or `None` for a root.
-    pub parent_id: Option<String>,
-    /// Account type; a child must match its parent's.
-    pub account_type: crate::AccountType,
-    /// Free-text description.
-    pub description: Option<String>,
-    /// Allowed commodity codes, in order; the first is the display default.
-    pub commodity_codes: Vec<String>,
-    /// Tag IDs to attach.
-    pub tag_ids: Vec<String>,
-    /// Date the account opened, or `None` to leave it undeclared.
-    #[ts(as = "Option<crate::typescript::IsoDate>")]
-    pub opened_on: Option<jiff::civil::Date>,
-    /// Acquisition record, for an account that tracks a physical asset.
-    pub acquisition: Option<crate::AcquisitionDto>,
-}
-
-/// Arguments for the `update_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct UpdateAccountArgs {
-    /// Account ID.
-    pub id: String,
-    /// The account's event count when the editor loaded it.
-    pub expected_events: u64,
-    /// The changes to apply.
-    pub patch: crate::AccountPatchDto,
-}
-
-/// Arguments for the `close_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct CloseAccountArgs {
-    /// Account ID.
-    pub id: String,
-    /// The closing date.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub on: jiff::civil::Date,
-    /// Close the open descendants too, rather than refusing.
-    pub cascade: bool,
-}
-
-/// Arguments for the `reopen_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ReopenAccountArgs {
-    /// Account ID.
-    pub id: String,
-}
-
-/// Arguments for the `archive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ArchiveAccountArgs {
-    /// Account ID.
-    pub id: String,
-    /// Archive the active descendants too, rather than refusing.
-    pub cascade: bool,
-}
-
-/// Arguments for the `unarchive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct UnarchiveAccountArgs {
-    /// Account ID.
-    pub id: String,
-}
-
-/// Arguments for the `preview_close_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct PreviewCloseAccountArgs {
-    /// Account ID.
-    pub id: String,
-    /// The prospective closing date.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub on: jiff::civil::Date,
-}
-
-/// Arguments for the `preview_archive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct PreviewArchiveAccountArgs {
-    /// Account ID.
-    pub id: String,
 }
 
 /// Arguments for the `list_transactions` command.
