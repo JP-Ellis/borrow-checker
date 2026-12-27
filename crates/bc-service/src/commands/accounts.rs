@@ -1013,15 +1013,15 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
 }
 
 /// Returns inflow, outflow, internal and balance stats for `account_id` over
-/// an explicit date window.
+/// a date window.
 ///
 /// # Arguments
 ///
 /// * `account_id` - The account to query.
 /// * `commodity`  - Optional commodity code override. Defaults to the account's first commodity.
 /// * `include_descendants` - Fold the account's active subtree into the stats.
-/// * `date_from`  - The inclusive start of the date window.
-/// * `date_until` - The exclusive end of the date window.
+/// * `date_from`  - The inclusive start of the date window, or `None` for no start.
+/// * `date_until` - The exclusive end of the date window, or `None` for no end.
 /// * `filter`     - Active global filter, or `None` for the unfiltered fast path. When
 ///   `Some`, the stats are recomputed against it and the real (unfiltered)
 ///   opening/closing are attached for reference.
@@ -1058,6 +1058,8 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
         };
 
         let ids = scope_ids(self, &id, include_descendants).await?;
+        let from = date_from.unwrap_or(jiff::civil::Date::MIN);
+        let until = date_until.unwrap_or(jiff::civil::Date::MAX);
         let first_activity = self
             .transactions
             .earliest_activity_date_for_set(&ids)
@@ -1067,7 +1069,7 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
         // filtered branch can attach them for reference.
         let real = self
             .balance_engine
-            .account_period_stats_for_set(&ids, &commodity_code, date_from, date_until)
+            .account_period_stats_for_set(&ids, &commodity_code, from, until)
             .await?;
 
         let Some(active_filter) = filter else {
@@ -1088,7 +1090,7 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
         let query = self.transactions.query_from_filter(active_filter).await?;
         let filtered = self
             .transactions
-            .filtered_period_stats(&ids, &commodity_code, &query, date_from, date_until)
+            .filtered_period_stats(&ids, &commodity_code, &query, from, until)
             .await?;
 
         Ok(Reply::new(

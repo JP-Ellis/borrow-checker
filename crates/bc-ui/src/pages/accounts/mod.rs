@@ -391,8 +391,8 @@ pub fn Accounts() -> impl IntoView {
         let (from, until, filter) = filter_store.filter.with_untracked(|f| {
             let (from, until) = crate::pages::accounts::query::stats_window(f, &win);
             (
-                from.unwrap_or(jiff::civil::Date::MIN),
-                until.unwrap_or(jiff::civil::Date::MAX),
+                from,
+                until,
                 crate::pages::accounts::query::membership_filter(f),
             )
         });

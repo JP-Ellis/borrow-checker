@@ -136,7 +136,7 @@ registry! {
     // MARK: Register and account figures
 
     /// Gets inflow, outflow, internal and balance stats for an account over
-    /// an explicit `date_from`–`date_until` window.
+    /// the `date_from`–`date_until` window.
     GetAccountStats = "get_account_stats", GetAccountStatsArgs => crate::AccountStats;
 
     /// Fetches one page of the account register with running balances.
@@ -490,12 +490,12 @@ pub struct GetAccountStatsArgs {
     pub commodity: Option<String>,
     /// Include descendant accounts.
     pub include_descendants: bool,
-    /// Inclusive start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub date_from: jiff::civil::Date,
-    /// Exclusive end.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub date_until: jiff::civil::Date,
+    /// Inclusive start; `None` for no lower bound.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
+    pub date_from: Option<jiff::civil::Date>,
+    /// Exclusive end; `None` for no upper bound.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
+    pub date_until: Option<jiff::civil::Date>,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
