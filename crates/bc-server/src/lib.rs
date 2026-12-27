@@ -97,7 +97,9 @@ pub fn router(shared: Arc<Shared>) -> Router {
 ///
 /// # Returns
 ///
-/// `404`, `409`, `422` (invalid input or an invalid query) or `500`.
+/// `404`, `409` (a stale write, or an account already in or not in the state
+/// asked for), `422` (invalid input, an invalid query or a refused file) or
+/// `500`.
 #[inline]
 #[must_use = "returns the status for `e` without building a response"]
 #[expect(
@@ -107,8 +109,14 @@ pub fn router(shared: Arc<Shared>) -> Router {
 pub fn status_for(e: &BcError) -> StatusCode {
     match e {
         BcError::NotFound(_) => StatusCode::NOT_FOUND,
-        BcError::Validation(_) | BcError::Query(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        BcError::Conflict(_) => StatusCode::CONFLICT,
+        BcError::Validation(_) | BcError::Query(_) | BcError::Preflight(_) => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        BcError::Conflict(_)
+        | BcError::AlreadyArchived(_)
+        | BcError::AlreadyClosed(_)
+        | BcError::NotArchived(_)
+        | BcError::NotClosed(_) => StatusCode::CONFLICT,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }

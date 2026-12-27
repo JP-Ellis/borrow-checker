@@ -554,9 +554,10 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID, an open
-/// descendant under a non-cascading close, a closing date before the opening
-/// date, or an account already closed; [`bc_api::BcError::NotFound`] for an
-/// unknown account; or [`bc_api::BcError`] if the write fails.
+/// descendant under a non-cascading close, or a closing date before the
+/// opening date; [`bc_api::BcError::AlreadyClosed`] for a closed account;
+/// [`bc_api::BcError::NotFound`] for an unknown account; or
+/// [`bc_api::BcError`] if the write fails.
 impl Handle<bc_api::commands::CloseAccount> for AppState {
     async fn handle(
         &self,
@@ -577,8 +578,8 @@ impl Handle<bc_api::commands::CloseAccount> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID, an account
-/// that is not closed, or one whose parent is closed;
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID or an account
+/// whose parent is closed; [`bc_api::BcError::NotClosed`] for an open account;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
 impl Handle<bc_api::commands::ReopenAccount> for AppState {
@@ -596,8 +597,9 @@ impl Handle<bc_api::commands::ReopenAccount> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID, an active
-/// descendant under a non-cascading archive, or an account already archived;
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID or an active
+/// descendant under a non-cascading archive;
+/// [`bc_api::BcError::AlreadyArchived`] for an archived account;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
 impl Handle<bc_api::commands::ArchiveAccount> for AppState {
@@ -619,8 +621,9 @@ impl Handle<bc_api::commands::ArchiveAccount> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID, an account
-/// that is not archived, or one whose parent is archived;
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID or an account
+/// whose parent is archived; [`bc_api::BcError::NotArchived`] for an active
+/// account;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
 impl Handle<bc_api::commands::UnarchiveAccount> for AppState {
@@ -2344,7 +2347,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(again, Err(bc_api::BcError::Validation(_))),
+            matches!(again, Err(bc_api::BcError::NotClosed(_))),
             "{again:?}"
         );
     }
@@ -2453,7 +2456,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(again, Err(bc_api::BcError::Validation(_))),
+            matches!(again, Err(bc_api::BcError::NotArchived(_))),
             "{again:?}"
         );
     }

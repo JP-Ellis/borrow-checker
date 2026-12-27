@@ -9,7 +9,7 @@ import type { Page, Route } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
 
-const INJECTED = JSON.stringify({ Internal: 'injected failure' });
+const INJECTED = JSON.stringify({ kind: 'internal', detail: 'injected failure' });
 
 /** Opens the most recent Groceries transaction from `payee`. */
 async function openGroceries(page: Page, payee: string): Promise<void> {
