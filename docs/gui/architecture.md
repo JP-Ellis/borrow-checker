@@ -70,10 +70,16 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
 ## Command Conventions
 
 - Names: `snake_case` verb-noun — `list_accounts`, `get_dashboard_summary`
-- Handlers live in `crates/bc-service/src/commands/<domain>.rs`
-- A new command needs a name in `bc_api::commands` (and in `ALL`), an `Args`
-  struct if it takes arguments, a dispatch arm in `bc_service::dispatch`, and
-  a client wrapper
+- A new command needs two things, and does not compile without both:
+  1. An entry in the `registry!` table in `crates/bc-api/src/commands.rs`: a
+     marker type, the wire name, the arguments and the output. Arguments are a
+     named struct in the same file, or `NoArgs`.
+  1. A body: `impl Handle<commands::MyCommand> for AppState` in
+     `crates/bc-service/src/commands/<domain>.rs`
+- `bc_service::dispatch` expands from the registry. No other list of commands
+  exists.
+- A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
+- In-process callers use `AppState::call::<C>(args)`
 - `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`
 
 ## Settings → Backup Panel
