@@ -73,7 +73,7 @@ fn one_posting_transaction(ctx: &TestContext, account: &str, amount: i64) -> Str
                 .args(["--json", "transaction", "edit", &id, "--remove", &scratch]),
         );
     edited
-        .get("id")
+        .pointer("/value/transaction/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned()

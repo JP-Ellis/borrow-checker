@@ -1443,7 +1443,7 @@ fn json_of(cmd: &mut assert_cmd::Command) -> serde_json::Value {
     serde_json::from_slice(&stdout_of(cmd)).expect("valid JSON")
 }
 
-/// The transaction in the reply `transaction add --json` prints.
+/// The transaction in the reply `transaction add` or `edit --json` prints.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn recorded(stdout: &[u8]) -> serde_json::Value {
     let reply: serde_json::Value = serde_json::from_slice(stdout).expect("valid JSON");
@@ -1472,6 +1472,17 @@ fn posting_fields(tx: &serde_json::Value, field: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|p| p.get(field).and_then(serde_json::Value::as_str))
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// The account ID of each posting in a transaction's JSON.
+fn posting_accounts(tx: &serde_json::Value) -> Vec<String> {
+    tx.get("postings")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.pointer("/account/id").and_then(serde_json::Value::as_str))
         .map(ToOwned::to_owned)
         .collect()
 }
@@ -1576,7 +1587,7 @@ fn edit_set_posting_keeps_the_posting_id() {
     setup_accounts(&ctx);
     let household = create_household(&ctx);
     let added = add_groceries(&ctx);
-    let edited = json_of(ctx.command().args([
+    let edited = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -1590,12 +1601,9 @@ fn edit_set_posting_keeps_the_posting_id() {
         "--amount",
         "50.00",
         "AUD",
-    ]));
+    ])));
     assert_eq!(posting_fields(&edited, "id"), posting_fields(&added, "id"));
-    assert_eq!(
-        posting_fields(&edited, "account_id").get(1),
-        Some(&household)
-    );
+    assert_eq!(posting_accounts(&edited).get(1), Some(&household));
 }
 
 #[test]
@@ -1609,7 +1617,7 @@ fn edit_by_transaction_id_removes_a_posting() {
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let edited = json_of(ctx.command().args([
+    let edited = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -1620,8 +1628,8 @@ fn edit_by_transaction_id_removes_a_posting() {
         "AUD",
         "--remove",
         "Expenses:Groceries",
-    ]));
-    let account_ids = posting_fields(&edited, "account_id");
+    ])));
+    let account_ids = posting_accounts(&edited);
     assert_eq!(posting_fields(&edited, "id").len(), 2);
     assert!(
         !account_ids.contains(&groceries),
@@ -1886,7 +1894,7 @@ async fn edit_set_posting_on_an_imported_leg_keeps_id_and_reference() {
     )
     .await;
 
-    let edited = json_of(ctx.command().args([
+    let edited = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -1898,11 +1906,11 @@ async fn edit_set_posting_on_an_imported_leg_keeps_id_and_reference() {
         "--amount",
         "45.00",
         "AUD",
-    ]));
+    ])));
 
     // The posting keeps its ID and moves to Household at its new amount.
     let edited_ids = posting_fields(&edited, "id");
-    let edited_accounts = posting_fields(&edited, "account_id");
+    let edited_accounts = posting_accounts(&edited);
     let idx = edited_ids
         .iter()
         .position(|id| *id == groceries_posting)
@@ -2066,11 +2074,11 @@ fn edit_changes_the_date_and_description(
     setup_accounts(&ctx);
     let tx_id = id_of(&add_groceries(&ctx));
 
-    let edited = json_of(
+    let edited = recorded(&stdout_of(
         ctx.command()
             .args(["--json", "transaction", "edit", &tx_id])
             .args(flags),
-    );
+    ));
 
     assert_eq!(
         edited.get("date").and_then(serde_json::Value::as_str),
@@ -2160,11 +2168,14 @@ async fn edit_remove_posting_on_an_imported_leg_warns_and_tombstones() {
         "expected an import warning, got: {stderr}"
     );
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
-    let warnings_count = json
+    let kinds: Vec<&str> = json
         .get("warnings")
         .and_then(serde_json::Value::as_array)
-        .map_or_default(Vec::len);
-    assert!(warnings_count > 0, "expected a non-empty warnings array");
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w.get("kind").and_then(serde_json::Value::as_str))
+        .collect();
+    assert_eq!(kinds, ["imported_posting_removed", "unbalanced"]);
 
     let refs = source_refs_of(&pool, &tx_id).await;
     let source_ref = refs.first().expect("source reference row still present");
@@ -2572,7 +2583,7 @@ fn edit_tags_one_of_two_new_legs_on_one_account() {
     setup_accounts(&ctx);
     let household = create_household(&ctx);
     let id = id_of(&add_groceries(&ctx));
-    let edited = json_of(ctx.command().args([
+    let edited = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -2587,14 +2598,14 @@ fn edit_tags_one_of_two_new_legs_on_one_account() {
         "AUD",
         "--tag",
         "person:a",
-    ]));
+    ])));
     let tagged: Vec<&str> = edited["postings"]
         .as_array()
         .expect("postings")
         .iter()
-        .filter(|p| p["account_id"] == household.as_str())
-        .filter(|p| p["tag_ids"].as_array().is_some_and(|t| !t.is_empty()))
-        .filter_map(|p| p["amount"]["value"].as_str())
+        .filter(|p| p["account"]["id"] == household.as_str())
+        .filter(|p| p["tags"].as_array().is_some_and(|t| !t.is_empty()))
+        .filter_map(|p| p["amount"]["Stored"]["value"].as_str())
         .collect();
     assert_eq!(tagged, vec!["2.00"]);
 }
@@ -2626,7 +2637,7 @@ fn set_changes_only_what_it_names() {
         ])
         .assert()
         .success();
-    let edited = json_of(ctx.command().args([
+    let edited = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -2639,7 +2650,7 @@ fn set_changes_only_what_it_names() {
         "person:a",
         "--untag",
         "never:made",
-    ]));
+    ])));
     let leg = edited["postings"]
         .as_array()
         .expect("postings")
@@ -2649,11 +2660,14 @@ fn set_changes_only_what_it_names() {
     assert_eq!(leg["metadata"].as_array().map(Vec::len), Some(1));
     assert_eq!(leg["metadata"][0]["key"], "receipt");
     assert_eq!(
-        leg["tag_ids"],
-        serde_json::json!([tag_id(&ctx, "person:b")]),
+        leg["tags"],
+        serde_json::json!([{ "id": tag_id(&ctx, "person:b"), "path": "person:b" }]),
         "person:b is the tag kept"
     );
-    assert_eq!(leg["amount"]["value"], "30.00", "the amount is kept");
+    assert_eq!(
+        leg["amount"]["Stored"]["value"], "30.00",
+        "the amount is kept"
+    );
     let paths = tag_paths(&ctx);
     assert!(
         !paths.iter().any(|p| p == "never:made"),
@@ -2694,7 +2708,7 @@ fn edit_sets_transaction_tags_and_metadata() {
     let ctx = TestContext::new();
     setup_accounts(&ctx);
     let id = id_of(&add_groceries(&ctx));
-    let edited = json_of(ctx.command().args([
+    let reply = json_of(ctx.command().args([
         "--json",
         "transaction",
         "edit",
@@ -2704,13 +2718,14 @@ fn edit_sets_transaction_tags_and_metadata() {
         "--tag",
         "trip:example",
     ]));
-    assert_eq!(edited["tag_ids"].as_array().map(Vec::len), Some(1));
+    let edited = &reply["value"]["transaction"];
+    assert_eq!(edited["tags"].as_array().map(Vec::len), Some(1));
     assert!(edited["metadata"].to_string().contains("1502"));
-    let warnings = edited["warnings"].as_array().expect("warnings array");
+    let warnings = reply["warnings"].as_array().expect("warnings array");
     assert!(
         warnings
             .iter()
-            .any(|w| w.as_str() == Some("created tag 'trip:example'")),
+            .any(|w| w["message"] == "created tag 'trip:example'"),
         "{warnings:?}"
     );
 }
@@ -2775,14 +2790,14 @@ fn set_without_a_modifier_is_refused() {
 }
 
 #[rstest::rstest]
-#[case::unknown_new_account(&["--add", "Expenses:NoSuchAccount", "5.00", "AUD", "--tag", "x:new"])]
-#[case::unknown_set_account(&["--set", "Expenses:Groceries", "--account", "Expenses:NoSuchAccount", "--tag", "x:new"])]
-#[case::unknown_selector(&["--set", "Expenses:NoSuchAccount", "--tag", "x:new"])]
-#[case::lot_date_without_a_cost(&["--set", "Expenses:Groceries", "--lot-date", "2026-03-01", "--tag", "x:new"])]
-#[case::two_elided(&["--add", "Expenses:Groceries", "--add", "Assets:Checking", "--tag", "x:new"])]
-#[case::no_postings(&["--remove", "Assets:Checking", "--remove", "Expenses:Groceries", "--tag", "x:new"])]
-#[case::lone_elided(&["--remove", "Assets:Checking", "--remove", "Expenses:Groceries", "--add", "Expenses:Groceries", "--tag", "x:new"])]
-fn a_refused_edit_creates_no_tag(#[case] extra: &[&str]) {
+#[case::unknown_new_account(2_i32, &["--add", "Expenses:NoSuchAccount", "5.00", "AUD", "--tag", "x:new"])]
+#[case::unknown_set_account(2_i32, &["--set", "Expenses:Groceries", "--account", "Expenses:NoSuchAccount", "--tag", "x:new"])]
+#[case::unknown_selector(2_i32, &["--set", "Expenses:NoSuchAccount", "--tag", "x:new"])]
+#[case::lot_date_without_a_cost(1_i32, &["--set", "Expenses:Groceries", "--lot-date", "2026-03-01", "--tag", "x:new"])]
+#[case::two_elided(1_i32, &["--add", "Expenses:Groceries", "--add", "Assets:Checking", "--tag", "x:new"])]
+#[case::no_postings(1_i32, &["--remove", "Assets:Checking", "--remove", "Expenses:Groceries", "--tag", "x:new"])]
+#[case::lone_elided(1_i32, &["--remove", "Assets:Checking", "--remove", "Expenses:Groceries", "--add", "Expenses:Groceries", "--tag", "x:new"])]
+fn a_refused_edit_creates_no_tag(#[case] exit_code: i32, #[case] extra: &[&str]) {
     let ctx = TestContext::new();
     setup_accounts(&ctx);
     let id = id_of(&add_groceries(&ctx));
@@ -2792,7 +2807,7 @@ fn a_refused_edit_creates_no_tag(#[case] extra: &[&str]) {
         .args(extra)
         .output()
         .expect("edit");
-    assert!(!out.status.success(), "the edit is refused");
+    assert_eq!(out.status.code(), Some(exit_code));
     let paths = tag_paths(&ctx);
     assert!(!paths.iter().any(|p| p == "x:new"), "{paths:?}");
 }

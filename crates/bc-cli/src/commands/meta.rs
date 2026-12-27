@@ -10,7 +10,6 @@ use bc_api::MetaEntryDto;
 use bc_api::MetaTypeDto;
 use bc_api::MetaValueDto;
 use bc_api::commands;
-use bc_models::MetaEntry;
 use bc_models::MetaKey;
 use clap::Subcommand;
 
@@ -368,53 +367,6 @@ pub(crate) fn parse_meta_key(raw_key: &str) -> CliResult<MetaKey> {
         .map_err(|e| CliError::Arg(format!("invalid metadata key '{raw_key}': {e}")))
 }
 
-/// Applies a scope's `--meta` and `--clear-meta` arguments to a stored list.
-///
-/// A key named by `entries` keeps the position its first stored entry held,
-/// with every stored entry under it dropped and every new one inserted there;
-/// a key absent from `current` appends. A key named by `cleared` loses every
-/// entry. Everything else keeps its value and its position, because position
-/// orders an owner's entries globally and is the display order.
-///
-/// # Arguments
-///
-/// * `current` - The stored list.
-/// * `entries` - The replacement entries, in argument order.
-/// * `cleared` - The keys to remove entirely.
-///
-/// # Returns
-///
-/// The amended list.
-pub(crate) fn apply_changes(
-    current: &bc_models::Metadata,
-    entries: &[MetaEntry],
-    cleared: &[MetaKey],
-) -> bc_models::Metadata {
-    let replaced: std::collections::HashSet<MetaKey> =
-        entries.iter().map(|e| e.key().clone()).collect();
-    let mut spliced: std::collections::HashSet<MetaKey> = std::collections::HashSet::new();
-
-    let mut out: Vec<MetaEntry> = Vec::new();
-    for entry in current.iter() {
-        if cleared.contains(entry.key()) {
-            continue;
-        }
-        if replaced.contains(entry.key()) {
-            if spliced.insert(entry.key().clone()) {
-                out.extend(entries.iter().filter(|e| e.key() == entry.key()).cloned());
-            }
-            continue;
-        }
-        out.push(entry.clone());
-    }
-    for entry in entries {
-        if !spliced.contains(entry.key()) {
-            out.push(entry.clone());
-        }
-    }
-    bc_models::Metadata::new(out)
-}
-
 /// Renders one entry as `key=value`, marking a flagged one with a leading `!`.
 ///
 /// An account value renders as its path when `paths` holds one, and as its ID
@@ -450,6 +402,7 @@ pub(crate) fn value_text(value: &MetaValueDto, paths: &HashMap<String, String>) 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_models::MetaEntry;
     use bc_models::MetaValue;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -523,120 +476,5 @@ mod tests {
     fn a_value_renders_in_its_canonical_form(#[case] value: MetaValue) {
         let shown = value_text(&MetaValueDto::from(&value), &HashMap::new());
         assert_eq!(shown, value.canonical());
-    }
-
-    /// Builds text entries from `key=value` pairs, in order.
-    fn entries(pairs: &[(&str, &str)]) -> Vec<MetaEntry> {
-        pairs
-            .iter()
-            .map(|&(key, value)| {
-                MetaEntry::new(
-                    MetaKey::new(key).expect("valid key"),
-                    MetaValue::Text(value.to_owned()),
-                )
-            })
-            .collect()
-    }
-
-    /// Reads an amended list back as `key=value` pairs, in order.
-    fn pairs(metadata: &bc_models::Metadata) -> Vec<String> {
-        metadata
-            .iter()
-            .map(|e| render_entry(&MetaEntryDto::from(e), &HashMap::new()))
-            .collect()
-    }
-
-    /// Names one key for `--clear-meta`.
-    fn keys(names: &[&str]) -> Vec<MetaKey> {
-        names
-            .iter()
-            .map(|&name| MetaKey::new(name).expect("valid key"))
-            .collect()
-    }
-
-    #[test]
-    fn a_replaced_key_keeps_the_place_its_first_entry_held() {
-        let current = bc_models::Metadata::new(entries(&[
-            ("payee", "Generic Grocer"),
-            ("note", "weekly shop"),
-        ]));
-        let amended = apply_changes(&current, &entries(&[("payee", "Other Grocer")]), &[]);
-        assert_eq!(pairs(&amended), ["payee=Other Grocer", "note=weekly shop"]);
-    }
-
-    /// Position orders an owner's entries globally, so replacing a key that
-    /// held several entries drops all of them and lands the new ones where the
-    /// first one was, rather than at the end.
-    #[test]
-    fn replacing_a_repeated_key_splices_every_new_entry_at_its_first_position() {
-        let current = bc_models::Metadata::new(entries(&[
-            ("note", "first"),
-            ("payee", "Generic Grocer"),
-            ("note", "second"),
-        ]));
-        let amended = apply_changes(
-            &current,
-            &entries(&[("note", "only"), ("note", "also")]),
-            &[],
-        );
-        assert_eq!(
-            pairs(&amended),
-            ["note=only", "note=also", "payee=Generic Grocer"]
-        );
-    }
-
-    #[test]
-    fn a_key_the_list_did_not_hold_appends_in_argument_order() {
-        let current = bc_models::Metadata::new(entries(&[("payee", "Generic Grocer")]));
-        let amended = apply_changes(
-            &current,
-            &entries(&[("invoice", "1502"), ("due", "2026-04-15")]),
-            &[],
-        );
-        assert_eq!(
-            pairs(&amended),
-            ["payee=Generic Grocer", "invoice=1502", "due=2026-04-15"]
-        );
-    }
-
-    #[test]
-    fn clearing_a_key_removes_every_entry_under_it() {
-        let current = bc_models::Metadata::new(entries(&[
-            ("note", "first"),
-            ("payee", "Generic Grocer"),
-            ("note", "second"),
-        ]));
-        let amended = apply_changes(&current, &[], &keys(&["note"]));
-        assert_eq!(pairs(&amended), ["payee=Generic Grocer"]);
-    }
-
-    /// A clear and a replacement naming different keys apply to one list
-    /// without either disturbing the other's position.
-    #[test]
-    fn a_clear_and_a_replacement_apply_together() {
-        let current = bc_models::Metadata::new(entries(&[
-            ("note", "weekly shop"),
-            ("payee", "Generic Grocer"),
-            ("due", "2026-04-15"),
-        ]));
-        let amended = apply_changes(
-            &current,
-            &entries(&[("payee", "Other Grocer")]),
-            &keys(&["note"]),
-        );
-        assert_eq!(pairs(&amended), ["payee=Other Grocer", "due=2026-04-15"]);
-    }
-
-    #[test]
-    fn an_amendment_naming_nothing_leaves_the_list_alone() {
-        let current = bc_models::Metadata::new(entries(&[
-            ("payee", "Generic Grocer"),
-            ("note", "weekly shop"),
-        ]));
-        let amended = apply_changes(&current, &[], &[]);
-        assert_eq!(
-            pairs(&amended),
-            ["payee=Generic Grocer", "note=weekly shop"]
-        );
     }
 }

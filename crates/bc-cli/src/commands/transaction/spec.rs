@@ -2,13 +2,9 @@
 
 use core::str::FromStr as _;
 
-/// Resolves an account path or ID, as typed, to an account ID.
-pub(super) type Lookup<'a> = dyn Fn(&str) -> Option<bc_models::AccountId> + 'a;
-
-/// Builds a [`Lookup`] over `resolver` that accepts an account ID or a path.
+/// Builds a lookup over `resolver` that accepts an account ID or a path.
 ///
-/// Either must name an existing account. An unknown ID would otherwise fail
-/// only at the write, after `add` or `edit` has created any new tag.
+/// Either must name an existing account.
 pub(crate) fn account_lookup(
     resolver: &bc_core::AccountResolver,
 ) -> impl Fn(&str) -> Option<bc_models::AccountId> + '_ {
