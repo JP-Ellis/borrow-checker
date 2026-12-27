@@ -2,70 +2,47 @@
 //!
 //! The input highlights each token by kind and underlines errors and warnings.
 //! A hint line explains the problem or the term under the cursor, and a
-//! dropdown offers fields, keys, operators and values. [`model`] decides all
-//! of this; the component only renders it and routes keys. A commit lands as
-//! the [`crate::filter_ctx::Edit`] the palette opened on says: joined onto the
-//! stored query, in place of one chip, or in place of the whole query.
+//! dropdown offers fields, keys, operators and values. [`bc_wasm::palette`]
+//! decides all of this; the component only renders it and routes keys. A
+//! commit lands as the [`crate::filter_ctx::Edit`] the palette opened on says:
+//! joined onto the stored query, in place of one chip, or in place of the
+//! whole query.
 
-pub mod model;
-
-#[cfg(target_arch = "wasm32")]
 use bc_query::Expr;
-#[cfg(target_arch = "wasm32")]
 use bc_query::Severity;
-#[cfg(target_arch = "wasm32")]
 use bc_query::catalog::Snapshot;
-#[cfg(target_arch = "wasm32")]
 use bc_query::highlight::TokenKind;
-#[cfg(target_arch = "wasm32")]
 use bc_query::suggest::StoredValue as StoredText;
-#[cfg(target_arch = "wasm32")]
 use bc_query::suggest::SuggestionKind;
-#[cfg(target_arch = "wasm32")]
 use bc_wasm::offsets::to_byte;
-#[cfg(target_arch = "wasm32")]
 use bc_wasm::offsets::to_utf16;
-#[cfg(target_arch = "wasm32")]
+use bc_wasm::palette;
 use bc_wasm::query::EditTarget;
-#[cfg(target_arch = "wasm32")]
 use bc_wasm::query::commit as commit_query;
-#[cfg(target_arch = "wasm32")]
 use bc_wasm::query::severity_name;
-#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
-#[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
-#[cfg(target_arch = "wasm32")]
 use leptos::web_sys;
-#[cfg(target_arch = "wasm32")]
 use stylance::import_style;
 
-#[cfg(target_arch = "wasm32")]
 use crate::components::account_picker::AccountPathLabel;
-#[cfg(target_arch = "wasm32")]
 use crate::filter_ctx::Edit;
-#[cfg(target_arch = "wasm32")]
 use crate::url_state::History;
 
-#[cfg(target_arch = "wasm32")]
 import_style!(style, "palette.module.scss");
 
 /// The most stored values one fetch asks for.
-#[cfg(target_arch = "wasm32")]
 const VALUE_LIMIT: u32 = 50;
 
 /// How long typing must pause before stored values are fetched.
-#[cfg(target_arch = "wasm32")]
 const VALUE_DEBOUNCE: core::time::Duration = core::time::Duration::from_millis(150);
 
 /// Today's date in the user's time zone, for period suggestions.
-#[cfg(target_arch = "wasm32")]
 fn today() -> jiff::civil::Date {
     jiff::ZonedDateTime::now().date()
 }
 
 /// The class for a run of the given token kind.
-#[cfg(target_arch = "wasm32")]
 fn token_class(kind: Option<TokenKind>) -> &'static str {
     match kind {
         Some(TokenKind::Field) => style::tok_field,
@@ -81,7 +58,6 @@ fn token_class(kind: Option<TokenKind>) -> &'static str {
 
 /// The underline class for a severity; hints are not underlined. The chip row
 /// underlines its labels with it too.
-#[cfg(target_arch = "wasm32")]
 #[must_use = "returns the underline class without applying it"]
 pub fn mark_class(mark: Option<Severity>) -> &'static str {
     match mark {
@@ -92,7 +68,6 @@ pub fn mark_class(mark: Option<Severity>) -> &'static str {
 }
 
 /// The class for a hint line.
-#[cfg(target_arch = "wasm32")]
 fn hint_class(severity: Option<Severity>) -> &'static str {
     match severity {
         Some(Severity::Error) => style::hint_error,
@@ -108,7 +83,6 @@ fn hint_class(severity: Option<Severity>) -> &'static str {
 /// * `open` - Whether the palette is visible.
 /// * `on_close` - Called when the palette should close.
 /// * `edit` - What the palette opens on.
-#[cfg(target_arch = "wasm32")]
 #[component]
 #[expect(clippy::too_many_lines, reason = "Leptos view! block")]
 pub fn CommandPalette(
@@ -125,7 +99,7 @@ pub fn CommandPalette(
     let text = RwSignal::new(String::new());
     let cursor = RwSignal::new(0_usize);
     let selected = RwSignal::new(0_usize);
-    let reply = RwSignal::new(None::<model::ValueReply>);
+    let reply = RwSignal::new(None::<palette::ValueReply>);
     let target = StoredValue::new(EditTarget::Append);
     let input_ref = NodeRef::<leptos::html::Input>::new();
     let backdrop_ref = NodeRef::<leptos::html::Div>::new();
@@ -137,9 +111,9 @@ pub fn CommandPalette(
         reply.with(|stored| {
             catalog.snapshot.with(|snapshot| match snapshot {
                 Some(loaded) => {
-                    model::analyse(&current, at, loaded, load, today(), stored.as_ref())
+                    palette::analyse(&current, at, loaded, load, today(), stored.as_ref())
                 }
-                None => model::analyse(
+                None => palette::analyse(
                     &current,
                     at,
                     &Snapshot::default(),
@@ -192,13 +166,9 @@ pub fn CommandPalette(
                             Vec::new()
                         }
                     };
-                    let landed = model::ValueReply {
-                        key: query.key,
-                        needle: query.needle,
-                        values,
-                    };
+                    let landed = palette::ValueReply::new(query, values);
                     let current = lookup
-                        .try_with_untracked(|now| model::reply_applies(now.as_ref(), &landed))
+                        .try_with_untracked(|now| palette::reply_applies(now.as_ref(), &landed))
                         .unwrap_or(false);
                     if current {
                         /* A failure clears the reply, so the dropdown offers no
@@ -283,7 +253,7 @@ pub fn CommandPalette(
     let pick = move |index: usize| {
         let inserted = analysis.with_untracked(|a| {
             let suggestion = a.suggestions.get(index)?;
-            model::accept(&text.get_untracked(), a.span_for(suggestion), suggestion)
+            palette::accept(&text.get_untracked(), a.span_for(suggestion), suggestion)
         });
         if let Some((next, at)) = inserted {
             place(next, at);
@@ -360,9 +330,9 @@ pub fn CommandPalette(
             let outcome = reply.with_untracked(|stored| {
                 catalog.snapshot.with_untracked(|snapshot| match snapshot {
                     Some(loaded) => {
-                        model::enter(&current, at, chosen, loaded, load, today(), stored.as_ref())
+                        palette::enter(&current, at, chosen, loaded, load, today(), stored.as_ref())
                     }
-                    None => model::enter(
+                    None => palette::enter(
                         &current,
                         at,
                         chosen,
@@ -374,8 +344,8 @@ pub fn CommandPalette(
                 })
             });
             match outcome {
-                model::Enter::Commit(expr) => commit(expr),
-                model::Enter::Edit(next, next_at) => place(next, next_at),
+                palette::Enter::Commit(expr) => commit(expr),
+                palette::Enter::Edit(next, next_at) => place(next, next_at),
             }
         }
         _ => {}
@@ -412,7 +382,7 @@ pub fn CommandPalette(
                                                 view! {
                                                     <span
                                                         class=class
-                                                        data-kind=segment.kind.map(model::kind_name)
+                                                        data-kind=segment.kind.map(palette::kind_name)
                                                         data-mark=segment.mark.map(severity_name)
                                                     >
                                                         {segment.text.clone()}

@@ -7,10 +7,9 @@
 //! fetch logs a warning to the console and keeps the previous snapshot.
 
 use bc_query::catalog::Snapshot;
+use bc_wasm::palette::Load;
 use leptos::ev;
 use leptos::prelude::*;
-
-use crate::shell::palette::model::Load;
 
 /// Reactive handle to the query catalog, provided once at the shell root.
 #[derive(Clone, Copy)]
