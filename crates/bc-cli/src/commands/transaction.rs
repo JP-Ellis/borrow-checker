@@ -529,8 +529,9 @@ fn postings_after(
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] from the key registry, the posting
-/// builders, or the transaction service.
+/// Returns [`bc_core::BcError::Conflict`] if the stored transaction no longer
+/// matches `current`, or [`crate::error::CliError`] from the key registry, the
+/// posting builders, or the transaction service.
 async fn write_edit(
     ctx: &AppContext,
     current: &bc_models::Transaction,
@@ -579,7 +580,7 @@ async fn write_edit(
             )
         })
         .collect();
-    let warned = ctx.transactions.edit(updated).await?;
+    let warned = ctx.transactions.edit_if_unchanged(current, updated).await?;
     warnings.extend(warned.warnings.iter().map(ToString::to_string));
     Ok(warnings)
 }
@@ -723,4 +724,106 @@ async fn delete(ctx: &AppContext, id: String, forget_provenance: bool) -> CliRes
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use bc_models::AccountType;
+    use bc_models::Amount;
+    use bc_models::CommodityCode;
+    use bc_models::Posting;
+    use bc_models::Transaction;
+    use jiff::Timestamp;
+    use jiff::civil::date;
+    use pretty_assertions::assert_eq;
+    use rust_decimal::Decimal;
+    use rust_decimal_macros::dec;
+
+    use crate::commands::transaction::changes::Changes;
+    use crate::commands::transaction::resolve_tags;
+    use crate::commands::transaction::write_edit;
+    use crate::context::AppContext;
+    use crate::error::CliError;
+
+    /// Creates an account named `name`.
+    async fn account(ctx: &AppContext, name: &str, kind: AccountType) -> bc_models::AccountId {
+        ctx.accounts
+            .create()
+            .name(name)
+            .account_type(kind)
+            .call()
+            .await
+            .expect("create account")
+    }
+
+    /// A posting of `value` AUD on `account_id`.
+    fn leg(account_id: bc_models::AccountId, value: Decimal) -> Posting {
+        Posting::builder()
+            .id(bc_models::PostingId::new())
+            .account_id(account_id)
+            .amount(Amount::new(value, CommodityCode::new("AUD")))
+            .build()
+    }
+
+    #[tokio::test]
+    async fn an_edit_refuses_a_transaction_changed_since_it_was_loaded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut settings = bc_config::Settings::default();
+        settings.set_db_path(dir.path().join("ledger.db"));
+        settings.set_backup_dir(dir.path().join("backups"));
+        let ctx = AppContext::open(&settings, false).await.expect("open");
+        let cash = account(&ctx, "Cash", AccountType::Asset).await;
+        let food = account(&ctx, "Food", AccountType::Expense).await;
+        let id = ctx
+            .transactions
+            .create(
+                Transaction::builder()
+                    .id(bc_models::TransactionId::new())
+                    .date(date(2026, 1, 3))
+                    .description("Supermarket")
+                    .postings(vec![leg(cash, dec!(-42.00)), leg(food, dec!(42.00))])
+                    .reconciliation(bc_models::Reconciliation::Unreconciled)
+                    .created_at(Timestamp::now())
+                    .build(),
+            )
+            .await
+            .expect("create")
+            .value;
+        let loaded = ctx.transactions.find_by_id(&id).await.expect("load");
+        // A web edit lands between the command's read and its write.
+        ctx.transactions
+            .edit(
+                Transaction::builder()
+                    .id(id.clone())
+                    .date(date(2026, 1, 4))
+                    .description("Supermarket")
+                    .postings(loaded.postings().to_vec())
+                    .reconciliation(loaded.reconciliation())
+                    .created_at(*loaded.created_at())
+                    .build(),
+            )
+            .await
+            .expect("other edit");
+
+        let typed = Changes {
+            description: Some("Bakery".to_owned()),
+            ..Changes::default()
+        };
+        let tags = resolve_tags(&ctx, &[&typed]).await.expect("tags");
+        let outcome = write_edit(&ctx, &loaded, typed, Vec::new(), &|_| None, &tags, &|_| {
+            String::new()
+        })
+        .await;
+
+        let stored = ctx.transactions.find_by_id(&id).await.expect("reload");
+        assert_eq!(
+            (stored.date(), stored.description()),
+            (date(2026, 1, 4), "Supermarket")
+        );
+        assert!(
+            matches!(outcome, Err(CliError::Core(bc_core::BcError::Conflict(_)))),
+            "{outcome:?}"
+        );
+    }
 }
