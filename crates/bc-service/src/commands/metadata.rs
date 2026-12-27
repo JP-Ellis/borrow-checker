@@ -5,6 +5,7 @@
 //! performs afterwards.
 
 use crate::AppState;
+use crate::Handle;
 
 /// Parses a metadata key, naming the offending text on failure.
 ///
@@ -34,15 +35,18 @@ fn parse_key(key: &str) -> Result<bc_models::MetaKey, bc_api::BcError> {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Internal`] on a service failure.
-pub async fn list_metadata_keys(
-    state: &AppState,
-) -> Result<Vec<bc_api::MetaKeyDefDto>, bc_api::BcError> {
-    let defs = state
-        .metadata
-        .list()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-    Ok(defs.iter().map(bc_api::MetaKeyDefDto::from).collect())
+impl Handle<bc_api::commands::ListMetadataKeys> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::MetaKeyDefDto>, bc_api::BcError> {
+        let defs = self
+            .metadata
+            .list()
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        Ok(defs.iter().map(bc_api::MetaKeyDefDto::from).collect())
+    }
 }
 
 /// Changes a key's registered type, returning the type it had before.
@@ -57,19 +61,21 @@ pub async fn list_metadata_keys(
 /// leading-character or length rules, [`bc_api::BcError::NotFound`] for a key
 /// that is not registered, or [`bc_api::BcError::Internal`] on a service
 /// failure.
-pub async fn retype_metadata_key(
-    state: &AppState,
-    args: bc_api::commands::RetypeMetadataKeyArgs,
-) -> Result<bc_api::MetaTypeDto, bc_api::BcError> {
-    let bc_api::commands::RetypeMetadataKeyArgs { key, ty } = args;
-    let parsed = parse_key(&key)?;
-    let report = state
-        .metadata
-        .retype(&parsed, bc_models::MetaType::from(ty))
-        .await?;
-    // The refitted and mismatched counts are not part of the API contract, so
-    // they are dropped here rather than widening the command's return type.
-    Ok(bc_api::MetaTypeDto::from(report.from))
+impl Handle<bc_api::commands::RetypeMetadataKey> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::RetypeMetadataKeyArgs,
+    ) -> Result<bc_api::MetaTypeDto, bc_api::BcError> {
+        let bc_api::commands::RetypeMetadataKeyArgs { key, ty } = args;
+        let parsed = parse_key(&key)?;
+        let report = self
+            .metadata
+            .retype(&parsed, bc_models::MetaType::from(ty))
+            .await?;
+        // The refitted and mismatched counts are not part of the API contract, so
+        // they are dropped here rather than widening the command's return type.
+        Ok(bc_api::MetaTypeDto::from(report.from))
+    }
 }
 
 /// Renames a key, carrying its entries with it.
@@ -80,15 +86,17 @@ pub async fn retype_metadata_key(
 /// that is already registered, [`bc_api::BcError::NotFound`] when the source
 /// key is not registered, or [`bc_api::BcError::Internal`] on a service
 /// failure.
-pub async fn rename_metadata_key(
-    state: &AppState,
-    args: bc_api::commands::RenameMetadataKeyArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::RenameMetadataKeyArgs { from, to } = args;
-    let parsed_from = parse_key(&from)?;
-    let parsed_to = parse_key(&to)?;
-    // The count of entries carried is not part of the API contract, so it is
-    // dropped here rather than widening the command's return type.
-    state.metadata.rename(&parsed_from, &parsed_to).await?;
-    Ok(())
+impl Handle<bc_api::commands::RenameMetadataKey> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::RenameMetadataKeyArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::RenameMetadataKeyArgs { from, to } = args;
+        let parsed_from = parse_key(&from)?;
+        let parsed_to = parse_key(&to)?;
+        // The count of entries carried is not part of the API contract, so it is
+        // dropped here rather than widening the command's return type.
+        self.metadata.rename(&parsed_from, &parsed_to).await?;
+        Ok(())
+    }
 }

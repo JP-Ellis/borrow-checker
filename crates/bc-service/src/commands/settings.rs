@@ -1,8 +1,7 @@
 //! Command handler for settings.
-#![expect(
-    clippy::module_name_repetitions,
-    reason = "command names are the API contract"
-)]
+
+use crate::AppState;
+use crate::Handle;
 
 // MARK: Command handlers
 
@@ -16,9 +15,14 @@
 ///
 /// Returns [`bc_api::BcError::Internal`] if the configuration cannot be
 /// loaded (e.g. malformed config file, out-of-range field values).
-pub fn get_settings() -> Result<bc_api::SettingsInfo, bc_api::BcError> {
-    let settings =
-        bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+impl Handle<bc_api::commands::GetSettings> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<bc_api::SettingsInfo, bc_api::BcError> {
+        let settings =
+            bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    Ok(bc_api::SettingsInfo::from(&settings))
+        Ok(bc_api::SettingsInfo::from(&settings))
+    }
 }

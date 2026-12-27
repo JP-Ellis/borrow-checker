@@ -1,6 +1,7 @@
 //! Command handlers for query text.
 
 use crate::AppState;
+use crate::Handle;
 
 /// Returns every fact query text resolves against, read fresh from the
 /// database.
@@ -8,12 +9,13 @@ use crate::AppState;
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if the catalog cannot be loaded.
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "the function is named after its command, `query_catalog`"
-)]
-pub async fn query_catalog(state: &AppState) -> Result<bc_api::QueryCatalog, bc_api::BcError> {
-    Ok(state.transactions.query_catalog().await?)
+impl Handle<bc_api::commands::QueryCatalog> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<bc_api::QueryCatalog, bc_api::BcError> {
+        Ok(self.transactions.query_catalog().await?)
+    }
 }
 
 /// Returns the stored values of a text metadata key that contain a needle,
@@ -22,17 +24,19 @@ pub async fn query_catalog(state: &AppState) -> Result<bc_api::QueryCatalog, bc_
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if the values cannot be read.
-pub async fn metadata_values(
-    state: &AppState,
-    args: bc_api::commands::MetadataValuesArgs,
-) -> Result<Vec<bc_api::MetaValueCount>, bc_api::BcError> {
-    let bc_api::commands::MetadataValuesArgs { key, needle, limit } = args;
-    let values = state
-        .transactions
-        .metadata_values(&key, &needle, limit)
-        .await?;
-    Ok(values
-        .into_iter()
-        .map(|(value, count)| bc_api::MetaValueCount::new(value, count))
-        .collect())
+impl Handle<bc_api::commands::MetadataValues> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::MetadataValuesArgs,
+    ) -> Result<Vec<bc_api::MetaValueCount>, bc_api::BcError> {
+        let bc_api::commands::MetadataValuesArgs { key, needle, limit } = args;
+        let values = self
+            .transactions
+            .metadata_values(&key, &needle, limit)
+            .await?;
+        Ok(values
+            .into_iter()
+            .map(|(value, count)| bc_api::MetaValueCount::new(value, count))
+            .collect())
+    }
 }

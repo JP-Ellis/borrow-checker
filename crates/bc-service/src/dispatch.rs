@@ -1,186 +1,84 @@
-//! Routes a command name and JSON arguments to its implementation.
+//! Runs commands: by type in-process, or by name with JSON arguments.
+
+use core::future::Future;
 
 use bc_api::BcError;
-use bc_api::commands;
-use serde::Serialize;
+use bc_api::Command;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-// The short name keeps each match arm in `dispatch` on one line.
-use self::parse_args as parse;
 use crate::AppState;
-use crate::commands::accounts;
-use crate::commands::backup;
-use crate::commands::budget;
-use crate::commands::commodities;
-use crate::commands::import;
-use crate::commands::metadata;
-use crate::commands::plugins;
-use crate::commands::query;
-use crate::commands::settings;
-use crate::commands::sources;
-use crate::commands::tags;
-use crate::commands::transfers;
 
-/// Runs command `cmd` with JSON `args` and returns its JSON result.
+/// The body of command `C`.
 ///
-/// `bc-server` calls this from `POST /rpc/{cmd}`. Commands without arguments
-/// ignore `args`.
-///
-/// # Arguments
-///
-/// * `state` - Shared services.
-/// * `cmd` - A name from [`bc_api::commands`].
-/// * `args` - The command's argument object.
-///
-/// # Returns
-///
-/// The command's result, serialised.
-///
-/// # Errors
-///
-/// Returns [`BcError::NotFound`] for an unknown command,
-/// [`BcError::Validation`] for arguments that do not deserialise, or the
-/// command's own error.
-#[inline]
-#[expect(clippy::too_many_lines, reason = "one match arm per API command")]
-pub async fn dispatch(state: &AppState, cmd: &str, args: Value) -> Result<Value, BcError> {
-    match cmd {
-        commands::LIST_ACCOUNTS => respond(accounts::list_accounts(state).await),
-        commands::LIST_ACCOUNT_DETAILS => respond(accounts::list_account_details(state).await),
-        commands::GET_ACCOUNT_DETAIL => {
-            respond(accounts::get_account_detail(state, parse(args)?).await)
+/// [`AppState`] implements this once per registered command; [`dispatch`]
+/// does not compile while one is missing.
+pub trait Handle<C>
+where
+    C: Command,
+{
+    /// Runs the command.
+    ///
+    /// An implementation writes this as an `async fn`. The future is `Send`
+    /// because `bc-server` runs it on a multi-threaded runtime.
+    ///
+    /// # Arguments
+    ///
+    /// * `args` - The command's typed arguments.
+    ///
+    /// # Returns
+    ///
+    /// The command's output.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's own [`BcError`].
+    fn handle(&self, args: C::Args) -> impl Future<Output = Result<C::Output, BcError>> + Send;
+}
+
+/// Defines [`dispatch`] with one match arm per command.
+macro_rules! define_dispatch {
+    ($($command:ty),+) => {
+        /// Runs command `cmd` with JSON `args` and returns its JSON result.
+        ///
+        /// `bc-server` calls this from `POST /rpc/{cmd}`. Commands without arguments
+        /// ignore `args`.
+        ///
+        /// # Arguments
+        ///
+        /// * `state` - Shared services.
+        /// * `cmd` - The [`Command::NAME`] of a command in [`bc_api::commands`].
+        /// * `args` - The command's argument object.
+        ///
+        /// # Returns
+        ///
+        /// The command's result, serialised.
+        ///
+        /// # Errors
+        ///
+        /// Returns [`BcError::NotFound`] for an unknown command,
+        /// [`BcError::Validation`] for arguments that do not deserialise, or the
+        /// command's own error.
+        #[inline]
+        pub async fn dispatch(state: &AppState, cmd: &str, args: Value) -> Result<Value, BcError> {
+            match cmd {
+                $(<$command as Command>::NAME => run::<$command>(state, args).await,)+
+                other => Err(BcError::NotFound(format!("unknown command: {other}"))),
+            }
         }
-        commands::CREATE_ACCOUNT => respond(accounts::create_account(state, parse(args)?).await),
-        commands::UPDATE_ACCOUNT => respond(accounts::update_account(state, parse(args)?).await),
-        commands::CLOSE_ACCOUNT => respond(accounts::close_account(state, parse(args)?).await),
-        commands::REOPEN_ACCOUNT => respond(accounts::reopen_account(state, parse(args)?).await),
-        commands::ARCHIVE_ACCOUNT => respond(accounts::archive_account(state, parse(args)?).await),
-        commands::UNARCHIVE_ACCOUNT => {
-            respond(accounts::unarchive_account(state, parse(args)?).await)
-        }
-        commands::PREVIEW_CLOSE_ACCOUNT => {
-            respond(accounts::preview_close_account(state, parse(args)?).await)
-        }
-        commands::PREVIEW_ARCHIVE_ACCOUNT => {
-            respond(accounts::preview_archive_account(state, parse(args)?).await)
-        }
-        commands::LIST_TRANSACTIONS => {
-            respond(accounts::list_transactions(state, parse(args)?).await)
-        }
-        commands::CREATE_TRANSACTION => {
-            respond(accounts::create_transaction(state, parse(args)?).await)
-        }
-        commands::EDIT_TRANSACTION => {
-            respond(accounts::edit_transaction(state, parse(args)?).await)
-        }
-        commands::SET_RECONCILIATION => {
-            respond(accounts::set_reconciliation(state, parse(args)?).await)
-        }
-        commands::REVERSE_TRANSACTION => {
-            respond(accounts::reverse_transaction(state, parse(args)?).await)
-        }
-        commands::DELETE_TRANSACTION => {
-            respond(sources::delete_transaction(state, parse(args)?).await)
-        }
-        commands::TRANSACTION_PROVENANCE => {
-            respond(sources::transaction_provenance(state, parse(args)?).await)
-        }
-        commands::LIST_REJECTED_SOURCES => {
-            respond(sources::list_rejected_sources(state, parse(args)?).await)
-        }
-        commands::RELEASE_REJECTED_SOURCES => {
-            respond(sources::release_rejected_sources(state, parse(args)?).await)
-        }
-        commands::GET_ACCOUNT_STATS => {
-            respond(accounts::get_account_stats(state, parse(args)?).await)
-        }
-        commands::SEARCH_TRANSACTIONS => {
-            respond(accounts::search_transactions(state, parse(args)?).await)
-        }
-        commands::REGISTER_PAGE => respond(accounts::register_page(state, parse(args)?).await),
-        commands::GET_TRANSACTION_AUDIT => {
-            respond(accounts::get_transaction_audit(state, parse(args)?).await)
-        }
-        commands::GET_ACCOUNT_SPARKLINE => {
-            respond(accounts::get_account_sparkline(state, parse(args)?).await)
-        }
-        commands::GET_TRANSACTION => respond(accounts::get_transaction(state, parse(args)?).await),
-        commands::BACKUP_DATABASE => respond(backup::backup_database(state).await),
-        commands::LIST_BACKUPS => respond(backup::list_backups(state)),
-        commands::DELETE_BACKUP => respond(backup::delete_backup(state, parse(args)?)),
-        commands::RESTORE_DATABASE => respond(backup::restore_database(state, parse(args)?).await),
-        commands::GET_BACKUP_SETTINGS => respond(backup::get_backup_settings()),
-        commands::UPDATE_BACKUP_SETTINGS => {
-            respond(backup::update_backup_settings(state, parse(args)?))
-        }
-        commands::GET_BUDGET_OVERVIEW => {
-            respond(budget::get_budget_overview(state, parse(args)?).await)
-        }
-        commands::GET_NATIVE_PERIODS => {
-            respond(budget::get_native_periods(state, parse(args)?).await)
-        }
-        commands::GET_BUDGET_ROW_TRANSACTIONS => {
-            respond(budget::get_budget_row_transactions(state, parse(args)?).await)
-        }
-        commands::LIST_BUDGET_REVISIONS => {
-            respond(budget::list_budget_revisions(state, parse(args)?).await)
-        }
-        commands::RESOLVE_EFFECTIVE_DATE => {
-            respond(budget::resolve_effective_date(state, parse(args)?).await)
-        }
-        commands::REVISE_BUDGET => respond(budget::revise_budget(state, parse(args)?).await),
-        commands::REMOVE_BUDGET_REVISION => {
-            respond(budget::remove_budget_revision(state, parse(args)?).await)
-        }
-        commands::ARCHIVE_BUDGET => respond(budget::archive_budget(state, parse(args)?).await),
-        commands::CREATE_BUDGET => respond(budget::create_budget(state, parse(args)?).await),
-        commands::SET_POSTING_SPREAD => {
-            respond(budget::set_posting_spread(state, parse(args)?).await)
-        }
-        commands::CLEAR_POSTING_SPREAD => {
-            respond(budget::clear_posting_spread(state, parse(args)?).await)
-        }
-        commands::LIST_CURRENCIES => respond(commodities::list_currencies(state).await),
-        commands::CREATE_CURRENCY => {
-            respond(commodities::create_currency(state, parse(args)?).await)
-        }
-        commands::UPDATE_CURRENCY => {
-            respond(commodities::update_currency(state, parse(args)?).await)
-        }
-        commands::DELETE_CURRENCY => {
-            respond(commodities::delete_currency(state, parse(args)?).await)
-        }
-        commands::LIST_METADATA_KEYS => respond(metadata::list_metadata_keys(state).await),
-        commands::RETYPE_METADATA_KEY => {
-            respond(metadata::retype_metadata_key(state, parse(args)?).await)
-        }
-        commands::RENAME_METADATA_KEY => {
-            respond(metadata::rename_metadata_key(state, parse(args)?).await)
-        }
-        commands::QUERY_CATALOG => respond(query::query_catalog(state).await),
-        commands::METADATA_VALUES => respond(query::metadata_values(state, parse(args)?).await),
-        commands::LIST_PLUGINS => respond(plugins::list_plugins(state)),
-        commands::GET_SETTINGS => respond(settings::get_settings()),
-        commands::CREATE_TAG => respond(tags::create_tag(state, parse(args)?).await),
-        commands::RENAME_TAG => respond(tags::rename_tag(state, parse(args)?).await),
-        commands::DELETE_TAG => respond(tags::delete_tag(state, parse(args)?).await),
-        commands::LIST_TAGS => respond(tags::list_tags(state).await),
-        commands::MERGE_TRANSACTIONS => {
-            respond(transfers::merge_transactions(state, parse(args)?).await)
-        }
-        commands::UNMERGE_TRANSACTION => {
-            respond(transfers::unmerge_transaction(state, parse(args)?).await)
-        }
-        commands::SUGGEST_TRANSFERS => respond(transfers::suggest_transfers(state).await),
-        commands::LIST_IMPORT_PROFILES => respond(import::list_import_profiles(state).await),
-        commands::PREVIEW_IMPORT => respond(import::preview_import(state, parse(args)?).await),
-        commands::COMMIT_IMPORT => respond(import::commit_import(state, parse(args)?).await),
-        commands::LIST_IMPORT_BATCHES => respond(import::list_import_batches(state).await),
-        commands::PREVIEW_DISCARD => respond(import::preview_discard(state, parse(args)?).await),
-        commands::DISCARD_BATCH => respond(import::discard_batch(state, parse(args)?).await),
-        other => Err(BcError::NotFound(format!("unknown command: {other}"))),
-    }
+    };
+}
+
+bc_api::for_each_command!(define_dispatch);
+
+/// Runs `C` with JSON arguments and serialises its output.
+async fn run<C>(state: &AppState, args: Value) -> Result<Value, BcError>
+where
+    C: Command,
+    AppState: Handle<C>,
+{
+    let output = state.call::<C>(parse_args(args)?).await?;
+    serde_json::to_value(output).map_err(|e| BcError::Internal(e.to_string()))
 }
 
 /// Deserialises a command's arguments, as [`dispatch`] does.
@@ -207,18 +105,11 @@ where
     serde_json::from_value(args).map_err(|e| BcError::Validation(format!("invalid arguments: {e}")))
 }
 
-/// Serialises a command's result.
-fn respond<T>(result: Result<T, BcError>) -> Result<Value, BcError>
-where
-    T: Serialize,
-{
-    serde_json::to_value(result?).map_err(|e| BcError::Internal(e.to_string()))
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::TagInfo;
+    use bc_api::commands;
     use bc_core::AccountPath;
     use bc_core::Cascade;
     use bc_core::PathSpec;
@@ -278,7 +169,7 @@ mod tests {
 
     /// Creates the tag at `path` (and any missing ancestors) and returns it.
     async fn tag(state: &AppState, path: &str) -> TagInfo {
-        let id: String = call(state, commands::CREATE_TAG, json!({ "path": path })).await;
+        let id: String = call(state, commands::CreateTag::NAME, json!({ "path": path })).await;
         TagInfo::new(id, path)
     }
 
@@ -289,7 +180,7 @@ mod tests {
         let shop = tag(state, "shop").await;
         let alice = tag(state, "person:alice").await;
         let market = tag(state, "market").await;
-        let tags: Vec<TagInfo> = call(state, commands::LIST_TAGS, json!({})).await;
+        let tags: Vec<TagInfo> = call(state, commands::ListTags::NAME, json!({})).await;
         let person = tags
             .into_iter()
             .find(|t| t.path == "person")
@@ -319,8 +210,12 @@ mod tests {
                 ),
             ],
         );
-        let created: bc_api::CreatedTransaction =
-            call(state, commands::CREATE_TRANSACTION, json!({ "tx": new_tx })).await;
+        let created: bc_api::CreatedTransaction = call(
+            state,
+            commands::CreateTransaction::NAME,
+            json!({ "tx": new_tx }),
+        )
+        .await;
         Seeded {
             tx_id: created.id,
             shop,
@@ -330,9 +225,14 @@ mod tests {
         }
     }
 
-    /// Loads a transaction through `GET_TRANSACTION`.
+    /// Loads a transaction through [`commands::GetTransaction`].
     async fn load(state: &AppState, tx_id: &str) -> bc_api::Transaction {
-        call(state, commands::GET_TRANSACTION, json!({ "id": tx_id })).await
+        call(
+            state,
+            commands::GetTransaction::NAME,
+            json!({ "id": tx_id }),
+        )
+        .await
     }
 
     /// Builds an edit from a loaded transaction the way the editor does: every
@@ -430,9 +330,14 @@ mod tests {
         )
     }
 
-    /// Creates `tx` through `CREATE_TRANSACTION`.
+    /// Creates `tx` through [`commands::CreateTransaction`].
     async fn create(state: &AppState, tx: &bc_api::NewTransaction) -> bc_api::CreatedTransaction {
-        call(state, commands::CREATE_TRANSACTION, json!({ "tx": tx })).await
+        call(
+            state,
+            commands::CreateTransaction::NAME,
+            json!({ "tx": tx }),
+        )
+        .await
     }
 
     #[tokio::test]
@@ -528,7 +433,7 @@ mod tests {
 
         let warnings: Vec<bc_api::WriteWarning> = call(
             &state,
-            commands::EDIT_TRANSACTION,
+            commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
         .await;
@@ -551,7 +456,7 @@ mod tests {
         tx.date = date;
         call(
             state,
-            commands::EDIT_TRANSACTION,
+            commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
         .await
@@ -657,7 +562,7 @@ mod tests {
 
         let result = dispatch(
             &state,
-            commands::EDIT_TRANSACTION,
+            commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
         .await;
@@ -680,17 +585,17 @@ mod tests {
     ) -> Result<Value, BcError> {
         dispatch(
             state,
-            commands::EDIT_TRANSACTION,
+            commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
         .await
     }
 
-    /// Renames `tag` to `new_name` through `RENAME_TAG`.
+    /// Renames `tag` to `new_name` through [`commands::RenameTag`].
     async fn rename(state: &AppState, tag: &TagInfo, new_name: &str) {
         let _: () = call(
             state,
-            commands::RENAME_TAG,
+            commands::RenameTag::NAME,
             json!({ "id": tag.id, "new_name": new_name }),
         )
         .await;
@@ -799,7 +704,7 @@ mod tests {
         base.tags.push(seeded.market.clone());
         let _: () = call(
             &state,
-            commands::DELETE_TAG,
+            commands::DeleteTag::NAME,
             json!({ "id": seeded.market.id }),
         )
         .await;
@@ -822,7 +727,7 @@ mod tests {
 
         let _warnings: Vec<String> = call(
             &state,
-            commands::CREATE_BUDGET,
+            commands::CreateBudget::NAME,
             json!({
                 "account_id": groceries,
                 "effective_from": "2026-01-01",
@@ -861,7 +766,7 @@ mod tests {
         let period = json!({ "type": "monthly" });
         let _created: Vec<String> = call(
             &state,
-            commands::CREATE_BUDGET,
+            commands::CreateBudget::NAME,
             json!({
                 "account_id": groceries,
                 "effective_from": "2026-01-01",
@@ -891,8 +796,12 @@ mod tests {
             "display_start": "2026-01-01",
             "display_end": "2026-12-31",
         });
-        let views: Vec<bc_api::BudgetRevisionView> =
-            call(&state, commands::LIST_BUDGET_REVISIONS, list_args.clone()).await;
+        let views: Vec<bc_api::BudgetRevisionView> = call(
+            &state,
+            commands::ListBudgetRevisions::NAME,
+            list_args.clone(),
+        )
+        .await;
         let view = views.first().expect("one revision");
         assert_eq!(
             view.tag_filter,
@@ -901,7 +810,7 @@ mod tests {
 
         let _revised: Vec<String> = call(
             &state,
-            commands::REVISE_BUDGET,
+            commands::ReviseBudget::NAME,
             json!({
                 "budget_id": budget_id,
                 "revision_id": view.id,
@@ -918,7 +827,7 @@ mod tests {
         .await;
 
         let after: Vec<bc_api::BudgetRevisionView> =
-            call(&state, commands::LIST_BUDGET_REVISIONS, list_args).await;
+            call(&state, commands::ListBudgetRevisions::NAME, list_args).await;
         assert_eq!(after.len(), 1);
         assert_eq!(
             after.first().and_then(|v| v.tag_filter.clone()),
@@ -932,7 +841,8 @@ mod tests {
         let state = open_state(&dir).await;
         let _seeded = seed(&state).await;
 
-        let catalog: bc_api::QueryCatalog = call(&state, commands::QUERY_CATALOG, json!({})).await;
+        let catalog: bc_api::QueryCatalog =
+            call(&state, commands::QueryCatalog::NAME, json!({})).await;
 
         let mut accounts: Vec<String> = catalog.accounts.iter().map(|a| a.path.join(":")).collect();
         accounts.sort();
@@ -982,7 +892,7 @@ mod tests {
             );
             let _id: bc_api::CreatedTransaction = call(
                 &state,
-                commands::CREATE_TRANSACTION,
+                commands::CreateTransaction::NAME,
                 json!({ "tx": new_tx }),
             )
             .await;
@@ -990,7 +900,7 @@ mod tests {
 
         let values: Vec<bc_api::MetaValueCount> = call(
             &state,
-            commands::METADATA_VALUES,
+            commands::MetadataValues::NAME,
             json!({ "key": "payee", "needle": "CAFE", "limit": 10_u32 }),
         )
         .await;
@@ -1005,15 +915,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stats(commands::GET_ACCOUNT_STATS)]
-    #[case::sparkline(commands::GET_ACCOUNT_SPARKLINE)]
+    #[case::stats(commands::GetAccountStats::NAME)]
+    #[case::sparkline(commands::GetAccountSparkline::NAME)]
     #[tokio::test]
     async fn a_bad_filter_query_fails_with_its_span(#[case] cmd: &str) {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
         let checking = account(&state, "Checking", AccountType::Asset).await;
         let filter = json!({ "query": "@pyee:x", "date_from": null, "date_until": null });
-        let args = if cmd == commands::GET_ACCOUNT_STATS {
+        let args = if cmd == commands::GetAccountStats::NAME {
             json!({
                 "account_id": checking,
                 "commodity": "AUD",
@@ -1053,7 +963,7 @@ mod tests {
         let tx_id = seed(&state).await.tx_id;
         let outcome: bc_api::DeleteOutcome = call(
             &state,
-            commands::DELETE_TRANSACTION,
+            commands::DeleteTransaction::NAME,
             json!({ "id": tx_id, "forget_provenance": false }),
         )
         .await;
@@ -1061,9 +971,13 @@ mod tests {
             (outcome.references_kept, outcome.references_forgotten),
             (0, 0)
         );
-        let err = dispatch(&state, commands::GET_TRANSACTION, json!({ "id": tx_id }))
-            .await
-            .expect_err("gone");
+        let err = dispatch(
+            &state,
+            commands::GetTransaction::NAME,
+            json!({ "id": tx_id }),
+        )
+        .await
+        .expect_err("gone");
         assert!(matches!(err, BcError::NotFound(_)), "{err:?}");
     }
 
@@ -1074,7 +988,7 @@ mod tests {
         let tx_id = seed(&state).await.tx_id;
         let p: bc_api::TransactionProvenance = call(
             &state,
-            commands::TRANSACTION_PROVENANCE,
+            commands::TransactionProvenance::NAME,
             json!({ "id": tx_id }),
         )
         .await;
@@ -1086,7 +1000,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let state = open_state(&dir).await;
         let rows: Vec<bc_api::RejectedRow> =
-            call(&state, commands::LIST_REJECTED_SOURCES, json!({})).await;
+            call(&state, commands::ListRejectedSources::NAME, json!({})).await;
         assert_eq!(rows, Vec::<bc_api::RejectedRow>::new());
     }
 
@@ -1097,7 +1011,7 @@ mod tests {
         let missing = bc_models::TransactionId::new().to_string();
         let not_found = dispatch(
             &state,
-            commands::RELEASE_REJECTED_SOURCES,
+            commands::ReleaseRejectedSources::NAME,
             json!({ "targets": [missing] }),
         )
         .await
@@ -1105,7 +1019,7 @@ mod tests {
         assert!(matches!(not_found, BcError::NotFound(_)), "{not_found:?}");
         let invalid = dispatch(
             &state,
-            commands::RELEASE_REJECTED_SOURCES,
+            commands::ReleaseRejectedSources::NAME,
             json!({ "targets": ["nope"] }),
         )
         .await

@@ -1,8 +1,4 @@
 //! Command handlers for account and transaction operations.
-#![expect(
-    clippy::module_name_repetitions,
-    reason = "command names are the API contract"
-)]
 
 use core::num::NonZeroUsize;
 use std::collections::HashMap;
@@ -14,6 +10,7 @@ use bc_core::api::AuditEntryExt as _;
 use bc_core::api::TransactionExt as _;
 
 use crate::AppState;
+use crate::Handle;
 
 // MARK: Scope helper
 
@@ -103,43 +100,50 @@ impl DisplayContext {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if the service call fails.
-pub async fn list_accounts(state: &AppState) -> Result<Vec<bc_api::AccountNode>, bc_api::BcError> {
-    let ctx = DisplayContext::load(state).await?;
+impl Handle<bc_api::commands::ListAccounts> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::AccountNode>, bc_api::BcError> {
+        let ctx = DisplayContext::load(self).await?;
 
-    let totals = state
-        .balance_engine
-        .account_totals()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-    let balances: HashMap<_, _> = totals.defaults().collect();
-    let rollups: HashMap<_, _> = totals
-        .rollups()
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
-        .collect();
+        let totals = self
+            .balance_engine
+            .account_totals()
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let balances: HashMap<_, _> = totals.defaults().collect();
+        let rollups: HashMap<_, _> = totals
+            .rollups()
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
+            .collect();
 
-    let nodes = ctx
-        .accounts
-        .iter()
-        .map(|account| {
-            let id = account.id();
-            let balance = balances.get(id).map(bc_api::Amount::from);
-            let default_code = balance.as_ref().map(|b| b.currency_code.clone());
-            // An empty roll-up entry means the subtree's postings net to zero;
-            // a missing one means it has none. Only the first reads as a zero.
-            let rollup = match rollups.get(id) {
-                Some(b) if b.is_empty() => totals.subtree_commodity(id).map_or_default(|code| {
-                    vec![bc_api::Amount::new(rust_decimal::Decimal::ZERO, code)]
-                }),
-                Some(b) => ordered_amounts(b, default_code.as_deref()),
-                None => Vec::new(),
-            };
-            bc_api::AccountNode::from_model(account, &ctx.forest, balance)
-                .with_rollup(rollup)
-                .with_has_postings(totals.has_own_legs(id))
-        })
-        .collect::<Vec<_>>();
+        let nodes = ctx
+            .accounts
+            .iter()
+            .map(|account| {
+                let id = account.id();
+                let balance = balances.get(id).map(bc_api::Amount::from);
+                let default_code = balance.as_ref().map(|b| b.currency_code.clone());
+                // An empty roll-up entry means the subtree's postings net to zero;
+                // a missing one means it has none. Only the first reads as a zero.
+                let rollup = match rollups.get(id) {
+                    Some(b) if b.is_empty() => {
+                        totals.subtree_commodity(id).map_or_default(|code| {
+                            vec![bc_api::Amount::new(rust_decimal::Decimal::ZERO, code)]
+                        })
+                    }
+                    Some(b) => ordered_amounts(b, default_code.as_deref()),
+                    None => Vec::new(),
+                };
+                bc_api::AccountNode::from_model(account, &ctx.forest, balance)
+                    .with_rollup(rollup)
+                    .with_has_postings(totals.has_own_legs(id))
+            })
+            .collect::<Vec<_>>();
 
-    Ok(nodes)
+        Ok(nodes)
+    }
 }
 
 // MARK: Account management
@@ -415,12 +419,15 @@ async fn detail_of(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if a lookup fails.
-pub async fn list_account_details(
-    state: &AppState,
-) -> Result<Vec<bc_api::AccountDetail>, bc_api::BcError> {
-    let ctx = DetailContext::load(state).await?;
-    let ordered = bc_core::api::accounts_in_tree_order(&ctx.accounts);
-    ctx.details(&ordered)
+impl Handle<bc_api::commands::ListAccountDetails> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::AccountDetail>, bc_api::BcError> {
+        let ctx = DetailContext::load(self).await?;
+        let ordered = bc_core::api::accounts_in_tree_order(&ctx.accounts);
+        ctx.details(&ordered)
+    }
 }
 
 /// Fetches one account with its editable fields.
@@ -430,12 +437,14 @@ pub async fn list_account_details(
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID,
 /// [`bc_api::BcError::NotFound`] for an unknown one, or [`bc_api::BcError`]
 /// if a lookup fails.
-pub async fn get_account_detail(
-    state: &AppState,
-    args: bc_api::commands::GetAccountDetailArgs,
-) -> Result<bc_api::AccountDetail, bc_api::BcError> {
-    let bc_api::commands::GetAccountDetailArgs { id } = args;
-    detail_of(state, &parse_account_id(&id)?).await
+impl Handle<bc_api::commands::GetAccountDetail> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::GetAccountDetailArgs,
+    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+        let bc_api::commands::GetAccountDetailArgs { id } = args;
+        detail_of(self, &parse_account_id(&id)?).await
+    }
 }
 
 /// Creates an account and returns its stored detail.
@@ -446,45 +455,47 @@ pub async fn get_account_detail(
 /// commodity code or tag, or a request core refuses (an invalid name, a
 /// parent of another type); [`bc_api::BcError::NotFound`] for an unknown parent; or
 /// [`bc_api::BcError`] if a write or lookup fails.
-pub async fn create_account(
-    state: &AppState,
-    args: bc_api::commands::CreateAccountArgs,
-) -> Result<bc_api::AccountDetail, bc_api::BcError> {
-    let bc_api::commands::CreateAccountArgs {
-        name,
-        parent_id,
-        account_type,
-        description,
-        commodity_codes,
-        tag_ids: raw_tag_ids,
-        opened_on,
-        acquisition: raw_acquisition,
-    } = args;
-    let parent = parent_id.as_deref().map(parse_account_id).transpose()?;
-    let commodity_ids = resolve_commodity_codes(state, &commodity_codes).await?;
-    let tag_ids = resolve_tag_ids(state, &raw_tag_ids).await?;
-    let acquisition = raw_acquisition.as_ref().map(bc_core::Acquisition::from);
+impl Handle<bc_api::commands::CreateAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CreateAccountArgs,
+    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+        let bc_api::commands::CreateAccountArgs {
+            name,
+            parent_id,
+            account_type,
+            description,
+            commodity_codes,
+            tag_ids: raw_tag_ids,
+            opened_on,
+            acquisition: raw_acquisition,
+        } = args;
+        let parent = parent_id.as_deref().map(parse_account_id).transpose()?;
+        let commodity_ids = resolve_commodity_codes(self, &commodity_codes).await?;
+        let tag_ids = resolve_tag_ids(self, &raw_tag_ids).await?;
+        let acquisition = raw_acquisition.as_ref().map(bc_core::Acquisition::from);
 
-    let id = state
-        .accounts
-        .create()
-        .name(&name)
-        .account_type(account_type.into())
-        .maybe_description(description.as_deref())
-        .maybe_parent_id(parent.as_ref())
-        .commodity_ids(&commodity_ids)
-        .tag_ids(&tag_ids)
-        .maybe_acquisition_date(acquisition.as_ref().and_then(|a| a.date))
-        .maybe_acquisition_cost(acquisition.as_ref().and_then(|a| a.cost))
-        .maybe_depreciation_policy(
-            acquisition
-                .as_ref()
-                .and_then(|a| a.depreciation_policy.as_ref()),
-        )
-        .maybe_opened_on(opened_on)
-        .call()
-        .await?;
-    detail_of(state, &id).await
+        let id = self
+            .accounts
+            .create()
+            .name(&name)
+            .account_type(account_type.into())
+            .maybe_description(description.as_deref())
+            .maybe_parent_id(parent.as_ref())
+            .commodity_ids(&commodity_ids)
+            .tag_ids(&tag_ids)
+            .maybe_acquisition_date(acquisition.as_ref().and_then(|a| a.date))
+            .maybe_acquisition_cost(acquisition.as_ref().and_then(|a| a.cost))
+            .maybe_depreciation_policy(
+                acquisition
+                    .as_ref()
+                    .and_then(|a| a.depreciation_policy.as_ref()),
+            )
+            .maybe_opened_on(opened_on)
+            .call()
+            .await?;
+        detail_of(self, &id).await
+    }
 }
 
 /// Applies a patch to an account whose event count is unchanged, and returns
@@ -497,44 +508,45 @@ pub async fn create_account(
 /// malformed ID, an unknown commodity code or tag, or a patch core refuses;
 /// [`bc_api::BcError::NotFound`] for an unknown account or parent; or
 /// [`bc_api::BcError`] if a write or lookup fails.
-pub async fn update_account(
-    state: &AppState,
-    args: bc_api::commands::UpdateAccountArgs,
-) -> Result<bc_api::AccountDetail, bc_api::BcError> {
-    let bc_api::commands::UpdateAccountArgs {
-        id: raw_id,
-        expected_events,
-        patch,
-    } = args;
-    let id = parse_account_id(&raw_id)?;
-    let parent = patch
-        .parent_id
-        .map(|p| p.as_deref().map(parse_account_id).transpose())
-        .transpose()?;
-    let commodity_ids = match patch.commodity_codes {
-        Some(codes) => Some(resolve_commodity_codes(state, &codes).await?),
-        None => None,
-    };
-    let tag_ids = match patch.tag_ids {
-        Some(ids) => Some(resolve_tag_ids(state, &ids).await?),
-        None => None,
-    };
-    let core_patch = bc_core::AccountPatch::builder()
-        .maybe_name(patch.name)
-        .maybe_parent(parent)
-        .maybe_description(patch.description)
-        .maybe_tag_ids(tag_ids)
-        .maybe_commodity_ids(commodity_ids)
-        .maybe_opened_on(patch.opened_on)
-        .maybe_closed_on(patch.closed_on)
-        .maybe_acquisition(patch.acquisition.as_ref().map(bc_core::Acquisition::from))
-        .build();
+impl Handle<bc_api::commands::UpdateAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::UpdateAccountArgs,
+    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+        let bc_api::commands::UpdateAccountArgs {
+            id: raw_id,
+            expected_events,
+            patch,
+        } = args;
+        let id = parse_account_id(&raw_id)?;
+        let parent = patch
+            .parent_id
+            .map(|p| p.as_deref().map(parse_account_id).transpose())
+            .transpose()?;
+        let commodity_ids = match patch.commodity_codes {
+            Some(codes) => Some(resolve_commodity_codes(self, &codes).await?),
+            None => None,
+        };
+        let tag_ids = match patch.tag_ids {
+            Some(ids) => Some(resolve_tag_ids(self, &ids).await?),
+            None => None,
+        };
+        let core_patch = bc_core::AccountPatch::builder()
+            .maybe_name(patch.name)
+            .maybe_parent(parent)
+            .maybe_description(patch.description)
+            .maybe_tag_ids(tag_ids)
+            .maybe_commodity_ids(commodity_ids)
+            .maybe_opened_on(patch.opened_on)
+            .maybe_closed_on(patch.closed_on)
+            .maybe_acquisition(patch.acquisition.as_ref().map(bc_core::Acquisition::from))
+            .build();
 
-    state
-        .accounts
-        .update(&id, expected_events, core_patch)
-        .await?;
-    detail_of(state, &id).await
+        self.accounts
+            .update(&id, expected_events, core_patch)
+            .await?;
+        detail_of(self, &id).await
+    }
 }
 
 /// Closes an account, with its open descendants when `cascade`.
@@ -545,18 +557,20 @@ pub async fn update_account(
 /// descendant under a non-cascading close, a closing date before the opening
 /// date, or an account already closed; [`bc_api::BcError::NotFound`] for an
 /// unknown account; or [`bc_api::BcError`] if the write fails.
-pub async fn close_account(
-    state: &AppState,
-    args: bc_api::commands::CloseAccountArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::CloseAccountArgs {
-        id: raw_id,
-        on,
-        cascade,
-    } = args;
-    let id = parse_account_id(&raw_id)?;
-    state.accounts.close(&id, on, cascade_of(cascade)).await?;
-    Ok(())
+impl Handle<bc_api::commands::CloseAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CloseAccountArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::CloseAccountArgs {
+            id: raw_id,
+            on,
+            cascade,
+        } = args;
+        let id = parse_account_id(&raw_id)?;
+        self.accounts.close(&id, on, cascade_of(cascade)).await?;
+        Ok(())
+    }
 }
 
 /// Reopens a closed account.
@@ -567,13 +581,15 @@ pub async fn close_account(
 /// that is not closed, or one whose parent is closed;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
-pub async fn reopen_account(
-    state: &AppState,
-    args: bc_api::commands::ReopenAccountArgs,
-) -> Result<(), bc_api::BcError> {
-    let id = parse_account_id(&args.id)?;
-    state.accounts.reopen(&id).await?;
-    Ok(())
+impl Handle<bc_api::commands::ReopenAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ReopenAccountArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let id = parse_account_id(&args.id)?;
+        self.accounts.reopen(&id).await?;
+        Ok(())
+    }
 }
 
 /// Archives an account, with its active descendants when `cascade`.
@@ -584,17 +600,19 @@ pub async fn reopen_account(
 /// descendant under a non-cascading archive, or an account already archived;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
-pub async fn archive_account(
-    state: &AppState,
-    args: bc_api::commands::ArchiveAccountArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::ArchiveAccountArgs {
-        id: raw_id,
-        cascade,
-    } = args;
-    let id = parse_account_id(&raw_id)?;
-    state.accounts.archive(&id, cascade_of(cascade)).await?;
-    Ok(())
+impl Handle<bc_api::commands::ArchiveAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ArchiveAccountArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::ArchiveAccountArgs {
+            id: raw_id,
+            cascade,
+        } = args;
+        let id = parse_account_id(&raw_id)?;
+        self.accounts.archive(&id, cascade_of(cascade)).await?;
+        Ok(())
+    }
 }
 
 /// Unarchives an account.
@@ -605,13 +623,15 @@ pub async fn archive_account(
 /// that is not archived, or one whose parent is archived;
 /// [`bc_api::BcError::NotFound`] for an unknown account; or
 /// [`bc_api::BcError`] if the write fails.
-pub async fn unarchive_account(
-    state: &AppState,
-    args: bc_api::commands::UnarchiveAccountArgs,
-) -> Result<(), bc_api::BcError> {
-    let id = parse_account_id(&args.id)?;
-    state.accounts.unarchive(&id).await?;
-    Ok(())
+impl Handle<bc_api::commands::UnarchiveAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::UnarchiveAccountArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let id = parse_account_id(&args.id)?;
+        self.accounts.unarchive(&id).await?;
+        Ok(())
+    }
 }
 
 /// Maps the wire flag to a core cascade mode.
@@ -631,38 +651,40 @@ const fn cascade_of(cascade: bool) -> bc_core::Cascade {
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID,
 /// [`bc_api::BcError::NotFound`] for an unknown account, or
 /// [`bc_api::BcError`] if a lookup fails.
-pub async fn preview_close_account(
-    state: &AppState,
-    args: bc_api::commands::PreviewCloseAccountArgs,
-) -> Result<bc_api::ClosePreviewDto, bc_api::BcError> {
-    let bc_api::commands::PreviewCloseAccountArgs { id: raw_id, on } = args;
-    let id = parse_account_id(&raw_id)?;
-    let preview = state.accounts.preview_close(&id, on).await?;
-    let accounts = state.accounts.list_all().await?;
-    let refs = bc_core::api::AccountRefs::new(&accounts);
-    let to_ref = |acct: &bc_models::AccountId| refs.get(acct);
-    Ok(bc_api::ClosePreviewDto::builder()
-        .cascade(
-            preview
-                .cascade
-                .iter()
-                .map(|(acct, _)| to_ref(acct))
-                .collect(),
-        )
-        .balances(
-            preview
-                .balances
-                .iter()
-                .map(|(acct, amounts)| {
-                    (
-                        to_ref(acct),
-                        amounts.iter().map(bc_api::Amount::from).collect(),
-                    )
-                })
-                .collect(),
-        )
-        .postings_after(preview.postings_after)
-        .build())
+impl Handle<bc_api::commands::PreviewCloseAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::PreviewCloseAccountArgs,
+    ) -> Result<bc_api::ClosePreviewDto, bc_api::BcError> {
+        let bc_api::commands::PreviewCloseAccountArgs { id: raw_id, on } = args;
+        let id = parse_account_id(&raw_id)?;
+        let preview = self.accounts.preview_close(&id, on).await?;
+        let accounts = self.accounts.list_all().await?;
+        let refs = bc_core::api::AccountRefs::new(&accounts);
+        let to_ref = |acct: &bc_models::AccountId| refs.get(acct);
+        Ok(bc_api::ClosePreviewDto::builder()
+            .cascade(
+                preview
+                    .cascade
+                    .iter()
+                    .map(|(acct, _)| to_ref(acct))
+                    .collect(),
+            )
+            .balances(
+                preview
+                    .balances
+                    .iter()
+                    .map(|(acct, amounts)| {
+                        (
+                            to_ref(acct),
+                            amounts.iter().map(bc_api::Amount::from).collect(),
+                        )
+                    })
+                    .collect(),
+            )
+            .postings_after(preview.postings_after)
+            .build())
+    }
 }
 
 /// Reports what archiving an account would do. Informational only:
@@ -673,24 +695,26 @@ pub async fn preview_close_account(
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID,
 /// [`bc_api::BcError::NotFound`] for an unknown account, or
 /// [`bc_api::BcError`] if a lookup fails.
-pub async fn preview_archive_account(
-    state: &AppState,
-    args: bc_api::commands::PreviewArchiveAccountArgs,
-) -> Result<bc_api::ArchivePreviewDto, bc_api::BcError> {
-    let id = parse_account_id(&args.id)?;
-    let preview = state.accounts.preview_archive(&id).await?;
-    let accounts = state.accounts.list_all().await?;
-    let refs = bc_core::api::AccountRefs::new(&accounts);
-    Ok(bc_api::ArchivePreviewDto::builder()
-        .cascade(
-            preview
-                .cascade
-                .iter()
-                .map(|(acct, _)| refs.get(acct))
-                .collect(),
-        )
-        .no_close_date(preview.no_close_date)
-        .build())
+impl Handle<bc_api::commands::PreviewArchiveAccount> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::PreviewArchiveAccountArgs,
+    ) -> Result<bc_api::ArchivePreviewDto, bc_api::BcError> {
+        let id = parse_account_id(&args.id)?;
+        let preview = self.accounts.preview_archive(&id).await?;
+        let accounts = self.accounts.list_all().await?;
+        let refs = bc_core::api::AccountRefs::new(&accounts);
+        Ok(bc_api::ArchivePreviewDto::builder()
+            .cascade(
+                preview
+                    .cascade
+                    .iter()
+                    .map(|(acct, _)| refs.get(acct))
+                    .collect(),
+            )
+            .no_close_date(preview.no_close_date)
+            .build())
+    }
 }
 
 /// Flattens `balances` into API amounts, moving `default_code` to the front.
@@ -735,34 +759,35 @@ fn ordered_amounts(
 /// * `account_id` - The account ID to filter by.
 /// * `date_from` - The inclusive start of the date window.
 /// * `date_until` - The exclusive end of the date window.
-/// * `state` - Shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if the service call fails or the ID is invalid.
-pub async fn list_transactions(
-    state: &AppState,
-    args: bc_api::commands::ListTransactionsArgs,
-) -> Result<Vec<bc_api::Transaction>, bc_api::BcError> {
-    let bc_api::commands::ListTransactionsArgs {
-        account_id,
-        date_from,
-        date_until,
-    } = args;
-    let id = account_id
-        .parse::<bc_models::AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
+impl Handle<bc_api::commands::ListTransactions> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ListTransactionsArgs,
+    ) -> Result<Vec<bc_api::Transaction>, bc_api::BcError> {
+        let bc_api::commands::ListTransactionsArgs {
+            account_id,
+            date_from,
+            date_until,
+        } = args;
+        let id = account_id
+            .parse::<bc_models::AccountId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
 
-    let ctx = DisplayContext::load(state).await?;
-    let to_api = ctx.transaction_converter();
+        let ctx = DisplayContext::load(self).await?;
+        let to_api = ctx.transaction_converter();
 
-    let txs = state
-        .transactions
-        .list_for_account_in_range(&id, date_from, date_until)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let txs = self
+            .transactions
+            .list_for_account_in_range(&id, date_from, date_until)
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    Ok(txs.map(|tx| to_api(&tx)).collect())
+        Ok(txs.map(|tx| to_api(&tx)).collect())
+    }
 }
 
 /// Loads one transaction by ID, in the register's display form.
@@ -772,18 +797,20 @@ pub async fn list_transactions(
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID,
 /// [`bc_api::BcError::NotFound`] if it does not exist, or
 /// [`bc_api::BcError::Internal`] on a service failure.
-pub async fn get_transaction(
-    state: &AppState,
-    args: bc_api::commands::GetTransactionArgs,
-) -> Result<bc_api::Transaction, bc_api::BcError> {
-    let bc_api::commands::GetTransactionArgs { id } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
-    let tx = state.transactions.find_by_id(&tx_id).await?;
-    let ctx = DisplayContext::load(state).await?;
-    let to_api = ctx.transaction_converter();
-    Ok(to_api(&tx))
+impl Handle<bc_api::commands::GetTransaction> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::GetTransactionArgs,
+    ) -> Result<bc_api::Transaction, bc_api::BcError> {
+        let bc_api::commands::GetTransactionArgs { id } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
+        let tx = self.transactions.find_by_id(&tx_id).await?;
+        let ctx = DisplayContext::load(self).await?;
+        let to_api = ctx.transaction_converter();
+        Ok(to_api(&tx))
+    }
 }
 
 /// Create a new transaction.
@@ -791,69 +818,70 @@ pub async fn get_transaction(
 /// # Arguments
 ///
 /// * `tx` - The new transaction data.
-/// * `state` - Shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if the service call fails, a field fails
 /// validation, or an account ID cannot be parsed.
-pub async fn create_transaction(
-    state: &AppState,
-    args: bc_api::commands::CreateTransactionArgs,
-) -> Result<bc_api::CreatedTransaction, bc_api::BcError> {
-    let bc_api::commands::CreateTransactionArgs { tx } = args;
-    let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
+impl Handle<bc_api::commands::CreateTransaction> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CreateTransactionArgs,
+    ) -> Result<bc_api::CreatedTransaction, bc_api::BcError> {
+        let bc_api::commands::CreateTransactionArgs { tx } = args;
+        let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
 
-    let mut postings = Vec::with_capacity(tx.postings.len());
-    for p in &tx.postings {
-        let account_id = p.account_id.parse::<bc_models::AccountId>().map_err(|e| {
-            bc_api::BcError::Validation(format!("invalid account_id '{}': {e}", p.account_id))
-        })?;
-        let tag_ids = parse_tag_ids(&p.tags)?;
-        let posting = bc_models::Posting::builder()
-            .id(bc_models::PostingId::new())
-            .account_id(account_id)
-            .maybe_amount(p.amount.as_ref().map(bc_models::Amount::from))
-            .maybe_price(p.price.as_ref().map(bc_models::Quote::from))
-            .maybe_cost(p.cost.as_ref().map(bc_models::Cost::from))
-            .metadata(metadata_from(&p.metadata)?)
-            .tag_ids(tag_ids)
-            .maybe_spread_from(p.spread_from)
-            .maybe_spread_until(p.spread_until)
+        let mut postings = Vec::with_capacity(tx.postings.len());
+        for p in &tx.postings {
+            let account_id = p.account_id.parse::<bc_models::AccountId>().map_err(|e| {
+                bc_api::BcError::Validation(format!("invalid account_id '{}': {e}", p.account_id))
+            })?;
+            let tag_ids = parse_tag_ids(&p.tags)?;
+            let posting = bc_models::Posting::builder()
+                .id(bc_models::PostingId::new())
+                .account_id(account_id)
+                .maybe_amount(p.amount.as_ref().map(bc_models::Amount::from))
+                .maybe_price(p.price.as_ref().map(bc_models::Quote::from))
+                .maybe_cost(p.cost.as_ref().map(bc_models::Cost::from))
+                .metadata(metadata_from(&p.metadata)?)
+                .tag_ids(tag_ids)
+                .maybe_spread_from(p.spread_from)
+                .maybe_spread_until(p.spread_until)
+                .build();
+            postings.push(posting);
+        }
+
+        let tx_tag_ids = parse_tag_ids(&tx.tags)?;
+
+        let model_tx = bc_models::Transaction::builder()
+            .id(bc_models::TransactionId::new())
+            .date(tx.date)
+            .description(tx.description)
+            .metadata(metadata_from(&tx.metadata)?)
+            .postings(postings)
+            .tag_ids(tx_tag_ids)
+            .reconciliation(reconciliation)
+            .created_at(jiff::Timestamp::now())
             .build();
-        postings.push(posting);
+
+        let wanted: Vec<&bc_api::TagInfo> = tx
+            .tags
+            .iter()
+            .chain(tx.postings.iter().flat_map(|p| &p.tags))
+            .collect();
+        ensure_tags_exist(&self.tags, &wanted).await?;
+
+        let warned = self
+            .transactions
+            .create(model_tx)
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+
+        Ok(bc_api::CreatedTransaction::new(
+            warned.value.to_string(),
+            warned.warnings.iter().map(Into::into).collect(),
+        ))
     }
-
-    let tx_tag_ids = parse_tag_ids(&tx.tags)?;
-
-    let model_tx = bc_models::Transaction::builder()
-        .id(bc_models::TransactionId::new())
-        .date(tx.date)
-        .description(tx.description)
-        .metadata(metadata_from(&tx.metadata)?)
-        .postings(postings)
-        .tag_ids(tx_tag_ids)
-        .reconciliation(reconciliation)
-        .created_at(jiff::Timestamp::now())
-        .build();
-
-    let wanted: Vec<&bc_api::TagInfo> = tx
-        .tags
-        .iter()
-        .chain(tx.postings.iter().flat_map(|p| &p.tags))
-        .collect();
-    ensure_tags_exist(&state.tags, &wanted).await?;
-
-    let warned = state
-        .transactions
-        .create(model_tx)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-
-    Ok(bc_api::CreatedTransaction::new(
-        warned.value.to_string(),
-        warned.warnings.iter().map(Into::into).collect(),
-    ))
 }
 
 /// Converts an API edit into the model the service writes.
@@ -923,7 +951,6 @@ fn model_from_edit(
 ///
 /// * `tx` - The desired transaction state.
 /// * `base` - The transaction as the editor loaded it.
-/// * `state` - The shared application state.
 ///
 /// # Errors
 ///
@@ -932,34 +959,36 @@ fn model_from_edit(
 /// transaction does not exist, [`bc_api::BcError::Conflict`] if the
 /// transaction changed since `base` was loaded, or
 /// [`bc_api::BcError::Internal`] for unexpected failures.
-pub async fn edit_transaction(
-    state: &AppState,
-    args: bc_api::commands::EditTransactionArgs,
-) -> Result<Vec<bc_api::WriteWarning>, bc_api::BcError> {
-    let bc_api::commands::EditTransactionArgs { tx, base } = args;
-    let base_model = model_from_edit(&base)?;
-    let updated = model_from_edit(&tx)?;
-    // A base tag that no longer exists is not on the stored transaction (FK),
-    // so the diff reports it as a Conflict; only new draft tags are checked.
-    let known: HashSet<&str> = base
-        .tags
-        .iter()
-        .chain(base.postings.iter().flat_map(|p| &p.tags))
-        .map(|t| t.id.as_str())
-        .collect();
-    let added: Vec<&bc_api::TagInfo> = tx
-        .tags
-        .iter()
-        .chain(tx.postings.iter().flat_map(|p| &p.tags))
-        .filter(|t| !known.contains(t.id.as_str()))
-        .collect();
-    ensure_tags_exist(&state.tags, &added).await?;
+impl Handle<bc_api::commands::EditTransaction> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::EditTransactionArgs,
+    ) -> Result<Vec<bc_api::WriteWarning>, bc_api::BcError> {
+        let bc_api::commands::EditTransactionArgs { tx, base } = args;
+        let base_model = model_from_edit(&base)?;
+        let updated = model_from_edit(&tx)?;
+        // A base tag that no longer exists is not on the stored transaction (FK),
+        // so the diff reports it as a Conflict; only new draft tags are checked.
+        let known: HashSet<&str> = base
+            .tags
+            .iter()
+            .chain(base.postings.iter().flat_map(|p| &p.tags))
+            .map(|t| t.id.as_str())
+            .collect();
+        let added: Vec<&bc_api::TagInfo> = tx
+            .tags
+            .iter()
+            .chain(tx.postings.iter().flat_map(|p| &p.tags))
+            .filter(|t| !known.contains(t.id.as_str()))
+            .collect();
+        ensure_tags_exist(&self.tags, &added).await?;
 
-    let warned = state
-        .transactions
-        .edit_if_unchanged(&base_model, updated)
-        .await?;
-    Ok(warned.warnings.iter().map(Into::into).collect())
+        let warned = self
+            .transactions
+            .edit_if_unchanged(&base_model, updated)
+            .await?;
+        Ok(warned.warnings.iter().map(Into::into).collect())
+    }
 }
 
 /// Sets a transaction's reconciliation state.
@@ -968,25 +997,26 @@ pub async fn edit_transaction(
 ///
 /// * `id`             - The transaction ID to update.
 /// * `reconciliation` - The desired reconciliation state.
-/// * `state`          - Shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] if `id` is malformed or the
 /// transaction does not balance, [`bc_api::BcError::NotFound`] if no such
 /// transaction exists, or [`bc_api::BcError::Internal`] if the update fails.
-pub async fn set_reconciliation(
-    state: &AppState,
-    args: bc_api::commands::SetReconciliationArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::SetReconciliationArgs { id, reconciliation } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
-    Ok(state
-        .transactions
-        .reconcile(&tx_id, bc_models::Reconciliation::from(reconciliation))
-        .await?)
+impl Handle<bc_api::commands::SetReconciliation> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::SetReconciliationArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::SetReconciliationArgs { id, reconciliation } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
+        Ok(self
+            .transactions
+            .reconcile(&tx_id, bc_models::Reconciliation::from(reconciliation))
+            .await?)
+    }
 }
 
 /// Reverses a transaction, returning the new reversal transaction's id.
@@ -994,27 +1024,28 @@ pub async fn set_reconciliation(
 /// # Arguments
 ///
 /// * `id`    - The transaction ID to reverse.
-/// * `state` - Shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if `id` is malformed or no such transaction exists.
-pub async fn reverse_transaction(
-    state: &AppState,
-    args: bc_api::commands::ReverseTransactionArgs,
-) -> Result<String, bc_api::BcError> {
-    let bc_api::commands::ReverseTransactionArgs { id } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
+impl Handle<bc_api::commands::ReverseTransaction> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ReverseTransactionArgs,
+    ) -> Result<String, bc_api::BcError> {
+        let bc_api::commands::ReverseTransactionArgs { id } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
 
-    let reversal_id = state
-        .transactions
-        .reverse(&tx_id)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let reversal_id = self
+            .transactions
+            .reverse(&tx_id)
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    Ok(reversal_id.to_string())
+        Ok(reversal_id.to_string())
+    }
 }
 
 /// Returns inflow, outflow, internal and balance stats for `account_id` over
@@ -1030,7 +1061,6 @@ pub async fn reverse_transaction(
 /// * `filter`     - Active global filter, or `None` for the unfiltered fast path. When
 ///   `Some`, the stats are recomputed against it and the real (unfiltered)
 ///   opening/closing are attached for reference.
-/// * `state`      - Shared application state.
 ///
 /// # Errors
 ///
@@ -1041,80 +1071,82 @@ pub async fn reverse_transaction(
 /// `From<bc_core::BcError> for bc_api::BcError`: `BadData` becomes
 /// [`bc_api::BcError::Validation`], and a database failure becomes
 /// [`bc_api::BcError::Internal`].
-pub async fn get_account_stats(
-    state: &AppState,
-    args: bc_api::commands::GetAccountStatsArgs,
-) -> Result<bc_api::AccountStats, bc_api::BcError> {
-    let bc_api::commands::GetAccountStatsArgs {
-        account_id,
-        commodity,
-        include_descendants,
-        date_from,
-        date_until,
-        filter,
-    } = args;
-    let id = account_id
-        .parse::<bc_models::AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
+impl Handle<bc_api::commands::GetAccountStats> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::GetAccountStatsArgs,
+    ) -> Result<bc_api::AccountStats, bc_api::BcError> {
+        let bc_api::commands::GetAccountStatsArgs {
+            account_id,
+            commodity,
+            include_descendants,
+            date_from,
+            date_until,
+            filter,
+        } = args;
+        let id = account_id
+            .parse::<bc_models::AccountId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
 
-    let commodity_code = match commodity {
-        Some(c) => c,
-        None => state
-            .balance_engine
-            .default_commodity_for(&id)
+        let commodity_code = match commodity {
+            Some(c) => c,
+            None => self
+                .balance_engine
+                .default_commodity_for(&id)
+                .await
+                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
+                .unwrap_or_default(),
+        };
+
+        let ids = scope_ids(self, &id, include_descendants).await?;
+        let first_activity = self
+            .transactions
+            .earliest_activity_date_for_set(&ids)
             .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
-            .unwrap_or_default(),
-    };
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    let ids = scope_ids(state, &id, include_descendants).await?;
-    let first_activity = state
-        .transactions
-        .earliest_activity_date_for_set(&ids)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        // Real (unfiltered) window stats — cheap SQL, always computed so the
+        // filtered branch can attach them for reference.
+        let real = self
+            .balance_engine
+            .account_period_stats_for_set(&ids, &commodity_code, date_from, date_until)
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    // Real (unfiltered) window stats — cheap SQL, always computed so the
-    // filtered branch can attach them for reference.
-    let real = state
-        .balance_engine
-        .account_period_stats_for_set(&ids, &commodity_code, date_from, date_until)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let Some(active_filter) = filter else {
+            return Ok(bc_api::AccountStats::new(
+                bc_api::Amount::from(&real.inflow),
+                bc_api::Amount::from(&real.outflow),
+                bc_api::Amount::from(&real.internal),
+                bc_api::Amount::from(&real.net),
+                bc_api::Amount::from(&real.opening),
+                bc_api::Amount::from(&real.closing),
+                real.tx_count,
+            )
+            .with_first_activity(first_activity));
+        };
 
-    let Some(active_filter) = filter else {
-        return Ok(bc_api::AccountStats::new(
-            bc_api::Amount::from(&real.inflow),
-            bc_api::Amount::from(&real.outflow),
-            bc_api::Amount::from(&real.internal),
-            bc_api::Amount::from(&real.net),
+        let query = self.transactions.query_from_filter(active_filter).await?;
+        let filtered = self
+            .transactions
+            .filtered_period_stats(&ids, &commodity_code, &query, date_from, date_until)
+            .await?;
+
+        Ok(bc_api::AccountStats::new(
+            bc_api::Amount::from(&filtered.inflow),
+            bc_api::Amount::from(&filtered.outflow),
+            bc_api::Amount::from(&filtered.internal),
+            bc_api::Amount::from(&filtered.net),
+            bc_api::Amount::from(&filtered.opening),
+            bc_api::Amount::from(&filtered.closing),
+            filtered.tx_count,
+        )
+        .with_real_balances(
             bc_api::Amount::from(&real.opening),
             bc_api::Amount::from(&real.closing),
-            real.tx_count,
         )
-        .with_first_activity(first_activity));
-    };
-
-    let query = state.transactions.query_from_filter(active_filter).await?;
-    let filtered = state
-        .transactions
-        .filtered_period_stats(&ids, &commodity_code, &query, date_from, date_until)
-        .await?;
-
-    Ok(bc_api::AccountStats::new(
-        bc_api::Amount::from(&filtered.inflow),
-        bc_api::Amount::from(&filtered.outflow),
-        bc_api::Amount::from(&filtered.internal),
-        bc_api::Amount::from(&filtered.net),
-        bc_api::Amount::from(&filtered.opening),
-        bc_api::Amount::from(&filtered.closing),
-        filtered.tx_count,
-    )
-    .with_real_balances(
-        bc_api::Amount::from(&real.opening),
-        bc_api::Amount::from(&real.closing),
-    )
-    .with_first_activity(first_activity))
+        .with_first_activity(first_activity))
+    }
 }
 
 /// Runs a structured transaction search.
@@ -1122,33 +1154,34 @@ pub async fn get_account_stats(
 /// # Arguments
 ///
 /// * `filter` - The structured filter to apply.
-/// * `state` - Shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Query`] if the filter's query does not parse or
 /// resolve, or [`bc_api::BcError::Internal`] if a service call fails.
-pub async fn search_transactions(
-    state: &AppState,
-    args: bc_api::commands::SearchTransactionsArgs,
-) -> Result<Vec<bc_api::FilteredTransaction>, bc_api::BcError> {
-    let bc_api::commands::SearchTransactionsArgs { filter } = args;
-    let query = state.transactions.query_from_filter(filter).await?;
+impl Handle<bc_api::commands::SearchTransactions> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::SearchTransactionsArgs,
+    ) -> Result<Vec<bc_api::FilteredTransaction>, bc_api::BcError> {
+        let bc_api::commands::SearchTransactionsArgs { filter } = args;
+        let query = self.transactions.query_from_filter(filter).await?;
 
-    let ctx = DisplayContext::load(state).await?;
-    let to_api = ctx.transaction_converter();
+        let ctx = DisplayContext::load(self).await?;
+        let to_api = ctx.transaction_converter();
 
-    let matched = state.transactions.search(&query).await?;
+        let matched = self.transactions.search(&query).await?;
 
-    Ok(matched
-        .into_iter()
-        .map(|m| {
-            bc_api::FilteredTransaction::new(
-                to_api(&m.transaction),
-                m.matched_postings.iter().map(ToString::to_string).collect(),
-            )
-        })
-        .collect())
+        Ok(matched
+            .into_iter()
+            .map(|m| {
+                bc_api::FilteredTransaction::new(
+                    to_api(&m.transaction),
+                    m.matched_postings.iter().map(ToString::to_string).collect(),
+                )
+            })
+            .collect())
+    }
 }
 
 /// Fetches one page of the register for an account, with running balances.
@@ -1156,7 +1189,6 @@ pub async fn search_transactions(
 /// # Arguments
 ///
 /// * `request` - Filter, scope, cursor and limit.
-/// * `state` - Shared application state.
 ///
 /// # Errors
 ///
@@ -1165,54 +1197,56 @@ pub async fn search_transactions(
 /// resolve, [`bc_api::BcError::Internal`] if the account or tag lookups fail,
 /// and the API mapping of the core error (`BadData` becomes `Validation`) if
 /// the register query itself fails.
-pub async fn register_page(
-    state: &AppState,
-    args: bc_api::commands::RegisterPageArgs,
-) -> Result<bc_api::RegisterPage, bc_api::BcError> {
-    let bc_api::commands::RegisterPageArgs { request } = args;
-    let id = request
-        .account_id
-        .parse::<bc_models::AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
-    let scope = scope_ids(state, &id, request.include_descendants).await?;
-    let cursor = request
-        .cursor
-        .as_ref()
-        .map(|c| {
-            c.id.parse::<bc_models::TransactionId>()
-                .map(|tx_id| bc_core::search::RegisterCursor {
-                    date: c.date,
-                    id: tx_id,
-                })
-                .map_err(|e| bc_api::BcError::Validation(format!("invalid cursor id: {e}")))
-        })
-        .transpose()?;
-    let query = state.transactions.query_from_filter(request.filter).await?;
-
-    let ctx = DisplayContext::load(state).await?;
-    let to_api = ctx.transaction_converter();
-
-    let page = state
-        .transactions
-        .register_page(&query, &scope, cursor.as_ref(), request.limit)
-        .await?;
-
-    Ok(bc_api::RegisterPage::new(
-        page.rows
-            .into_iter()
-            .map(|r| {
-                bc_api::RegisterRow::new(
-                    to_api(&r.transaction),
-                    r.matched_postings.iter().map(ToString::to_string).collect(),
-                    r.balance_after.as_ref().map(bc_api::Amount::from),
-                    r.filtered_sum_after.as_ref().map(bc_api::Amount::from),
-                )
+impl Handle<bc_api::commands::RegisterPage> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::RegisterPageArgs,
+    ) -> Result<bc_api::RegisterPage, bc_api::BcError> {
+        let bc_api::commands::RegisterPageArgs { request } = args;
+        let id = request
+            .account_id
+            .parse::<bc_models::AccountId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
+        let scope = scope_ids(self, &id, request.include_descendants).await?;
+        let cursor = request
+            .cursor
+            .as_ref()
+            .map(|c| {
+                c.id.parse::<bc_models::TransactionId>()
+                    .map(|tx_id| bc_core::search::RegisterCursor {
+                        date: c.date,
+                        id: tx_id,
+                    })
+                    .map_err(|e| bc_api::BcError::Validation(format!("invalid cursor id: {e}")))
             })
-            .collect(),
-        page.total,
-        page.next_cursor
-            .map(|c| bc_api::RegisterCursor::new(c.date, c.id.to_string())),
-    ))
+            .transpose()?;
+        let query = self.transactions.query_from_filter(request.filter).await?;
+
+        let ctx = DisplayContext::load(self).await?;
+        let to_api = ctx.transaction_converter();
+
+        let page = self
+            .transactions
+            .register_page(&query, &scope, cursor.as_ref(), request.limit)
+            .await?;
+
+        Ok(bc_api::RegisterPage::new(
+            page.rows
+                .into_iter()
+                .map(|r| {
+                    bc_api::RegisterRow::new(
+                        to_api(&r.transaction),
+                        r.matched_postings.iter().map(ToString::to_string).collect(),
+                        r.balance_after.as_ref().map(bc_api::Amount::from),
+                        r.filtered_sum_after.as_ref().map(bc_api::Amount::from),
+                    )
+                })
+                .collect(),
+            page.total,
+            page.next_cursor
+                .map(|c| bc_api::RegisterCursor::new(c.date, c.id.to_string())),
+        ))
+    }
 }
 
 // MARK: Metadata helpers
@@ -1384,54 +1418,55 @@ fn spark_label(
 /// # Arguments
 ///
 /// * `id` - The transaction's ID.
-/// * `state` - The shared application state.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable ID, or
 /// [`bc_api::BcError::Internal`] if the lookup fails.
-pub async fn get_transaction_audit(
-    state: &AppState,
-    args: bc_api::commands::GetTransactionAuditArgs,
-) -> Result<Vec<bc_api::AuditEntry>, bc_api::BcError> {
-    let bc_api::commands::GetTransactionAuditArgs { id } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
-    let trail = state
-        .transactions
-        .audit_trail(&tx_id)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "bc_core::Event is #[non_exhaustive]; catch-all arm required for exhaustiveness against future variants"
-    )]
-    let source_account_ids: std::collections::HashSet<_> = trail
-        .iter()
-        .filter_map(|(_, event)| match event {
-            bc_core::Event::TransactionSourceAttached { account_id, .. } => {
-                Some(account_id.clone())
-            }
-            _ => None,
-        })
-        .collect();
-
-    let mut account_names = std::collections::HashMap::new();
-    for account_id in source_account_ids.into_iter().collect::<Vec<_>>() {
-        let account = state
-            .accounts
-            .find_by_id(&account_id)
+impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::GetTransactionAuditArgs,
+    ) -> Result<Vec<bc_api::AuditEntry>, bc_api::BcError> {
+        let bc_api::commands::GetTransactionAuditArgs { id } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
+        let trail = self
+            .transactions
+            .audit_trail(&tx_id)
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        account_names.insert(account_id, account.name().to_owned());
-    }
 
-    Ok(trail
-        .iter()
-        .map(|(ts, event)| bc_api::AuditEntry::from_event(*ts, event, &account_names))
-        .collect())
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "bc_core::Event is #[non_exhaustive]; catch-all arm required for exhaustiveness against future variants"
+        )]
+        let source_account_ids: std::collections::HashSet<_> = trail
+            .iter()
+            .filter_map(|(_, event)| match event {
+                bc_core::Event::TransactionSourceAttached { account_id, .. } => {
+                    Some(account_id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+
+        let mut account_names = std::collections::HashMap::new();
+        for account_id in source_account_ids.into_iter().collect::<Vec<_>>() {
+            let account = self
+                .accounts
+                .find_by_id(&account_id)
+                .await
+                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            account_names.insert(account_id, account.name().to_owned());
+        }
+
+        Ok(trail
+            .iter()
+            .map(|(ts, event)| bc_api::AuditEntry::from_event(*ts, event, &account_names))
+            .collect())
+    }
 }
 
 /// Returns period-bucketed cash-flow data for a sparkline chart.
@@ -1448,7 +1483,6 @@ pub async fn get_transaction_audit(
 /// * `as_of`      - Optional reference date; the most recent bucket contains this
 ///   date. Defaults to today.
 /// * `filter`     - Active global filter, or `None` for the unfiltered fast path.
-/// * `state`      - Shared application state.
 ///
 /// # Panics
 ///
@@ -1464,85 +1498,86 @@ pub async fn get_transaction_audit(
 /// `From<bc_core::BcError> for bc_api::BcError`: `BadData` becomes
 /// [`bc_api::BcError::Validation`], and a database failure becomes
 /// [`bc_api::BcError::Internal`].
-pub async fn get_account_sparkline(
-    state: &AppState,
-    args: bc_api::commands::GetAccountSparklineArgs,
-) -> Result<Vec<bc_api::SparkPoint>, bc_api::BcError> {
-    let bc_api::commands::GetAccountSparklineArgs {
-        account_id,
-        commodity,
-        include_descendants,
-        count,
-        period,
-        as_of,
-        filter,
-    } = args;
-    let id = account_id
-        .parse::<bc_models::AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
+impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::GetAccountSparklineArgs,
+    ) -> Result<Vec<bc_api::SparkPoint>, bc_api::BcError> {
+        let bc_api::commands::GetAccountSparklineArgs {
+            account_id,
+            commodity,
+            include_descendants,
+            count,
+            period,
+            as_of,
+            filter,
+        } = args;
+        let id = account_id
+            .parse::<bc_models::AccountId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
 
-    let commodity_code = match commodity {
-        Some(c) => c,
-        None => state
-            .balance_engine
-            .default_commodity_for(&id)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
-            .unwrap_or_default(),
-    };
+        let commodity_code = match commodity {
+            Some(c) => c,
+            None => self
+                .balance_engine
+                .default_commodity_for(&id)
+                .await
+                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
+                .unwrap_or_default(),
+        };
 
-    let ids = scope_ids(state, &id, include_descendants).await?;
+        let ids = scope_ids(self, &id, include_descendants).await?;
 
-    let bucket_count = count
-        .and_then(|c| NonZeroUsize::new(usize::try_from(c).unwrap_or(0)))
-        .unwrap_or_else(|| {
-            #[expect(
-                clippy::expect_used,
-                reason = "6 is a non-zero constant; this can never panic"
-            )]
-            NonZeroUsize::new(6).expect("6 > 0")
-        });
+        let bucket_count = count
+            .and_then(|c| NonZeroUsize::new(usize::try_from(c).unwrap_or(0)))
+            .unwrap_or_else(|| {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "6 is a non-zero constant; this can never panic"
+                )]
+                NonZeroUsize::new(6).expect("6 > 0")
+            });
 
-    let model_period = period.unwrap_or(bc_models::Period::Monthly);
+        let model_period = period.unwrap_or(bc_models::Period::Monthly);
 
-    let anchor = as_of.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
+        let anchor = as_of.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
 
-    let buckets = match filter {
-        None => state
-            .balance_engine
-            .posting_buckets_for_set(&ids, &commodity_code, &model_period, bucket_count, anchor)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?,
-        Some(active_filter) => {
-            let query = state.transactions.query_from_filter(active_filter).await?;
-            state
-                .transactions
-                .filtered_posting_buckets(
-                    &ids,
-                    &commodity_code,
-                    &query,
-                    &model_period,
-                    bucket_count,
-                    anchor,
+        let buckets = match filter {
+            None => self
+                .balance_engine
+                .posting_buckets_for_set(&ids, &commodity_code, &model_period, bucket_count, anchor)
+                .await
+                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?,
+            Some(active_filter) => {
+                let query = self.transactions.query_from_filter(active_filter).await?;
+                self.transactions
+                    .filtered_posting_buckets(
+                        &ids,
+                        &commodity_code,
+                        &query,
+                        &model_period,
+                        bucket_count,
+                        anchor,
+                    )
+                    .await?
+            }
+        };
+
+        let mut prev = None;
+        let points = buckets
+            .into_iter()
+            .map(|b| {
+                let label = spark_label(b.start, prev.replace(b.start), &model_period);
+                bc_api::SparkPoint::new(
+                    label,
+                    bc_api::Amount::from(&b.inflow),
+                    bc_api::Amount::from(&b.outflow),
                 )
-                .await?
-        }
-    };
+            })
+            .collect::<Vec<_>>();
 
-    let mut prev = None;
-    let points = buckets
-        .into_iter()
-        .map(|b| {
-            let label = spark_label(b.start, prev.replace(b.start), &model_period);
-            bc_api::SparkPoint::new(
-                label,
-                bc_api::Amount::from(&b.inflow),
-                bc_api::Amount::from(&b.outflow),
-            )
-        })
-        .collect::<Vec<_>>();
-
-    Ok(points)
+        Ok(points)
+    }
 }
 
 #[cfg(test)]
@@ -1550,6 +1585,7 @@ pub async fn get_account_sparkline(
 mod tests {
     use core::ops::Neg as _;
 
+    use bc_api::Command as _;
     use bc_api::commands;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -1843,7 +1879,7 @@ mod tests {
             .expect("archive");
 
         let details: Vec<bc_api::AccountDetail> =
-            run(&state, commands::LIST_ACCOUNT_DETAILS, json!({}))
+            run(&state, commands::ListAccountDetails::NAME, json!({}))
                 .await
                 .expect("list");
 
@@ -1876,8 +1912,12 @@ mod tests {
         let state = open_state(&dir).await;
         let ghost = bc_models::AccountId::new().to_string();
 
-        let result: Result<bc_api::AccountDetail, _> =
-            run(&state, commands::GET_ACCOUNT_DETAIL, json!({ "id": ghost })).await;
+        let result: Result<bc_api::AccountDetail, _> = run(
+            &state,
+            commands::GetAccountDetail::NAME,
+            json!({ "id": ghost }),
+        )
+        .await;
 
         assert_eq!(result, Err(bc_api::BcError::NotFound(ghost)));
     }
@@ -1895,7 +1935,7 @@ mod tests {
 
         let created: bc_api::AccountDetail = run(
             &state,
-            commands::CREATE_ACCOUNT,
+            commands::CreateAccount::NAME,
             json!({
                 "name": "Car",
                 "parent_id": assets.to_string(),
@@ -1943,7 +1983,7 @@ mod tests {
 
         let fetched: bc_api::AccountDetail = run(
             &state,
-            commands::GET_ACCOUNT_DETAIL,
+            commands::GetAccountDetail::NAME,
             json!({ "id": created.id }),
         )
         .await
@@ -1959,7 +1999,7 @@ mod tests {
         let bank = account(&state, "Bank", bc_models::AccountType::Asset, Some(&assets)).await;
         let before: bc_api::AccountDetail = run(
             &state,
-            commands::GET_ACCOUNT_DETAIL,
+            commands::GetAccountDetail::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await
@@ -1967,7 +2007,7 @@ mod tests {
 
         let after: bc_api::AccountDetail = run(
             &state,
-            commands::UPDATE_ACCOUNT,
+            commands::UpdateAccount::NAME,
             json!({
                 "id": bank.to_string(),
                 "expected_events": before.event_count,
@@ -2001,7 +2041,7 @@ mod tests {
 
         let result: Result<bc_api::AccountDetail, _> = run(
             &state,
-            commands::UPDATE_ACCOUNT,
+            commands::UpdateAccount::NAME,
             json!({
                 "id": bank.to_string(),
                 "expected_events": count + 1,
@@ -2028,7 +2068,7 @@ mod tests {
 
         let (cmd, args) = if update {
             (
-                commands::UPDATE_ACCOUNT,
+                commands::UpdateAccount::NAME,
                 json!({
                     "id": bank.to_string(),
                     "expected_events": count,
@@ -2037,7 +2077,7 @@ mod tests {
             )
         } else {
             (
-                commands::CREATE_ACCOUNT,
+                commands::CreateAccount::NAME,
                 json!({
                     "name": "Other",
                     "parent_id": null,
@@ -2071,7 +2111,7 @@ mod tests {
 
         let (cmd, args) = if update {
             (
-                commands::UPDATE_ACCOUNT,
+                commands::UpdateAccount::NAME,
                 json!({
                     "id": bank.to_string(),
                     "expected_events": count,
@@ -2080,7 +2120,7 @@ mod tests {
             )
         } else {
             (
-                commands::CREATE_ACCOUNT,
+                commands::CreateAccount::NAME,
                 json!({
                     "name": "Other",
                     "parent_id": null,
@@ -2119,7 +2159,7 @@ mod tests {
             .await
             .expect("archive");
 
-        let nodes: Vec<bc_api::AccountNode> = run(&state, commands::LIST_ACCOUNTS, json!({}))
+        let nodes: Vec<bc_api::AccountNode> = run(&state, commands::ListAccounts::NAME, json!({}))
             .await
             .expect("list");
 
@@ -2163,7 +2203,7 @@ mod tests {
         transfer(&state, &income, &bank, day, dec!(10.00)).await;
         transfer(&state, &bank, &income, day, dec!(10.00)).await;
 
-        let nodes: Vec<bc_api::AccountNode> = run(&state, commands::LIST_ACCOUNTS, json!({}))
+        let nodes: Vec<bc_api::AccountNode> = run(&state, commands::ListAccounts::NAME, json!({}))
             .await
             .expect("list");
         let figures = |id: &bc_models::AccountId| {
@@ -2242,7 +2282,7 @@ mod tests {
     async fn detail(state: &AppState, id: &bc_models::AccountId) -> bc_api::AccountDetail {
         run(
             state,
-            commands::GET_ACCOUNT_DETAIL,
+            commands::GetAccountDetail::NAME,
             json!({ "id": id.to_string() }),
         )
         .await
@@ -2257,7 +2297,7 @@ mod tests {
 
         let result: Result<(), _> = run(
             &state,
-            commands::CLOSE_ACCOUNT,
+            commands::CloseAccount::NAME,
             json!({ "id": bank.to_string(), "on": "2026-10-31", "cascade": false }),
         )
         .await;
@@ -2279,7 +2319,7 @@ mod tests {
 
         let () = run(
             &state,
-            commands::CLOSE_ACCOUNT,
+            commands::CloseAccount::NAME,
             json!({ "id": bank.to_string(), "on": "2026-10-31", "cascade": true }),
         )
         .await
@@ -2290,7 +2330,7 @@ mod tests {
 
         let () = run(
             &state,
-            commands::REOPEN_ACCOUNT,
+            commands::ReopenAccount::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await
@@ -2299,7 +2339,7 @@ mod tests {
 
         let again: Result<(), _> = run(
             &state,
-            commands::REOPEN_ACCOUNT,
+            commands::ReopenAccount::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await;
@@ -2334,7 +2374,7 @@ mod tests {
 
         let preview: bc_api::ClosePreviewDto = run(
             &state,
-            commands::PREVIEW_CLOSE_ACCOUNT,
+            commands::PreviewCloseAccount::NAME,
             json!({ "id": bank.to_string(), "on": "2026-10-31" }),
         )
         .await
@@ -2358,7 +2398,7 @@ mod tests {
 
         let preview: bc_api::ArchivePreviewDto = run(
             &state,
-            commands::PREVIEW_ARCHIVE_ACCOUNT,
+            commands::PreviewArchiveAccount::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await
@@ -2374,7 +2414,7 @@ mod tests {
 
         let blocked: Result<(), _> = run(
             &state,
-            commands::ARCHIVE_ACCOUNT,
+            commands::ArchiveAccount::NAME,
             json!({ "id": bank.to_string(), "cascade": false }),
         )
         .await;
@@ -2385,7 +2425,7 @@ mod tests {
 
         let () = run(
             &state,
-            commands::ARCHIVE_ACCOUNT,
+            commands::ArchiveAccount::NAME,
             json!({ "id": bank.to_string(), "cascade": true }),
         )
         .await
@@ -2395,7 +2435,7 @@ mod tests {
 
         let () = run(
             &state,
-            commands::UNARCHIVE_ACCOUNT,
+            commands::UnarchiveAccount::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await
@@ -2408,7 +2448,7 @@ mod tests {
 
         let again: Result<(), _> = run(
             &state,
-            commands::UNARCHIVE_ACCOUNT,
+            commands::UnarchiveAccount::NAME,
             json!({ "id": bank.to_string() }),
         )
         .await;
@@ -2427,12 +2467,12 @@ mod tests {
         patch: serde_json::Value,
     ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
         let base: bc_api::AccountDetail =
-            run(state, commands::GET_ACCOUNT_DETAIL, json!({ "id": id }))
+            run(state, commands::GetAccountDetail::NAME, json!({ "id": id }))
                 .await
                 .expect("base");
         run(
             state,
-            commands::UPDATE_ACCOUNT,
+            commands::UpdateAccount::NAME,
             json!({ "id": id, "expected_events": base.event_count, "patch": patch }),
         )
         .await
@@ -2448,7 +2488,7 @@ mod tests {
             .expect("tag");
         run(
             state,
-            commands::CREATE_ACCOUNT,
+            commands::CreateAccount::NAME,
             json!({
                 "name": "Car",
                 "parent_id": assets.to_string(),
@@ -2532,7 +2572,7 @@ mod tests {
         let bank = account(&state, "Bank", bc_models::AccountType::Asset, None).await;
         let () = run(
             &state,
-            commands::CLOSE_ACCOUNT,
+            commands::CloseAccount::NAME,
             json!({ "id": bank.to_string(), "on": "2026-10-31", "cascade": false }),
         )
         .await
@@ -2583,7 +2623,7 @@ mod tests {
         );
         let fetched: bc_api::AccountDetail = run(
             &state,
-            commands::GET_ACCOUNT_DETAIL,
+            commands::GetAccountDetail::NAME,
             json!({ "id": before.id }),
         )
         .await
@@ -2637,7 +2677,7 @@ mod tests {
 
         let result: Result<(), _> = run(
             &state,
-            commands::CLOSE_ACCOUNT,
+            commands::CloseAccount::NAME,
             json!({ "id": created.id, "on": "2026-01-14", "cascade": false }),
         )
         .await;
@@ -2657,7 +2697,7 @@ mod tests {
         let (bank, checking) = bank_with_child(&state).await;
         let () = run(
             &state,
-            commands::ARCHIVE_ACCOUNT,
+            commands::ArchiveAccount::NAME,
             json!({ "id": bank.to_string(), "cascade": true }),
         )
         .await
@@ -2665,7 +2705,7 @@ mod tests {
 
         let result: Result<(), _> = run(
             &state,
-            commands::UNARCHIVE_ACCOUNT,
+            commands::UnarchiveAccount::NAME,
             json!({ "id": checking.to_string() }),
         )
         .await;
@@ -2678,15 +2718,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::get(commands::GET_ACCOUNT_DETAIL, json!({}))]
+    #[case::get(commands::GetAccountDetail::NAME, json!({}))]
     #[case::update(
-        commands::UPDATE_ACCOUNT,
+        commands::UpdateAccount::NAME,
         json!({ "expected_events": 1_u64, "patch": { "name": "Renamed" } })
     )]
-    #[case::close(commands::CLOSE_ACCOUNT, json!({ "on": "2026-10-31", "cascade": false }))]
-    #[case::reopen(commands::REOPEN_ACCOUNT, json!({}))]
-    #[case::archive(commands::ARCHIVE_ACCOUNT, json!({ "cascade": false }))]
-    #[case::unarchive(commands::UNARCHIVE_ACCOUNT, json!({}))]
+    #[case::close(commands::CloseAccount::NAME, json!({ "on": "2026-10-31", "cascade": false }))]
+    #[case::reopen(commands::ReopenAccount::NAME, json!({}))]
+    #[case::archive(commands::ArchiveAccount::NAME, json!({ "cascade": false }))]
+    #[case::unarchive(commands::UnarchiveAccount::NAME, json!({}))]
     #[tokio::test]
     async fn malformed_account_id_is_validation(
         #[case] cmd: &str,

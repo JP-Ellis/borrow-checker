@@ -1,8 +1,4 @@
 //! Command handlers for running import profiles and managing their batches.
-#![expect(
-    clippy::module_name_repetitions,
-    reason = "command names are the API contract"
-)]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,6 +9,7 @@ use bc_core::api::ImportPreviewExt as _;
 use bc_core::api::ImportResultExt as _;
 
 use crate::AppState;
+use crate::Handle;
 
 // MARK: Profiles
 
@@ -24,26 +21,31 @@ use crate::AppState;
 /// Returns [`BcError::Validation`] if a stored profile will not parse, or
 /// [`BcError::Internal`] if the profiles cannot be read or a config cannot
 /// be rendered.
-pub async fn list_import_profiles(state: &AppState) -> Result<bc_api::ImportProfiles, BcError> {
-    let mut stored = state.profiles.list_all().await?;
-    stored.sort_by(|left, right| left.name.cmp(&right.name));
-    let profiles = stored
-        .iter()
-        .map(|profile| {
-            let config_text = serde_json::to_string_pretty(profile.config.as_value())
-                .map_err(|e| BcError::Internal(e.to_string()))?;
-            Ok(bc_api::ImportProfileInfo::builder()
-                .name(profile.name.clone())
-                .importer(profile.importer.clone())
-                .installed(state.importers.names().any(|name| name == profile.importer))
-                .config_text(config_text)
-                .build())
-        })
-        .collect::<Result<Vec<_>, BcError>>()?;
-    Ok(bc_api::ImportProfiles::builder()
-        .documents_root_set(state.documents_root_set)
-        .profiles(profiles)
-        .build())
+impl Handle<bc_api::commands::ListImportProfiles> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<bc_api::ImportProfiles, BcError> {
+        let mut stored = self.profiles.list_all().await?;
+        stored.sort_by(|left, right| left.name.cmp(&right.name));
+        let profiles = stored
+            .iter()
+            .map(|profile| {
+                let config_text = serde_json::to_string_pretty(profile.config.as_value())
+                    .map_err(|e| BcError::Internal(e.to_string()))?;
+                Ok(bc_api::ImportProfileInfo::builder()
+                    .name(profile.name.clone())
+                    .importer(profile.importer.clone())
+                    .installed(self.importers.names().any(|name| name == profile.importer))
+                    .config_text(config_text)
+                    .build())
+            })
+            .collect::<Result<Vec<_>, BcError>>()?;
+        Ok(bc_api::ImportProfiles::builder()
+            .documents_root_set(self.documents_root_set)
+            .profiles(profiles)
+            .build())
+    }
 }
 
 // MARK: Run
@@ -57,15 +59,17 @@ pub async fn list_import_profiles(state: &AppState) -> Result<bc_api::ImportProf
 ///
 /// Returns [`BcError::NotFound`] if no profile has that name, or
 /// [`BcError::Internal`] if the run cannot start.
-pub async fn preview_import(
-    state: &AppState,
-    args: bc_api::commands::PreviewImportArgs,
-) -> Result<bc_api::PreviewResult, BcError> {
-    let bc_api::commands::PreviewImportArgs { profile } = args;
-    Ok(match plan(state, profile).await? {
-        Ok(preview) => bc_api::PreviewResult::Ready(preview),
-        Err(failure) => bc_api::PreviewResult::Failed(failure),
-    })
+impl Handle<bc_api::commands::PreviewImport> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::PreviewImportArgs,
+    ) -> Result<bc_api::PreviewResult, BcError> {
+        let bc_api::commands::PreviewImportArgs { profile } = args;
+        Ok(match plan(self, profile).await? {
+            Ok(preview) => bc_api::PreviewResult::Ready(preview),
+            Err(failure) => bc_api::PreviewResult::Failed(failure),
+        })
+    }
 }
 
 /// Runs a profile if its source still parses to the previewed fingerprint.
@@ -78,44 +82,48 @@ pub async fn preview_import(
 /// Returns [`BcError::Validation`] for a malformed fingerprint,
 /// [`BcError::NotFound`] if no profile has that name, or
 /// [`BcError::Internal`] if the run cannot start or the snapshot fails.
-pub async fn commit_import(
-    state: &AppState,
-    args: bc_api::commands::CommitImportArgs,
-) -> Result<bc_api::CommitResult, BcError> {
-    let bc_api::commands::CommitImportArgs {
-        profile,
-        fingerprint,
-    } = args;
-    let expected = fingerprint
-        .parse::<bc_core::SourceFingerprint>()
-        .map_err(|e| BcError::Validation(format!("malformed fingerprint '{fingerprint}': {e}")))?;
-    let report = state
-        .engine
-        .sync(
-            bc_core::ImportSelection::One(profile.clone()),
-            bc_core::ImportMode::Commit {
-                expect: Some(expected),
-            },
-        )
-        .await?;
-    let snapshot = report.snapshot.clone();
-    let result = only_result(report)?;
-    match result.result {
-        Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(bc_api::CommitResult::Imported(
-            bc_api::ImportResult::from_outcome(&outcome, snapshot.as_deref()),
-        )),
-        Ok(other) => Err(BcError::Internal(format!(
-            "a commit returned a plan: {other:?}"
-        ))),
-        Err(failure) if failure.stage == bc_core::FailureStage::SourceChanged => {
-            Ok(match plan(state, profile).await? {
-                Ok(preview) => bc_api::CommitResult::Changed(preview),
-                Err(fresh) => bc_api::CommitResult::Failed(fresh),
-            })
+impl Handle<bc_api::commands::CommitImport> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CommitImportArgs,
+    ) -> Result<bc_api::CommitResult, BcError> {
+        let bc_api::commands::CommitImportArgs {
+            profile,
+            fingerprint,
+        } = args;
+        let expected = fingerprint
+            .parse::<bc_core::SourceFingerprint>()
+            .map_err(|e| {
+                BcError::Validation(format!("malformed fingerprint '{fingerprint}': {e}"))
+            })?;
+        let report = self
+            .engine
+            .sync(
+                bc_core::ImportSelection::One(profile.clone()),
+                bc_core::ImportMode::Commit {
+                    expect: Some(expected),
+                },
+            )
+            .await?;
+        let snapshot = report.snapshot.clone();
+        let result = only_result(report)?;
+        match result.result {
+            Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(bc_api::CommitResult::Imported(
+                bc_api::ImportResult::from_outcome(&outcome, snapshot.as_deref()),
+            )),
+            Ok(other) => Err(BcError::Internal(format!(
+                "a commit returned a plan: {other:?}"
+            ))),
+            Err(failure) if failure.stage == bc_core::FailureStage::SourceChanged => {
+                Ok(match plan(self, profile).await? {
+                    Ok(preview) => bc_api::CommitResult::Changed(preview),
+                    Err(fresh) => bc_api::CommitResult::Failed(fresh),
+                })
+            }
+            Err(failure) => Ok(bc_api::CommitResult::Failed(bc_api::ImportFailure::from(
+                &failure,
+            ))),
         }
-        Err(failure) => Ok(bc_api::CommitResult::Failed(bc_api::ImportFailure::from(
-            &failure,
-        ))),
     }
 }
 
@@ -186,37 +194,40 @@ fn only_result(report: bc_core::SyncReport) -> Result<bc_core::ProfileResult, Bc
 ///
 /// Returns [`BcError::Validation`] if a stored row will not parse, or
 /// [`BcError::Internal`] if the batches cannot be read.
-pub async fn list_import_batches(
-    state: &AppState,
-) -> Result<Vec<bc_api::ImportBatchInfo>, BcError> {
-    let names: HashMap<bc_models::ProfileId, String> = state
-        .profiles
-        .list_all()
-        .await?
-        .into_iter()
-        .map(|profile| (profile.id, profile.name))
-        .collect();
-    let discards: HashMap<bc_models::ImportBatchId, bc_core::DiscardRecord> = state
-        .batches
-        .discards()
-        .await?
-        .into_iter()
-        .map(|record| (record.outcome.batch_id.clone(), record))
-        .collect();
-    Ok(state
-        .batches
-        .list()
-        .await?
-        .iter()
-        .map(|batch| {
-            let profile = batch
-                .profile_id
-                .as_ref()
-                .and_then(|id| names.get(id))
-                .map(String::as_str);
-            bc_api::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
-        })
-        .collect())
+impl Handle<bc_api::commands::ListImportBatches> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::ImportBatchInfo>, BcError> {
+        let names: HashMap<bc_models::ProfileId, String> = self
+            .profiles
+            .list_all()
+            .await?
+            .into_iter()
+            .map(|profile| (profile.id, profile.name))
+            .collect();
+        let discards: HashMap<bc_models::ImportBatchId, bc_core::DiscardRecord> = self
+            .batches
+            .discards()
+            .await?
+            .into_iter()
+            .map(|record| (record.outcome.batch_id.clone(), record))
+            .collect();
+        Ok(self
+            .batches
+            .list()
+            .await?
+            .iter()
+            .map(|batch| {
+                let profile = batch
+                    .profile_id
+                    .as_ref()
+                    .and_then(|id| names.get(id))
+                    .map(String::as_str);
+                bc_api::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
+            })
+            .collect())
+    }
 }
 
 /// Computes what discarding a batch would do, in a rolled-back transaction.
@@ -229,26 +240,28 @@ pub async fn list_import_batches(
 /// Returns [`BcError::Validation`] for a malformed id or a batch already
 /// discarded, [`BcError::NotFound`] for an unknown batch, or
 /// [`BcError::Internal`] on a database failure.
-pub async fn preview_discard(
-    state: &AppState,
-    args: bc_api::commands::BatchArgs,
-) -> Result<bc_api::DiscardPreview, BcError> {
-    let bc_api::commands::BatchArgs { batch } = args;
-    let id = parse_batch(&batch)?;
-    match state.batches.preview_discard(&id).await {
-        Ok(outcome) => Ok(bc_api::DiscardPreview::Ready {
-            counts: bc_api::DiscardCounts::from(&outcome),
-            snapshot_planned: state.auto_pre_discard,
-        }),
-        Err(bc_core::BcError::DiscardBlocked { dependants, .. }) => {
-            Ok(bc_api::DiscardPreview::Blocked {
-                dependants: dependants
-                    .iter()
-                    .map(bc_api::DiscardDependant::from)
-                    .collect(),
-            })
+impl Handle<bc_api::commands::PreviewDiscard> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::BatchArgs,
+    ) -> Result<bc_api::DiscardPreview, BcError> {
+        let bc_api::commands::BatchArgs { batch } = args;
+        let id = parse_batch(&batch)?;
+        match self.batches.preview_discard(&id).await {
+            Ok(outcome) => Ok(bc_api::DiscardPreview::Ready {
+                counts: bc_api::DiscardCounts::from(&outcome),
+                snapshot_planned: self.auto_pre_discard,
+            }),
+            Err(bc_core::BcError::DiscardBlocked { dependants, .. }) => {
+                Ok(bc_api::DiscardPreview::Blocked {
+                    dependants: dependants
+                        .iter()
+                        .map(bc_api::DiscardDependant::from)
+                        .collect(),
+                })
+            }
+            Err(other) => Err(other.into()),
         }
-        Err(other) => Err(other.into()),
     }
 }
 
@@ -265,23 +278,26 @@ pub async fn preview_discard(
 /// [`BcError::Validation`] for a malformed id or a batch already discarded,
 /// [`BcError::NotFound`] for an unknown batch, or [`BcError::Internal`] if
 /// the snapshot or the discard fails.
-pub async fn discard_batch(
-    state: &AppState,
-    args: bc_api::commands::BatchArgs,
-) -> Result<bc_api::DiscardInfo, BcError> {
-    let bc_api::commands::BatchArgs { batch } = args;
-    let id = parse_batch(&batch)?;
-    state.batches.ensure_discardable(&id).await?;
-    let snapshot = pre_discard_snapshot(state).await?;
-    state.batches.discard(&id, snapshot.as_deref()).await?;
-    state
-        .batches
-        .discards()
-        .await?
-        .iter()
-        .find(|record| record.outcome.batch_id == id)
-        .map(bc_api::DiscardInfo::from)
-        .ok_or_else(|| BcError::Internal(format!("batch {id} was discarded but left no record")))
+impl Handle<bc_api::commands::DiscardBatch> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::BatchArgs,
+    ) -> Result<bc_api::DiscardInfo, BcError> {
+        let bc_api::commands::BatchArgs { batch } = args;
+        let id = parse_batch(&batch)?;
+        self.batches.ensure_discardable(&id).await?;
+        let snapshot = pre_discard_snapshot(self).await?;
+        self.batches.discard(&id, snapshot.as_deref()).await?;
+        self.batches
+            .discards()
+            .await?
+            .iter()
+            .find(|record| record.outcome.batch_id == id)
+            .map(bc_api::DiscardInfo::from)
+            .ok_or_else(|| {
+                BcError::Internal(format!("batch {id} was discarded but left no record"))
+            })
+    }
 }
 
 /// Takes the pre-discard snapshot when `backup.auto-pre-discard` asks for one.
@@ -321,6 +337,7 @@ fn parse_batch(raw: &str) -> Result<bc_models::ImportBatchId, BcError> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::BcError;
+    use bc_api::Command as _;
     use bc_api::commands;
     use bc_core::Directive;
     use bc_core::ImportConfig;
@@ -481,8 +498,12 @@ mod tests {
 
     /// Previews `name`, expecting a plan.
     async fn preview(state: &AppState, name: &str) -> bc_api::ImportPreview {
-        let result: bc_api::PreviewResult =
-            call(state, commands::PREVIEW_IMPORT, json!({ "profile": name })).await;
+        let result: bc_api::PreviewResult = call(
+            state,
+            commands::PreviewImport::NAME,
+            json!({ "profile": name }),
+        )
+        .await;
         let bc_api::PreviewResult::Ready(preview) = result else {
             panic!("expected a preview, got {result:?}");
         };
@@ -493,7 +514,7 @@ mod tests {
     async fn commit(state: &AppState, name: &str, fingerprint: &str) -> bc_api::CommitResult {
         call(
             state,
-            commands::COMMIT_IMPORT,
+            commands::CommitImport::NAME,
             json!({ "profile": name, "fingerprint": fingerprint }),
         )
         .await
@@ -512,7 +533,7 @@ mod tests {
 
     /// Lists every batch.
     async fn batches(state: &AppState) -> Vec<bc_api::ImportBatchInfo> {
-        call(state, commands::LIST_IMPORT_BATCHES, json!({})).await
+        call(state, commands::ListImportBatches::NAME, json!({})).await
     }
 
     #[tokio::test]
@@ -529,7 +550,7 @@ mod tests {
         .await;
 
         let listed: bc_api::ImportProfiles =
-            call(&state, commands::LIST_IMPORT_PROFILES, json!({})).await;
+            call(&state, commands::ListImportProfiles::NAME, json!({})).await;
 
         assert!(!listed.documents_root_set);
         let summary: Vec<(&str, &str, bool)> = listed
@@ -607,8 +628,12 @@ mod tests {
         let state = open_state(&dir).await;
         profile(&state, name, importer, json!({})).await;
 
-        let result: bc_api::PreviewResult =
-            call(&state, commands::PREVIEW_IMPORT, json!({ "profile": name })).await;
+        let result: bc_api::PreviewResult = call(
+            &state,
+            commands::PreviewImport::NAME,
+            json!({ "profile": name }),
+        )
+        .await;
 
         let bc_api::PreviewResult::Failed(failure) = result else {
             panic!("expected a failure, got {result:?}");
@@ -618,9 +643,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::preview(commands::PREVIEW_IMPORT, json!({ "profile": "nope" }))]
+    #[case::preview(commands::PreviewImport::NAME, json!({ "profile": "nope" }))]
     #[case::commit(
-        commands::COMMIT_IMPORT,
+        commands::CommitImport::NAME,
         json!({ "profile": "nope", "fingerprint": "00000000000000ff" })
     )]
     #[tokio::test]
@@ -759,7 +784,7 @@ mod tests {
 
         let result = crate::dispatch(
             &state,
-            commands::COMMIT_IMPORT,
+            commands::CommitImport::NAME,
             json!({ "profile": "groceries", "fingerprint": fingerprint }),
         )
         .await;
@@ -796,7 +821,12 @@ mod tests {
 
     /// Arms the discard of `batch`.
     async fn preview_discard(state: &AppState, batch: &str) -> bc_api::DiscardPreview {
-        call(state, commands::PREVIEW_DISCARD, json!({ "batch": batch })).await
+        call(
+            state,
+            commands::PreviewDiscard::NAME,
+            json!({ "batch": batch }),
+        )
+        .await
     }
 
     #[tokio::test]
@@ -848,8 +878,12 @@ mod tests {
             "arming wrote nothing"
         );
 
-        let info: bc_api::DiscardInfo =
-            call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
+        let info: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": batch }),
+        )
+        .await;
 
         assert_eq!(info.counts, counts);
         let snapshot = info
@@ -908,8 +942,12 @@ mod tests {
         state.auto_pre_discard = false;
 
         let armed = preview_discard(&state, &batch).await;
-        let info: bc_api::DiscardInfo =
-            call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
+        let info: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": batch }),
+        )
+        .await;
 
         assert!(
             matches!(
@@ -926,14 +964,18 @@ mod tests {
     }
 
     #[rstest]
-    #[case::preview(commands::PREVIEW_DISCARD)]
-    #[case::discard(commands::DISCARD_BATCH)]
+    #[case::preview(commands::PreviewDiscard::NAME)]
+    #[case::discard(commands::DiscardBatch::NAME)]
     #[tokio::test]
     async fn a_discarded_batch_refuses_again(#[case] cmd: &str) {
         let dir = tempfile::tempdir().expect("tempdir");
         let (state, batch) = committed(&dir).await;
-        let _first: bc_api::DiscardInfo =
-            call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
+        let _first: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": batch }),
+        )
+        .await;
 
         let result = crate::dispatch(&state, cmd, json!({ "batch": batch })).await;
 
@@ -946,10 +988,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case::preview_malformed(commands::PREVIEW_DISCARD, "not-a-batch", "validation")]
-    #[case::discard_malformed(commands::DISCARD_BATCH, "not-a-batch", "validation")]
-    #[case::preview_unknown(commands::PREVIEW_DISCARD, "", "not_found")]
-    #[case::discard_unknown(commands::DISCARD_BATCH, "", "not_found")]
+    #[case::preview_malformed(commands::PreviewDiscard::NAME, "not-a-batch", "validation")]
+    #[case::discard_malformed(commands::DiscardBatch::NAME, "not-a-batch", "validation")]
+    #[case::preview_unknown(commands::PreviewDiscard::NAME, "", "not_found")]
+    #[case::discard_unknown(commands::DiscardBatch::NAME, "", "not_found")]
     #[tokio::test]
     async fn a_bad_batch_id_is_rejected(
         #[case] cmd: &str,
@@ -1000,8 +1042,12 @@ mod tests {
         let second = run(&state, "groceries").await;
 
         let armed = preview_discard(&state, &first).await;
-        let result =
-            crate::dispatch(&state, commands::DISCARD_BATCH, json!({ "batch": first })).await;
+        let result = crate::dispatch(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": first }),
+        )
+        .await;
 
         let bc_api::DiscardPreview::Blocked { dependants } = armed else {
             panic!("expected a blocked discard, got {armed:?}");
@@ -1068,8 +1114,12 @@ mod tests {
             ]
         );
 
-        let info: bc_api::DiscardInfo =
-            call(&state, commands::DISCARD_BATCH, json!({ "batch": second })).await;
+        let info: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": second }),
+        )
+        .await;
 
         let after = batches(&state).await;
         assert_eq!(

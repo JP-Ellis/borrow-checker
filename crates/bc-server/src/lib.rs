@@ -17,6 +17,7 @@ use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum::routing::post;
 use bc_api::BcError;
+use bc_api::Command as _;
 use bc_api::commands;
 use tokio::sync::watch;
 
@@ -128,7 +129,7 @@ async fn run(shared: &Shared, cmd: &str, body: &[u8]) -> Result<serde_json::Valu
         serde_json::from_slice(body)
             .map_err(|e| BcError::Validation(format!("request body is not JSON: {e}")))?
     };
-    let is_restore = cmd == commands::RESTORE_DATABASE;
+    let is_restore = cmd == commands::RestoreDatabase::NAME;
     let args = if is_restore {
         confine_restore(shared, raw)?
     } else {
