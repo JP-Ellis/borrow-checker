@@ -1,134 +1,18 @@
-// Editable currency-registry panel for Settings.
-//
-// This file is also mounted natively via `include!` in `main.rs`'s
-// `pages_tests` shim so `first_conflict` can be host-tested, which is why the
-// module doc here uses `//` rather than `//!` (an inner doc comment is only
-// valid as the first item when the file is compiled as a standalone module).
+//! Editable currency-registry panel for Settings.
 
-#[cfg(target_arch = "wasm32")]
 use bc_api::CommodityInfo;
-#[cfg(target_arch = "wasm32")]
+use bc_wasm::markers::first_conflict;
 use leptos::prelude::*;
-#[cfg(target_arch = "wasm32")]
 use stylance::import_style;
 
-#[cfg(target_arch = "wasm32")]
 use crate::components::ChipVariant;
-#[cfg(target_arch = "wasm32")]
 use crate::components::chip::Chip;
-#[cfg(target_arch = "wasm32")]
 use crate::components::chip::ChipRow;
-#[cfg(target_arch = "wasm32")]
 use crate::components::error_banner::ErrorBanner;
 
-#[cfg(target_arch = "wasm32")]
 import_style!(style, "currencies.module.scss");
 
-/// The first ambiguous marker across a set of drafts, if any: `(marker, code_a, code_b)`.
-///
-/// Codes compare case-insensitively; symbols and aliases exactly — mirroring the
-/// backend `check_ambiguity` so the editor blocks exactly what the store would
-/// reject. This covers both *cross-row* collisions (a marker owned by two
-/// different codes) and *within-row* duplicates (the same non-code marker — a
-/// symbol echoed by an alias, or a repeated alias — appearing twice on one
-/// commodity). A marker that merely echoes its own row's code is harmless, just
-/// like the backend, whose internal-duplicate check excludes the code.
-///
-/// # Arguments
-///
-/// * `drafts` - The `(code, symbol, aliases)` triples of every non-deleted row.
-///
-/// # Returns
-///
-/// `Some((marker, code_a, code_b))` for the first collision, else `None`. For a
-/// within-row duplicate both codes are the offending row's own code.
-#[must_use = "returns the first marker conflict, which should block saving"]
-pub fn first_conflict(
-    drafts: &[(String, String, Vec<String>)],
-) -> Option<(String, String, String)> {
-    use std::collections::HashMap;
-    use std::collections::HashSet;
-    let mut owner: HashMap<String, String> = HashMap::new();
-    for (code, symbol, aliases) in drafts {
-        // Non-code markers (symbol + aliases). The code itself does not
-        // participate in the within-row duplicate check, matching the backend.
-        let mut non_code: Vec<String> = Vec::new();
-        if !symbol.is_empty() {
-            non_code.push(symbol.clone());
-        }
-        non_code.extend(aliases.iter().cloned());
-
-        // Within-row: the same non-code marker must not appear twice.
-        let mut seen: HashSet<&str> = HashSet::new();
-        for m in &non_code {
-            if !seen.insert(m.as_str()) {
-                return Some((m.clone(), code.clone(), code.clone()));
-            }
-        }
-
-        // Cross-row: a marker already owned by a different code is a collision.
-        let mut markers: Vec<String> = vec![code.to_uppercase()];
-        markers.extend(non_code);
-        for m in markers {
-            if let Some(prev) = owner.get(&m) {
-                if prev != code {
-                    return Some((m, prev.clone(), code.clone()));
-                }
-            } else {
-                owner.insert(m, code.clone());
-            }
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use pretty_assertions::assert_eq;
-
-    use super::first_conflict;
-
-    #[test]
-    fn detects_symbol_alias_collision() {
-        let drafts = vec![
-            ("USD".to_owned(), "$".to_owned(), vec![]),
-            ("EUR".to_owned(), "€".to_owned(), vec!["$".to_owned()]),
-        ];
-        let c = first_conflict(&drafts).expect("collision");
-        assert_eq!(c.0, "$");
-    }
-
-    #[test]
-    fn detects_within_row_symbol_alias_duplicate() {
-        // Symbol `N$` and an alias `N$` on the same row: the backend's
-        // internal-duplicate check rejects this, so the editor must too.
-        let drafts = vec![("NAD".to_owned(), "N$".to_owned(), vec!["N$".to_owned()])];
-        let c = first_conflict(&drafts).expect("within-row duplicate");
-        assert_eq!(c.0, "N$");
-        assert_eq!(c.1, "NAD");
-        assert_eq!(c.2, "NAD");
-    }
-
-    #[test]
-    fn marker_echoing_own_code_is_not_a_conflict() {
-        // A symbol/alias equal to the row's own code is harmless (mirrors ETH).
-        let drafts = vec![("ETH".to_owned(), "ETH".to_owned(), vec![])];
-        assert!(first_conflict(&drafts).is_none());
-    }
-
-    #[test]
-    fn no_collision_is_none() {
-        let drafts = vec![
-            ("USD".to_owned(), "$".to_owned(), vec!["US$".to_owned()]),
-            ("AUD".to_owned(), "A$".to_owned(), vec!["AU$".to_owned()]),
-        ];
-        assert!(first_conflict(&drafts).is_none());
-    }
-}
-
 /// One editable row: a `CommodityInfo` plus client-side identity and staging flags.
-#[cfg(target_arch = "wasm32")]
 #[derive(Clone, PartialEq)]
 struct Row {
     /// Stable client-side row id (independent of the persisted commodity id).
@@ -142,7 +26,6 @@ struct Row {
 }
 
 /// Editable currency registry with a dirty-gated save bar.
-#[cfg(target_arch = "wasm32")]
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -181,17 +64,11 @@ pub fn CurrenciesPanel() -> impl IntoView {
 
     let dirty = move || rows.get() != pristine.get();
     let conflict = move || {
-        let drafts: Vec<(String, String, Vec<String>)> = rows
+        let drafts: Vec<CommodityInfo> = rows
             .get()
-            .iter()
+            .into_iter()
             .filter(|r| !r.deleted)
-            .map(|r| {
-                (
-                    r.info.code.clone(),
-                    r.info.symbol.clone().unwrap_or_default(),
-                    r.info.aliases.clone(),
-                )
-            })
+            .map(|r| r.info)
             .collect();
         first_conflict(&drafts)
     };
@@ -337,8 +214,9 @@ pub fn CurrenciesPanel() -> impl IntoView {
                 <span class=style::savebar_err data-testid="currency-conflict" aria-live="polite">
                     {move || {
                         conflict()
-                            .map_or_default(|(m, a, b)| {
-                                format!("“{m}” maps to both {a} and {b}")
+                            .map_or_default(|c| {
+                                let [a, b] = c.codes;
+                                format!("“{}” maps to both {a} and {b}", c.marker)
                             })
                     }}
                 </span>
@@ -408,7 +286,6 @@ pub fn CurrenciesPanel() -> impl IntoView {
 }
 
 /// Renders one editable row, mutating `rows` by the row's stable `key`.
-#[cfg(target_arch = "wasm32")]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "row is a per-item owned value produced by the For loop"
@@ -627,7 +504,6 @@ fn currency_row(rows: RwSignal<Vec<Row>>, row: Row) -> impl IntoView {
 /// (struck-through with an undo) and removed on Save via the delete loop in
 /// `save()`. A referenced currency is refused at Save time (the backend
 /// `delete_currency` returns an in-use error surfaced in the banner).
-#[cfg(target_arch = "wasm32")]
 fn delete_row(rows: RwSignal<Vec<Row>>, key: u32, is_new: bool) {
     rows.update(|rs| {
         if is_new {
@@ -638,5 +514,5 @@ fn delete_row(rows: RwSignal<Vec<Row>>, key: u32, is_new: bool) {
     });
 }
 
-#[cfg(all(debug_assertions, target_arch = "wasm32"))]
+#[cfg(debug_assertions)]
 pub mod qa;

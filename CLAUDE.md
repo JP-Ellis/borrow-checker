@@ -60,7 +60,8 @@ at `bc-api`.
 ## `bc-wasm`
 
 `bc-wasm` holds the browser logic that must match the server: money formatting,
-amount parsing, the transaction editor's arithmetic, period windows, what the
+amount parsing, the transaction editor's arithmetic, the currency marker rule,
+period windows, what the
 pages do with the transaction query and the command palette's highlighting,
 suggestions and keys. `bc-ui` links it as a Rust library.
 `mise run build:wasm` builds it for the Svelte app into `web/src/lib/wasm/`,
