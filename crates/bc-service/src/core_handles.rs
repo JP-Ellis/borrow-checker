@@ -30,10 +30,6 @@ pub struct CoreHandles {
     pub assets: bc_core::AssetService,
     /// Loan terms and amortisation service.
     pub loans: bc_core::LoanService,
-    /// Budget CRUD service.
-    pub budgets: bc_core::BudgetService,
-    /// Budget status engine.
-    pub budget_status: bc_core::BudgetStatusEngine,
     /// Rate source for reports that value one commodity in another.
     pub fx: Arc<dyn bc_core::FxRateService>,
     /// Tag service.
@@ -73,8 +69,6 @@ impl AppState {
             profiles: self.profiles.clone(),
             assets: self.assets.clone(),
             loans: self.loans.clone(),
-            budgets: self.budgets.clone(),
-            budget_status: self.budget_status.clone(),
             fx: Arc::clone(&self.fx),
             tags: self.tags.clone(),
             metadata: self.metadata.clone(),

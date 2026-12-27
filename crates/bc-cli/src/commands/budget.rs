@@ -1,12 +1,12 @@
 //! Budget management sub-commands: list, create, archive, status.
 
-use core::str::FromStr as _;
-
-use bc_models::Amount;
-use bc_models::BudgetIntent;
-use bc_models::CommodityCode;
-use bc_models::Period;
-use bc_models::RolloverPolicy;
+use bc_api::BudgetIntent;
+use bc_api::BudgetPatch;
+use bc_api::BudgetRevisionView;
+use bc_api::BudgetTargetText;
+use bc_api::Period;
+use bc_api::RolloverPolicy;
+use bc_api::commands;
 use clap::Subcommand;
 use jiff::civil::Date;
 
@@ -14,6 +14,7 @@ use crate::commands::parse_date_or_today;
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 use crate::period::PeriodArg;
 use crate::period::PeriodInputs;
 
@@ -155,13 +156,15 @@ pub enum RolloverArg {
     CapAtTarget,
 }
 
-/// Splits a `--target` value into its evaluated value and, for an expression, its text.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] when `raw` does not evaluate.
-fn parse_target(raw: &str) -> CliResult<(rust_decimal::Decimal, Option<String>)> {
-    bc_expr::split(raw).map_err(|e| CliError::Arg(format!("invalid --target '{raw}': {e}")))
+impl From<RolloverArg> for RolloverPolicy {
+    #[inline]
+    fn from(arg: RolloverArg) -> Self {
+        match arg {
+            RolloverArg::CarryForward => Self::CarryForward,
+            RolloverArg::ResetToZero => Self::ResetToZero,
+            RolloverArg::CapAtTarget => Self::CapAtTarget,
+        }
+    }
 }
 
 /// Executes the `budget` subcommand.
@@ -236,56 +239,59 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     }
 }
 
+/// The text of a table cell with nothing to show.
+const EMPTY: &str = "\u{2014}";
+
+/// Returns today's local date.
+fn today() -> Date {
+    jiff::ZonedDateTime::now().date()
+}
+
+/// Names `policy` as `--rollover` takes it.
+fn rollover_flag(policy: RolloverPolicy) -> &'static str {
+    match policy {
+        RolloverPolicy::CarryForward => "carry-forward",
+        RolloverPolicy::ResetToZero => "reset-to-zero",
+        RolloverPolicy::CapAtTarget => "cap-at-target",
+        _ => "unknown",
+    }
+}
+
 /// List all active budgets.
 async fn list(ctx: &AppContext) -> CliResult<()> {
-    let budgets = ctx.budgets.list().await?;
-
-    if ctx.json {
-        return crate::output::print_json(&budgets);
-    }
-
-    if budgets.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No budgets.");
+    let args = commands::ListBudgetsArgs { as_of: today() };
+    let reply = ctx.backend.call::<commands::ListBudgets>(args).await?;
+    emit(ctx, &reply, |budgets| {
+        if budgets.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No budgets.");
+            }
+            return;
         }
-        return Ok(());
-    }
-
-    let today = jiff::ZonedDateTime::now().date();
-    let mut rows: Vec<Vec<String>> = Vec::with_capacity(budgets.len());
-    for b in &budgets {
-        let revs = ctx.budgets.revisions(b.id()).await?;
-        let rev = bc_core::governing_revision(&revs, today);
-        let period_str = rev.map_or_else(|| "\u{2014}".to_owned(), |r| period_display(r.period()));
-        let target_str = rev.and_then(bc_models::BudgetRevision::target).map_or_else(
-            || "\u{2014}".to_owned(),
-            |a| format!("{} {}", a.value(), a.commodity()),
+        let rows: Vec<Vec<String>> = budgets
+            .iter()
+            .map(|b| {
+                let rev = b.governing.as_ref();
+                let cell = |text: Option<String>| text.unwrap_or_else(|| EMPTY.to_owned());
+                vec![
+                    b.id.clone(),
+                    b.account.id.clone(),
+                    cell(rev.and_then(|r| r.name.clone())),
+                    cell(rev.map(|r| period_display(&r.period))),
+                    cell(
+                        rev.and_then(|r| r.target.as_ref())
+                            .map(|t| format!("{} {}", t.value, t.currency_code)),
+                    ),
+                    cell(rev.map(|r| rollover_flag(r.rollover).to_owned())),
+                ]
+            })
+            .collect();
+        crate::output::print_table(
+            &["ID", "ACCOUNT", "NAME", "PERIOD", "TARGET", "ROLLOVER"],
+            &rows,
         );
-        let rollover_str = rev.map_or("\u{2014}", |r| match r.rollover() {
-            bc_models::RolloverPolicy::CarryForward => "carry-forward",
-            bc_models::RolloverPolicy::ResetToZero => "reset-to-zero",
-            bc_models::RolloverPolicy::CapAtTarget => "cap-at-target",
-            _ => "unknown",
-        });
-        let name_str = rev
-            .and_then(bc_models::BudgetRevision::name)
-            .unwrap_or("\u{2014}")
-            .to_owned();
-        rows.push(vec![
-            b.id().to_string(),
-            b.account_id().to_string(),
-            name_str,
-            period_str,
-            target_str,
-            rollover_str.to_owned(),
-        ]);
-    }
-    crate::output::print_table(
-        &["ID", "ACCOUNT", "NAME", "PERIOD", "TARGET", "ROLLOVER"],
-        &rows,
-    );
-    Ok(())
+    })
 }
 
 /// Create a new budget anchored to an account.
@@ -310,34 +316,30 @@ async fn create(
     rollover_arg: RolloverArg,
     effective: Option<String>,
 ) -> CliResult<()> {
-    let account_id = bc_models::AccountId::from_str(&account)
-        .map_err(|e| CliError::Arg(format!("invalid account ID '{account}': {e}")))?;
-
-    let tag_filter_id = tag_filter
-        .as_deref()
-        .map(|s| {
-            bc_models::TagId::from_str(s)
-                .map_err(|e| CliError::Arg(format!("invalid tag ID '{s}': {e}")))
+    // The ledger's own settings, since the period is stored with the budget.
+    let settings = ctx
+        .backend
+        .call::<commands::GetSettings>(commands::NoArgs {})
+        .await?
+        .value;
+    let fortnightly_anchor = settings
+        .fortnightly_anchor
+        .map(|raw| {
+            raw.parse::<Date>()
+                .map_err(|e| CliError::Arg(format!("invalid fortnightly anchor '{raw}': {e}")))
         })
         .transpose()?;
-
-    let bc_period = crate::period::resolve(
+    let period = crate::period::resolve(
         period_arg,
         &PeriodInputs {
-            fortnightly_anchor: ctx.fortnightly_anchor,
+            fortnightly_anchor,
             duration_days,
             duration_weeks,
             duration_months,
-            fy_start_month: fy_start_month.unwrap_or(ctx.fy_start_month),
-            fy_start_day: fy_start_day.unwrap_or(ctx.fy_start_day),
+            fy_start_month: fy_start_month.unwrap_or(settings.financial_year_start_month),
+            fy_start_day: fy_start_day.unwrap_or(settings.financial_year_start_day),
         },
     )?;
-
-    let rollover_policy = match rollover_arg {
-        RolloverArg::CarryForward => RolloverPolicy::CarryForward,
-        RolloverArg::ResetToZero => RolloverPolicy::ResetToZero,
-        RolloverArg::CapAtTarget => RolloverPolicy::CapAtTarget,
-    };
 
     if target.is_some() && commodity.is_none() {
         return Err(CliError::Arg(
@@ -350,172 +352,130 @@ async fn create(
         ));
     }
 
-    let (target_value, target_expr) = target
-        .as_deref()
-        .map(parse_target)
-        .transpose()?
-        .map_or((None, None), |(value, expr)| (Some(value), expr));
-    let target_amount = target_value
-        .zip(commodity.as_deref())
-        .map(|(amt, c)| Amount::new(amt, CommodityCode::new(c)));
-
-    let effective_from = parse_date_or_today(effective.as_deref())?;
-    let default_intent =
-        BudgetIntent::default_for(ctx.accounts.find_by_id(&account_id).await?.account_type());
-    let intent = intent_arg.map_or(default_intent, BudgetIntent::from);
-    let created = ctx
-        .budgets
-        .create()
-        .account_id(account_id)
-        .effective_from(effective_from)
-        .maybe_tag_filter(tag_filter_id)
-        .maybe_name(name)
-        .maybe_target(target_amount)
-        .maybe_target_expr(target_expr)
-        .period(bc_period)
-        .rollover(rollover_policy)
-        .intent(intent)
-        .call()
-        .await?;
-    crate::output::warn_all(&created.warnings);
-    let (budget, revision) = created.value;
-
-    if ctx.json {
-        // The revision carries what core resolved: an expression's value and
-        // the default intent.
-        let mut json = crate::output::with_warnings(&budget, &created.warnings)?;
-        if let serde_json::Value::Object(ref mut map) = json {
-            map.insert("revision".to_owned(), serde_json::to_value(&revision)?);
+    let args = commands::CreateBudgetArgs {
+        account_id: account,
+        effective_from: parse_date_or_today(effective.as_deref())?,
+        name,
+        target,
+        target_currency: commodity,
+        intent: intent_arg.map(BudgetIntent::from),
+        period,
+        rollover: rollover_arg.into(),
+        tag_filter: tag_filter.map(|id| bc_api::TagInfo::new(id.clone(), id)),
+    };
+    let reply = ctx.backend.call::<commands::CreateBudget>(args).await?;
+    emit(ctx, &reply, |budget| {
+        let label = budget.governing.as_ref().and_then(|r| r.name.as_deref());
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!(
+                "Created budget: {} on account {} ({})",
+                label.unwrap_or("(unnamed)"),
+                budget.account.id,
+                budget.id
+            );
         }
-        return crate::output::print_json(&json);
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!(
-            "Created budget: {} on account {} ({})",
-            revision.name().unwrap_or("(unnamed)"),
-            budget.account_id(),
-            budget.id()
-        );
-    }
-    Ok(())
+    })
 }
 
 /// Archive a budget by ID, hiding it from active lists while preserving history.
 async fn archive(ctx: &AppContext, id: String) -> CliResult<()> {
-    let budget_id = bc_models::BudgetId::from_str(&id)
-        .map_err(|e| CliError::Arg(format!("invalid budget ID '{id}': {e}")))?;
-    ctx.budgets.archive(&budget_id).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({ "archived": true, "id": id }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Archived budget: {id}");
-    }
-    Ok(())
+    let args = commands::ArchiveBudgetArgs {
+        budget_id: id.clone(),
+    };
+    let reply = ctx.backend.call::<commands::ArchiveBudget>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Archived budget: {id}");
+        }
+    })
 }
 
 /// Show budget status for all active budgets as of a given date.
 async fn status(ctx: &AppContext, as_of_str: Option<String>) -> CliResult<()> {
-    let as_of = if let Some(s) = as_of_str {
-        s.parse::<Date>()
-            .map_err(|e| CliError::Arg(format!("invalid as-of date '{s}': {e}")))?
-    } else {
-        jiff::ZonedDateTime::now().date()
-    };
-
-    let budgets = ctx.budgets.list().await?;
-    let statuses = ctx.budget_status.status_all(&budgets, as_of).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&statuses);
-    }
-
-    if statuses.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No budgets.");
+    let as_of = as_of_str.map_or_else(
+        || Ok(today()),
+        |s| {
+            s.parse::<Date>()
+                .map_err(|e| CliError::Arg(format!("invalid as-of date '{s}': {e}")))
+        },
+    )?;
+    let args = commands::BudgetStatusArgs { as_of };
+    let reply = ctx.backend.call::<commands::BudgetStatus>(args).await?;
+    emit(ctx, &reply, |statuses| {
+        if statuses.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No budgets.");
+            }
+            return;
         }
-        return Ok(());
-    }
+        let rows: Vec<Vec<String>> = statuses.iter().map(status_cells).collect();
+        crate::output::print_table(
+            &[
+                "BUDGET",
+                "PERIOD",
+                "ALLOCATED",
+                "ACTUALS",
+                "AVAILABLE",
+                "UNVALUED",
+            ],
+            &rows,
+        );
+    })
+}
 
-    let rows: Vec<Vec<String>> = statuses
-        .iter()
-        .map(|s| {
-            let display_end = s
-                .window
-                .end
-                .checked_sub(jiff::Span::new().days(1_i32))
-                .unwrap_or(s.window.end);
-            let period_str = format!("{} \u{2013} {}", s.window.start, display_end);
-            let commodity_str = s
-                .commodity
-                .as_ref()
-                .map_or("", bc_models::CommodityCode::as_str);
-            let fmt = |v: bc_models::Decimal| {
-                if commodity_str.is_empty() {
-                    v.to_string()
-                } else {
-                    format!("{v} {commodity_str}")
-                }
-            };
-            let is_tracking_only = s
-                .governing
-                .as_ref()
-                .is_none_or(bc_models::BudgetRevision::is_tracking_only);
-            // A mixed period has no figure in one commodity; its zeros are
-            // placeholders.
-            let (alloc_str, actuals_str, avail_str) = if s.mixed {
-                ("mixed".to_owned(), "mixed".to_owned(), "mixed".to_owned())
+/// Formats one budget's status as its table cells.
+fn status_cells(s: &bc_api::BudgetStatusRow) -> Vec<String> {
+    let last_day = s
+        .window_end
+        .checked_sub(jiff::Span::new().days(1_i32))
+        .unwrap_or(s.window_end);
+    let figure = |v: rust_decimal::Decimal| match &s.commodity {
+        Some(code) => format!("{v} {code}"),
+        None => v.to_string(),
+    };
+    let governing = s.budget.governing.as_ref();
+    let is_tracking_only = governing.is_none_or(|r| r.target.is_none());
+    // A mixed period has no figure in one commodity; its zeros are
+    // placeholders.
+    let [allocated, actuals, available] = if s.mixed {
+        ["mixed"; 3].map(str::to_owned)
+    } else {
+        [
+            if s.allocated.is_zero() && s.rollover.is_zero() {
+                EMPTY.to_owned()
             } else {
-                let alloc_str = if s.allocated.is_zero() && s.rollover.is_zero() {
-                    "\u{2014}".to_owned()
-                } else {
-                    fmt(s.allocated)
-                };
-                let avail_str = if is_tracking_only && s.rollover.is_zero() {
-                    "\u{2014}".to_owned()
-                } else {
-                    fmt(s.available)
-                };
-                (alloc_str, fmt(s.actuals), avail_str)
-            };
-            let name_str = s
-                .governing
-                .as_ref()
-                .and_then(bc_models::BudgetRevision::name)
-                .map_or_else(|| s.budget.account_id().to_string(), str::to_owned);
-            let unvalued_str = if s.unvalued.is_empty() {
-                "\u{2014}".to_owned()
+                figure(s.allocated)
+            },
+            figure(s.actuals),
+            if is_tracking_only && s.rollover.is_zero() {
+                EMPTY.to_owned()
             } else {
-                crate::output::format_balances(&s.unvalued)
-            };
-            vec![
-                name_str,
-                period_str,
-                alloc_str,
-                actuals_str,
-                avail_str,
-                unvalued_str,
-            ]
-        })
-        .collect();
-    crate::output::print_table(
-        &[
-            "BUDGET",
-            "PERIOD",
-            "ALLOCATED",
-            "ACTUALS",
-            "AVAILABLE",
-            "UNVALUED",
-        ],
-        &rows,
-    );
-    Ok(())
+                figure(s.available)
+            },
+        ]
+    };
+    let unvalued = if s.unvalued.is_empty() {
+        EMPTY.to_owned()
+    } else {
+        s.unvalued
+            .iter()
+            .map(|a| format!("{} {}", a.value, a.currency_code))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    vec![
+        governing
+            .and_then(|r| r.name.clone())
+            .unwrap_or_else(|| s.budget.account.id.clone()),
+        format!("{} \u{2013} {last_day}", s.window_start),
+        allocated,
+        actuals,
+        available,
+        unvalued,
+    ]
 }
 
 /// Update a budget's name, target, or rollover policy.
@@ -525,7 +485,7 @@ async fn status(ctx: &AppContext, as_of_str: Option<String>) -> CliResult<()> {
 )]
 async fn update_budget(
     ctx: &AppContext,
-    id_str: String,
+    id: String,
     name: Option<String>,
     clear_name: bool,
     target: Option<String>,
@@ -534,114 +494,64 @@ async fn update_budget(
     rollover: Option<RolloverArg>,
     intent_arg: Option<IntentArg>,
 ) -> CliResult<()> {
-    let id = bc_models::BudgetId::from_str(&id_str)
-        .map_err(|e| CliError::Arg(format!("invalid budget id '{id_str}': {e}")))?;
-
-    let today = jiff::ZonedDateTime::now().date();
-    let revs = ctx.budgets.revisions(&id).await?;
-    let base_rev = bc_core::governing_revision(&revs, today)
-        .or_else(|| revs.first())
-        .ok_or_else(|| {
-            CliError::Core(bc_core::BcError::NotFound(format!(
-                "no revision found for budget {id}"
-            )))
-        })?;
-
-    let new_name: Option<String> = if clear_name {
-        None
+    let new_name = if clear_name {
+        Some(None)
     } else {
-        name.or_else(|| base_rev.name().map(str::to_owned))
+        name.map(Some)
     };
-
-    // `--clear-target` drops both value and expression; a new `--target`
-    // replaces both; otherwise the stored target and expression carry over.
-    let (new_target, new_target_expr): (Option<bc_models::Amount>, Option<String>) = if clear_target
-    {
-        (None, None)
-    } else if let Some(raw) = target.as_deref() {
-        let (value, expr) = parse_target(raw)?;
-        let code = commodity
-            .as_deref()
-            .ok_or_else(|| CliError::Arg("--commodity is required when --target is set".into()))?;
-        (
-            Some(bc_models::Amount::new(
-                value,
-                bc_models::CommodityCode::new(code),
-            )),
-            expr,
-        )
+    let new_target = if clear_target {
+        Some(None)
     } else {
-        (
-            base_rev.target().cloned(),
-            base_rev.target_expr().map(str::to_owned),
-        )
+        target
+            .map(|text| {
+                commodity
+                    .map(|code| Some(BudgetTargetText::new(text, code)))
+                    .ok_or_else(|| {
+                        CliError::Arg("--commodity is required when --target is set".to_owned())
+                    })
+            })
+            .transpose()?
     };
+    let args = commands::AmendBudgetArgs {
+        budget_id: id.clone(),
+        as_of: today(),
+        patch: BudgetPatch::builder()
+            .maybe_name(new_name)
+            .maybe_target(new_target)
+            .maybe_rollover(rollover.map(RolloverPolicy::from))
+            .maybe_intent(intent_arg.map(BudgetIntent::from))
+            .build(),
+    };
+    let reply = ctx.backend.call::<commands::AmendBudget>(args).await?;
+    emit(ctx, &reply, |budget| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Updated budget {id}");
+        }
+        if let Some(revision) = &budget.governing {
+            print_revision(revision);
+        }
+    })
+}
 
-    let new_rollover = rollover.map_or_else(
-        || base_rev.rollover(),
-        |r| match r {
-            RolloverArg::CarryForward => bc_models::RolloverPolicy::CarryForward,
-            RolloverArg::ResetToZero => bc_models::RolloverPolicy::ResetToZero,
-            RolloverArg::CapAtTarget => bc_models::RolloverPolicy::CapAtTarget,
-        },
-    );
-
-    let new_intent = intent_arg.map_or_else(|| base_rev.intent(), BudgetIntent::from);
-
-    let revised = bc_models::BudgetRevision::builder()
-        .id(base_rev.id().clone())
-        .budget_id(base_rev.budget_id().clone())
-        .effective_from(base_rev.effective_from())
-        .maybe_name(new_name)
-        .maybe_target(new_target)
-        .maybe_target_expr(new_target_expr)
-        .period(base_rev.period().clone())
-        .rollover(new_rollover)
-        .intent(new_intent)
-        .maybe_tag_filter(base_rev.tag_filter().cloned())
-        .created_at(*base_rev.created_at())
-        .build();
-
-    let revised_result = ctx
-        .budgets
-        .revise(&id, revised)
-        .await
-        .map_err(CliError::Core)?;
-    crate::output::warn_all(&revised_result.warnings);
-    let updated = revised_result.value;
-
-    if ctx.json {
-        return crate::output::print_json(&crate::output::with_warnings(
-            &updated,
-            &revised_result.warnings,
-        )?);
-    }
-
+/// Prints the fields of `revision` that `budget update` can change.
+fn print_revision(revision: &BudgetRevisionView) {
     #[expect(clippy::print_stdout, reason = "CLI output")]
     {
-        println!("Updated budget {id}");
-        if let Some(n) = updated.name() {
-            println!("  name:    {n}");
+        if let Some(name) = &revision.name {
+            println!("  name:    {name}");
         }
-        if let Some(t) = updated.target() {
-            println!("  target:  {} {}", t.value(), t.commodity());
+        if let Some(target) = &revision.target {
+            println!("  target:  {} {}", target.value, target.currency_code);
         } else {
             println!("  target:  (tracking-only)");
         }
-        let rollover_str = match updated.rollover() {
-            bc_models::RolloverPolicy::CarryForward => "carry-forward",
-            bc_models::RolloverPolicy::ResetToZero => "reset-to-zero",
-            bc_models::RolloverPolicy::CapAtTarget => "cap-at-target",
-            _ => "unknown",
-        };
-        println!("  rollover: {rollover_str}");
+        println!("  rollover: {}", rollover_flag(revision.rollover));
     }
-
-    Ok(())
 }
 
-/// Format a [`bc_models::Period`] as a human-readable string for table output.
-fn period_display(period: &bc_models::Period) -> String {
+/// Format a [`Period`] as a human-readable string for table output.
+fn period_display(period: &Period) -> String {
     match period {
         Period::Daily => "Daily".to_owned(),
         Period::Weekly => "Weekly".to_owned(),
@@ -688,15 +598,11 @@ fn period_display(period: &bc_models::Period) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::Period;
+    use bc_api::Period;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
-    use rust_decimal::Decimal;
-    use rust_decimal_macros::dec;
 
-    use super::parse_target;
     use super::period_display;
-    use crate::error::CliError;
 
     #[rstest]
     #[case::daily(Period::Daily, "Daily")]
@@ -707,24 +613,5 @@ mod tests {
     )]
     fn period_display_names_each_variant(#[case] period: Period, #[case] expected: &str) {
         assert_eq!(period_display(&period), expected);
-    }
-
-    #[rstest]
-    #[case("250.00", dec!(250.00), None)]
-    #[case("1,000", dec!(1000), None)]
-    #[case("(30.00 / 4)", dec!(7.5), Some("(30.00 / 4)"))]
-    fn parse_target_splits_literal_from_expression(
-        #[case] raw: &str,
-        #[case] value: Decimal,
-        #[case] expr: Option<&str>,
-    ) {
-        let (v, e) = parse_target(raw).expect("parses");
-        assert_eq!(v, value);
-        assert_eq!(e.as_deref(), expr);
-    }
-
-    #[test]
-    fn parse_target_rejects_division_by_zero() {
-        assert!(matches!(parse_target("1 / 0"), Err(CliError::Arg(_))));
     }
 }

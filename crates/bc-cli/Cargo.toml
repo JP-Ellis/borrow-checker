@@ -24,7 +24,6 @@ path = "tests/cli/main.rs"
 bc-api = { workspace = true }
 bc-config = { workspace = true }
 bc-core = { workspace = true, features = ["api"] }
-bc-expr = { workspace = true }
 bc-models = { workspace = true }
 bc-otel = { workspace = true }
 bc-plugins = { workspace = true }

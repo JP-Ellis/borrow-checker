@@ -35,10 +35,6 @@ pub struct AppContext {
     pub assets: bc_core::AssetService,
     /// Loan terms and amortization service.
     pub loans: bc_core::LoanService,
-    /// Budget service.
-    pub budgets: bc_core::BudgetService,
-    /// Budget status engine.
-    pub budget_status: bc_core::BudgetStatusEngine,
     /// Rate source for reports that value one commodity in another.
     pub fx: std::sync::Arc<dyn bc_core::FxRateService>,
     /// Tag service.
@@ -97,8 +93,6 @@ impl AppContext {
             profiles: core.profiles,
             assets: core.assets,
             loans: core.loans,
-            budgets: core.budgets,
-            budget_status: core.budget_status,
             fx: core.fx,
             tags: core.tags,
             metadata: core.metadata,
