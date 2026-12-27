@@ -1,23 +1,29 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { BudgetOverview, NativePeriodRow } from '#lib/api/generated/contract.ts';
+import type {
+  BudgetOverview,
+  BudgetRevisionView,
+  NativePeriodRow,
+} from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
-import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { NewTransactionStore, provideNewTransaction } from '#lib/stores/new-transaction.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { amount } from '#lib/testing/accounts.ts';
 import {
   accountNode,
   budgetOverviewOf,
+  budgetRevision,
   budgetSummary,
   decimal,
   nativePeriod,
   spentNode,
 } from '#lib/testing/budget.ts';
+import { provideEditing } from '#lib/testing/editing.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { SETTINGS } from '#lib/testing/settings.ts';
-import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
+import type { WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import Page from './+page.svelte';
 
 beforeEach(async () => {
@@ -56,6 +62,7 @@ async function budgetPage(search = '') {
   const replies: {
     get_budget_overview?: BudgetOverview | Response;
     get_native_periods?: NativePeriodRow[];
+    list_budget_revisions?: BudgetRevisionView[] | Response;
   } = { get_budget_overview: groceries('100') };
   const asked: { command: string; args: Args }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -67,12 +74,12 @@ async function budgetPage(search = '') {
       ? value.clone()
       : Response.json({ value: JSON.parse(JSON.stringify(value)), warnings: [] });
   });
-  const writes = new WriteEpoch();
+  let writes!: WriteEpoch;
   const screen = await render(Harness, {
     provide: () => {
-      provideCurrencies({ list: [], refresh: () => {} });
+      ({ writes } = provideEditing());
       provideSettings(settingsStore(SETTINGS));
-      provideWriteEpoch(writes);
+      provideNewTransaction(new NewTransactionStore());
       provideFilter(
         new FilterStore(
           () => location,
@@ -164,18 +171,36 @@ test('a row lists its own periods for the window and filter shown', async () => 
   await expect.element(tree).toMatchTextContent(/2026-06-08.*\$70\.00/);
 });
 
-test.each<[string, BudgetOverview | Response, string]>([
-  ['no budgets', budgetOverviewOf([]), '// no budgets yet'],
-  [
-    'a failure',
-    Response.json({ kind: 'internal', detail: 'boom' }, { status: 500 }),
-    'Error loading budgets: internal error: boom',
-  ],
-])('%s', async (_, reply, text) => {
-  const { screen, tree, replies } = await budgetPage();
+test('the last budget gone leaves no tree', async () => {
+  const { screen, tree, replies, writes } = await budgetPage();
   await expect.element(tree).toBeVisible();
-  replies.get_budget_overview = reply;
-  window.dispatchEvent(new Event('focus'));
-  await expect.element(screen.getByText(text)).toBeVisible();
+  replies.get_budget_overview = budgetOverviewOf([]);
+  writes.bump();
+  await expect.element(screen.getByText('// no budgets yet')).toBeVisible();
   await expect.element(tree).not.toBeInTheDocument();
+});
+
+const BOOM = Response.json({ kind: 'internal', detail: 'boom' }, { status: 500 });
+
+test('a failed reload keeps the figures and what is typed in a form below them', async () => {
+  const { screen, tree, next, replies, writes } = await budgetPage();
+  replies.list_budget_revisions = [budgetRevision()];
+  await screen.getByRole('button', { name: 'Groceries' }).click();
+  await screen.getByRole('button', { name: /add revision/ }).click();
+  const target = screen.getByRole('textbox', { name: 'target amount' });
+  await target.fill('123');
+
+  replies.get_budget_overview = BOOM;
+  replies.list_budget_revisions = BOOM;
+  writes.bump();
+  await expect
+    .element(screen.getByText(/^Error loading budgets: internal error: boom\. The figures/))
+    .toBeVisible();
+  await expect.element(tree).toMatchTextContent(/A\$100\.00/);
+  await expect.element(target).toHaveValue('123');
+
+  // Another window has no figures to keep.
+  await next.click();
+  await expect.element(tree).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('alert')).toMatchTextContent(/internal error: boom$/);
 });

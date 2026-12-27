@@ -33,6 +33,26 @@ const CARDS = [
     description: 'A budget’s own periods: loading, failed, and each verdict.',
   },
   {
+    title: 'BudgetDetail',
+    path: '/__test/page/budget/budget-detail',
+    description: 'A budget’s revisions and actions, and the transactions behind a row.',
+  },
+  {
+    title: 'RevisionForm',
+    path: '/__test/page/budget/revision-form',
+    description: 'Adding and amending: an expression, saving, refused and out of date.',
+  },
+  {
+    title: 'NewBudget',
+    path: '/__test/page/budget/new-budget',
+    description: 'Creating a budget: its account list in every state, and a lost answer.',
+  },
+  {
+    title: 'PeriodEditor',
+    path: '/__test/page/budget/period-editor',
+    description: 'Each kind of period with fields, valid and not.',
+  },
+  {
     title: 'TagFilterSelect',
     path: '/__test/page/budget/tag-filter-select',
     description: 'A budget’s tag filter: none, chosen, unknown and disabled.',

@@ -3,6 +3,7 @@ import type { BudgetTreeNode, DecimalString } from '#lib/api/generated/contract.
 import StatusPill from '#lib/components/StatusPill.svelte';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { formatPercent } from '#lib/wasm.ts';
+import BudgetDetail from './BudgetDetail.svelte';
 import BudgetRow from './BudgetRow.svelte';
 import { paceAt, segments, TARGET_AT } from './bar.ts';
 import NativePeriods from './NativePeriods.svelte';
@@ -27,7 +28,10 @@ interface Props {
   elapsed: DecimalString | null;
 }
 
-/** One row of the budget tree, and the rows below it while it is open. */
+/**
+ * One row of the budget tree, its detail while that is open, and the rows
+ * below it unless they are folded away.
+ */
 const { node, depth, parent, elapsed }: Props = $props();
 
 const view = useBudgetView();
@@ -38,8 +42,15 @@ let showsPeriods = $state(false);
 
 const chip = $derived(tagChip(node, parent));
 const colour = $derived(verdictColour(node.verdict));
-/** An account row has nothing else to do with a press. */
-const toggles = $derived(node.kind === 'account' && node.children.length > 0);
+const title = $derived(leftoverTitle(node.kind, parent?.label ?? ''));
+
+/** An account has no detail, so a press on its row does what the arrow does. */
+const hasDetail = $derived(node.kind !== 'account');
+const detailed = $derived(hasDetail && view.open === node.id);
+const press = $derived.by(() => {
+  if (hasDetail) return () => view.toggle(node.id);
+  return node.children.length > 0 ? toggle : undefined;
+});
 
 // Unbudgeted spend has no target of its own.
 const bar = $derived(
@@ -81,18 +92,19 @@ function toggle(event: Event) {
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrow button does the same -->
-<!-- biome-ignore lint/a11y/useKeyWithClickEvents: the arrow button takes the keys -->
+<!-- biome-ignore lint/a11y/noStaticElementInteractions: the name or arrow button does the same -->
+<!-- biome-ignore lint/a11y/useKeyWithClickEvents: the name or arrow button takes the keys -->
 <div
   class={[
     'row',
     depth === 0 && 'root',
     (node.kind === 'unallocated' || node.kind === 'unbudgeted') && 'leftover',
-    toggles && 'toggles',
+    press && 'presses',
+    detailed && 'detailed',
   ]}
   style:--depth={depth}
-  title={leftoverTitle(node.kind, parent?.label ?? '')}
-  onclick={toggles ? toggle : undefined}
+  {title}
+  onclick={press}
 >
   <span class="account">
     {#if node.children.length > 0}
@@ -109,17 +121,21 @@ function toggle(event: Event) {
     {#if !open && node.worst_descendant !== null}
       <span class="dot" style:background={verdictColour(node.worst_descendant)}></span>
     {/if}
-    <span class="clip"
-      ><span class={{ tag: chip !== null }}
-        >{chip ?? (depth === 0 ? node.label.toUpperCase() : node.label)}</span
-      ></span
-    >
+    {#if hasDetail}
+      <!-- The row takes the click. -->
+      <button type="button" class="clip name" aria-expanded={detailed}>{@render name()}</button>
+    {:else}
+      <span class="clip">{@render name()}</span>
+    {/if}
     {#if node.has_mixed_period}
       <button
         type="button"
         class="native"
         aria-expanded={showsPeriods}
-        onclick={() => (showsPeriods = !showsPeriods)}
+        onclick={(event) => {
+          event.stopPropagation();
+          showsPeriods = !showsPeriods;
+        }}
       >
         {node.native_period_label} {showsPeriods ? '▾' : '▸'}
       </button>
@@ -174,11 +190,21 @@ function toggle(event: Event) {
   <NativePeriods budgetId={node.id} {depth} />
 {/if}
 
+{#if detailed}
+  <BudgetDetail {node} title={title ?? 'Transactions'} />
+{/if}
+
 {#if open}
   {#each node.children as child (child.id)}
     <BudgetRow node={child} depth={depth + 1} parent={node} {elapsed} />
   {/each}
 {/if}
+
+{#snippet name()}
+  <span class={{ tag: chip !== null }}
+    >{chip ?? (depth === 0 ? node.label.toUpperCase() : node.label)}</span
+  >
+{/snippet}
 
 <style lang="scss">
 @use 'mixins/focus';
@@ -196,7 +222,7 @@ function toggle(event: Event) {
   &:hover { background: var(--bc-surface-alt); }
 }
 
-.toggles {
+.presses {
   cursor: pointer;
   user-select: none;
 }
@@ -210,6 +236,8 @@ function toggle(event: Event) {
   font-style: italic;
   color: var(--bc-ink-mute);
 }
+
+.detailed { background: var(--bc-surface-alt); }
 
 /* MARK: Account */
 
@@ -227,6 +255,18 @@ function toggle(event: Event) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.name {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible { @include focus.focus-ring; }
 }
 
 .tag {
