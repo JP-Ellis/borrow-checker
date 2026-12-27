@@ -4,7 +4,6 @@ use core::time::Duration;
 
 use bc_api::AccountRef;
 use bc_api::RegisterRow;
-use bc_api::WriteWarning;
 use leptos::prelude::*;
 use leptos::web_sys;
 use stylance::import_style;
@@ -31,6 +30,7 @@ use crate::pages::accounts::register_pages::link_outcome;
 use crate::pages::accounts::register_pages::next_selection;
 use crate::pages::accounts::register_pages::retain_present;
 use crate::pages::accounts::register_scroll;
+use crate::pending_warnings::SaveWarning;
 use crate::pending_warnings::WarnedToast;
 use crate::pending_warnings::toast_created;
 use crate::pending_warnings::use_pending_warnings;
@@ -81,7 +81,7 @@ struct Linked {
     id: String,
     /// Warnings a found row also announces in a transient toast; empty for
     /// none.
-    announce: Vec<WriteWarning>,
+    announce: Vec<SaveWarning>,
     /// The action on the sticky toast that carries a missing row's warnings.
     view: Option<ToastAction>,
     /// Whether `tx` in the URL named it, so settling drops `tx`.

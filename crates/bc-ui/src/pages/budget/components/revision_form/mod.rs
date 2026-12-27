@@ -85,7 +85,7 @@ pub fn RevisionForm(
     let resolved_hint: RwSignal<Option<String>> = RwSignal::new(None);
     let saving = RwSignal::new(false);
     let error: RwSignal<Option<String>> = RwSignal::new(None);
-    let warnings: RwSignal<Vec<String>> = RwSignal::new(Vec::new());
+    let warnings: RwSignal<Vec<bc_api::Warning>> = RwSignal::new(Vec::new());
 
     let budget_id_hint = StoredValue::new(budget_id.clone());
     let rev_id_hint = StoredValue::new(revision_id.clone());
@@ -332,7 +332,7 @@ pub fn RevisionForm(
                             <div class=style::warnings>
                                 {w
                                     .into_iter()
-                                    .map(|m| view! { <p class=style::warn>{m}</p> })
+                                    .map(|w| view! { <p class=style::warn>{w.message}</p> })
                                     .collect::<Vec<_>>()}
                             </div>
                         }

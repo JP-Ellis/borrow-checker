@@ -2,6 +2,8 @@
 
 use core::str::FromStr as _;
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -16,7 +18,7 @@ impl Handle<bc_api::commands::MergeTransactions> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::MergeTransactionsArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::MergeTransactionsArgs { survivor, absorbed } = args;
         let survivor_id = bc_models::TransactionId::from_str(&survivor).map_err(|e| {
             bc_api::BcError::Validation(format!("invalid transaction id '{survivor}': {e}"))
@@ -25,10 +27,7 @@ impl Handle<bc_api::commands::MergeTransactions> for AppState {
             bc_api::BcError::Validation(format!("invalid transaction id '{absorbed}': {e}"))
         })?;
         let warned = self.transfers.merge(&survivor_id, &absorbed_id).await?;
-        for warning in &warned.warnings {
-            tracing::warn!(%warning, "merge produced a warning");
-        }
-        Ok(())
+        Ok(Reply::with_warnings((), &warned.warnings))
     }
 }
 
@@ -43,13 +42,13 @@ impl Handle<bc_api::commands::UnmergeTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::UnmergeTransactionArgs,
-    ) -> Result<String, bc_api::BcError> {
+    ) -> Result<Reply<String>, bc_api::BcError> {
         let bc_api::commands::UnmergeTransactionArgs { transaction } = args;
         let tx_id = bc_models::TransactionId::from_str(&transaction).map_err(|e| {
             bc_api::BcError::Validation(format!("invalid transaction id '{transaction}': {e}"))
         })?;
         let restored = self.transfers.unmerge(&tx_id).await?;
-        Ok(restored.to_string())
+        Ok(Reply::new(restored.to_string()))
     }
 }
 
@@ -62,11 +61,13 @@ impl Handle<bc_api::commands::SuggestTransfers> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::TransferSuggestion>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::TransferSuggestion>>, bc_api::BcError> {
         let suggestions = self.transfers.suggest_transfers().await?;
-        Ok(suggestions
-            .iter()
-            .map(bc_api::TransferSuggestion::from)
-            .collect())
+        Ok(Reply::new(
+            suggestions
+                .iter()
+                .map(bc_api::TransferSuggestion::from)
+                .collect(),
+        ))
     }
 }

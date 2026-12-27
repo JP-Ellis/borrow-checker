@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import { reply } from './support/rpc.js';
 
 async function openSupermarket(page: Page): Promise<void> {
   await page.goto('/');
@@ -18,11 +19,11 @@ async function openSupermarket(page: Page): Promise<void> {
 
 test('an imported transaction defaults to skipping on re-import', async ({ page }) => {
   await page.route('**/rpc/transaction_provenance', (route) =>
-    route.fulfill({ json: { rows: 2, accounts: ['Assets:Bank:Everyday', 'Expenses:Groceries'] } }));
+    route.fulfill({ json: reply({ rows: 2, accounts: ['Assets:Bank:Everyday', 'Expenses:Groceries'] }) }));
   let sent: unknown = null;
   await page.route('**/rpc/delete_transaction', async (route) => {
     sent = route.request().postDataJSON();
-    await route.fulfill({ json: { references_kept: 2, references_forgotten: 0, reversals_deleted: 0 } });
+    await route.fulfill({ json: reply({ references_kept: 2, references_forgotten: 0, reversals_deleted: 0 }) });
   });
   await openSupermarket(page);
 
@@ -39,11 +40,11 @@ test('an imported transaction defaults to skipping on re-import', async ({ page 
 
 test('allow re-import sends forget_provenance', async ({ page }) => {
   await page.route('**/rpc/transaction_provenance', (route) =>
-    route.fulfill({ json: { rows: 1, accounts: ['Assets:Bank:Everyday'] } }));
+    route.fulfill({ json: reply({ rows: 1, accounts: ['Assets:Bank:Everyday'] }) }));
   let sent: unknown = null;
   await page.route('**/rpc/delete_transaction', async (route) => {
     sent = route.request().postDataJSON();
-    await route.fulfill({ json: { references_kept: 0, references_forgotten: 1, reversals_deleted: 0 } });
+    await route.fulfill({ json: reply({ references_kept: 0, references_forgotten: 1, reversals_deleted: 0 }) });
   });
   await openSupermarket(page);
 
@@ -55,7 +56,7 @@ test('allow re-import sends forget_provenance', async ({ page }) => {
 
 test('a failed delete keeps the detail open and says why', async ({ page }) => {
   await page.route('**/rpc/transaction_provenance', (route) =>
-    route.fulfill({ json: { rows: 0, accounts: [] } }));
+    route.fulfill({ json: reply({ rows: 0, accounts: [] }) }));
   await page.route('**/rpc/delete_transaction', (route) =>
     route.fulfill({ status: 404, json: { kind: 'not_found', detail: 'transaction' } }));
   await openSupermarket(page);
@@ -71,11 +72,11 @@ test('reverse warns when already reversed, then confirms', async ({ page }) => {
   let reversed = false;
   await page.route('**/rpc/reverse_transaction', async (route) => {
     reversed = true;
-    await route.fulfill({ json: 'transaction_01h455vb4pex5vsknk084sn02q' });
+    await route.fulfill({ json: reply('transaction_01h455vb4pex5vsknk084sn02q') });
   });
   await page.route('**/rpc/get_transaction_audit', (route) =>
     route.fulfill({
-      json: [{ time: '2000-01-01T00:00:00Z', kind: 'reverse', message: 'reversed by x' }],
+      json: reply([{ time: '2000-01-01T00:00:00Z', kind: 'reverse', message: 'reversed by x' }]),
     }));
   await openSupermarket(page);
 
@@ -91,10 +92,10 @@ test('reverse waits for its reversal check', async ({ page }) => {
   const answered = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/rpc/get_transaction_audit', async (route) => {
     await answered;
-    await route.fulfill({ json: [] });
+    await route.fulfill({ json: reply([]) });
   });
   await page.route('**/rpc/reverse_transaction', (route) =>
-    route.fulfill({ json: 'transaction_01h455vb4pex5vsknk084sn02q' }));
+    route.fulfill({ json: reply('transaction_01h455vb4pex5vsknk084sn02q') }));
   await openSupermarket(page);
 
   await page.getByRole('button', { name: 'Reverse', exact: true }).click();
@@ -112,7 +113,7 @@ test('a failed reversal check warns without blocking', async ({ page }) => {
   let reversed = false;
   await page.route('**/rpc/reverse_transaction', async (route) => {
     reversed = true;
-    await route.fulfill({ json: 'transaction_01h455vb4pex5vsknk084sn02q' });
+    await route.fulfill({ json: reply('transaction_01h455vb4pex5vsknk084sn02q') });
   });
   await openSupermarket(page);
 
@@ -125,11 +126,11 @@ test('a failed reversal check warns without blocking', async ({ page }) => {
 
 test('Escape closes the delete gate and keeps the detail open', async ({ page }) => {
   await page.route('**/rpc/transaction_provenance', (route) =>
-    route.fulfill({ json: { rows: 1, accounts: ['Assets:Bank:Everyday'] } }));
+    route.fulfill({ json: reply({ rows: 1, accounts: ['Assets:Bank:Everyday'] }) }));
   let sent = false;
   await page.route('**/rpc/delete_transaction', async (route) => {
     sent = true;
-    await route.fulfill({ json: { references_kept: 1, references_forgotten: 0, reversals_deleted: 0 } });
+    await route.fulfill({ json: reply({ references_kept: 1, references_forgotten: 0, reversals_deleted: 0 }) });
   });
   await openSupermarket(page);
 
@@ -146,12 +147,12 @@ test('Escape closes the delete gate and keeps the detail open', async ({ page })
 for (const action of ['delete', 'reverse'] as const) {
   test(`Save is disabled while a ${action} is in flight`, async ({ page }) => {
     await page.route('**/rpc/transaction_provenance', (route) =>
-      route.fulfill({ json: { rows: 0, accounts: [] } }));
-    await page.route('**/rpc/get_transaction_audit', (route) => route.fulfill({ json: [] }));
+      route.fulfill({ json: reply({ rows: 0, accounts: [] }) }));
+    await page.route('**/rpc/get_transaction_audit', (route) => route.fulfill({ json: reply([]) }));
     let saved = false;
     await page.route('**/rpc/edit_transaction', async (route) => {
       saved = true;
-      await route.fulfill({ json: null });
+      await route.fulfill({ json: reply(null) });
     });
     let release!: () => void;
     const answered = new Promise<void>((resolve) => { release = resolve; });

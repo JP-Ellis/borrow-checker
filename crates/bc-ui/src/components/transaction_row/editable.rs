@@ -24,7 +24,6 @@ use bc_api::Quote;
 use bc_api::Reconciliation;
 use bc_api::TagInfo;
 use bc_api::Transaction;
-use bc_api::WriteWarning;
 use bc_query::currency::MarkerError;
 use bc_query::currency::resolve_marker;
 use bc_query::currency::split_marked_amount;
@@ -39,6 +38,7 @@ use crate::components::num::format_amount;
 #[cfg(target_arch = "wasm32")]
 use crate::components::num::meta::display_meta_for;
 use crate::components::transaction_row::cost::lift_cost_block;
+use crate::pending_warnings::SaveWarning;
 
 /// A single posting in the working buffer.
 ///
@@ -490,12 +490,15 @@ impl EditableTransaction {
 pub fn unbalanced_warning(
     state: &BalanceState,
     currencies: &[CommodityInfo],
-) -> Option<WriteWarning> {
+) -> Option<SaveWarning> {
     let BalanceState::Unbalanced { delta } = state else {
         return None;
     };
     let rendered = render_amounts(delta, currencies);
-    Some(WriteWarning::new(None, format!("unbalanced by {rendered}")))
+    Some(SaveWarning {
+        account_id: None,
+        message: format!("unbalanced by {rendered}"),
+    })
 }
 
 /// Renders amounts as the balance line does: each with its own display

@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import { reply } from './support/rpc.js';
 
 const COUNTS = {
   removed_postings: 0, removed_transactions: 0, detached_adopted: 0, freed_tombstones: 0,
@@ -47,24 +48,24 @@ function importedBody(extra: object = {}): object {
   return {
     kind: 'imported', batch_id: 'batch-0002', sources: [], new_transactions: 0, attached_postings: 0,
     skipped_postings: 0, skipped_rejected: 0, skips_by_cause: [], unresolved_accounts: [], unresolved_commodities: [],
-    created_tags: [], created_accounts: [], declared: [], warnings: [], balance_checks: [], snapshot: null,
+    created_tags: [], created_accounts: [], declared: [], balance_checks: [], snapshot: null,
     ...extra,
   };
 }
 
 async function serveProfiles(page: Page, documentsRootSet = true): Promise<void> {
-  await page.route('**/rpc/list_import_profiles', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/list_import_profiles', (route) => route.fulfill({ json: reply({
     documents_root_set: documentsRootSet,
     profiles: [
       { name: 'mock-bank', importer: 'csv', installed: true, config_text: '{\n  "account": "123456789"\n}' },
       { name: 'mock-card', importer: 'ofx', installed: false, config_text: '' },
     ],
-  } }));
+  }) }));
 }
 
 /** Serves `list_import_batches` from `batches()`, read on every call. */
 async function serveBatches(page: Page, batches: () => object[]): Promise<void> {
-  await page.route('**/rpc/list_import_batches', (route) => route.fulfill({ json: batches() }));
+  await page.route('**/rpc/list_import_batches', (route) => route.fulfill({ json: reply(batches()) }));
 }
 
 test('a missing importer and an unset documents root disable Preview', async ({ page }) => {
@@ -98,14 +99,14 @@ test('every fate renders, the default filter hides already imported, rows page b
   ];
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(rows, {
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(rows, {
     new_transactions: 246, attached_postings: 1, already_imported: 1, skipped_postings: 2,
     unresolved_accounts: [{ name: 'Assets:Mock Bank:Savings', postings: 1 }],
     unresolved_commodities: [{ name: 'XYZ', postings: 1 }],
     skips_by_cause: [{ cause: 'unresolved account', postings: 1 }, { cause: 'unregistered commodity', postings: 1 }],
     account_totals: [{ account: 'Assets:Mock Bank:Checking', amounts: [{ value: '-42.50', currency_code: 'AUD' }] }],
     other_diagnostics: [{ location: 'statement.csv header', cause: 'ignored column', detail: 'Balance is not mapped' }],
-  }) } }));
+  }) }) }));
 
   await page.goto('/import?profile=mock-bank');
   const preview = page.getByTestId('import-preview');
@@ -152,13 +153,13 @@ const BALANCE_CHECK_LINES = [
 test('a drifting row carries a marker, and the balance checks list under the summary', async ({ page }) => {
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' }, { drift: DRIFT_WARNING }), row(2, { kind: 'create' })],
     { new_transactions: 2, balance_checks: BALANCE_CHECKS },
-  ) } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: importedBody({
+  ) }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply(importedBody({
     new_transactions: 2, balance_checks: BALANCE_CHECKS,
-  }) }));
+  })) }));
 
   await page.goto('/import?profile=mock-bank');
   const preview = page.getByTestId('import-preview');
@@ -180,11 +181,11 @@ test('a drifting row carries a marker, and the balance checks list under the sum
 test('an unregistered commodity links to Settings → Currencies', async ({ page }) => {
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'skipped', cause: 'unregistered commodity' })],
     { skipped_postings: 1, unresolved_commodities: [{ name: 'XYZ', postings: 1 }],
       skips_by_cause: [{ cause: 'unregistered commodity', postings: 1 }] },
-  ) } }));
+  ) }) }));
   await page.goto('/import?profile=mock-bank');
   await page.getByTestId('import-blockers').getByRole('link', { name: /Currencies/ }).click();
   await expect(page).toHaveURL(/\/settings\?section=currencies$/);
@@ -195,10 +196,10 @@ test('a preview that only declares accounts commits them', async ({ page }) => {
   const close = { account: 'Assets:Mock Bank:Savings', kind: { kind: 'close' }, date: '2026-01-31' };
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({
     kind: 'ready', ...previewBody([], { declared: [close] }),
-  } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: importedBody({ declared: [close] }) }));
+  }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply(importedBody({ declared: [close] })) }));
 
   await page.goto('/import?profile=mock-bank');
   const preview = page.getByTestId('import-preview');
@@ -223,10 +224,10 @@ test('a file that did not parse is a blocker, and the commit names it', async ({
   ];
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' })], { new_transactions: 1, sources },
-  ) } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: importedBody({ new_transactions: 1, sources }) }));
+  ) }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply(importedBody({ new_transactions: 1, sources })) }));
 
   await page.goto('/import?profile=mock-bank');
   await expect(page.getByTestId('import-blockers').getByTestId('import-blocker-file')).toHaveText(
@@ -241,12 +242,12 @@ test('a file that did not parse is a blocker, and the commit names it', async ({
 test('a run that failed before writing shows its stage and no batch link', async ({ page }) => {
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' })], { new_transactions: 1 },
-  ) } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: {
+  ) }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply({
     kind: 'failed', stage: { kind: 'importer' }, message: 'no column named Amount', batch_id: null,
-  } }));
+  }) }));
 
   await page.goto('/import?profile=mock-bank');
   await page.getByTestId('import-commit').click();
@@ -262,15 +263,15 @@ test('a run that failed after writing links to its batch with discard armed', as
   const incomplete = { ...BATCH, finished_at: null, state: { kind: 'incomplete' }, counts: null };
   await serveProfiles(page);
   await serveBatches(page, () => [incomplete]);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' })], { new_transactions: 1 },
-  ) } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: {
+  ) }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply({
     kind: 'failed', stage: { kind: 'engine' }, message: 'disk full', batch_id: 'batch-0001',
-  } }));
-  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: {
+  }) }));
+  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: { ...COUNTS, removed_postings: 1, removed_transactions: 1 }, snapshot_planned: true,
-  } }));
+  }) }));
 
   await page.goto('/import?profile=mock-bank');
   await page.getByTestId('import-commit').click();
@@ -293,9 +294,9 @@ test('a blocked discard lists the later batches; a confirm-time block falls back
   let previews = 0;
   await page.route('**/rpc/preview_discard', (route) => {
     previews += 1;
-    return route.fulfill({ json: previews === 1
+    return route.fulfill({ json: reply(previews === 1
       ? { kind: 'ready', counts: { ...COUNTS, removed_postings: 4, removed_transactions: 4 }, snapshot_planned: true }
-      : { kind: 'blocked', dependants: [{ batch_id: 'batch-0002', importer: 'csv', started_at: '2026-10-11T09:30:00Z', postings: 3, transactions: 2, edited: 0 }] } });
+      : { kind: 'blocked', dependants: [{ batch_id: 'batch-0002', importer: 'csv', started_at: '2026-10-11T09:30:00Z', postings: 3, transactions: 2, edited: 0 }] }) });
   });
   await page.route('**/rpc/discard_batch', (route) =>
     route.fulfill({ status: 409, json: { kind: 'conflict', detail: 'later batches own legs on this batch' } }));
@@ -322,12 +323,12 @@ test('edits warn, a disabled snapshot warns, and moved counts are flagged after 
   };
   await serveProfiles(page);
   await serveBatches(page, () => [discarded ? { ...BATCH, state: { kind: 'discarded' }, discard: info } : BATCH]);
-  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: { ...COUNTS, removed_postings: 4, removed_transactions: 4, edited_postings: 2 }, snapshot_planned: false,
-  } }));
+  }) }));
   await page.route('**/rpc/discard_batch', (route) => {
     discarded = true;
-    return route.fulfill({ json: info });
+    return route.fulfill({ json: reply(info) });
   });
 
   await page.goto('/import');
@@ -348,9 +349,9 @@ test('cancel collapses an armed discard without discarding', async ({ page }) =>
   let discards = 0;
   await serveProfiles(page);
   await serveBatches(page, () => [BATCH]);
-  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: { ...COUNTS, removed_postings: 4, removed_transactions: 4 }, snapshot_planned: true,
-  } }));
+  }) }));
   await page.route('**/rpc/discard_batch', (route) => {
     discards += 1;
     return route.abort();
@@ -375,20 +376,20 @@ test('a discard in flight keeps its controls locked through a History refetch', 
     listed += 1;
     return [discarded ? { ...BATCH, state: { kind: 'discarded' }, discard: info } : BATCH];
   });
-  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: info.counts, snapshot_planned: false,
-  } }));
+  }) }));
   let release = (): void => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/rpc/discard_batch', async (route) => {
     await held;
     discarded = true;
-    await route.fulfill({ json: info });
+    await route.fulfill({ json: reply(info) });
   });
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' })], { new_transactions: 1 },
-  ) } }));
-  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: importedBody({ new_transactions: 1 }) }));
+  ) }) }));
+  await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply(importedBody({ new_transactions: 1 })) }));
 
   await page.goto('/import');
   const batch = page.getByTestId('import-batch-row-batch-0001');
@@ -417,9 +418,9 @@ test('a batch already discarded elsewhere refetches History with a notice', asyn
   await serveBatches(page, () => [discarded
     ? { ...BATCH, state: { kind: 'discarded' }, discard: { counts: COUNTS, discarded_at: '2026-10-10T02:00:00Z', snapshot: null } }
     : BATCH]);
-  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: {
+  await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: { ...COUNTS, removed_postings: 4, removed_transactions: 4 }, snapshot_planned: true,
-  } }));
+  }) }));
   await page.route('**/rpc/discard_batch', (route) => {
     discarded = true;
     return route.fulfill({ status: 422, json: { kind: 'validation', detail: 'invalid input: import batch batch-0001 has already been discarded' } });
@@ -441,12 +442,12 @@ test('a commit after a ?batch= visit keeps its outcome in view', async ({ page }
   let committed = false;
   await serveProfiles(page);
   await serveBatches(page, () => (committed ? [fresh, ...older] : older));
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [row(1, { kind: 'create' })], { new_transactions: 1 },
-  ) } }));
+  ) }) }));
   await page.route('**/rpc/commit_import', (route) => {
     committed = true;
-    return route.fulfill({ json: importedBody({ batch_id: 'batch-0041', new_transactions: 1 }) });
+    return route.fulfill({ json: reply(importedBody({ batch_id: 'batch-0041', new_transactions: 1 })) });
   });
 
   await page.goto('/import?batch=batch-0001');
@@ -462,11 +463,11 @@ test('a commit after a ?batch= visit keeps its outcome in view', async ({ page }
 });
 
 test('a link to a missing snapshot says retention or a delete removed it', async ({ page }) => {
-  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: [{
+  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: reply([{
     file_name: '20261010-020000000.pre-discard.sqlite',
     path: '/backups/ledger_x/20261010-020000000.pre-discard.sqlite',
     kind: 'pre-discard', created_at: '2026-10-10T02:00:00', size_bytes: 1024,
-  }] }));
+  }]) }));
   await page.goto('/settings?section=backup&backup=%2Fbackups%2Fledger_x%2F20261001-020000000.pre-discard.sqlite');
   await expect(page.getByTestId('backup-missing')).toHaveText(
     'That snapshot is no longer in the backup pool; retention or a delete removed it.',
@@ -484,7 +485,7 @@ test('a deleted leg releases by its tombstone, and a failed release keeps the pr
   const sent: unknown[] = [];
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...(released
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...(released
     ? previewBody(
       [row(1, { kind: 'attach', owner: 'tx-0001' }, { legs: [stored, { ...deletedLeg, fate: { kind: 'new' }, tombstone: null }] })],
       { attached_postings: 1 },
@@ -492,14 +493,14 @@ test('a deleted leg releases by its tombstone, and a failed release keeps the pr
     : previewBody(
       [row(1, { kind: 'already_imported', owner: 'tx-0001' }, { legs: [stored, deletedLeg] })],
       { already_imported: 1, skipped_rejected: 1 },
-    )) } }));
+    )) }) }));
   await page.route('**/rpc/release_rejected_sources', (route) => {
     sent.push(route.request().postDataJSON());
     if (sent.length === 1) {
       return route.fulfill({ status: 404, json: { kind: 'not_found', detail: 'source reference source_ref_0001' } });
     }
     released = true;
-    return route.fulfill({ json: 1 });
+    return route.fulfill({ json: reply(1) });
   });
 
   await page.goto('/import?profile=mock-bank');
@@ -530,17 +531,17 @@ test('a release in flight locks Commit, Re-preview and every release button', as
   const held = new Promise<void>((resolve) => { finish = resolve; });
   await serveProfiles(page);
   await serveBatches(page, () => []);
-  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: { kind: 'ready', ...previewBody(
+  await page.route('**/rpc/preview_import', (route) => route.fulfill({ json: reply({ kind: 'ready', ...previewBody(
     [
       row(1, { kind: 'rejected', deleted: 'tx-0001' }),
       row(2, { kind: 'rejected', deleted: 'tx-0002' }),
       row(3, { kind: 'create' }),
     ],
     { new_transactions: 1, skipped_rejected: 2 },
-  ) } }));
+  ) }) }));
   await page.route('**/rpc/release_rejected_sources', async (route) => {
     await held;
-    await route.fulfill({ json: 1 });
+    await route.fulfill({ json: reply(1) });
   });
 
   await page.goto('/import?profile=mock-bank');

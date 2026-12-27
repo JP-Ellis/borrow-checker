@@ -87,8 +87,5 @@ expression: round_trip(&dto)
   "unresolved_accounts": [
     "Expenses:Dining"
   ],
-  "unresolved_commodities": [],
-  "warnings": [
-    "Checking is archived"
-  ]
+  "unresolved_commodities": []
 }

@@ -15,8 +15,6 @@ use bc_api::Posting;
 use bc_api::Quote;
 use bc_api::Transaction;
 #[cfg(target_arch = "wasm32")]
-use bc_api::WriteWarning;
-#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::web_sys;
@@ -90,6 +88,8 @@ use crate::components::transaction_row::view::Sign;
 use crate::pages::import::model::OwnerTarget;
 #[cfg(target_arch = "wasm32")]
 use crate::pages::import::model::owner_target;
+#[cfg(target_arch = "wasm32")]
+use crate::pending_warnings::SaveWarning;
 
 /// Editor-friendly working-buffer model for the editable transaction view.
 ///
@@ -736,7 +736,7 @@ pub struct Saved {
     /// The saved legs' account ids, in leg order.
     pub accounts: Vec<String>,
     /// The server's write warnings plus the client's unbalanced warning.
-    pub warnings: Vec<WriteWarning>,
+    pub warnings: Vec<SaveWarning>,
 }
 
 /// Inline, always-editable transaction editor: the detail panel below an
@@ -810,7 +810,7 @@ pub fn TransactionDetail(
     matched_postings: Option<Vec<String>>,
     /// Warnings to show in the band at mount.
     #[prop(optional)]
-    warnings: Vec<WriteWarning>,
+    warnings: Vec<SaveWarning>,
 ) -> impl IntoView {
     let on_change_cb = on_change.unwrap_or_else(|| Callback::new(|()| {}));
     let on_saved_cb = on_saved.unwrap_or_else(|| Callback::new(|_| {}));
@@ -1020,11 +1020,12 @@ pub fn TransactionDetail(
         leptos::task::spawn_local(async move {
             match crate::client::create_transaction(&new_tx).await {
                 Ok(created) => {
-                    let mut all = created.warnings;
+                    let mut all: Vec<SaveWarning> =
+                        created.warnings.into_iter().map(Into::into).collect();
                     all.extend(unbalanced);
                     if let Some(cb) = on_created {
                         cb.try_run(Saved {
-                            id: created.id,
+                            id: created.value.id,
                             date,
                             accounts: leg_accounts,
                             warnings: all,
@@ -1095,7 +1096,9 @@ pub fn TransactionDetail(
         band.set(Vec::new());
         leptos::task::spawn_local(async move {
             match crate::client::edit_transaction(&edit, &base).await {
-                Ok(mut saved_warnings) => {
+                Ok(raised) => {
+                    let mut saved_warnings: Vec<SaveWarning> =
+                        raised.into_iter().map(Into::into).collect();
                     saved_warnings.extend(unbalanced);
                     // Taken before the editor can close: the host still needs
                     // the warnings when the row leaves the register.

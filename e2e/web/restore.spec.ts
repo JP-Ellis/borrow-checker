@@ -4,6 +4,7 @@
  * restore succeeds, then the server answers nothing until it "comes back".
  */
 import { expect, test } from './support/app.js';
+import { reply } from './support/rpc.js';
 
 const BACKUP = {
   file_name: '20000101-000000000.manual.sqlite',
@@ -14,11 +15,11 @@ const BACKUP = {
 };
 
 test('a restore reloads the page once the server answers again', async ({ page }) => {
-  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: [BACKUP] }));
+  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: reply([BACKUP]) }));
   await page.goto('/settings');
   await page.getByTestId('settings-nav-backup').click();
 
-  await page.route('**/rpc/restore_database', (route) => route.fulfill({ json: null }));
+  await page.route('**/rpc/restore_database', (route) => route.fulfill({ json: reply(null) }));
   // A restarting server behind a proxy answers 502 until it is back.
   let polls = 0;
   await page.route('**/rpc/get_settings', (route) => {

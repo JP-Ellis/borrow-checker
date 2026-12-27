@@ -4,6 +4,7 @@ use core::num::NonZeroUsize;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use bc_api::Reply;
 use bc_core::api::AccountDetailExt as _;
 use bc_core::api::AccountNodeExt as _;
 use bc_core::api::AuditEntryExt as _;
@@ -104,7 +105,7 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::AccountNode>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::AccountNode>>, bc_api::BcError> {
         let ctx = DisplayContext::load(self).await?;
 
         let totals = self
@@ -142,7 +143,7 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
             })
             .collect::<Vec<_>>();
 
-        Ok(nodes)
+        Ok(Reply::new(nodes))
     }
 }
 
@@ -423,10 +424,10 @@ impl Handle<bc_api::commands::ListAccountDetails> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::AccountDetail>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::AccountDetail>>, bc_api::BcError> {
         let ctx = DetailContext::load(self).await?;
         let ordered = bc_core::api::accounts_in_tree_order(&ctx.accounts);
-        ctx.details(&ordered)
+        ctx.details(&ordered).map(Reply::new)
     }
 }
 
@@ -441,9 +442,11 @@ impl Handle<bc_api::commands::GetAccountDetail> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetAccountDetailArgs,
-    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::AccountDetail>, bc_api::BcError> {
         let bc_api::commands::GetAccountDetailArgs { id } = args;
-        detail_of(self, &parse_account_id(&id)?).await
+        detail_of(self, &parse_account_id(&id)?)
+            .await
+            .map(Reply::new)
     }
 }
 
@@ -459,7 +462,7 @@ impl Handle<bc_api::commands::CreateAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CreateAccountArgs,
-    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::AccountDetail>, bc_api::BcError> {
         let bc_api::commands::CreateAccountArgs {
             name,
             parent_id,
@@ -494,7 +497,7 @@ impl Handle<bc_api::commands::CreateAccount> for AppState {
             .maybe_opened_on(opened_on)
             .call()
             .await?;
-        detail_of(self, &id).await
+        detail_of(self, &id).await.map(Reply::new)
     }
 }
 
@@ -512,7 +515,7 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::UpdateAccountArgs,
-    ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::AccountDetail>, bc_api::BcError> {
         let bc_api::commands::UpdateAccountArgs {
             id: raw_id,
             expected_events,
@@ -545,7 +548,7 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
         self.accounts
             .update(&id, expected_events, core_patch)
             .await?;
-        detail_of(self, &id).await
+        detail_of(self, &id).await.map(Reply::new)
     }
 }
 
@@ -562,7 +565,7 @@ impl Handle<bc_api::commands::CloseAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CloseAccountArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::CloseAccountArgs {
             id: raw_id,
             on,
@@ -570,7 +573,7 @@ impl Handle<bc_api::commands::CloseAccount> for AppState {
         } = args;
         let id = parse_account_id(&raw_id)?;
         self.accounts.close(&id, on, cascade_of(cascade)).await?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -586,10 +589,10 @@ impl Handle<bc_api::commands::ReopenAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ReopenAccountArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let id = parse_account_id(&args.id)?;
         self.accounts.reopen(&id).await?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -606,14 +609,14 @@ impl Handle<bc_api::commands::ArchiveAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ArchiveAccountArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::ArchiveAccountArgs {
             id: raw_id,
             cascade,
         } = args;
         let id = parse_account_id(&raw_id)?;
         self.accounts.archive(&id, cascade_of(cascade)).await?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -630,10 +633,10 @@ impl Handle<bc_api::commands::UnarchiveAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::UnarchiveAccountArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let id = parse_account_id(&args.id)?;
         self.accounts.unarchive(&id).await?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -658,35 +661,37 @@ impl Handle<bc_api::commands::PreviewCloseAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::PreviewCloseAccountArgs,
-    ) -> Result<bc_api::ClosePreviewDto, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::ClosePreviewDto>, bc_api::BcError> {
         let bc_api::commands::PreviewCloseAccountArgs { id: raw_id, on } = args;
         let id = parse_account_id(&raw_id)?;
         let preview = self.accounts.preview_close(&id, on).await?;
         let accounts = self.accounts.list_all().await?;
         let refs = bc_core::api::AccountRefs::new(&accounts);
         let to_ref = |acct: &bc_models::AccountId| refs.get(acct);
-        Ok(bc_api::ClosePreviewDto::builder()
-            .cascade(
-                preview
-                    .cascade
-                    .iter()
-                    .map(|(acct, _)| to_ref(acct))
-                    .collect(),
-            )
-            .balances(
-                preview
-                    .balances
-                    .iter()
-                    .map(|(acct, amounts)| {
-                        (
-                            to_ref(acct),
-                            amounts.iter().map(bc_api::Amount::from).collect(),
-                        )
-                    })
-                    .collect(),
-            )
-            .postings_after(preview.postings_after)
-            .build())
+        Ok(Reply::new(
+            bc_api::ClosePreviewDto::builder()
+                .cascade(
+                    preview
+                        .cascade
+                        .iter()
+                        .map(|(acct, _)| to_ref(acct))
+                        .collect(),
+                )
+                .balances(
+                    preview
+                        .balances
+                        .iter()
+                        .map(|(acct, amounts)| {
+                            (
+                                to_ref(acct),
+                                amounts.iter().map(bc_api::Amount::from).collect(),
+                            )
+                        })
+                        .collect(),
+                )
+                .postings_after(preview.postings_after)
+                .build(),
+        ))
     }
 }
 
@@ -702,21 +707,23 @@ impl Handle<bc_api::commands::PreviewArchiveAccount> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::PreviewArchiveAccountArgs,
-    ) -> Result<bc_api::ArchivePreviewDto, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::ArchivePreviewDto>, bc_api::BcError> {
         let id = parse_account_id(&args.id)?;
         let preview = self.accounts.preview_archive(&id).await?;
         let accounts = self.accounts.list_all().await?;
         let refs = bc_core::api::AccountRefs::new(&accounts);
-        Ok(bc_api::ArchivePreviewDto::builder()
-            .cascade(
-                preview
-                    .cascade
-                    .iter()
-                    .map(|(acct, _)| refs.get(acct))
-                    .collect(),
-            )
-            .no_close_date(preview.no_close_date)
-            .build())
+        Ok(Reply::new(
+            bc_api::ArchivePreviewDto::builder()
+                .cascade(
+                    preview
+                        .cascade
+                        .iter()
+                        .map(|(acct, _)| refs.get(acct))
+                        .collect(),
+                )
+                .no_close_date(preview.no_close_date)
+                .build(),
+        ))
     }
 }
 
@@ -770,7 +777,7 @@ impl Handle<bc_api::commands::ListTransactions> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ListTransactionsArgs,
-    ) -> Result<Vec<bc_api::Transaction>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::Transaction>>, bc_api::BcError> {
         let bc_api::commands::ListTransactionsArgs {
             account_id,
             date_from,
@@ -789,7 +796,7 @@ impl Handle<bc_api::commands::ListTransactions> for AppState {
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-        Ok(txs.map(|tx| to_api(&tx)).collect())
+        Ok(Reply::new(txs.map(|tx| to_api(&tx)).collect()))
     }
 }
 
@@ -804,7 +811,7 @@ impl Handle<bc_api::commands::GetTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetTransactionArgs,
-    ) -> Result<bc_api::Transaction, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::Transaction>, bc_api::BcError> {
         let bc_api::commands::GetTransactionArgs { id } = args;
         let tx_id = id
             .parse::<bc_models::TransactionId>()
@@ -812,7 +819,7 @@ impl Handle<bc_api::commands::GetTransaction> for AppState {
         let tx = self.transactions.find_by_id(&tx_id).await?;
         let ctx = DisplayContext::load(self).await?;
         let to_api = ctx.transaction_converter();
-        Ok(to_api(&tx))
+        Ok(Reply::new(to_api(&tx)))
     }
 }
 
@@ -830,7 +837,7 @@ impl Handle<bc_api::commands::CreateTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CreateTransactionArgs,
-    ) -> Result<bc_api::CreatedTransaction, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::CreatedTransaction>, bc_api::BcError> {
         let bc_api::commands::CreateTransactionArgs { tx } = args;
         let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
 
@@ -880,9 +887,9 @@ impl Handle<bc_api::commands::CreateTransaction> for AppState {
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-        Ok(bc_api::CreatedTransaction::new(
-            warned.value.to_string(),
-            warned.warnings.iter().map(Into::into).collect(),
+        Ok(Reply::with_warnings(
+            bc_api::CreatedTransaction::new(warned.value.to_string()),
+            &warned.warnings,
         ))
     }
 }
@@ -966,7 +973,7 @@ impl Handle<bc_api::commands::EditTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::EditTransactionArgs,
-    ) -> Result<Vec<bc_api::WriteWarning>, bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::EditTransactionArgs { tx, base } = args;
         let base_model = model_from_edit(&base)?;
         let updated = model_from_edit(&tx)?;
@@ -990,7 +997,7 @@ impl Handle<bc_api::commands::EditTransaction> for AppState {
             .transactions
             .edit_if_unchanged(&base_model, updated)
             .await?;
-        Ok(warned.warnings.iter().map(Into::into).collect())
+        Ok(Reply::with_warnings((), &warned.warnings))
     }
 }
 
@@ -1010,15 +1017,16 @@ impl Handle<bc_api::commands::SetReconciliation> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::SetReconciliationArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::SetReconciliationArgs { id, reconciliation } = args;
         let tx_id = id
             .parse::<bc_models::TransactionId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
-        Ok(self
-            .transactions
-            .reconcile(&tx_id, bc_models::Reconciliation::from(reconciliation))
-            .await?)
+        Ok(Reply::new(
+            self.transactions
+                .reconcile(&tx_id, bc_models::Reconciliation::from(reconciliation))
+                .await?,
+        ))
     }
 }
 
@@ -1035,7 +1043,7 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ReverseTransactionArgs,
-    ) -> Result<String, bc_api::BcError> {
+    ) -> Result<Reply<String>, bc_api::BcError> {
         let bc_api::commands::ReverseTransactionArgs { id } = args;
         let tx_id = id
             .parse::<bc_models::TransactionId>()
@@ -1047,7 +1055,7 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-        Ok(reversal_id.to_string())
+        Ok(Reply::new(reversal_id.to_string()))
     }
 }
 
@@ -1078,7 +1086,7 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetAccountStatsArgs,
-    ) -> Result<bc_api::AccountStats, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::AccountStats>, bc_api::BcError> {
         let bc_api::commands::GetAccountStatsArgs {
             account_id,
             commodity,
@@ -1117,16 +1125,18 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
         let Some(active_filter) = filter else {
-            return Ok(bc_api::AccountStats::new(
-                bc_api::Amount::from(&real.inflow),
-                bc_api::Amount::from(&real.outflow),
-                bc_api::Amount::from(&real.internal),
-                bc_api::Amount::from(&real.net),
-                bc_api::Amount::from(&real.opening),
-                bc_api::Amount::from(&real.closing),
-                real.tx_count,
-            )
-            .with_first_activity(first_activity));
+            return Ok(Reply::new(
+                bc_api::AccountStats::new(
+                    bc_api::Amount::from(&real.inflow),
+                    bc_api::Amount::from(&real.outflow),
+                    bc_api::Amount::from(&real.internal),
+                    bc_api::Amount::from(&real.net),
+                    bc_api::Amount::from(&real.opening),
+                    bc_api::Amount::from(&real.closing),
+                    real.tx_count,
+                )
+                .with_first_activity(first_activity),
+            ));
         };
 
         let query = self.transactions.query_from_filter(active_filter).await?;
@@ -1135,20 +1145,22 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
             .filtered_period_stats(&ids, &commodity_code, &query, date_from, date_until)
             .await?;
 
-        Ok(bc_api::AccountStats::new(
-            bc_api::Amount::from(&filtered.inflow),
-            bc_api::Amount::from(&filtered.outflow),
-            bc_api::Amount::from(&filtered.internal),
-            bc_api::Amount::from(&filtered.net),
-            bc_api::Amount::from(&filtered.opening),
-            bc_api::Amount::from(&filtered.closing),
-            filtered.tx_count,
-        )
-        .with_real_balances(
-            bc_api::Amount::from(&real.opening),
-            bc_api::Amount::from(&real.closing),
-        )
-        .with_first_activity(first_activity))
+        Ok(Reply::new(
+            bc_api::AccountStats::new(
+                bc_api::Amount::from(&filtered.inflow),
+                bc_api::Amount::from(&filtered.outflow),
+                bc_api::Amount::from(&filtered.internal),
+                bc_api::Amount::from(&filtered.net),
+                bc_api::Amount::from(&filtered.opening),
+                bc_api::Amount::from(&filtered.closing),
+                filtered.tx_count,
+            )
+            .with_real_balances(
+                bc_api::Amount::from(&real.opening),
+                bc_api::Amount::from(&real.closing),
+            )
+            .with_first_activity(first_activity),
+        ))
     }
 }
 
@@ -1166,7 +1178,7 @@ impl Handle<bc_api::commands::SearchTransactions> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::SearchTransactionsArgs,
-    ) -> Result<Vec<bc_api::FilteredTransaction>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::FilteredTransaction>>, bc_api::BcError> {
         let bc_api::commands::SearchTransactionsArgs { filter } = args;
         let query = self.transactions.query_from_filter(filter).await?;
 
@@ -1175,15 +1187,17 @@ impl Handle<bc_api::commands::SearchTransactions> for AppState {
 
         let matched = self.transactions.search(&query).await?;
 
-        Ok(matched
-            .into_iter()
-            .map(|m| {
-                bc_api::FilteredTransaction::new(
-                    to_api(&m.transaction),
-                    m.matched_postings.iter().map(ToString::to_string).collect(),
-                )
-            })
-            .collect())
+        Ok(Reply::new(
+            matched
+                .into_iter()
+                .map(|m| {
+                    bc_api::FilteredTransaction::new(
+                        to_api(&m.transaction),
+                        m.matched_postings.iter().map(ToString::to_string).collect(),
+                    )
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -1204,7 +1218,7 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::RegisterPageArgs,
-    ) -> Result<bc_api::RegisterPage, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::RegisterPage>, bc_api::BcError> {
         let bc_api::commands::RegisterPageArgs { request } = args;
         let id = request
             .account_id
@@ -1233,7 +1247,7 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
             .register_page(&query, &scope, cursor.as_ref(), request.limit)
             .await?;
 
-        Ok(bc_api::RegisterPage::new(
+        Ok(Reply::new(bc_api::RegisterPage::new(
             page.rows
                 .into_iter()
                 .map(|r| {
@@ -1248,7 +1262,7 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
             page.total,
             page.next_cursor
                 .map(|c| bc_api::RegisterCursor::new(c.date, c.id.to_string())),
-        ))
+        )))
     }
 }
 
@@ -1430,7 +1444,7 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetTransactionAuditArgs,
-    ) -> Result<Vec<bc_api::AuditEntry>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::AuditEntry>>, bc_api::BcError> {
         let bc_api::commands::GetTransactionAuditArgs { id } = args;
         let tx_id = id
             .parse::<bc_models::TransactionId>()
@@ -1465,10 +1479,12 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
             account_names.insert(account_id, account.name().to_owned());
         }
 
-        Ok(trail
-            .iter()
-            .map(|(ts, event)| bc_api::AuditEntry::from_event(*ts, event, &account_names))
-            .collect())
+        Ok(Reply::new(
+            trail
+                .iter()
+                .map(|(ts, event)| bc_api::AuditEntry::from_event(*ts, event, &account_names))
+                .collect(),
+        ))
     }
 }
 
@@ -1505,7 +1521,7 @@ impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetAccountSparklineArgs,
-    ) -> Result<Vec<bc_api::SparkPoint>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::SparkPoint>>, bc_api::BcError> {
         let bc_api::commands::GetAccountSparklineArgs {
             account_id,
             commodity,
@@ -1579,7 +1595,7 @@ impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
             })
             .collect::<Vec<_>>();
 
-        Ok(points)
+        Ok(Reply::new(points))
     }
 }
 
@@ -1589,6 +1605,7 @@ mod tests {
     use core::ops::Neg as _;
 
     use bc_api::Command as _;
+    use bc_api::Reply;
     use bc_api::commands;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -1832,7 +1849,7 @@ mod tests {
             .expect(name)
     }
 
-    /// Runs `cmd` through dispatch and decodes its reply as `T`.
+    /// Runs `cmd` through dispatch and decodes its reply's value as `T`.
     async fn run<T>(
         state: &AppState,
         cmd: &str,
@@ -1841,9 +1858,11 @@ mod tests {
     where
         T: serde::de::DeserializeOwned,
     {
-        crate::dispatch(state, cmd, args)
-            .await
-            .map(|v| serde_json::from_value(v).expect("reply decodes"))
+        crate::dispatch(state, cmd, args).await.map(|v| {
+            serde_json::from_value::<Reply<T>>(v)
+                .expect("reply decodes")
+                .value
+        })
     }
 
     // MARK: Account management commands

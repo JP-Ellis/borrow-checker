@@ -7,6 +7,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use bc_api::Command;
+use bc_api::Reply;
 
 use crate::Handle;
 use crate::commands::backup::restore_marker_path;
@@ -89,13 +90,13 @@ impl AppState {
     ///
     /// # Returns
     ///
-    /// The command's output.
+    /// The command's output, with any warnings the call raised.
     ///
     /// # Errors
     ///
     /// Returns the command's own [`bc_api::BcError`].
     #[inline]
-    pub async fn call<C>(&self, args: C::Args) -> Result<C::Output, bc_api::BcError>
+    pub async fn call<C>(&self, args: C::Args) -> Result<Reply<C::Output>, bc_api::BcError>
     where
         C: Command,
         Self: Handle<C>,
@@ -462,7 +463,8 @@ mod tests {
             state
                 .call::<bc_api::commands::ListPlugins>(bc_api::commands::NoArgs {})
                 .await
-                .expect("list"),
+                .expect("list")
+                .value,
             Vec::new()
         );
     }

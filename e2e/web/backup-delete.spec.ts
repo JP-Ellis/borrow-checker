@@ -3,6 +3,7 @@
  * refreshes. `page.route` stands in for the server's pool.
  */
 import { expect, test } from './support/app.js';
+import { reply } from './support/rpc.js';
 
 const BACKUP = {
   file_name: '20000101-000000000.manual.sqlite',
@@ -14,12 +15,12 @@ const BACKUP = {
 
 test('a delete needs a confirm, then refreshes the list', async ({ page }) => {
   let rows = [BACKUP];
-  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: rows }));
+  await page.route('**/rpc/list_backups', (route) => route.fulfill({ json: reply(rows) }));
   let deleted: unknown = null;
   await page.route('**/rpc/delete_backup', async (route) => {
     deleted = route.request().postDataJSON();
     rows = [];
-    await route.fulfill({ json: null });
+    await route.fulfill({ json: reply(null) });
   });
   await page.goto('/settings');
   await page.getByTestId('settings-nav-backup').click();

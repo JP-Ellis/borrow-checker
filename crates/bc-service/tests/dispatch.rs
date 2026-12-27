@@ -67,7 +67,7 @@ async fn a_command_without_arguments_ignores_them(#[case] args: Value) {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = open_state(&dir).await;
     let result = bc_service::dispatch(&state, commands::ListTags::NAME, args).await;
-    assert_eq!(result, Ok(json!([])));
+    assert_eq!(result, Ok(json!({ "value": [], "warnings": [] })));
 }
 
 #[rstest]
@@ -157,7 +157,7 @@ async fn a_settings_update_does_not_move_the_restore_root() {
     )
     .await;
 
-    assert_eq!(result, Ok(serde_json::Value::Null));
+    assert_eq!(result, Ok(json!({ "value": null, "warnings": [] })));
     assert_eq!(
         state.backup_dir().parent(),
         Some(dir.path().join("backups").as_path())

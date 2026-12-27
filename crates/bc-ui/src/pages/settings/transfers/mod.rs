@@ -56,7 +56,7 @@ pub fn TransfersPanel() -> impl IntoView {
         let absorbed = s.credit.clone();
         spawn_local(async move {
             match crate::client::merge_transactions(&survivor, &absorbed).await {
-                Ok(()) => {
+                Ok(warnings) => {
                     working.update(|opt| {
                         if let Some(list) = opt.as_mut() {
                             list.retain(|x| key(x) != key(&s));
@@ -64,9 +64,18 @@ pub fn TransfersPanel() -> impl IntoView {
                     });
                     let restore = s.clone();
                     let undo_survivor = survivor.clone();
+                    let (kind, message) = if warnings.is_empty() {
+                        (ToastKind::Success, "Transactions merged.".to_owned())
+                    } else {
+                        let texts: Vec<String> = warnings.into_iter().map(|w| w.message).collect();
+                        (
+                            ToastKind::Warn,
+                            format!("Transactions merged with warnings\n{}", texts.join("\n")),
+                        )
+                    };
                     toasts.push(
-                        ToastKind::Success,
-                        "Transactions merged.",
+                        kind,
+                        message,
                         Some(ToastAction {
                             label: "Undo".to_owned(),
                             on_activate: Callback::new(move |()| {

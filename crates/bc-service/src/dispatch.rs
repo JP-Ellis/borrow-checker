@@ -4,6 +4,7 @@ use core::future::Future;
 
 use bc_api::BcError;
 use bc_api::Command;
+use bc_api::Reply;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -28,18 +29,21 @@ where
     ///
     /// # Returns
     ///
-    /// The command's output.
+    /// The command's output, with any warnings the call raised.
     ///
     /// # Errors
     ///
     /// Returns the command's own [`BcError`].
-    fn handle(&self, args: C::Args) -> impl Future<Output = Result<C::Output, BcError>> + Send;
+    fn handle(
+        &self,
+        args: C::Args,
+    ) -> impl Future<Output = Result<Reply<C::Output>, BcError>> + Send;
 }
 
 /// Defines [`dispatch`] with one match arm per command.
 macro_rules! define_dispatch {
     ($($command:ty),+) => {
-        /// Runs command `cmd` with JSON `args` and returns its JSON result.
+        /// Runs command `cmd` with JSON `args` and returns its [`Reply`] as JSON.
         ///
         /// `bc-server` calls this from `POST /rpc/{cmd}`. Commands without arguments
         /// ignore `args`.
@@ -52,7 +56,7 @@ macro_rules! define_dispatch {
         ///
         /// # Returns
         ///
-        /// The command's result, serialised.
+        /// The command's [`Reply`], serialised.
         ///
         /// # Errors
         ///
@@ -71,14 +75,14 @@ macro_rules! define_dispatch {
 
 bc_api::for_each_command!(define_dispatch);
 
-/// Runs `C` with JSON arguments and serialises its output.
+/// Runs `C` with JSON arguments and serialises its reply.
 async fn run<C>(state: &AppState, args: Value) -> Result<Value, BcError>
 where
     C: Command,
     AppState: Handle<C>,
 {
-    let output = state.call::<C>(parse_args(args)?).await?;
-    serde_json::to_value(output).map_err(|e| BcError::Internal(e.to_string()))
+    let reply = state.call::<C>(parse_args(args)?).await?;
+    serde_json::to_value(reply).map_err(|e| BcError::Internal(e.to_string()))
 }
 
 /// Deserialises a command's arguments, as [`dispatch`] does.
@@ -109,6 +113,8 @@ where
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::TagInfo;
+    use bc_api::Warning;
+    use bc_api::WarningKind;
     use bc_api::commands;
     use bc_core::AccountPath;
     use bc_core::Cascade;
@@ -143,13 +149,21 @@ mod tests {
             .to_string()
     }
 
-    /// Dispatches `cmd` and decodes its result as `T`.
-    async fn call<T>(state: &AppState, cmd: &str, args: Value) -> T
+    /// Dispatches `cmd` and decodes its reply, warnings included.
+    async fn reply<T>(state: &AppState, cmd: &str, args: Value) -> Reply<T>
     where
         T: DeserializeOwned,
     {
         let out = dispatch(state, cmd, args).await.expect(cmd);
         serde_json::from_value(out).expect("decode")
+    }
+
+    /// Dispatches `cmd` and decodes the value of its reply as `T`.
+    async fn call<T>(state: &AppState, cmd: &str, args: Value) -> T
+    where
+        T: DeserializeOwned,
+    {
+        reply(state, cmd, args).await.value
     }
 
     /// A seeded "Supermarket" transaction in Checking/Groceries.
@@ -331,8 +345,11 @@ mod tests {
     }
 
     /// Creates `tx` through [`commands::CreateTransaction`].
-    async fn create(state: &AppState, tx: &bc_api::NewTransaction) -> bc_api::CreatedTransaction {
-        call(
+    async fn create(
+        state: &AppState,
+        tx: &bc_api::NewTransaction,
+    ) -> Reply<bc_api::CreatedTransaction> {
+        reply(
             state,
             commands::CreateTransaction::NAME,
             json!({ "tx": tx }),
@@ -358,13 +375,11 @@ mod tests {
         )
         .await;
 
-        assert_eq!(created.warnings.len(), 1, "{:?}", created.warnings);
-        let warning = created.warnings.first().expect("one warning");
-        assert_eq!(warning.account_id, Some(cash.to_string()));
-        assert!(
-            warning.message.contains("Assets:Cash"),
-            "{}",
-            warning.message
+        assert_one_warning_on(
+            &created.warnings,
+            WarningKind::PostingAfterAccountClosed,
+            &cash,
+            "Assets:Cash",
         );
     }
 
@@ -387,13 +402,11 @@ mod tests {
         )
         .await;
 
-        assert_eq!(created.warnings.len(), 1, "{:?}", created.warnings);
-        let warning = created.warnings.first().expect("one warning");
-        assert_eq!(warning.account_id, Some(cash.to_string()));
-        assert!(
-            warning.message.contains("Assets:Cash"),
-            "{}",
-            warning.message
+        assert_one_warning_on(
+            &created.warnings,
+            WarningKind::PostingBeforeAccountOpened,
+            &cash,
+            "Assets:Cash",
         );
     }
 
@@ -423,7 +436,7 @@ mod tests {
             Vec::new(),
             "AUD is declared on Assets:Cash"
         );
-        let base = edit_from(&load(&state, &created.id).await);
+        let base = edit_from(&load(&state, &created.value.id).await);
         let mut tx = base.clone();
         for p in &mut tx.postings {
             if p.account_id == cash.to_string() {
@@ -431,45 +444,82 @@ mod tests {
             }
         }
 
-        let warnings: Vec<bc_api::WriteWarning> = call(
+        let edited: Reply<()> = reply(
             &state,
             commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
         .await;
 
-        let anchored = warnings
+        let anchored: Vec<WarningKind> = edited
+            .warnings
             .iter()
             .filter(|w| w.account_id.as_deref() == Some(cash.to_string().as_str()))
-            .count();
-        assert_eq!(anchored, 1, "{warnings:?}");
+            .map(|w| w.kind)
+            .collect();
+        assert_eq!(anchored, vec![WarningKind::CommodityOutsideAccountList]);
+    }
+
+    #[tokio::test]
+    async fn an_unequal_merge_warns() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let mut ids = Vec::new();
+        for (path, amount) in [("Assets:Savings", dec!(-100)), ("Assets:Cash", dec!(90))] {
+            let account = account_at(&state, path, None, Vec::new()).await;
+            let one_sided = bc_api::NewTransaction::new(
+                jiff::civil::date(2026, 2, 1),
+                "Transfer",
+                Vec::new(),
+                bc_api::Reconciliation::Unreconciled,
+                Vec::new(),
+                vec![bc_api::NewPosting::new(
+                    account.to_string(),
+                    Some(bc_api::Amount::new(amount, "AUD")),
+                    Vec::new(),
+                    Vec::new(),
+                    None,
+                    None,
+                )],
+            );
+            ids.push(create(&state, &one_sided).await.value.id);
+        }
+
+        let merged: Reply<()> = reply(
+            &state,
+            commands::MergeTransactions::NAME,
+            json!({ "survivor": ids.first(), "absorbed": ids.last() }),
+        )
+        .await;
+
+        let kinds: Vec<WarningKind> = merged.warnings.iter().map(|w| w.kind).collect();
+        assert_eq!(kinds, vec![WarningKind::UnbalancedMerge]);
     }
 
     /// Moves the stored transaction `tx_id` to `date` and returns the edit's warnings.
-    async fn redate(
-        state: &AppState,
-        tx_id: &str,
-        date: jiff::civil::Date,
-    ) -> Vec<bc_api::WriteWarning> {
+    async fn redate(state: &AppState, tx_id: &str, date: jiff::civil::Date) -> Vec<Warning> {
         let base = edit_from(&load(state, tx_id).await);
         let mut tx = base.clone();
         tx.date = date;
-        call(
+        let edited: Reply<()> = reply(
             state,
             commands::EditTransaction::NAME,
             json!({ "tx": tx, "base": base }),
         )
-        .await
+        .await;
+        edited.warnings
     }
 
-    /// Asserts exactly one warning, anchored to `account` and naming `path`.
+    /// Asserts exactly one warning of `kind`, anchored to `account` and naming `path`.
     fn assert_one_warning_on(
-        warnings: &[bc_api::WriteWarning],
+        warnings: &[Warning],
+        kind: WarningKind,
         account: &bc_models::AccountId,
         path: &str,
     ) {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         let warning = warnings.first().expect("one warning");
+        assert_eq!(warning.kind, kind);
         assert_eq!(warning.account_id, Some(account.to_string()));
         assert!(warning.message.contains(path), "{}", warning.message);
     }
@@ -497,7 +547,12 @@ mod tests {
         )
         .await;
 
-        assert_one_warning_on(&created.warnings, &cash, "Assets:Cash");
+        assert_one_warning_on(
+            &created.warnings,
+            WarningKind::CommodityOutsideAccountList,
+            &cash,
+            "Assets:Cash",
+        );
     }
 
     #[tokio::test]
@@ -518,9 +573,14 @@ mod tests {
             .await
             .expect("close");
 
-        let warnings = redate(&state, &created.id, jiff::civil::date(2026, 2, 1)).await;
+        let warnings = redate(&state, &created.value.id, jiff::civil::date(2026, 2, 1)).await;
 
-        assert_one_warning_on(&warnings, &cash, "Assets:Cash");
+        assert_one_warning_on(
+            &warnings,
+            WarningKind::PostingAfterAccountClosed,
+            &cash,
+            "Assets:Cash",
+        );
     }
 
     #[tokio::test]
@@ -546,9 +606,14 @@ mod tests {
             "dated after Assets:Cash opened"
         );
 
-        let warnings = redate(&state, &created.id, jiff::civil::date(2026, 2, 1)).await;
+        let warnings = redate(&state, &created.value.id, jiff::civil::date(2026, 2, 1)).await;
 
-        assert_one_warning_on(&warnings, &cash, "Assets:Cash");
+        assert_one_warning_on(
+            &warnings,
+            WarningKind::PostingBeforeAccountOpened,
+            &cash,
+            "Assets:Cash",
+        );
     }
 
     #[tokio::test]
@@ -725,7 +790,7 @@ mod tests {
         let shop = tag(&state, "shop").await;
         let filter = filtered.then(|| TagInfo::new(shop.id.clone(), "not-the-path"));
 
-        let _warnings: Vec<String> = call(
+        let () = call(
             &state,
             commands::CreateBudget::NAME,
             json!({
@@ -764,7 +829,7 @@ mod tests {
         let groceries = account(&state, "Groceries", AccountType::Expense).await;
         let shop = tag(&state, "shop").await;
         let period = json!({ "type": "monthly" });
-        let _created: Vec<String> = call(
+        let () = call(
             &state,
             commands::CreateBudget::NAME,
             json!({
@@ -808,7 +873,7 @@ mod tests {
             Some(TagInfo::new(shop.id.clone(), "market"))
         );
 
-        let _revised: Vec<String> = call(
+        let () = call(
             &state,
             commands::ReviseBudget::NAME,
             json!({

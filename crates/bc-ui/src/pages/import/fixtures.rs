@@ -108,7 +108,6 @@ fn import_result_json(patch: Value) -> Value {
             "created_tags": [],
             "created_accounts": [],
             "declared": [],
-            "warnings": [],
             "balance_checks": [],
             "snapshot": null
         }),

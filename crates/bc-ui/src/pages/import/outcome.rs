@@ -2,6 +2,7 @@
 
 use bc_api::ImportFailure;
 use bc_api::ImportResult;
+use bc_api::Warning;
 use leptos::prelude::*;
 
 use crate::components::error_banner::ErrorBanner;
@@ -21,6 +22,8 @@ use crate::pages::import::style;
 pub fn OutcomePanel(
     /// The run's outcome.
     result: ImportResult,
+    /// The warnings the commit raised.
+    warnings: Vec<Warning>,
 ) -> impl IntoView {
     let ctx = expect_context::<ImportCtx>();
     let counts = model::counts_line(
@@ -81,10 +84,9 @@ pub fn OutcomePanel(
     view! {
         <div class=style::panel data-testid="import-outcome" role="status" aria-live="polite">
             <FailedFiles failed=failed />
-            {result
-                .warnings
+            {warnings
                 .into_iter()
-                .map(|w| view! { <p class=style::warn>{w}</p> })
+                .map(|w| view! { <p class=style::warn>{w.message}</p> })
                 .collect::<Vec<_>>()}
             {balance_checks_view(&result.balance_checks)}
             <p class=style::summary>{counts}</p>

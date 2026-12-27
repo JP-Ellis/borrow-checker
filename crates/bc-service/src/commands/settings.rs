@@ -1,5 +1,7 @@
 //! Command handler for settings.
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -19,10 +21,10 @@ impl Handle<bc_api::commands::GetSettings> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<bc_api::SettingsInfo, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::SettingsInfo>, bc_api::BcError> {
         let settings =
             bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-        Ok(bc_api::SettingsInfo::from(&settings))
+        Ok(Reply::new(bc_api::SettingsInfo::from(&settings)))
     }
 }
