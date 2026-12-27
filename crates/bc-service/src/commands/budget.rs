@@ -224,7 +224,7 @@ impl Handle<bc_api::commands::GetBudgetRowTransactions> for AppState {
         }
         newest_first(&mut txns);
 
-        let accounts = self.accounts.list_active().await?;
+        let accounts = self.accounts.list_all().await?;
         let account_map: HashMap<String, &bc_models::Account> =
             accounts.iter().map(|a| (a.id().to_string(), a)).collect();
 
@@ -1111,6 +1111,37 @@ mod tests {
         let row = list.first().expect("one transaction");
         assert_eq!(row.counted, vec![food_leg.to_string()]);
         assert_eq!(row.contribution, Some(bc_api::Amount::new(dec!(15), "AUD")));
+    }
+
+    #[tokio::test]
+    async fn row_transactions_name_an_archived_account_by_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let food = account(&state, "Food", bc_models::AccountType::Expense, None).await;
+        let bank = account(&state, "Bank", bc_models::AccountType::Asset, None).await;
+        let budget = monthly_aud_budget(&state, &food, dec!(200)).await;
+        june_tx(
+            &state,
+            vec![
+                (bc_models::PostingId::new(), &food, Some(aud(dec!(40)))),
+                (bc_models::PostingId::new(), &bank, None),
+            ],
+        )
+        .await;
+        state
+            .accounts
+            .archive(&food, bc_core::Cascade::Reject)
+            .await
+            .expect("archive");
+
+        let list = rows(&state, budget.id().to_string()).await;
+
+        let names: Vec<&str> = list
+            .iter()
+            .flat_map(|r| &r.transaction.postings)
+            .map(|p| p.account.name.as_str())
+            .collect();
+        assert_eq!(names, ["Food", "Bank"]);
     }
 
     // MARK: Period round trip
