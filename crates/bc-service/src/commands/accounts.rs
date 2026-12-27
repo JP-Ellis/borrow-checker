@@ -1198,6 +1198,12 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
                     bc_api::RegisterRow::new(
                         to_api(&r.transaction),
                         r.matched_postings.iter().map(ToString::to_string).collect(),
+                        r.headline
+                            .amounts
+                            .iter()
+                            .map(bc_api::Amount::from)
+                            .collect(),
+                        r.headline.price.as_ref().map(bc_api::Quote::from),
                         r.balance_after.as_ref().map(bc_api::Amount::from),
                         r.filtered_sum_after.as_ref().map(bc_api::Amount::from),
                     )
