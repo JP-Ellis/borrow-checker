@@ -1,12 +1,13 @@
 <script lang="ts">
-import { onDestroy } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import { on } from 'svelte/events';
 import { type AccountNode, call } from '#lib/api/generated/contract.ts';
 import { accountPaths } from '#lib/components/account-path.ts';
 import { loadErrorText } from '#lib/load-error.ts';
 import { asApiError, resource } from '#lib/resource.svelte.ts';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
-import { useToasts } from '#lib/stores/toasts.svelte.ts';
+import { usePalette } from '#lib/stores/palette.svelte.ts';
+import { type ToastAction, useToasts } from '#lib/stores/toasts.svelte.ts';
 import { latestWindow } from '#lib/url-state.ts';
 import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
 import AccountBar from './AccountBar.svelte';
@@ -31,6 +32,7 @@ interface Props {
 const { node, nodes, includeDescendants, scroller }: Props = $props();
 
 const filter = useFilter();
+const palette = usePalette();
 const toasts = useToasts();
 const writes = useWriteEpoch();
 const query = $derived(filter.filter.query ?? '');
@@ -62,8 +64,15 @@ const focalAccounts = $derived(
 const failure = $derived(
   register.error && loadErrorText("Couldn't load transactions", register.error, query),
 );
+/** Opens the query as it stands when pressed, with any term added since. */
+const editQuery: ToastAction = {
+  label: 'edit query',
+  onActivate: () => palette.editQuery(filter.filter.query ?? ''),
+};
 $effect(() => {
-  if (failure !== undefined) toasts.push('error', failure);
+  if (failure === undefined) return;
+  const refused = untrack(() => register.error?.error.kind === 'query');
+  toasts.push('error', failure, refused ? editQuery : undefined);
 });
 
 // Another window may have changed the ledger.
