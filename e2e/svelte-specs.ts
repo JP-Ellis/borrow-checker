@@ -5,6 +5,7 @@
 
 /** Files in `web/`. */
 export const SVELTE_WEB: readonly string[] = [
+  'accounts-add-transaction.spec.ts',
   'accounts-amount-currency.spec.ts',
   'accounts-dashboard.spec.ts',
   'accounts-edit-transaction.spec.ts',
@@ -31,6 +32,7 @@ export const SVELTE_WEB: readonly string[] = [
   'import-release.spec.ts',
   'load-failure.spec.ts',
   'navigation.spec.ts',
+  'new-transaction-overlay.spec.ts',
   'palette-autocomplete.spec.ts',
   'palette-catalog.spec.ts',
   'palette-chips.spec.ts',
