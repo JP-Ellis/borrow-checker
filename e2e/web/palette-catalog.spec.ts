@@ -2,11 +2,9 @@
  * The palette against the query catalog: two `account:` terms that no leg can
  * satisfy, a catalog that never loads, the server's own rejection reaching the
  * register toast and the budget page, and a catalog that gains an account
- * between two opens. Only the catalog responses are altered, in the page's
- * routes; the database is never written.
+ * between two opens.
  */
-import { expect, test } from '@playwright/test';
-
+import { expect, test } from './support/app.js';
 import {
   chipLabels,
   failCatalog,
@@ -16,7 +14,6 @@ import {
   options,
   paletteInput,
   runQuery,
-  serveCatalog,
 } from './support/query.js';
 
 let pageErrors: Error[] = [];
@@ -108,8 +105,7 @@ test('the budget page quotes the same complaint in its banner', async ({ page })
   );
 });
 
-test('an account added after the page loaded resolves on the next open', async ({ page }) => {
-  const served = await serveCatalog(page);
+test('an account added after the page loaded resolves on the next open', async ({ app, page }) => {
   await page.goto('/');
   const input = await openPalette(page);
   await input.fill('account:FakeZzzFund');
@@ -118,7 +114,7 @@ test('an account added after the page loaded resolves on the next open', async (
   );
   await input.press('Escape');
 
-  served.extra.push({ id: 'account_fake_zzz_fund', path: ['Assets', 'FakeZzzFund'] });
+  app.cli('account', 'create', 'Assets:FakeZzzFund');
   const refetched = page.waitForResponse('**/rpc/query_catalog');
   const reopened = await openPalette(page);
   await refetched;

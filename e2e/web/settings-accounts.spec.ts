@@ -1,18 +1,12 @@
 /**
- * Editing, adding, closing and archiving accounts from Settings → Accounts: each dirty row saves
- * through its own `update_account`, a refused row keeps its draft and error,
- * a row changed elsewhere offers a reload, and a draft row saves through
- * `create_account`. Each test edits seed accounts no other web spec searches
- * for (Freelance, Interest, Healthcare, Entertainment, Water, Sewer); Car's
- * cost is typed but never saved. Added accounts take names no other spec
- * searches for (Sabbatical, Ferry Fares, Mothballed, Shelved). The lifecycle
- * tests close, archive and reopen accounts they add (Lighthouse, Keeper,
- * Piggybank, Piggyseed, Driftwood, Flotsam, Jetsam, Tidepool, Tidewater,
- * Foghorn, Foghut). The reload-failure test renames one it adds (Periwinkle).
- * The sidebar and dashboard tests do the same with Lanternfish, Anglerfish,
- * Barnacle and Hermitcrab.
+ * Editing, adding, closing and archiving accounts from Settings → Accounts:
+ * each dirty row saves through its own `update_account`, a refused row keeps
+ * its draft and error, a row changed elsewhere offers a reload, and a draft
+ * row saves through `create_account`.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];

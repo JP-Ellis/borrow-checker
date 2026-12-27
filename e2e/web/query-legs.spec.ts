@@ -5,8 +5,9 @@
  * register to the booking alone, which proves that the filtered load has
  * landed before the row is opened.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './support/app.js';
 import { expectSplitRows, openSplitRegister, runQuery, splitRow } from './support/query.js';
 
 let pageErrors: Error[] = [];

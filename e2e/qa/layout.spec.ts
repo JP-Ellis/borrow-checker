@@ -3,7 +3,7 @@
  * desktop width in both themes. No screenshots: each test fails with the
  * offending element and its sizes.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../web/support/app.js';
 import { collectLayoutFindings, type Check } from './layout-probe.js';
 import { ROUTES, THEMES, requireRoutes, setTheme } from './routes.js';
 

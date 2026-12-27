@@ -20,15 +20,21 @@ env = { SKIP_BUILD = "1" }
 run = "aubx wdio run wdio.conf.ts"
 
 [tasks."web:prepare"]
-description = "Seed the browser suite's database and build borrow-checker-server"
+description = "Seed the browser suite's template database and build borrow-checker-server"
 depends = [":setup", "//:build-plugins", "//crates/bc-server:build:web"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p fixtures
-rm -rf fixtures/web.db* fixtures/web-backups fixtures/web-config fixtures/web-docs qa/.routes.json
-mkdir -p fixtures/web-docs
-cargo run -p bc-seed -- --db-path fixtures/web.db --force
+rm -f qa/.routes.json
+cargo run -p bc-seed -- --db-path fixtures/template.db --force
+# Tests copy the `.db` alone, so fold the write-ahead log into it.
+node --input-type=module -e '
+import Database from "better-sqlite3";
+const db = new Database("fixtures/template.db");
+db.pragma("wal_checkpoint(TRUNCATE)");
+db.close();
+'
 cargo build -p bc-server -p bc-cli
 '''
 
@@ -37,8 +43,8 @@ description = "Run the Playwright browser suite (flows and QA pages) against bor
 depends = [":web:prepare"]
 run = '''
 #!/usr/bin/env bash
-# The flows run alone, so the parallel QA workers do not slow them; a failure
-# in either half still runs the other.
+# Discovery runs before `qa` collects its specs. A failure in either half
+# still runs the other.
 set -uo pipefail
 status=0
 aubx playwright test --project web || status=1

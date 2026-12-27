@@ -3,8 +3,7 @@
  * removes it; "edit query" edits the whole query; path chips show the
  * shortest ending, with the full path on hover.
  */
-import { expect, test } from '@playwright/test';
-
+import { expect, test } from './support/app.js';
 import { chipLabels, paletteInput, runQuery } from './support/query.js';
 
 let pageErrors: Error[] = [];

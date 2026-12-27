@@ -4,7 +4,9 @@
  * command is answered by `page.route`; the database is never written. Bodies
  * follow the serde shapes pinned by bc-ipc's import snapshots.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 const COUNTS = {
   removed_postings: 0, removed_transactions: 0, detached_adopted: 0, freed_tombstones: 0,

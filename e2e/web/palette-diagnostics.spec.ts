@@ -3,8 +3,9 @@
  * Enter; warnings show and still commit; a valid term is described; the
  * empty palette and the top bar carry the search copy.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './support/app.js';
 import { chipLabels, openPalette, paletteInput } from './support/query.js';
 
 let pageErrors: Error[] = [];

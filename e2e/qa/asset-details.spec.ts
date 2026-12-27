@@ -5,7 +5,7 @@
  * collapsed too. The accounts QA page renders
  * a plain asset (Cheque), an acquired asset (Car) and an expense (Food).
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../web/support/app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/__test/page/settings/accounts');

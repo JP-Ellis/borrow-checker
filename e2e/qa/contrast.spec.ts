@@ -5,8 +5,9 @@
  * computed colour, converted to sRGB through a 1×1 canvas (Chromium reports
  * `oklch(...)`), and scored in Node. Floors follow each token's role.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { calcAPCA } from 'apca-w3';
+import { expect, test } from '../web/support/app.js';
 import { THEMES, requireRoutes, setTheme } from './routes.js';
 
 requireRoutes();

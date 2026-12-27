@@ -5,8 +5,9 @@
  * debug build's `/__test` QA routes are never mirrored, a trip through them
  * never replays again, and a blocked localStorage leaves the app working.
  */
-import { expect, type Page, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './support/app.js';
 import { chipLabels, runQuery } from './support/query.js';
 
 let pageErrors: Error[] = [];

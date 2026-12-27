@@ -3,8 +3,7 @@
  * for a field's type, values for paths, statuses, amounts and dates, Tab and
  * Enter, and a highlight that scrolls with long input.
  */
-import { expect, test } from '@playwright/test';
-
+import { expect, test } from './support/app.js';
 import {
   chipLabels,
   hint,
@@ -13,7 +12,6 @@ import {
   openPalette,
   options,
   paletteInput,
-  serveCatalog,
 } from './support/query.js';
 
 let pageErrors: Error[] = [];
@@ -135,9 +133,8 @@ test('the highlight scrolls with a query longer than the input', async ({ page }
     .toEqual([true, true]);
 });
 
-test('an ambiguous ending blocks and lists its candidates', async ({ page }) => {
-  const served = await serveCatalog(page);
-  served.extra.push({ id: 'account_fake_income_groceries', path: ['Income', 'Groceries'] });
+test('an ambiguous ending blocks and lists its candidates', async ({ app, page }) => {
+  app.cli('account', 'create', 'Income:Groceries');
   await page.goto('/');
   const input = await openPalette(page);
   await input.fill('account:groceries');

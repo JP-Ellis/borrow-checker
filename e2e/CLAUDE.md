@@ -43,34 +43,40 @@ web build of the UI.
 mise run test:web     # build the plugins, web bundle, server and CLI; seed; run Playwright
 ```
 
-It differs from the desktop suite:
+To run part of it once `web:prepare` has built and seeded, from this directory:
 
-- **Three projects, one server.** `web` drives flows that share
-  `fixtures/web.db`, which `web:prepare` reseeds before every run, so it runs
-  one worker and a spec must not assert on a value another spec edits. `qa`
-  checks the `/__test` QA pages (APCA contrast floors, layout at 375 and
-  1440 px in both themes); they render fixtures and never touch the database,
-  so `qa` runs fully parallel. `qa-discover` crawls `/__test` into
-  `qa/.routes.json` and must run first in its own invocation, because
-  Playwright collects every spec before the server starts. `test:web` runs
-  `web` alone, then discovery and `qa`; `mise run test:qa` runs only the QA
-  checks.
-- **Added rows can collide with seed searches.** A spec that adds rows
-  (accounts, profiles, batches) can break another spec that searches the
-  seed: a second "Checking" account made `account:Checking` ambiguous in the
-  palette spec. Name added rows with words no other spec searches for.
+```sh
+aubx playwright test --project=web web/editor.spec.ts   # `--project web <file>` reads the file as a project
+```
+
+- **Every test has its own server.** Import `test` and `expect` from
+  `web/support/app.ts`. Its `app` fixture copies `fixtures/template.db`, starts
+  `borrow-checker-server` on the copy and points `baseURL` at it. Writes never
+  reach another test, so assert exact counts, edit any seeded row and pick
+  plain names.
+- **Set state up per test, with `beforeEach`.** A `beforeAll` hook gets a server
+  of its own, which is gone before the first test starts.
+- **`app` reaches behind the UI.** `app.cli(…)` runs `borrow-checker` on the
+  test's database. `web/support/db.ts` reads the file at `app.dbPath`.
+  `app.docs` is the server's `import.documents-root`, empty at start.
+- **Plugins are opt-in.** `test.use({ plugins: true })` loads the built plugins
+  into the server and the CLI. Each process then takes seconds to start, so
+  only specs that import for real ask for it, with a longer timeout.
+- **A failed test keeps its files.** The database, backups and `server.log` stay
+  in `test-results/<project>/<test>/app-*/`; the report links the log.
+- **Three projects.** `web` drives the flows. `qa` checks the `/__test` QA pages
+  (APCA contrast floors, layout at 375 and 1440 px in both themes).
+  `qa-discover` crawls `/__test` into `qa/.routes.json` and must run first in
+  its own invocation, because Playwright collects every spec before any test
+  runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
 - **The client uses `fetch`,** so `page.route('**/rpc/<command>', …)` can hold
   a request open or fail it. Use it to reach save-race and error paths.
 - **Two contexts stand in for two people.** `browser.newContext()` gives each
   page its own browser state against the same server.
-- **Importers run for real, except in `import-mocked`.** `test:web` builds the plugins, and the server
-  preopens `fixtures/web-docs` as `import.documents-root`. A spec writes its
-  statements there and calls the CLI through `cli()` in `web/support/env.ts`,
-  which shares the server's environment and database.
 
-## Parallelism and the database
+## Desktop suite: parallelism and the database
 
-In the desktop suite, spec files are dealt into one group per worker, and
+Spec files are dealt into one group per worker, and
 groups run concurrently (`maxInstances`). Each worker gets its own
 `tauri-driver` (ports offset by worker slot), its own copy of the seeded
 database and its own WebView data directory, because the app inherits

@@ -2,7 +2,7 @@
  * Deleting a backup from Settings → Backup: a two-step gate, then the list
  * refreshes. `page.route` stands in for the server's pool.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/app.js';
 
 const BACKUP = {
   file_name: '20000101-000000000.manual.sqlite',

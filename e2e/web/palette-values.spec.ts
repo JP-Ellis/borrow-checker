@@ -5,8 +5,9 @@
  * a failed fetch clearing the values; a late reply for an older needle being
  * dropped.
  */
-import { expect, type Request, test } from '@playwright/test';
+import type { Request } from '@playwright/test';
 
+import { expect, test } from './support/app.js';
 import { chipLabels, inserts, openPalette, options } from './support/query.js';
 
 const INJECTED = JSON.stringify({ Internal: 'injected failure' });

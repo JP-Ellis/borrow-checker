@@ -1,10 +1,11 @@
 /**
  * The accounts page and top bar across viewport widths: what stays in flow,
  * which tabs and register columns survive, and what holds still on scroll,
- * and the links from it into Settings → Accounts. Every test only reads the
- * seed.
+ * and the links from it into Settings → Accounts.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];

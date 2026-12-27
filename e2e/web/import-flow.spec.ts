@@ -2,24 +2,26 @@
  * The import page against the real server and csv plugin, in one run: a
  * blocker the CLI clears, a write-time warning, a source that changes before commit,
  * the batch in History, a re-preview of already-imported rows, and a discard
- * whose snapshot link lands on the highlighted backup. It writes to the
- * shared database under its own account and profile only.
+ * whose snapshot link lands on the highlighted backup.
  */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
 
-import { DOCS, cli } from './support/env.js';
+import { expect, test } from './support/app.js';
 
 const PROFILE = 'e2e-csv';
 const ACCOUNT = 'Assets:Import Test:Everyday';
-const SOURCE = join(DOCS, 'import-test');
-const STATEMENT = join(SOURCE, 'statement.csv');
+const SOURCE = 'import-test';
+const STATEMENT = 'statement.csv';
 
-test.beforeAll(() => {
-  mkdirSync(SOURCE, { recursive: true });
+test.use({ plugins: true });
+// Every CLI call compiles the plugins again.
+test.describe.configure({ timeout: 120_000 });
+
+test.beforeEach(({ app }) => {
+  mkdirSync(join(app.docs, SOURCE));
   writeFileSync(
-    STATEMENT,
+    join(app.docs, SOURCE, STATEMENT),
     [
       'Date,Amount,Description',
       '2026-01-05,-42.50,Woolworths Metro',
@@ -28,13 +30,13 @@ test.beforeAll(() => {
       '',
     ].join('\n'),
   );
-  const config = join(DOCS, 'e2e-csv.toml');
+  const config = join(app.docs, 'e2e-csv.toml');
   writeFileSync(
     config,
     [
       `account = "${ACCOUNT}"`,
       'commodity = "AUD"',
-      'source_dir = "import-test"',
+      `source_dir = "${SOURCE}"`,
       'source_glob = "*.csv"',
       'date_column = "Date"',
       'date_format = "%Y-%m-%d"',
@@ -46,11 +48,10 @@ test.beforeAll(() => {
       '',
     ].join('\n'),
   );
-  cli('profile', 'create', '--name', PROFILE, '--importer', 'csv', '--config', config);
+  app.cli('profile', 'create', '--name', PROFILE, '--importer', 'csv', '--config', config);
 });
 
-test('preview, fix, commit, re-preview and discard one profile', async ({ page }) => {
-  test.setTimeout(120_000);
+test('preview, fix, commit, re-preview and discard one profile', async ({ app, page }) => {
   const preview = page.getByTestId('import-preview');
   const rows = preview.getByRole('table', { name: 'parsed rows' }).locator('tbody tr[data-fate]');
   const commit = page.getByTestId('import-commit');
@@ -68,7 +69,7 @@ test('preview, fix, commit, re-preview and discard one profile', async ({ page }
   });
 
   await test.step('creating the account and re-previewing clears the blocker', async () => {
-    cli('account', 'create', ACCOUNT, '--opened-on', '2026-01-10');
+    app.cli('account', 'create', ACCOUNT, '--opened-on', '2026-01-10');
     await page.getByTestId('import-repreview').click();
     await expect(page.getByTestId('import-blockers')).toHaveCount(0);
     // A preview's warnings are a lower bound: the date check runs at write time.
@@ -77,7 +78,7 @@ test('preview, fix, commit, re-preview and discard one profile', async ({ page }
   });
 
   await test.step('a source changed since the preview swaps in a fresh one', async () => {
-    appendFileSync(STATEMENT, '2026-01-25,-7.90,Coles Express\n');
+    appendFileSync(join(app.docs, SOURCE, STATEMENT), '2026-01-25,-7.90,Coles Express\n');
     await commit.click();
     await expect(preview).toContainText('The source changed since you previewed. Review again.');
     await expect(commit).toHaveText('Commit: 4 new');

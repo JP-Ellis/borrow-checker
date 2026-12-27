@@ -3,7 +3,7 @@
  * own currencies. The budget QA pages render such rows and header entries
  * from fixtures, so the checks read the formatted lists.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../web/support/app.js';
 
 /** Three amounts in code order (AUD, CHF, USD), joined with ` · `. */
 const THREE_TOTALS = /300\.00[^·]*·[^·]*99\.00[^·]*·[^·]*123\.00/;
