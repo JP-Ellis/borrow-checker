@@ -78,15 +78,56 @@ impl Source for ConfigFile {
             return Ok(Map::new());
         };
         let origin = canonical.display().to_string();
+        // The parser's own error quotes the offending line, which may hold a
+        // token.
         let raw = config::File::from(canonical.as_path())
             .format(config::FileFormat::Toml)
-            .collect()?;
+            .collect()
+            .map_err(|_quotes_the_line| {
+                config::ConfigError::Message(format!("{origin}: {}", why_unreadable(&canonical)))
+            })?;
         let mut table = normalise_table(raw, &origin)?;
         if let Some(base) = canonical.parent() {
             anchor_paths(&mut table, base);
         }
         Ok(table)
     }
+}
+
+/// Says why the TOML file at `path` does not load, without quoting it.
+fn why_unreadable(path: &Path) -> String {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => return format!("cannot read the file: {e}"),
+    };
+    match text.parse::<toml_edit::DocumentMut>() {
+        Err(e) => toml_problem(&text, &e),
+        // What config-rs refuses beyond the syntax.
+        Ok(_) => "a number is out of range".to_owned(),
+    }
+}
+
+/// Describes a TOML syntax error by line and cause.
+///
+/// The error's own `Display` quotes the offending line, which may hold a
+/// token.
+///
+/// # Arguments
+///
+/// * `text` - The document that did not parse.
+/// * `error` - The error from parsing it.
+///
+/// # Returns
+///
+/// `line <n>: <cause>`, with nothing from `text`.
+pub(crate) fn toml_problem(text: &str, error: &toml_edit::TomlError) -> String {
+    let before = error.span().and_then(|span| text.get(..span.start));
+    let line = before
+        .unwrap_or_default()
+        .matches('\n')
+        .count()
+        .saturating_add(1);
+    format!("line {line}: {}", error.message())
 }
 
 /// Rewrites every key in `table`, recursively, from `snake_case` to kebab-case.
