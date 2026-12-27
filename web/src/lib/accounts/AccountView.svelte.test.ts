@@ -4,13 +4,13 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type {
   AccountNode,
-  AccountStats,
   Amount,
   DecimalString,
   RegisterRequest,
   RegisterRow,
 } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
+import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
@@ -71,16 +71,14 @@ async function accountView(search = '') {
   const props = $state({
     node: NODES[0],
     nodes: NODES,
-    includeDescendants: true,
+    include: { on: true },
     scroller: document.body,
   });
   const requests: { request: RegisterRequest; send: (reply: Reply) => void }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (!url.endsWith('register_page')) {
-      const stats: Partial<AccountStats> = { closing_balance: aud('10'), real_closing: null };
-      return Response.json({ value: stats, warnings: [] });
-    }
     const { promise, resolve } = Promise.withResolvers<Response>();
+    // The dashboard's own test answers its requests.
+    if (!url.endsWith('register_page')) return promise;
     requests.push({
       request: JSON.parse(init.body as string).request,
       send: (reply) =>
@@ -106,6 +104,7 @@ async function accountView(search = '') {
   const screen = await render(Harness, {
     provide: () => {
       provideCurrencies({ list: [], refresh: () => {} });
+      provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
       provideWriteEpoch(writes);
       providePalette(new PaletteStore());
       provideToasts(toasts);
@@ -185,7 +184,7 @@ test('the categories wait for the rows they belong to', async () => {
   const category = screen.getByRole('button', { expanded: false }).getByTitle(/./);
   await expect.element(category).toHaveTextContent('—');
 
-  props.includeDescendants = false;
+  props.include.on = false;
   flushSync();
   await expect.element(category).toHaveTextContent('—');
 

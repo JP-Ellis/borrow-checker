@@ -1,4 +1,9 @@
-import type { AccountDetail, AccountNode, Amount } from '#lib/api/generated/contract.ts';
+import type {
+  AccountDetail,
+  AccountNode,
+  AccountStats,
+  Amount,
+} from '#lib/api/generated/contract.ts';
 import { decimalString } from '#lib/api/generated/contract.ts';
 
 /** An amount for tests and QA pages. Throws for text that is not a decimal. */
@@ -43,5 +48,21 @@ export function detailOf(node: AccountNode, fields: Partial<AccountDetail> = {})
     acquisition: null,
     event_count: 1,
     ...fields,
+  };
+}
+
+/** An account's AUD figures with the closing balance `closing`. */
+export function statsOf(closing: string): AccountStats {
+  return {
+    inflow: amount('5'),
+    outflow: amount('2'),
+    internal: amount('0'),
+    net: amount('3'),
+    opening_balance: amount('0'),
+    closing_balance: amount(closing),
+    tx_count: 4,
+    real_opening: null,
+    real_closing: null,
+    first_activity: '2026-01-05',
   };
 }

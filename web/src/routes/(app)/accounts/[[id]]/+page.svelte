@@ -71,12 +71,7 @@ $effect(() => {
       <div class="notice">// select an account from the sidebar</div>
     {:else if main}
       {#key node.id}
-        <AccountView
-          {node}
-          nodes={accounts.value ?? []}
-          includeDescendants={include.on}
-          scroller={main}
-        />
+        <AccountView {node} nodes={accounts.value ?? []} {include} scroller={main} />
       {/key}
     {/if}
   </div>

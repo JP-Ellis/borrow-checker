@@ -11,25 +11,27 @@ import { type ToastAction, useToasts } from '#lib/stores/toasts.svelte.ts';
 import { latestWindow } from '#lib/url-state.ts';
 import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
 import AccountBar from './AccountBar.svelte';
+import Dashboard from './Dashboard.svelte';
 import Register from './Register.svelte';
 import { registerPages } from './register-pages.svelte.ts';
-import { registerFilter, statsArgs } from './register-query.ts';
+import { registerFilter, type StatsKey, statsArgs } from './register-query.ts';
 import { descendantsOf } from './tree.ts';
 
 interface Props {
   node: AccountNode;
   /** Every account. */
   nodes: readonly AccountNode[];
-  includeDescendants: boolean;
+  /** The "include sub-accounts" toggle. */
+  include: { on: boolean };
   /** The element that scrolls the view. */
   scroller: HTMLElement;
 }
 
 /**
- * The bar and register of one account. Mount one per account, so nothing of
+ * The bar, dashboard and register of one account. Mount one per account, so nothing of
  * the last account shows under the next.
  */
-const { node, nodes, includeDescendants, scroller }: Props = $props();
+const { node, nodes, include, scroller }: Props = $props();
 
 const filter = useFilter();
 const palette = usePalette();
@@ -40,8 +42,8 @@ const query = $derived(filter.filter.query ?? '');
 const path = $derived(accountPaths(nodes).find(({ id }) => id === node.id)?.name ?? node.name);
 
 const stats = resource(
-  () => ({
-    args: statsArgs(query, filter.window, node, includeDescendants),
+  (): StatsKey => ({
+    args: statsArgs(query, filter.window, node, include.on),
     writes: writes.value,
   }),
   async ({ args }) => (await call('get_account_stats', args)).value,
@@ -51,7 +53,7 @@ const register = registerPages(
   () => ({
     filter: registerFilter(query, filter.window),
     account_id: node.id,
-    include_descendants: includeDescendants,
+    include_descendants: include.on,
   }),
   () => writes.value,
 );
@@ -107,7 +109,7 @@ async function jumpToLatest() {
     const request = {
       filter: registerFilter(asked, { kind: 'all_time' }),
       account_id: node.id,
-      include_descendants: includeDescendants,
+      include_descendants: include.on,
       cursor: null,
       limit: 1,
     };
@@ -128,6 +130,7 @@ async function jumpToLatest() {
 </script>
 
 <AccountBar {path} {stats} />
+<Dashboard {node} {nodes} {include} {stats} />
 <Register
   {register}
   {failure}

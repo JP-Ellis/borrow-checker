@@ -13,6 +13,17 @@ export function registerFilter(query: string, window: DisplayWindow): Filter {
   return { query, date_from, date_until };
 }
 
+/** Everything an account's figures depend on. */
+export interface StatsKey {
+  args: GetAccountStatsArgs;
+  writes: number;
+}
+
+/** The one commodity the sidebar shows for `node`, which its figures follow. */
+export function shownCommodity(node: AccountNode, includeDescendants: boolean): string | null {
+  return (includeDescendants ? node.rollup[0] : node.balance)?.currency_code ?? null;
+}
+
 /**
  * The figures of `node`, in the commodity the sidebar shows for it. They cover
  * the query's top-level dates when it has any, all time when its only dates are
@@ -26,10 +37,9 @@ export function statsArgs(
 ): GetAccountStatsArgs {
   const { sets_dates, from, until, membership } = queryFacts(query);
   const [date_from, date_until] = sets_dates ? [from, until] : bounds(window);
-  const shown = includeDescendants ? node.rollup[0] : node.balance;
   return {
     account_id: node.id,
-    commodity: shown?.currency_code ?? null,
+    commodity: shownCommodity(node, includeDescendants),
     include_descendants: includeDescendants,
     date_from,
     date_until,

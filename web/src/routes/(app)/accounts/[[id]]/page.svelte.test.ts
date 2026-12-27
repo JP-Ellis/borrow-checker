@@ -4,11 +4,13 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { AccountNode, DecimalString } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
+import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { statsOf } from '#lib/testing/accounts.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { payee, registerRow } from '#lib/testing/register.ts';
 import { SETTINGS } from '#lib/testing/settings.ts';
@@ -55,10 +57,13 @@ async function accountsPage(id?: string) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('list_accounts')) return next();
     if (!(init.body as string).includes('"account_id":"savings"')) return new Promise(() => {});
-    const value = url.endsWith('register_page')
-      ? { rows: [registerRow({ id: 't', metadata: payee('Coles') })], total: 1, next_cursor: null }
-      : { closing_balance: { value: '20', currency_code: 'AUD' }, real_closing: null };
-    return Response.json({ value, warnings: [] });
+    if (url.endsWith('register_page')) {
+      const rows = [registerRow({ id: 't', metadata: payee('Coles') })];
+      return Response.json({ value: { rows, total: 1, next_cursor: null }, warnings: [] });
+    }
+    // The dashboard's own test answers its other requests.
+    if (!url.endsWith('get_account_stats')) return new Promise(() => {});
+    return Response.json({ value: statsOf('20'), warnings: [] });
   });
   const props = $state({ params: { id }, data: {} });
   const writes = new WriteEpoch();
@@ -66,9 +71,10 @@ async function accountsPage(id?: string) {
     provide: () => {
       provideCurrencies({ list: [], refresh: () => {} });
       provideWriteEpoch(writes);
+      providePalette(new PaletteStore());
       provideToasts(new ToastStore());
       provideSettings(settingsStore(SETTINGS));
-      providePalette(new PaletteStore());
+      provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
       provideFilter(
         new FilterStore(
           () => ({ pathname: '/accounts', search: '?q=tag%3Ame' }),

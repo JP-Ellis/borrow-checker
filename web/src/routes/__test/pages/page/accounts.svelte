@@ -8,6 +8,11 @@ const CARDS = [
     description: 'Account path and balance: plain, filtered, stale and without figures.',
   },
   {
+    title: 'AccountDashboard (hero)',
+    path: '/__test/page/accounts/hero',
+    description: 'Per-account dashboard hero: balance, stat tiles, sparkline.',
+  },
+  {
     title: 'AccountSidebar',
     path: '/__test/page/accounts/sidebar',
     description: 'Account tree sidebar: expanded tree and collapsed dot-rail.',
