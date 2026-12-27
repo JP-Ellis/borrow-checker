@@ -8,6 +8,7 @@
 use core::cmp::Ordering;
 use std::rc::Rc;
 
+use bc_api::AccountType;
 use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_api::Cost;
@@ -35,6 +36,7 @@ use wasm_bindgen::JsError;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use crate::budget;
 use crate::cost;
 use crate::cost::CostDraft;
 use crate::intl;
@@ -57,6 +59,9 @@ use crate::palette::Segment;
 use crate::palette::ValueReply;
 use crate::period;
 use crate::period::DisplayWindow;
+use crate::period_draft::PeriodDefaults;
+use crate::period_draft::PeriodDraft;
+use crate::period_draft::PeriodKind;
 use crate::query;
 use crate::query::Chip;
 use crate::query::EditTarget;
@@ -67,7 +72,9 @@ use crate::spread::Spread;
 /// The contract types the signatures below name.
 #[wasm_bindgen(typescript_custom_section)]
 const CONTRACT_TYPES: &str = r#"import type {
+  AccountType,
   Amount,
+  BudgetIntent,
   CommodityInfo,
   Cost,
   DecimalString,
@@ -94,6 +101,40 @@ pub enum ParsedAmount {
         amount: Amount,
     },
     /// The text is not an amount.
+    Failed {
+        /// The reason, worded for the user.
+        error: String,
+    },
+}
+
+/// What a target box's text reads as.
+#[derive(Debug, Serialize, Tsify)]
+#[serde(untagged)]
+pub enum TargetPreview {
+    /// The server would store the text.
+    Read {
+        /// The value of an expression; `null` for a plain number or a blank box.
+        #[tsify(type = "DecimalString | null")]
+        value: Option<String>,
+    },
+    /// The server would refuse the text.
+    Failed {
+        /// The reason, worded for the user.
+        error: String,
+    },
+}
+
+/// The period a [`PeriodDraft`] describes.
+#[derive(Debug, Serialize, Tsify)]
+#[serde(untagged)]
+pub enum ReadPeriod {
+    /// The fields hold a period.
+    Read {
+        /// The period.
+        #[tsify(type = "Period")]
+        period: Period,
+    },
+    /// The fields hold no period.
     Failed {
         /// The reason, worded for the user.
         error: String,
@@ -407,6 +448,73 @@ pub fn meta_text(
     #[wasm_bindgen(unchecked_param_type = "MetaValueDto")] value: &JsValue,
 ) -> Result<String, JsError> {
     Ok(meta::canonical_text(&value.into_serde::<MetaValueDto>()?))
+}
+
+// MARK: Budget forms
+
+/// What a budget's target box reads as, by the rule the server stores it with.
+///
+/// Unlike `parseAmount`, it takes no currency marker and no spaces between
+/// digits, because the server refuses both.
+#[wasm_bindgen(js_name = previewTarget)]
+pub fn preview_target(text: &str) -> Result<Ts<TargetPreview>, JsError> {
+    let preview = match budget::preview_target(text) {
+        Ok(value) => TargetPreview::Read {
+            value: value.map(|v| v.to_string()),
+        },
+        Err(error) => TargetPreview::Failed { error },
+    };
+    Ok(preview.into_ts()?)
+}
+
+/// The intent the server gives a new budget on an account of `accountType`.
+#[wasm_bindgen(js_name = defaultIntentFor, unchecked_return_type = "BudgetIntent")]
+pub fn default_intent_for(
+    #[wasm_bindgen(js_name = accountType, unchecked_param_type = "AccountType")]
+    account_type: &JsValue,
+) -> Result<JsValue, JsError> {
+    let intent = budget::default_intent_for(account_type.into_serde::<AccountType>()?);
+    Ok(JsValue::from_serde(&intent)?)
+}
+
+/// The fields of a period editor that opens on `period`.
+#[wasm_bindgen(js_name = periodDraft)]
+pub fn period_draft(
+    #[wasm_bindgen(unchecked_param_type = "Period")] period: &JsValue,
+    defaults: &Ts<PeriodDefaults>,
+) -> Result<Ts<PeriodDraft>, JsError> {
+    let stored = period.into_serde::<Period>()?;
+    let draft = PeriodDraft::from_period(&stored, defaults.to_rust()?)
+        .ok_or_else(|| JsError::new("no editor for this kind of period"))?;
+    Ok(draft.into_ts()?)
+}
+
+/// `draft` after the user picks `kind`.
+///
+/// `original` is the period the editor opened on, which a flip away and back
+/// restores.
+#[wasm_bindgen(js_name = switchPeriod)]
+pub fn switch_period(
+    draft: &Ts<PeriodDraft>,
+    kind: &Ts<PeriodKind>,
+    #[wasm_bindgen(unchecked_param_type = "Period")] original: &JsValue,
+    defaults: &Ts<PeriodDefaults>,
+) -> Result<Ts<PeriodDraft>, JsError> {
+    let opened = original.into_serde::<Period>()?;
+    let switched = draft
+        .to_rust()?
+        .switch_to(kind.to_rust()?, &opened, defaults.to_rust()?);
+    Ok(switched.into_ts()?)
+}
+
+/// The period that `draft` describes, by the server's own checks.
+#[wasm_bindgen(js_name = readPeriod)]
+pub fn read_period(draft: &Ts<PeriodDraft>) -> Result<Ts<ReadPeriod>, JsError> {
+    let read = match draft.to_rust()?.to_period() {
+        Ok(period) => ReadPeriod::Read { period },
+        Err(error) => ReadPeriod::Failed { error },
+    };
+    Ok(read.into_ts()?)
 }
 
 // MARK: Periods

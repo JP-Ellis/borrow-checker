@@ -9,9 +9,9 @@
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
 | `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-expr`, `bc-query` and `bc-wasm`. |
+| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-query` and `bc-wasm`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
-| `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A library for `bc-ui`, and a `wasm-bindgen` module for TypeScript. |
+| `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the budget forms' target and period, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A library for `bc-ui`, and a `wasm-bindgen` module for TypeScript. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |
 | `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-ui`. |

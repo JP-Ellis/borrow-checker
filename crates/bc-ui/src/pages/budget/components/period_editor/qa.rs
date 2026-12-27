@@ -1,13 +1,13 @@
 //! QA showcase for [`PeriodEditor`].
 
 use bc_api::Period;
+use bc_wasm::period_draft::PeriodDraft;
+use bc_wasm::period_draft::PeriodKind;
 use jiff::civil::Date;
 use leptos::prelude::*;
 
 use super::DraftEditor;
 use super::PeriodEditor;
-use super::draft::PeriodDraft;
-use super::draft::PeriodKind;
 use crate::period_defaults::PeriodDefaults;
 
 /// Renders the editor once per kind, plus the missing-anchor, invalid-Custom

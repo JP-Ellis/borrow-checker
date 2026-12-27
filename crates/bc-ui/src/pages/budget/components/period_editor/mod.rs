@@ -4,15 +4,12 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-/// Draft state and validation, Leptos-free for host tests.
-pub(crate) mod draft;
-
 use bc_api::Period;
+use bc_wasm::period_draft::PeriodDraft;
+use bc_wasm::period_draft::PeriodKind;
 use leptos::prelude::*;
 use stylance::import_style;
 
-use self::draft::PeriodDraft;
-use self::draft::PeriodKind;
 use crate::period_defaults::PeriodDefaults;
 use crate::period_defaults::use_period_defaults;
 

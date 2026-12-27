@@ -1,7 +1,9 @@
 /** That values cross the `bc-wasm` boundary intact. Its rules have Rust tables. */
 import { expect, test } from 'vitest';
 import type {
+  AccountType,
   Amount,
+  BudgetIntent,
   Cost,
   DecimalString,
   MetaEntryDto,
@@ -17,6 +19,7 @@ import {
   costDraft,
   costText,
   type DisplayMeta,
+  defaultIntentFor,
   defaultSpread,
   type EnterOutcome,
   enterPalette,
@@ -28,13 +31,17 @@ import {
   metaText,
   type Notation,
   type PaletteInput,
+  periodDraft,
   periodWindow,
+  previewTarget,
   quoteText,
+  readPeriod,
   type SettledLeg,
   seedMeta,
   settleLegs,
   settleMeta,
   spreadLabel,
+  switchPeriod,
 } from '#lib/wasm.ts';
 
 const AUD: DisplayMeta = {
@@ -212,6 +219,42 @@ test('settleMeta returns what is wrong with a row', () => {
     blank: false,
     key_error: "a metadata key may only contain letters, digits, '_' and '-', found ' '",
     value_error: 'not a date',
+  });
+});
+
+test.each<[string, ReturnType<typeof previewTarget>]>([
+  ['(30.00 / 4)', { value: '7.50' as DecimalString }],
+  ['1,500', { value: null }],
+  ['', { value: null }],
+  ['1,50', { error: 'amount needs a decimal point (e.g. 1.50)' }],
+  ['A$100', { error: "expected a number at 'A$100'" }],
+])('previewTarget reads %j', (text, expected) => {
+  expect(previewTarget(text)).toEqual(expected);
+});
+
+test.each<[AccountType, BudgetIntent]>([
+  ['Expense', 'limit'],
+  ['Income', 'goal'],
+])('a budget on an account of the type %s starts as a %s', (type, intent) => {
+  expect(defaultIntentFor(type)).toBe(intent);
+});
+
+test('a period survives its editor', () => {
+  const defaults = {
+    fyStartMonth: 7,
+    fyStartDay: 1,
+    fortnightlyAnchor: '2026-01-05',
+  };
+  const custom: Period = { type: 'custom', days: null, weeks: 2, months: null };
+  const opened = periodDraft(custom, defaults);
+  expect(readPeriod(opened)).toEqual({ period: custom });
+
+  const fortnightly = switchPeriod(opened, 'fortnightly', custom, defaults);
+  expect(readPeriod(fortnightly)).toEqual({
+    period: { type: 'fortnightly', anchor: '2026-01-05' },
+  });
+  expect(readPeriod({ ...fortnightly, anchor: '' })).toEqual({
+    error: 'Choose an anchor date.',
   });
 });
 

@@ -9,14 +9,14 @@ use bc_api::BudgetIntent;
 use bc_api::Period;
 use bc_api::RolloverPolicy;
 use bc_api::TagInfo;
+use bc_wasm::budget::default_intent_for;
+use bc_wasm::budget::preview_target;
 use leptos::prelude::*;
 use stylance::import_style;
 
 use crate::pages::budget::components::period_editor::PeriodEditor;
 use crate::pages::budget::components::revision_form::TargetPreview;
-use crate::pages::budget::components::revision_form::target;
 use crate::pages::budget::components::tag_filter_select::TagFilterSelect;
-use crate::pages::budget::keys::default_intent_for;
 use crate::pages::budget::keys::intent_from_key;
 use crate::pages::budget::keys::intent_key;
 use crate::pages::budget::keys::rollover_from_key;
@@ -65,7 +65,7 @@ pub fn NewBudget(
         let name_opt = (!name.trim().is_empty()).then_some(name);
         let target_raw = target_input.get_untracked();
         let target_trim = target_raw.trim();
-        if let Err(msg) = target::preview(target_trim) {
+        if let Err(msg) = preview_target(target_trim) {
             error.set(Some(msg));
             return;
         }

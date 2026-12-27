@@ -1,20 +1,75 @@
-// Draft state for the period editor: the kind dropdown plus the text of each
-// parameter field. Leptos-free so it runs under a native `cargo nextest`; see
-// `components_tests` in `main.rs`.
+//! Draft state for a budget's period editor: the kind dropdown plus the text of
+//! each parameter field, and the period they describe.
 
 use bc_api::Period;
+use bc_api::SettingsInfo;
 use jiff::civil::Date;
-
-use crate::period_defaults::PeriodDefaults;
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use serde::Serialize;
+#[cfg(target_arch = "wasm32")]
+use tsify::Tsify;
 
 /// Message shown when the Fortnightly anchor is empty or not a date.
 const ANCHOR_MESSAGE: &str = "Choose an anchor date.";
 /// Message shown when a numeric field holds anything but a whole number.
 const NUMBER_MESSAGE: &str = "Enter a whole number.";
 
+/// The configured values a period needs but its name alone does not carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    target_arch = "wasm32",
+    derive(Deserialize, Tsify),
+    serde(rename_all = "camelCase")
+)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "each user interface builds one from its settings"
+)]
+pub struct PeriodDefaults {
+    /// Financial year start month (1–12).
+    pub fy_start_month: u8,
+    /// Financial year start day (1–28).
+    pub fy_start_day: u8,
+    /// Fortnightly cycle anchor, when one is configured.
+    #[cfg_attr(target_arch = "wasm32", tsify(type = "IsoDate | null"))]
+    pub fortnightly_anchor: Option<Date>,
+}
+
+impl PeriodDefaults {
+    /// Mirrors `bc_config::Settings::default()`: 1 July, no anchor.
+    pub const FALLBACK: Self = Self {
+        fy_start_month: 7,
+        fy_start_day: 1,
+        fortnightly_anchor: None,
+    };
+
+    /// Reads the defaults from the settings the backend reports.
+    ///
+    /// An anchor that does not parse as `YYYY-MM-DD` reads as unconfigured.
+    #[must_use = "constructs `PeriodDefaults` without storing it anywhere"]
+    pub fn from_settings(info: &SettingsInfo) -> Self {
+        Self {
+            fy_start_month: info.financial_year_start_month,
+            fy_start_day: info.financial_year_start_day,
+            fortnightly_anchor: info
+                .fortnightly_anchor
+                .as_deref()
+                .and_then(|text| text.parse::<Date>().ok()),
+        }
+    }
+}
+
 /// The period kinds the editor's dropdown offers, one per [`Period`] variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PeriodKind {
+#[cfg_attr(
+    target_arch = "wasm32",
+    derive(Deserialize, Serialize, Tsify),
+    serde(rename_all = "snake_case")
+)]
+#[expect(clippy::exhaustive_enums, reason = "the dropdown lists every kind")]
+pub enum PeriodKind {
     /// [`Period::Daily`].
     Daily,
     /// [`Period::Weekly`].
@@ -37,7 +92,7 @@ pub(crate) enum PeriodKind {
 
 impl PeriodKind {
     /// Every kind, in dropdown order.
-    pub(crate) const ALL: [Self; 9] = [
+    pub const ALL: [Self; 9] = [
         Self::Daily,
         Self::Weekly,
         Self::Fortnightly,
@@ -51,7 +106,7 @@ impl PeriodKind {
 
     /// The dropdown option value, matching the serde tag of the variant.
     #[must_use = "returns the dropdown option value for this kind"]
-    pub(crate) const fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Self::Daily => "daily",
             Self::Weekly => "weekly",
@@ -67,13 +122,13 @@ impl PeriodKind {
 
     /// The kind whose [`key`](Self::key) is `key`, if any.
     #[must_use = "returns the kind matching `key`, or `None` if there is none"]
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.key() == key)
     }
 
     /// The dropdown option text.
     #[must_use = "returns the dropdown option label for this kind"]
-    pub(crate) const fn text(self) -> &'static str {
+    pub const fn text(self) -> &'static str {
         match self {
             Self::Daily => "daily",
             Self::Weekly => "weekly",
@@ -89,7 +144,7 @@ impl PeriodKind {
 
     /// The kind of `period`; `None` for a variant this build does not know.
     #[must_use = "returns the kind of `period`, or `None` for an unknown variant"]
-    pub(crate) const fn of(period: &Period) -> Option<Self> {
+    pub const fn of(period: &Period) -> Option<Self> {
         Some(match period {
             Period::Daily => Self::Daily,
             Period::Weekly => Self::Weekly,
@@ -108,7 +163,12 @@ impl PeriodKind {
 /// The editor's state: the selected kind and the text of every parameter
 /// field, including fields the selected kind does not show.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PeriodDraft {
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize, Serialize, Tsify))]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "each user interface builds one from its inputs"
+)]
+pub struct PeriodDraft {
     /// The selected kind.
     pub kind: PeriodKind,
     /// Fortnightly anchor, as `YYYY-MM-DD`.
@@ -133,7 +193,7 @@ impl PeriodDraft {
     /// * `period` - The loaded period.
     /// * `defaults` - Seeds the fields of the kinds `period` is not.
     #[must_use = "returns a new draft of `period` without showing it"]
-    pub(crate) fn from_period(period: &Period, defaults: PeriodDefaults) -> Option<Self> {
+    pub fn from_period(period: &Period, defaults: PeriodDefaults) -> Option<Self> {
         let blank = Self {
             kind: PeriodKind::Monthly,
             anchor: String::new(),
@@ -162,12 +222,7 @@ impl PeriodDraft {
     /// * `original` - The period the editor opened with.
     /// * `defaults` - The configured FY start and fortnightly anchor.
     #[must_use = "returns the switched draft and leaves `self` unmodified"]
-    pub(crate) fn switch_to(
-        &self,
-        kind: PeriodKind,
-        original: &Period,
-        defaults: PeriodDefaults,
-    ) -> Self {
+    pub fn switch_to(&self, kind: PeriodKind, original: &Period, defaults: PeriodDefaults) -> Self {
         let mut next = self.clone();
         next.kind = kind;
         match (kind, original) {
@@ -246,7 +301,7 @@ impl PeriodDraft {
     /// Returns the message to show under the fields: a missing anchor, a
     /// field that is not a whole number, or the `BuildError` the server would
     /// give for the parsed values.
-    pub(crate) fn to_period(&self) -> Result<Period, String> {
+    pub fn to_period(&self) -> Result<Period, String> {
         match self.kind {
             PeriodKind::Daily => Ok(Period::Daily),
             PeriodKind::Weekly => Ok(Period::Weekly),
@@ -310,9 +365,9 @@ mod tests {
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
-    use super::PeriodDraft;
-    use super::PeriodKind;
-    use crate::period_defaults::PeriodDefaults;
+    use crate::period_draft::PeriodDefaults;
+    use crate::period_draft::PeriodDraft;
+    use crate::period_draft::PeriodKind;
 
     const FALLBACK: PeriodDefaults = PeriodDefaults::FALLBACK;
 

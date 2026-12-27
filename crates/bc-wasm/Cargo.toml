@@ -28,6 +28,12 @@ pretty_assertions = { workspace = true }
 rstest = { workspace = true }
 rust_decimal_macros = { workspace = true }
 
+# Native only: pins a mirror of a model rule without linking bc-models into the
+# WASM bundle.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+bc-api = { workspace = true, features = ["models"] }
+bc-models = { workspace = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 serde = { workspace = true }
