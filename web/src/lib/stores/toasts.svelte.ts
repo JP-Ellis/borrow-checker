@@ -1,4 +1,4 @@
-import { createContext } from 'svelte';
+import { createContext, untrack } from 'svelte';
 
 const DISMISS_AFTER_MS = 7_000;
 
@@ -37,7 +37,7 @@ export class ToastStore {
   /** Shows a toast until the user dismisses it and returns its id. */
   pushSticky(kind: ToastKind, message: string, action?: ToastAction): number {
     const id = this.#nextId++;
-    this.#items = [...this.#items, { id, kind, message, action }];
+    this.#items = [...untrack(() => this.#items), { id, kind, message, action }];
     return id;
   }
 
