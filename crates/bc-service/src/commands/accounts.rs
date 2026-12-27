@@ -39,16 +39,17 @@ async fn scope_ids(
 
 // MARK: Display context
 
-/// The active accounts and tag forest a transaction needs for display.
+/// The accounts and tag forest a transaction needs for display.
 struct DisplayContext {
-    /// Active accounts, in the order the service lists them.
+    /// Every account in name order. Archived ones are included, because a
+    /// transaction still names them.
     accounts: Vec<bc_models::Account>,
     /// Every tag, for resolving tag ids to paths.
     forest: bc_models::TagForest,
 }
 
 impl DisplayContext {
-    /// Loads the active accounts and the tag forest.
+    /// Loads every account and the tag forest.
     ///
     /// # Arguments
     ///
@@ -58,7 +59,7 @@ impl DisplayContext {
     ///
     /// Returns [`bc_api::BcError::Internal`] if either lookup fails.
     async fn load(state: &AppState) -> Result<Self, bc_api::BcError> {
-        let accounts = state.accounts.list_active().await?;
+        let accounts = state.accounts.list_all().await?;
         let forest = state.tags.forest().await?;
         Ok(Self { accounts, forest })
     }
@@ -84,7 +85,7 @@ impl DisplayContext {
 
 // MARK: Command handlers
 
-/// List all accounts as a tree of nodes.
+/// Lists the active accounts as a tree of nodes, in name order.
 ///
 /// # Errors
 ///
@@ -103,6 +104,7 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
         let nodes = ctx
             .accounts
             .iter()
+            .filter(|account| account.archived_at().is_none())
             .map(|account| {
                 let id = account.id();
                 let balance = balances.get(id).map(bc_api::Amount::from);
@@ -1868,6 +1870,57 @@ mod tests {
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[tokio::test]
+    async fn a_transaction_names_its_archived_account_by_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let assets = account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+        let ty = bc_models::AccountType::Asset;
+        let old = account(&state, "Old Bank", ty, Some(&assets)).await;
+        let food = account(&state, "Food", bc_models::AccountType::Expense, None).await;
+        let leg = |id: &bc_models::AccountId, value| {
+            json!({
+                "account_id": id.to_string(),
+                "amount": { "value": value, "currency_code": "AUD" },
+                "metadata": [], "tags": [], "spread_from": null, "spread_until": null,
+            })
+        };
+        let created: bc_api::CreatedTransaction = run(
+            &state,
+            commands::CreateTransaction::NAME,
+            json!({ "tx": {
+                "date": "2026-01-03",
+                "description": "Supermarket",
+                "metadata": [],
+                "reconciliation": "Unreconciled",
+                "tags": [],
+                "postings": [leg(&old, "-42.00"), leg(&food, "42.00")],
+            } }),
+        )
+        .await
+        .expect("create");
+        state
+            .accounts
+            .archive(&old, bc_core::Cascade::Reject)
+            .await
+            .expect("archive");
+
+        let shown: bc_api::Transaction = run(
+            &state,
+            commands::GetTransaction::NAME,
+            json!({ "id": created.id }),
+        )
+        .await
+        .expect("get");
+
+        let names: Vec<&str> = shown
+            .postings
+            .iter()
+            .map(|p| p.account.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Assets :: Old Bank", "Food"]);
     }
 
     #[tokio::test]
