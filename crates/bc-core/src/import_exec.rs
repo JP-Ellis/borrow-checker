@@ -7531,7 +7531,7 @@ mod tests {
     }
 
     /// A later import naming a case variant of an already-imported tag resolves
-    /// to the existing tag rather than forking a sibling — `eq_name` exercised
+    /// to the existing tag rather than forking a sibling — `tag_names_match` exercised
     /// through the whole import stack, not just at the `TagService` level (see
     /// `create_paths_maps_case_variants_to_one_tag` in `tag.rs`) or for an
     /// identical spelling (see `a_re_run_creates_no_further_tags` above).
