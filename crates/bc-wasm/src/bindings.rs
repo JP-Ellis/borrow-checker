@@ -328,8 +328,8 @@ pub fn quote_text(
     }))
 }
 
-/// The spread a leg starts with: from the transaction's date to three months
-/// later.
+/// The spread a leg starts with: three months from the transaction's date, both
+/// ends included.
 ///
 /// `date` is the date box's text. `null` when it is not a date.
 #[wasm_bindgen(js_name = defaultSpread, unchecked_return_type = "Spread | null")]
