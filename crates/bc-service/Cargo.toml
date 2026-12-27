@@ -2,7 +2,7 @@
 
 [package]
 name = "bc-service"
-description = "BorrowChecker command layer behind the web server"
+description = "BorrowChecker command layer behind the web server and the CLI"
 
 version.workspace = true
 edition.workspace = true

@@ -13,7 +13,7 @@ use crate::Handle;
 use crate::commands::plugins::load_plugin_registry;
 use crate::pending_restore;
 
-/// How long [`AppState::open`] waits for another process to release the lock.
+/// How long [`acquire_lock`] waits for another process to release the lock.
 ///
 /// A server started to replace another can overlap its exit.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
@@ -72,13 +72,33 @@ pub struct AppState {
     /// Whether `import.documents-root` is set; without it no importer can
     /// read a file.
     pub(crate) documents_root_set: bool,
+    /// Asset valuation and depreciation service.
+    #[expect(dead_code, reason = "no command values an asset yet")]
+    pub(crate) assets: bc_core::AssetService,
+    /// Loan terms and amortisation service.
+    #[expect(dead_code, reason = "no command reads loan terms yet")]
+    pub(crate) loans: bc_core::LoanService,
+    /// Budget status engine.
+    #[expect(dead_code, reason = "no command reports budget status yet")]
+    pub(crate) budget_status: bc_core::BudgetStatusEngine,
+    /// Rate source for reports that value one commodity in another.
+    #[expect(dead_code, reason = "no command converts between commodities yet")]
+    pub(crate) fx: Arc<dyn bc_core::FxRateService>,
+    /// Builds export snapshots and applies edited exports.
+    #[expect(dead_code, reason = "no command exports or applies a file yet")]
+    pub(crate) round_trip: bc_core::roundtrip::RoundTripService,
+    /// Whether to snapshot before an import or an apply writes
+    /// (`backup.auto-pre-import`).
+    #[expect(dead_code, reason = "the import engine holds its own copy")]
+    pub(crate) auto_pre_import: bool,
     /// Whether to snapshot before discarding an import batch
     /// (`backup.auto-pre-discard`).
     pub(crate) auto_pre_discard: bool,
     /// The open ledger's backup pool as of startup; a restore is confined to it.
     startup_backup_dir: PathBuf,
-    /// Held for the life of the state: keeps a second server off the database.
-    _lock: bc_core::DbLock,
+    /// Held for the life of a server's state: keeps a second server off the
+    /// database. `None` for a state from [`Self::open_shared`].
+    _lock: Option<bc_core::DbLock>,
 }
 
 impl AppState {
@@ -104,7 +124,8 @@ impl AppState {
         <Self as Handle<C>>::handle(self, args).await
     }
 
-    /// Opens the database named by `settings` and builds every service.
+    /// Opens the database named by `settings` for a server, and builds every
+    /// service.
     ///
     /// Takes the database lock first, waiting briefly for a departing process
     /// to release it, applies a pending restore, snapshots before pending
@@ -126,6 +147,32 @@ impl AppState {
     #[inline]
     pub async fn open(settings: &bc_config::Settings) -> Result<Self, bc_api::BcError> {
         Self::open_with_importers(settings, |_| {}).await
+    }
+
+    /// Opens the database named by `settings` for one short-lived command, and
+    /// builds every service.
+    ///
+    /// The state holds no lock, so it works beside a running server. A pending
+    /// restore is applied first, which does need the lock for a moment.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Loaded configuration.
+    ///
+    /// # Returns
+    ///
+    /// The ready state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bc_api::BcError::Conflict`] if a restore is pending while a
+    /// server holds the lock, or [`bc_api::BcError::Internal`] if that restore
+    /// fails, the database cannot be opened or migrated, or seeding fails.
+    #[inline]
+    pub async fn open_shared(settings: &bc_config::Settings) -> Result<Self, bc_api::BcError> {
+        let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
+        pending_restore::settle_pending_restore(&db_path).await?;
+        Self::build(settings, db_path, None, |_| {}).await
     }
 
     /// Opens the state as [`Self::open`] does, letting `register` add
@@ -150,7 +197,6 @@ impl AppState {
         settings: &bc_config::Settings,
         register: impl FnOnce(&mut bc_core::ImporterRegistry),
     ) -> Result<Self, bc_api::BcError> {
-        let internal = |e: &dyn core::fmt::Display| bc_api::BcError::Internal(e.to_string());
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let lock = acquire_lock(&db_path).await.map_err(|e| internal(&e))?;
         // A failed restore leaves the database as it was, so the server still
@@ -158,7 +204,32 @@ impl AppState {
         if let Err(e) = pending_restore::apply(&db_path).await {
             tracing::error!(error = %e, "starting without the pending restore");
         }
+        Self::build(settings, db_path, Some(lock), register).await
+    }
 
+    /// Opens the pool at `db_path` and builds every service over it.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Loaded configuration.
+    /// * `db_path` - Path of the database file, with no restore pending.
+    /// * `lock` - The database lock, for a state that keeps it.
+    /// * `register` - Adds importers to the registry the engine runs.
+    ///
+    /// # Returns
+    ///
+    /// The ready state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bc_api::BcError::Internal`] if the database cannot be opened
+    /// or migrated, or seeding fails.
+    async fn build(
+        settings: &bc_config::Settings,
+        db_path: PathBuf,
+        lock: Option<bc_core::DbLock>,
+        register: impl FnOnce(&mut bc_core::ImporterRegistry),
+    ) -> Result<Self, bc_api::BcError> {
         let b = settings.backup();
         let policy = bc_core::BackupPolicy::new(
             b.resolved_dir(),
@@ -230,7 +301,13 @@ impl AppState {
             tags,
             metadata: bc_core::MetadataService::new(pool.clone()),
             commodities,
-            budget_tree: bc_core::BudgetTreeService::new(pool.clone(), fx),
+            budget_tree: bc_core::BudgetTreeService::new(pool.clone(), Arc::clone(&fx)),
+            budget_status: bc_core::BudgetStatusEngine::new(pool.clone(), Arc::clone(&fx)),
+            fx,
+            assets: bc_core::AssetService::new(pool.clone()),
+            loans: bc_core::LoanService::new(pool.clone()),
+            round_trip: bc_core::roundtrip::RoundTripService::new(pool.clone()),
+            auto_pre_import: b.auto_pre_import(),
             transfers: bc_core::TransferService::new(pool),
             backup,
             db_path,
@@ -265,6 +342,12 @@ impl AppState {
     }
 }
 
+/// Wraps a failure to open the state as [`bc_api::BcError::Internal`]: no
+/// caller's input caused it.
+fn internal(e: &dyn core::fmt::Display) -> bc_api::BcError {
+    bc_api::BcError::Internal(e.to_string())
+}
+
 /// Takes the database lock, retrying while another process holds it.
 ///
 /// # Arguments
@@ -279,7 +362,7 @@ impl AppState {
 ///
 /// Returns [`bc_core::BcError::DatabaseInUse`] if the lock is still held after
 /// [`LOCK_WAIT`], or any other error from [`bc_core::DbLock::acquire`] at once.
-async fn acquire_lock(db_path: &Path) -> bc_core::BcResult<bc_core::DbLock> {
+pub(crate) async fn acquire_lock(db_path: &Path) -> bc_core::BcResult<bc_core::DbLock> {
     let started = Instant::now();
     loop {
         let result = bc_core::DbLock::acquire(db_path);
@@ -297,7 +380,7 @@ async fn acquire_lock(db_path: &Path) -> bc_core::BcResult<bc_core::DbLock> {
 ///
 /// # Arguments
 ///
-/// * `settings` - The settings the server loaded at startup.
+/// * `settings` - Loaded configuration.
 ///
 /// # Returns
 ///
@@ -460,17 +543,82 @@ mod tests {
         backup.path
     }
 
+    /// Leaves what a server leaves behind after a restore of `backup`.
+    fn request_restore(dir: &tempfile::TempDir, backup: &Path) {
+        std::fs::write(
+            dir.path().join("ledger.db.restore-pending"),
+            backup.to_str().expect("utf8"),
+        )
+        .expect("write marker");
+    }
+
+    #[tokio::test]
+    async fn open_shared_writes_beside_a_running_server() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let server = AppState::open(&settings_in(&dir)).await.expect("open");
+
+        let shared = AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("open beside the server");
+        create_account(&shared, "Shared").await;
+
+        assert_eq!(account_names(&server).await, ["Shared"]);
+    }
+
+    #[tokio::test]
+    async fn open_shared_refuses_while_a_server_still_has_to_restore() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let server = AppState::open(&settings_in(&dir)).await.expect("open");
+        request_restore(&dir, &backup);
+
+        let refused = AppState::open_shared(&settings_in(&dir)).await.err();
+
+        assert!(
+            matches!(refused, Some(bc_api::BcError::Conflict(_))),
+            "{refused:?}"
+        );
+        assert_eq!(account_names(&server).await, ["AfterBackup", "InBackup"]);
+        // The server's exit frees the lock, and the next command restores.
+        server.close().await;
+        drop(server);
+        let shared = AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("open after the server exits");
+        create_account(&shared, "AfterRestore").await;
+        shared.close().await;
+        let restarted = AppState::open(&settings_in(&dir)).await.expect("restart");
+        assert_eq!(
+            account_names(&restarted).await,
+            ["AfterRestore", "InBackup"]
+        );
+    }
+
+    #[tokio::test]
+    async fn open_shared_reports_a_failed_restore_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        ledger_with_backup(&dir).await;
+        request_restore(&dir, &dir.path().join("missing.sqlite"));
+
+        let failed = AppState::open_shared(&settings_in(&dir)).await.err();
+        let state = AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("the restore was cancelled");
+
+        assert!(
+            matches!(failed, Some(bc_api::BcError::Internal(_))),
+            "{failed:?}"
+        );
+        assert_eq!(account_names(&state).await, ["AfterBackup", "InBackup"]);
+    }
+
     #[tokio::test]
     async fn a_restore_that_failed_never_replaces_later_writes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let backup = ledger_with_backup(&dir).await;
         let unmounted = dir.path().join("unmounted.sqlite");
         std::fs::rename(&backup, &unmounted).expect("move the backup away");
-        std::fs::write(
-            dir.path().join("ledger.db.restore-pending"),
-            backup.to_str().expect("utf8"),
-        )
-        .expect("write marker");
+        request_restore(&dir, &backup);
 
         let state = AppState::open(&settings_in(&dir)).await.expect("open");
         create_account(&state, "AfterFailure").await;
