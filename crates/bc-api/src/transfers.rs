@@ -1,7 +1,7 @@
 //! Transfer-suggestion DTO for the API boundary.
 
 /// A proposed transfer pair surfaced to the UI for one-click confirmation.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[non_exhaustive]
 pub struct TransferSuggestion {
     /// The outgoing (debit) leg's transaction ID.

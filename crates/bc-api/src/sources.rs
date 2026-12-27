@@ -5,7 +5,7 @@ use jiff::civil::Date;
 use crate::Amount;
 
 /// What a transaction delete did to the transaction's import provenance.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[non_exhaustive]
 pub struct DeleteOutcome {
     /// Imported legs whose references were kept, so a re-import skips them.
@@ -41,7 +41,7 @@ impl DeleteOutcome {
 }
 
 /// How much import provenance a transaction carries.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[non_exhaustive]
 pub struct TransactionProvenance {
     /// Imported legs attached to the transaction, one reference each.
@@ -66,7 +66,7 @@ impl TransactionProvenance {
 }
 
 /// One rejected statement leg: a source reference with no live posting.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[non_exhaustive]
 pub struct RejectedLeg {
     /// The `source_ref_…` ID to release.
@@ -75,6 +75,7 @@ pub struct RejectedLeg {
     /// `Assets:Bank:Everyday`).
     pub account: String,
     /// The statement row's date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: Date,
     /// The statement row's narration.
     pub narration: String,
@@ -112,7 +113,7 @@ impl RejectedLeg {
 }
 
 /// A rejected statement row, as the user would release it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RejectedRow {

@@ -5,10 +5,11 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// A registered commodity/currency for the UI: canonical code, optional display
 /// symbol, and acceptable input-marker aliases.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CommodityInfo {
     /// Stable commodity id.

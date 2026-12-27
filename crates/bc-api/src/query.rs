@@ -2,11 +2,12 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::MetaTypeDto;
 
 /// Every fact query text resolves against: the server's query catalog.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct QueryCatalog {
     /// Every account, archived ones included.
@@ -52,7 +53,7 @@ impl QueryCatalog {
 }
 
 /// An account or tag: its id and path segments from the root.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CatalogPath {
     /// The account or tag id.
@@ -79,7 +80,7 @@ impl CatalogPath {
 }
 
 /// A commodity's currency markers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CatalogCommodity {
     /// The canonical code.
@@ -110,7 +111,7 @@ impl CatalogCommodity {
 }
 
 /// A registered metadata key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CatalogKey {
     /// The normalised (lowercase) key.
@@ -141,7 +142,7 @@ impl CatalogKey {
 }
 
 /// One stored value of a text metadata key, and how many entries hold it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct MetaValueCount {
     /// The value's text.

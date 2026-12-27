@@ -3,13 +3,14 @@
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::TagInfo;
 use crate::Transaction;
 use crate::money::Amount;
 
 /// Rollover policy — what happens to unspent funds at period end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum RolloverPolicy {
@@ -32,7 +33,7 @@ impl core::fmt::Display for RolloverPolicy {
 }
 
 /// What a budget's target is for, which decides whether overshooting is good.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum BudgetIntent {
@@ -139,12 +140,14 @@ impl From<RolloverPolicy> for bc_models::RolloverPolicy {
 /// `start`/`end` are the inclusive/exclusive bounds of the slice of the window
 /// this revision governs. `covers_full_window` is `true` only when that slice is
 /// the entire window (the revision alone governs it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct WindowOverlap {
     /// First day this revision is active within the window (inclusive).
+    #[ts(as = "crate::typescript::IsoDate")]
     pub start: jiff::civil::Date,
     /// Exclusive end of the active range within the window.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub end: jiff::civil::Date,
     /// `true` when the active range spans the entire display window.
     pub covers_full_window: bool,
@@ -170,15 +173,17 @@ impl WindowOverlap {
 /// window — `covers_full_window` distinguishes a revision governing the whole
 /// window from one governing only a sub-range; `None` means it is inactive in
 /// the current window.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[builder(on(String, into))]
 #[non_exhaustive]
 pub struct BudgetRevisionView {
     /// Revision identifier (`BudgetRevisionId`).
     pub id: String,
     /// Exact stored date this revision takes effect.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub effective_from: jiff::civil::Date,
     /// The next revision's `effective_from`, or `None` for the latest revision.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub reign_end: Option<jiff::civil::Date>,
     /// Display label; `None` falls back to the account name.
     pub name: Option<String>,
@@ -205,7 +210,7 @@ pub struct BudgetRevisionView {
 }
 
 /// What a budget tree row stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RowKind {
@@ -221,7 +226,7 @@ pub enum RowKind {
 }
 
 /// A row's traffic light. Ordered so that `max` is the worst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Verdict {
@@ -254,8 +259,9 @@ pub enum FigureError {
 /// breaks this fails. Any amount may be zero: an account row keeps a zero
 /// total for each currency beneath it, so a row spanning currencies always
 /// lists two or more.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(try_from = "Vec<Amount>", into = "Vec<Amount>")]
+#[ts(type = "Array<Amount>")]
 pub struct Figure(Vec<Amount>);
 
 impl Figure {
@@ -339,7 +345,7 @@ impl TryFrom<Vec<Amount>> for Figure {
 /// Rows nest by account, then by budget; a row's children sum to its
 /// `actual` unless a posting beneath counts in two of them
 /// (`double_counted`).
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[builder(on(String, into))]
 #[non_exhaustive]
 #[expect(
@@ -378,17 +384,21 @@ pub struct BudgetTreeNode {
     /// Bar segment: spend claimed by sub-budgets, or by the budget itself.
     /// Every segment is zero when the actuals beneath span currencies.
     #[builder(default)]
+    #[ts(as = "crate::typescript::DecimalString")]
     pub claimed: Decimal,
     /// Bar segment: envelope-owned spend under this row.
     #[builder(default)]
+    #[ts(as = "crate::typescript::DecimalString")]
     pub unallocated: Decimal,
     /// Bar segment: unbudgeted spend under this row.
     #[builder(default)]
+    #[ts(as = "crate::typescript::DecimalString")]
     pub unbudgeted: Decimal,
     /// Traffic light against the paced target; `None` is neutral.
     pub verdict: Option<Verdict>,
     /// `actual ÷ paced reference`, as the verdict uses it; `None` without a
     /// usable reference.
+    #[ts(as = "Option<crate::typescript::DecimalString>")]
     pub ratio: Option<Decimal>,
     /// Worst verdict among every row beneath this one.
     pub worst_descendant: Option<Verdict>,
@@ -426,7 +436,7 @@ pub struct BudgetTreeNode {
 }
 
 /// Header figures for the budget page.
-#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BudgetSummary {
     /// Budget and unallocated rows with a red verdict.
@@ -451,7 +461,7 @@ pub struct BudgetSummary {
 }
 
 /// The complete budget page data for one display window.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BudgetOverview {
     /// Header figures.
@@ -461,11 +471,12 @@ pub struct BudgetOverview {
     pub nodes: Vec<BudgetTreeNode>,
     /// Fraction of the window elapsed by the end of today; `None` for a
     /// window that has not started.
+    #[ts(as = "Option<crate::typescript::DecimalString>")]
     pub elapsed_fraction: Option<Decimal>,
 }
 
 /// One transaction behind a budget tree row.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BudgetRowTransaction {
     /// The transaction.
@@ -509,14 +520,16 @@ impl BudgetRowTransaction {
 }
 
 /// One native sub-period row shown when a mixed-period badge is expanded.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct NativePeriodRow {
     /// Human-readable label, e.g. `"w24 · 9–15 Jun"` or `"Oct 2026 (31 of 365 days)"`.
     pub label: String,
     /// Start of this native period (inclusive).
+    #[ts(as = "crate::typescript::IsoDate")]
     pub period_start: jiff::civil::Date,
     /// End of this native period (exclusive).
+    #[ts(as = "crate::typescript::IsoDate")]
     pub period_end: jiff::civil::Date,
     /// Effective target for the overlap of this native period with the display window.
     pub effective_target: Option<Amount>,
@@ -530,6 +543,7 @@ pub struct NativePeriodRow {
     /// Core's verdict for this sub-period, paced to today.
     pub verdict: Option<Verdict>,
     /// `actual ÷ paced reference`.
+    #[ts(as = "Option<crate::typescript::DecimalString>")]
     pub ratio: Option<Decimal>,
 }
 

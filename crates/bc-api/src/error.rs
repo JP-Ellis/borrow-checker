@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 use thiserror::Error;
+use ts_rs::TS;
 
 /// Serialisable error type returned by every command.
 ///
@@ -20,8 +21,9 @@ use thiserror::Error;
 /// let e = BcError::NotFound("account-001".to_owned());
 /// assert_eq!(e.to_string(), "not found: account-001");
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Error)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Error)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+#[ts(rename = "BcError")]
 #[non_exhaustive]
 #[expect(
     clippy::error_impl_error,
@@ -81,7 +83,7 @@ pub enum Error {
 /// The range indexes the `query` of the request that failed. The stats,
 /// sparkline and budget pages send a reprint with some top-level conjuncts
 /// stripped, so slice that text, never the stored filter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct QueryProblem {
     /// What is wrong.

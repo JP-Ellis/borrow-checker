@@ -5,6 +5,7 @@
 use jiff::civil::Date;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Error returned when constructing a validated [`Period`] variant.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -30,7 +31,7 @@ pub enum BuildError {
 ///
 /// Deserialisation validates through the constructors, so a decoded value
 /// never carries an out-of-range month or day, or a zero-length `Custom`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case", tag = "type", try_from = "RawPeriod")]
 pub enum Period {
@@ -45,6 +46,7 @@ pub enum Period {
     #[serde(alias = "biweekly")]
     Fortnightly {
         /// Any date within the cycle; defines the phase.
+        #[ts(type = "string")]
         anchor: Date,
     },
     /// Calendar month.

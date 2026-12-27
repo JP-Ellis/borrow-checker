@@ -381,7 +381,7 @@ impl Handle<bc_api::commands::ResolveEffectiveDate> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ResolveEffectiveDateArgs,
-    ) -> Result<Reply<jiff::civil::Date>, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::commands::EffectiveDate>, bc_api::BcError> {
         let bc_api::commands::ResolveEffectiveDateArgs {
             budget_id,
             date,
@@ -402,10 +402,8 @@ impl Handle<bc_api::commands::ResolveEffectiveDate> for AppState {
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-        Ok(Reply::new(bc_models::snap_to_grid_boundary(
-            &revs,
-            date,
-            exclude.as_ref(),
+        Ok(Reply::new(bc_api::commands::EffectiveDate(
+            bc_models::snap_to_grid_boundary(&revs, date, exclude.as_ref()),
         )))
     }
 }
