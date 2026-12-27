@@ -28,6 +28,22 @@ export interface UrlState {
   pageParams: string[];
 }
 
+/** No filter, all time. */
+export const EMPTY_URL_STATE: UrlState = {
+  query: '',
+  window: { kind: 'all_time' },
+  tx: null,
+  pageParams: [],
+};
+
+/**
+ * `state` with no transaction to open. Every write but the link opener's goes
+ * through this, so a `tx` is consumed once.
+ */
+export function withoutTx(state: UrlState): UrlState {
+  return { ...state, tx: null };
+}
+
 // MARK: Codec
 
 /**
@@ -107,6 +123,11 @@ function decode(component: string): string {
     .replace(/(?:%[\da-f]{2})+/gi, (escapes) =>
       UTF_8.decode(Uint8Array.from(escapes.slice(1).split('%'), (hex) => parseInt(hex, 16))),
     );
+}
+
+/** The search string of an in-app location, without its `?`. */
+export function searchOf(location: string): string {
+  return splitOnce(location, '?')[1];
 }
 
 function splitOnce(text: string, separator: string): [before: string, after: string] {
