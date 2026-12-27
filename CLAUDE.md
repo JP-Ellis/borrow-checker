@@ -39,11 +39,13 @@ for theirs,
 so the WASM bundle never pulls in `bc-models`.
 
 **Run `mise run gen:api` after changing a DTO or the registry.** It writes the
-TypeScript types and client to `web/src/lib/api/generated/contract.ts`, and
-serialised samples to `e2e/contract/samples.ts`. `lint` fails when either is
-stale. `ts-rs` cannot see serde's `from`, `into` or `deserialize_with`, a
-`Decimal` or a `jiff` type, so such a field needs a `#[ts(…)]` attribute and a
-sample in `crates/bc-api/src/bin/export-api/samples.rs`.
+TypeScript types and client to `web/src/lib/api/generated/contract.ts`, their
+hash to `crates/bc-api/src/contract.sha256`, and serialised samples to
+`e2e/contract/samples.ts`. `lint` fails when any is stale. Regenerate the hash
+after a rebase conflict. `ts-rs` cannot see serde's `from`, `into` or
+`deserialize_with`, a `Decimal` or a `jiff` type, so such a field needs a
+`#[ts(…)]` attribute and a sample in
+`crates/bc-api/src/bin/export-api/samples.rs`.
 
 Only scalar, enum and `Commodity` conversions belong in `bc-api`. Presentation
 logic that walks the domain (account paths, tag resolution, `Transaction` and

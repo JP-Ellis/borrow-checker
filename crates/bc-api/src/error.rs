@@ -62,6 +62,11 @@ pub enum Error {
     #[error("{0}")]
     Preflight(String),
 
+    /// The client was built from a different API contract than the server, so
+    /// the call was refused before its arguments were read.
+    #[error("API contract mismatch: {0}")]
+    ContractMismatch(String),
+
     /// An unexpected internal error occurred.
     #[error("internal error: {0}")]
     Internal(String),

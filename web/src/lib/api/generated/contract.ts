@@ -329,6 +329,7 @@ export type BcError =
   | { "kind": "not_archived", "detail": string }
   | { "kind": "not_closed", "detail": string }
   | { "kind": "preflight", "detail": string }
+  | { "kind": "contract_mismatch", "detail": string }
   | { "kind": "internal", "detail": string }
   | { "kind": "query", "detail": Array<QueryProblem> }
   | { "kind": "signed_out" };
@@ -2374,6 +2375,7 @@ const ERRORS: Record<
   not_archived: { detail: 'text', message: "account is not archived: {}" },
   not_closed: { detail: 'text', message: "account is not closed: {}" },
   preflight: { detail: 'text', message: "{}" },
+  contract_mismatch: { detail: 'text', message: "API contract mismatch: {}" },
   internal: { detail: 'text', message: "internal error: {}" },
   query: { detail: 'problems', message: "invalid query: {}" },
   signed_out: { detail: 'none', message: "your sign-in has expired. Open this site in a new tab to sign in, then try again." },
