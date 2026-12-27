@@ -107,6 +107,7 @@ async fn main() {
             }
             CliError::FilesFailed(_) | CliError::Preflight(_) => 5_i32,
             CliError::Core(_)
+            | CliError::Service(_)
             | CliError::Io(_)
             | CliError::Json(_)
             | CliError::Export(_)

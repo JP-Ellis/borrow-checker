@@ -40,8 +40,8 @@ Only one server may run against a database at a time. It locks a
 `<db file name>.lock` file beside the database. A second server waits briefly
 for the lock, then fails.
 
-`borrow-checker restore` refuses at once while the server runs. Stop the
-server first.
+Other `borrow-checker` commands run beside the server. `borrow-checker restore`
+refuses at once while the server runs. Stop the server first.
 
 ## Request checks
 
@@ -104,8 +104,17 @@ A restore from the web UI exits the server with status 75.
 `Restart=always` restarts the server after any exit, status 75 included. The
 new process swaps the backup in on startup.
 
-If the swap fails, for example because the backup file has gone, the server
-logs the error, cancels the restore and starts on the unchanged ledger.
+A `borrow-checker` command run before the server is back swaps the backup in
+itself, then runs on the restored ledger. While the old server is still
+exiting, the command waits up to two seconds, then fails without reading or
+writing the ledger. Run it again once the server is back.
+
+If the swap fails, for example because the backup file has gone, the restore
+is cancelled and the ledger is unchanged. The server logs the error and
+starts. A CLI command fails with the error, and works when run again.
+
+Let a long CLI command finish before you restore from the web UI. Whatever it
+writes after the restore starts is lost.
 
 The page waits for the server to answer, then reloads. Without a supervisor
 such as systemd, a restore leaves the server stopped. Start it again to

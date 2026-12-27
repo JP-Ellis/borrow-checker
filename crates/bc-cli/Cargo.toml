@@ -28,6 +28,7 @@ bc-expr = { workspace = true }
 bc-models = { workspace = true }
 bc-otel = { workspace = true }
 bc-plugins = { workspace = true }
+bc-service = { workspace = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }
 comfy-table = { workspace = true }

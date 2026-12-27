@@ -64,6 +64,8 @@ impl AppContext {
     /// they do not exist), loads plugins from the configured search paths, and
     /// initialises all core services.
     ///
+    /// A restore that a server left pending is applied first.
+    ///
     /// The database path is resolved via [`bc_config::Settings::db_path`].
     ///
     /// # Arguments
@@ -73,11 +75,13 @@ impl AppContext {
     ///
     /// # Errors
     ///
-    /// Returns [`bc_core::BcError`] if the database directory cannot be
-    /// created, the database cannot be opened, migrations fail, or the plugin
-    /// registry cannot initialise.
+    /// Returns [`bc_api::BcError::Conflict`] if a restore is pending while a
+    /// server holds the database, or another [`crate::error::CliError`] if that
+    /// restore fails, the database directory cannot be created, the database
+    /// cannot be opened, migrations fail, or the plugin registry cannot
+    /// initialise.
     #[inline]
-    pub async fn open(settings: &bc_config::Settings, json: bool) -> bc_core::BcResult<Self> {
+    pub async fn open(settings: &bc_config::Settings, json: bool) -> crate::error::CliResult<Self> {
         let db_path = settings.db_path();
         tracing::info!(db_path = %db_path.display(), "opening database");
 
@@ -85,6 +89,8 @@ impl AppContext {
             std::fs::create_dir_all(parent)
                 .map_err(|e| bc_core::BcError::InvalidInput(e.to_string()))?;
         }
+
+        bc_service::settle_pending_restore(&db_path).await?;
 
         let backup_section = settings.backup();
         let policy = bc_core::BackupPolicy::new(
