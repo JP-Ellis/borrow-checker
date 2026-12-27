@@ -1,0 +1,281 @@
+//! Values whose JSON `e2e/contract` type-checks against the generated types.
+//!
+//! They cover the shapes `ts-rs` could describe differently from what serde
+//! writes: patches, containers with a conversion, tagged enums and strings that
+//! hold a number or a date.
+
+use std::collections::BTreeSet;
+
+use bc_api::AccountPatchDto;
+use bc_api::AccountRef;
+use bc_api::AcquisitionDto;
+use bc_api::Amount;
+use bc_api::BalanceCheckStatusInfo;
+use bc_api::BatchState;
+use bc_api::BcError;
+use bc_api::BudgetIntent;
+use bc_api::BudgetTreeNode;
+use bc_api::ClosePreviewDto;
+use bc_api::CommitResult;
+use bc_api::Cost;
+use bc_api::DeclarationKindInfo;
+use bc_api::DepreciationPolicyDto;
+use bc_api::DiscardPreview;
+use bc_api::FailureStageInfo;
+use bc_api::ImportFailure;
+use bc_api::ImportResult;
+use bc_api::LegFateInfo;
+use bc_api::MetaValueDto;
+use bc_api::Period;
+use bc_api::PostingAmount;
+use bc_api::PreviewResult;
+use bc_api::QueryProblem;
+use bc_api::Quote;
+use bc_api::RejectedLeg;
+use bc_api::RejectedRow;
+use bc_api::Reply;
+use bc_api::RowFateInfo;
+use bc_api::RowKind;
+use bc_api::SourceStatusInfo;
+use bc_api::UncheckedReasonInfo;
+use bc_api::Warning;
+use bc_api::WarningKind;
+use bc_api::commands;
+use rust_decimal::Decimal;
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::render;
+
+/// Samples rendered so far.
+#[derive(Default)]
+struct Samples {
+    /// Types the samples name.
+    names: BTreeSet<String>,
+    /// One assertion per sample.
+    checks: Vec<String>,
+    /// Errors with the text each displays, as TypeScript array items.
+    messages: Vec<String>,
+}
+
+impl Samples {
+    /// Appends `value`, asserted to have the TypeScript type of `T`.
+    #[expect(clippy::expect_used, reason = "every DTO serialises")]
+    fn add<T>(&mut self, value: &T)
+    where
+        T: Serialize + TS,
+    {
+        let config = render::config();
+        let json = serde_json::to_string_pretty(value).expect("a DTO serialises");
+        self.names.insert(T::ident(&config));
+        self.checks
+            .push(format!("({json}) satisfies Wire<{}>;\n", T::name(&config)));
+    }
+
+    /// Appends `error` with the text it displays, for a test to compare.
+    #[expect(clippy::expect_used, reason = "every error serialises")]
+    fn add_error(&mut self, error: &BcError) {
+        self.names.insert(BcError::ident(&render::config()));
+        let item = serde_json::json!({ "error": error, "message": error.to_string() });
+        let json = serde_json::to_string_pretty(&item).expect("an error serialises");
+        self.messages.push(format!("{json},\n"));
+    }
+}
+
+/// Renders `samples.ts`.
+///
+/// # Returns
+///
+/// The whole file.
+pub(crate) fn render() -> String {
+    let mut samples = Samples::default();
+    accounts(&mut samples);
+    transactions(&mut samples);
+    budget(&mut samples);
+    import(&mut samples);
+    replies(&mut samples);
+    let names: Vec<String> = samples.names.into_iter().collect();
+    format!(
+        "{}\nimport type {{\n  {},\n}} from '../../web/src/lib/api/generated/contract.js';\nimport type {{ Wire }} from './wire.js';\n\n{}\n\
+         /** Errors as serde writes them, each with the text Rust displays for it. */\n\
+         export const errorMessages: {{ error: Wire<BcError>; message: string }}[] = [\n{}];\n",
+        render::HEADER,
+        names.join(",\n  "),
+        samples.checks.concat(),
+        samples.messages.concat()
+    )
+}
+
+/// A fixed date.
+const DATE: jiff::civil::Date = jiff::civil::date(2026, 1, 31);
+
+/// An amount of 10.50 AUD.
+fn amount() -> Amount {
+    Amount::new(Decimal::new(1050, 2), "AUD")
+}
+
+/// Patches, the acquisition record and the lifecycle previews.
+fn accounts(samples: &mut Samples) {
+    samples.add(&commands::NoArgs {});
+    samples.add(&AccountPatchDto::default());
+    samples.add(
+        &AccountPatchDto::builder()
+            .parent_id(None)
+            .description(None)
+            .opened_on(None)
+            .build(),
+    );
+    samples.add(
+        &AccountPatchDto::builder()
+            .name("Cash")
+            .parent_id(Some("account_1".to_owned()))
+            .opened_on(Some(DATE))
+            .closed_on(DATE)
+            .acquisition(
+                AcquisitionDto::builder()
+                    .cost(Decimal::new(1050, 2))
+                    .depreciation_policy(DepreciationPolicyDto::StraightLine {
+                        annual_rate: Decimal::new(25, 2),
+                    })
+                    .build(),
+            )
+            .build(),
+    );
+    samples.add(&DepreciationPolicyDto::None);
+    let account = AccountRef::new("account_1", "Assets:Cash");
+    samples.add(
+        &ClosePreviewDto::builder()
+            .cascade(vec![account.clone()])
+            .balances(vec![(account, vec![amount()])])
+            .postings_after(1)
+            .build(),
+    );
+}
+
+/// Amounts, quotes and metadata values as postings carry them.
+fn transactions(samples: &mut Samples) {
+    samples.add(&PostingAmount::Stored(amount()));
+    samples.add(&PostingAmount::Derived(vec![amount()]));
+    samples.add(&PostingAmount::Ambiguous);
+    samples.add(&Cost::new(Quote::PerUnit(amount()), Some(DATE), None));
+    samples.add(&MetaValueDto::Text("invoice".to_owned()));
+    samples.add(&MetaValueDto::Number(Decimal::new(15, 1)));
+    samples.add(&MetaValueDto::Boolean(true));
+    samples.add(&MetaValueDto::Date(DATE));
+    samples.add(&MetaValueDto::Timestamp(jiff::Timestamp::UNIX_EPOCH));
+    samples.add(&MetaValueDto::Amount(amount()));
+    let leg = RejectedLeg::new(
+        "source_ref_1".to_owned(),
+        "Assets:Cash".to_owned(),
+        DATE,
+        "Supermarket".to_owned(),
+        Some(amount()),
+    );
+    samples.add(&RejectedRow::Leg {
+        transaction_id: "transaction_1".to_owned(),
+        leg: leg.clone(),
+    });
+    samples.add(&RejectedRow::Transaction {
+        deleted_transaction_id: "transaction_2".to_owned(),
+        legs: vec![leg],
+    });
+}
+
+/// Periods, the figure container and the figures beside it.
+fn budget(samples: &mut Samples) {
+    samples.add(&Period::Monthly);
+    samples.add(&Period::Fortnightly { anchor: DATE });
+    samples.add(&Period::FinancialYear {
+        start_month: 7,
+        start_day: 1,
+    });
+    samples.add(&Period::Custom {
+        days: Some(10),
+        weeks: None,
+        months: None,
+    });
+    samples.add(&commands::EffectiveDate(DATE));
+    samples.add(
+        &BudgetTreeNode::builder()
+            .id("budget_1")
+            .kind(RowKind::Budget)
+            .account_id("account_1")
+            .label("Groceries")
+            .actual(amount())
+            .default_intent(BudgetIntent::Limit)
+            .ratio(Decimal::new(5, 1))
+            .native_period_label("monthly")
+            .build(),
+    );
+}
+
+/// The enums an import reports through.
+fn import(samples: &mut Samples) {
+    samples.add(&SourceStatusInfo::Parsed { directives: 2 });
+    samples.add(&SourceStatusInfo::Failed {
+        reason: "unreadable".to_owned(),
+    });
+    samples.add(&DeclarationKindInfo::Open);
+    samples.add(&BalanceCheckStatusInfo::Agreed);
+    samples.add(&BalanceCheckStatusInfo::Unchecked {
+        reason: UncheckedReasonInfo::MissingAccount,
+    });
+    samples.add(&RowFateInfo::Create);
+    samples.add(&RowFateInfo::Conflict {
+        owners: vec!["transaction_1".to_owned()],
+    });
+    samples.add(&LegFateInfo::Stored);
+    samples.add(&LegFateInfo::Skipped {
+        cause: "tombstoned".to_owned(),
+    });
+    samples.add(&BatchState::Complete);
+    samples.add(&DiscardPreview::Blocked { dependants: vec![] });
+    let failure = ImportFailure::builder()
+        .stage(FailureStageInfo::SourceChanged)
+        .message("the source changed".to_owned())
+        .build();
+    samples.add(&PreviewResult::Failed(failure.clone()));
+    samples.add(&CommitResult::Failed(failure));
+    samples.add(&CommitResult::Imported(
+        ImportResult::builder()
+            .batch_id("import_batch_1".to_owned())
+            .sources(vec![])
+            .new_transactions(1)
+            .attached_postings(0)
+            .skipped_postings(0)
+            .skipped_rejected(0)
+            .skips_by_cause(vec![])
+            .unresolved_accounts(vec![])
+            .unresolved_commodities(vec![])
+            .created_tags(vec![])
+            .created_accounts(vec![])
+            .declared(vec![])
+            .balance_checks(vec![])
+            .build(),
+    ));
+}
+
+/// The envelope and the errors.
+fn replies(samples: &mut Samples) {
+    samples.add(&Reply::with_warnings(
+        (),
+        [
+            Warning::new(
+                WarningKind::PostingAfterAccountClosed,
+                Some("account_1".to_owned()),
+                "Assets:Cash closed on 2026-01-31",
+            ),
+            Warning::new(WarningKind::BudgetSignFlip, None, "the target changes sign"),
+        ],
+    ));
+    samples.add_error(&BcError::NotFound("account_1".to_owned()));
+    samples.add_error(&BcError::AlreadyClosed("account_1".to_owned()));
+    samples.add_error(&BcError::Preflight(
+        "2 problems, nothing written".to_owned(),
+    ));
+    samples.add_error(&BcError::Query(vec![
+        QueryProblem::new("unknown key '@colour'", 0, 7),
+        QueryProblem::new("unclosed group", 8, 9),
+    ]));
+    samples.add_error(&BcError::SignedOut);
+}

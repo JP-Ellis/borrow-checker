@@ -216,6 +216,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
     "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
     "cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
     "cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings",
+    { task = "gen:api", args = ["--check"] },
   ]
 
   [tasks.lint]
@@ -230,15 +231,22 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 --fix --allow-staged --allow-dirty -- -D warnings
+  mise run gen:api
 {% else %}
   cargo clippy --workspace --all-targets -- -D warnings
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
   cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings
+  mise run gen:api --check
 {% endif %}
 '''
 
   # MARK: Utilities
+
+  [tasks."gen:api"]
+  description = "Generate the TypeScript API contract from bc-api"
+  usage = 'flag "--check" help="Fail on a difference and write nothing"'
+  run = "cargo run --quiet -p bc-api --bin export-api -- {% if usage.check %}--check{% endif %}"
 
   # Doc tests are absent here. `cargo llvm-cov test --doc` always turns on
   # `--doctests`, which needs a nightly rustdoc for `-Z persist-doctests`, and

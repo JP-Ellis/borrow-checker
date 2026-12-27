@@ -1,0 +1,340 @@
+// Generated from `crates/bc-api` by `mise run gen:api`. Do not edit.
+
+import type {
+  AccountPatchDto,
+  BalanceCheckStatusInfo,
+  BatchState,
+  BcError,
+  BudgetTreeNode,
+  ClosePreviewDto,
+  CommitResult,
+  Cost,
+  DeclarationKindInfo,
+  DepreciationPolicyDto,
+  DiscardPreview,
+  EffectiveDate,
+  LegFateInfo,
+  MetaValueDto,
+  NoArgs,
+  Period,
+  PostingAmount,
+  PreviewResult,
+  RejectedRow,
+  Reply,
+  RowFateInfo,
+  SourceStatusInfo,
+} from '../../web/src/lib/api/generated/contract.js';
+import type { Wire } from './wire.js';
+
+({}) satisfies Wire<NoArgs>;
+({}) satisfies Wire<AccountPatchDto>;
+({
+  "parent_id": null,
+  "description": null,
+  "opened_on": null
+}) satisfies Wire<AccountPatchDto>;
+({
+  "name": "Cash",
+  "parent_id": "account_1",
+  "opened_on": "2026-01-31",
+  "closed_on": "2026-01-31",
+  "acquisition": {
+    "date": null,
+    "cost": "10.50",
+    "depreciation_policy": {
+      "type": "straight_line",
+      "annual_rate": "0.25"
+    }
+  }
+}) satisfies Wire<AccountPatchDto>;
+({
+  "type": "none"
+}) satisfies Wire<DepreciationPolicyDto>;
+({
+  "cascade": [
+    {
+      "id": "account_1",
+      "name": "Assets:Cash"
+    }
+  ],
+  "balances": [
+    [
+      {
+        "id": "account_1",
+        "name": "Assets:Cash"
+      },
+      [
+        {
+          "value": "10.50",
+          "currency_code": "AUD"
+        }
+      ]
+    ]
+  ],
+  "postings_after": 1
+}) satisfies Wire<ClosePreviewDto>;
+({
+  "Stored": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  }
+}) satisfies Wire<PostingAmount>;
+({
+  "Derived": [
+    {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  ]
+}) satisfies Wire<PostingAmount>;
+("Ambiguous") satisfies Wire<PostingAmount>;
+({
+  "basis": {
+    "per_unit": {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  },
+  "date": "2026-01-31",
+  "label": null
+}) satisfies Wire<Cost>;
+({
+  "text": "invoice"
+}) satisfies Wire<MetaValueDto>;
+({
+  "number": "1.5"
+}) satisfies Wire<MetaValueDto>;
+({
+  "boolean": true
+}) satisfies Wire<MetaValueDto>;
+({
+  "date": "2026-01-31"
+}) satisfies Wire<MetaValueDto>;
+({
+  "timestamp": "1970-01-01T00:00:00Z"
+}) satisfies Wire<MetaValueDto>;
+({
+  "amount": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  }
+}) satisfies Wire<MetaValueDto>;
+({
+  "kind": "leg",
+  "transaction_id": "transaction_1",
+  "leg": {
+    "reference": "source_ref_1",
+    "account": "Assets:Cash",
+    "date": "2026-01-31",
+    "narration": "Supermarket",
+    "amount": {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  }
+}) satisfies Wire<RejectedRow>;
+({
+  "kind": "transaction",
+  "deleted_transaction_id": "transaction_2",
+  "legs": [
+    {
+      "reference": "source_ref_1",
+      "account": "Assets:Cash",
+      "date": "2026-01-31",
+      "narration": "Supermarket",
+      "amount": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      }
+    }
+  ]
+}) satisfies Wire<RejectedRow>;
+({
+  "type": "monthly"
+}) satisfies Wire<Period>;
+({
+  "type": "fortnightly",
+  "anchor": "2026-01-31"
+}) satisfies Wire<Period>;
+({
+  "type": "financial_year",
+  "start_month": 7,
+  "start_day": 1
+}) satisfies Wire<Period>;
+({
+  "type": "custom",
+  "days": 10,
+  "weeks": null,
+  "months": null
+}) satisfies Wire<Period>;
+("2026-01-31") satisfies Wire<EffectiveDate>;
+({
+  "id": "budget_1",
+  "kind": "budget",
+  "account_id": "account_1",
+  "label": "Groceries",
+  "tag_filter": null,
+  "actual": [
+    {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  ],
+  "target": null,
+  "target_expr": null,
+  "intent": null,
+  "default_intent": "limit",
+  "claimed": "0",
+  "unallocated": "0",
+  "unbudgeted": "0",
+  "verdict": null,
+  "ratio": "0.5",
+  "worst_descendant": null,
+  "mixed": false,
+  "double_counted": false,
+  "over_allocated": false,
+  "sign_flip": false,
+  "native_period_label": "monthly",
+  "has_mixed_period": false,
+  "rollover": null,
+  "children": [],
+  "unvalued": []
+}) satisfies Wire<BudgetTreeNode>;
+({
+  "kind": "parsed",
+  "directives": 2
+}) satisfies Wire<SourceStatusInfo>;
+({
+  "kind": "failed",
+  "reason": "unreadable"
+}) satisfies Wire<SourceStatusInfo>;
+({
+  "kind": "open"
+}) satisfies Wire<DeclarationKindInfo>;
+({
+  "kind": "agreed"
+}) satisfies Wire<BalanceCheckStatusInfo>;
+({
+  "kind": "unchecked",
+  "reason": "missing_account"
+}) satisfies Wire<BalanceCheckStatusInfo>;
+({
+  "kind": "create"
+}) satisfies Wire<RowFateInfo>;
+({
+  "kind": "conflict",
+  "owners": [
+    "transaction_1"
+  ]
+}) satisfies Wire<RowFateInfo>;
+({
+  "kind": "stored"
+}) satisfies Wire<LegFateInfo>;
+({
+  "kind": "skipped",
+  "cause": "tombstoned"
+}) satisfies Wire<LegFateInfo>;
+({
+  "kind": "complete"
+}) satisfies Wire<BatchState>;
+({
+  "kind": "blocked",
+  "dependants": []
+}) satisfies Wire<DiscardPreview>;
+({
+  "kind": "failed",
+  "stage": {
+    "kind": "source_changed"
+  },
+  "message": "the source changed",
+  "batch_id": null
+}) satisfies Wire<PreviewResult>;
+({
+  "kind": "failed",
+  "stage": {
+    "kind": "source_changed"
+  },
+  "message": "the source changed",
+  "batch_id": null
+}) satisfies Wire<CommitResult>;
+({
+  "kind": "imported",
+  "batch_id": "import_batch_1",
+  "sources": [],
+  "new_transactions": 1,
+  "attached_postings": 0,
+  "skipped_postings": 0,
+  "skipped_rejected": 0,
+  "skips_by_cause": [],
+  "unresolved_accounts": [],
+  "unresolved_commodities": [],
+  "created_tags": [],
+  "created_accounts": [],
+  "declared": [],
+  "balance_checks": [],
+  "snapshot": null
+}) satisfies Wire<CommitResult>;
+({
+  "value": null,
+  "warnings": [
+    {
+      "kind": "posting_after_account_closed",
+      "account_id": "account_1",
+      "message": "Assets:Cash closed on 2026-01-31"
+    },
+    {
+      "kind": "budget_sign_flip",
+      "account_id": null,
+      "message": "the target changes sign"
+    }
+  ]
+}) satisfies Wire<Reply<null>>;
+
+/** Errors as serde writes them, each with the text Rust displays for it. */
+export const errorMessages: { error: Wire<BcError>; message: string }[] = [
+{
+  "error": {
+    "detail": "account_1",
+    "kind": "not_found"
+  },
+  "message": "not found: account_1"
+},
+{
+  "error": {
+    "detail": "account_1",
+    "kind": "already_closed"
+  },
+  "message": "account already closed: account_1"
+},
+{
+  "error": {
+    "detail": "2 problems, nothing written",
+    "kind": "preflight"
+  },
+  "message": "2 problems, nothing written"
+},
+{
+  "error": {
+    "detail": [
+      {
+        "end": 7,
+        "message": "unknown key '@colour'",
+        "start": 0
+      },
+      {
+        "end": 9,
+        "message": "unclosed group",
+        "start": 8
+      }
+    ],
+    "kind": "query"
+  },
+  "message": "invalid query: unknown key '@colour'; unclosed group"
+},
+{
+  "error": {
+    "kind": "signed_out"
+  },
+  "message": "your sign-in has expired. Open this site in a new tab to sign in, then try again."
+},
+];

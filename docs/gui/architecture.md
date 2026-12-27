@@ -37,8 +37,8 @@ The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin sys
 1. Monetary amounts: `rust_decimal::Decimal`, never `f64`.
 1. IDs: `String` (mti newtype IDs serialise to their string form).
 1. Enum variants carry `#[non_exhaustive]` for forward compatibility.
-1. All `bc-api` types implement `Send + Sync`, `Serialize`, `Deserialize`,
-   `Clone`, `Debug`.
+1. All `bc-api` wire types implement `Send + Sync`, `Serialize`, `Deserialize`,
+   `TS`, `Clone`, `Debug`.
 
 ## Build Pipeline
 
@@ -80,8 +80,22 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
   when the call succeeded and something about it is worth saying. A finding
   that is the content of a report, such as an import preview's, stays in the
   value.
-- `bc_service::dispatch` expands from the registry. No other list of commands
-  exists.
+- `bc_service::dispatch` and the TypeScript contract expand from the registry. No
+  other list of commands exists.
+- `mise run gen:api` renders the registry to
+  `web/src/lib/api/generated/contract.ts`: a type per DTO, a `Commands` map, and
+  `call(name, args)`, which resolves to the `Reply` or throws an `ApiError`
+  holding the `BcError`, with the text its Rust `Display` gives as the message. `lint` runs `gen:api --check` and fails on a stale file.
+- In TypeScript a field is optional only when its DTO says `#[serde(default)]`.
+  Every other `Option` is `T | null` and must be written, so a forgotten field is
+  a type error instead of a cleared value.
+- An amount is a `DecimalString`. `decimalString(text)` makes one from text, or
+  returns `null`.
+- `ts-rs` has no type for `Decimal` or `jiff`, so those fields name one from
+  `crates/bc-api/src/typescript.rs` in `#[ts(as = "…")]`. A container with
+  serde's `from` or `into` states its TypeScript type itself. Both also get a
+  sample in `crates/bc-api/src/bin/export-api/samples.rs`, which `e2e/contract`
+  type-checks against the generated types.
 - A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
 - In-process callers use `AppState::call::<C>(args)`
 - `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`

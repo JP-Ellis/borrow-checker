@@ -92,7 +92,7 @@ hooks = [
     name = "cargo clippy",
     entry = "mise run lint",
     language = "system",
-    files = '(\.rs|(^|/)Cargo\.toml)$',
+    files = '((\.rs|(^|/)Cargo\.toml)$)|^crates/bc-api/src/bin/|^web/src/lib/api/generated/|^e2e/contract/',
     pass_filenames = false,
   },
   {

@@ -22,6 +22,7 @@ bon = { workspace = true }
 jiff = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 ts-rs = { workspace = true }
 
@@ -30,7 +31,6 @@ insta = { workspace = true }
 pretty_assertions = { workspace = true }
 rstest = { workspace = true }
 rust_decimal_macros = { workspace = true }
-serde_json = { workspace = true }
 
 [lints]
 workspace = true
