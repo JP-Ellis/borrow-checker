@@ -59,6 +59,23 @@ pub fn format_percent(ratio: Option<Decimal>) -> String {
     )
 }
 
+// MARK: Ratios
+
+/// `part` as a proportion of `whole`, or `None` when `whole` is zero or the
+/// quotient exceeds [`Decimal`]'s range.
+#[must_use = "returns the ratio; both operands are unchanged"]
+pub fn ratio(part: Decimal, whole: Decimal) -> Option<Decimal> {
+    part.checked_div(whole)
+}
+
+/// [`ratio`] as a float, for a CSS width or position only.
+///
+/// The division happens on the decimals, so no money value becomes a float.
+#[must_use = "returns the ratio; both operands are unchanged"]
+pub fn fraction(part: Decimal, whole: Decimal) -> Option<f64> {
+    ratio(part, whole)?.to_f64()
+}
+
 // MARK: Parsing
 
 /// Guesses the marker a caller was attempting when [`split_marked_amount`]
@@ -171,5 +188,19 @@ mod tests {
     #[case(None, "\u{2013}")]
     fn pct_reads_core_ratio(#[case] ratio: Option<Decimal>, #[case] expected: &str) {
         assert_eq!(format_percent(ratio), expected);
+    }
+
+    #[rstest]
+    #[case::part_of_whole(dec!(30), dec!(120), Some(0.25_f64))]
+    #[case::keeps_the_sign(dec!(-30), dec!(120), Some(-0.25_f64))]
+    #[case::beyond_the_whole(dec!(300), dec!(200), Some(1.5_f64))]
+    #[case::no_whole(dec!(5), dec!(0), None)]
+    #[case::out_of_range(Decimal::MAX, dec!(0.01), None)]
+    fn fraction_of_the_whole(
+        #[case] part: Decimal,
+        #[case] whole: Decimal,
+        #[case] expected: Option<f64>,
+    ) {
+        assert_eq!(fraction(part, whole), expected);
     }
 }

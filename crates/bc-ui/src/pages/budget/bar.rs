@@ -3,6 +3,7 @@
 use bc_api::Amount;
 use bc_api::BudgetIntent;
 use bc_api::Figure;
+use bc_wasm::money::ratio;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -23,17 +24,13 @@ pub(crate) struct Segments {
 ///
 /// A part whose sign opposes the target's (a net refund against a Limit)
 /// makes no progress towards it and draws nothing.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "target is checked non-zero by the only caller; the product is bounded by realistic budget magnitudes"
-)]
 fn width(part: Decimal, target: Decimal) -> u32 {
     if part.is_sign_negative() != target.is_sign_negative() {
         return 0;
     }
-    (part.abs() * Decimal::from(80_u32) / target.abs())
-        .round()
-        .to_u32()
+    ratio(part.abs(), target.abs())
+        .and_then(|r| r.checked_mul(Decimal::from(80_u32)))
+        .and_then(|w| w.round().to_u32())
         .unwrap_or(u32::MAX)
 }
 
