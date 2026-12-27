@@ -1,24 +1,16 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { IsoDate, Period, SettingsInfo } from '#lib/api/generated/contract.ts';
+import type { IsoDate, Period } from '#lib/api/generated/contract.ts';
 import type { HistoryMode } from '#lib/stores/filter.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import Harness from '#lib/testing/Harness.svelte';
+import { SETTINGS } from '#lib/testing/settings.ts';
 import type { DisplayWindow } from '#lib/url-state.ts';
 import PeriodNav from './PeriodNav.svelte';
 import WindowNav from './WindowNav.svelte';
 
 afterEach(() => vi.useRealTimers());
 
-const SETTINGS: SettingsInfo = {
-  financial_year_start_month: 7,
-  financial_year_start_day: 1,
-  fortnightly_anchor: null,
-  display_commodity: 'AUD',
-  db_path: 'ledger.db',
-  plugin_paths: [],
-  config_file_path: null,
-};
 const provide = () => provideSettings(settingsStore(SETTINGS));
 const MONTHLY: Period = { type: 'monthly' };
 const JUNE: DisplayWindow = { kind: 'period', period: MONTHLY, start: '2026-06-01' };

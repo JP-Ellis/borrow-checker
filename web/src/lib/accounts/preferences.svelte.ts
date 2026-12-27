@@ -3,10 +3,14 @@ import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import type { AccountNode } from '#lib/api/generated/contract.ts';
 import { local } from '#lib/storage.ts';
+import { type BalanceMode, nextMode, parseMode } from './balance-mode.ts';
 import { ancestorsOf } from './tree.ts';
 
 /** `localStorage` key holding `1` or `0`. */
 const ROLLUP_KEY = 'bc.accounts.rollup';
+
+/** `localStorage` key holding a `BalanceMode`. */
+const BALANCE_KEY = 'accounts.balance_mode';
 
 /** `localStorage` key holding the open accounts' ids as a JSON array. */
 const EXPANDED_KEY = 'bc.sidebar.expanded';
@@ -25,6 +29,21 @@ export class IncludeDescendants {
   set on(on: boolean) {
     this.#on = on;
     local.set(ROLLUP_KEY, on ? '1' : '0');
+  }
+}
+
+/** What the register's balance column shows. */
+export class BalanceColumn {
+  #mode = $state(parseMode(local.get(BALANCE_KEY)));
+
+  get mode(): BalanceMode {
+    return this.#mode;
+  }
+
+  /** Turns to the next mode. */
+  cycle(): void {
+    this.#mode = nextMode(this.#mode);
+    local.set(BALANCE_KEY, this.#mode);
   }
 }
 
