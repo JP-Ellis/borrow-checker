@@ -6,10 +6,14 @@
 //! declared type.
 
 use core::cmp::Ordering;
+use std::rc::Rc;
 
 use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_api::Period;
+use bc_api::QueryCatalog;
+use bc_api::QueryProblem;
+use bc_query::catalog::Snapshot;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -25,6 +29,12 @@ use crate::intl::Notation;
 use crate::money;
 use crate::money::DisplayMeta;
 use crate::period;
+use crate::period::DisplayWindow;
+use crate::query;
+use crate::query::Chip;
+use crate::query::EditTarget;
+use crate::query::QueryFacts;
+use crate::query::SparklineBuckets;
 
 /// The contract types the signatures below name.
 #[wasm_bindgen(typescript_custom_section)]
@@ -34,6 +44,8 @@ const CONTRACT_TYPES: &str = r#"import type {
   DecimalString,
   IsoDate,
   Period,
+  QueryCatalog,
+  QueryProblem,
 } from "../api/generated/contract.ts";"#;
 
 /// What an amount field's text reads as.
@@ -199,4 +211,117 @@ pub fn window_label(
 ) -> Result<String, JsError> {
     let granularity = period.into_serde::<Period>()?;
     Ok(period::window_label(&granularity, date(start)?))
+}
+
+// MARK: Query
+
+/// The server's query catalog, read once and passed to each call that needs it.
+///
+/// `free()` releases it; otherwise it goes when the handle is collected.
+#[wasm_bindgen]
+#[derive(Clone, Debug)]
+pub struct CatalogHandle(Rc<Snapshot>);
+
+#[wasm_bindgen]
+impl CatalogHandle {
+    /// Reads the catalog `query_catalog` returns.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "QueryCatalog")] catalog: &JsValue,
+    ) -> Result<Self, JsError> {
+        let parsed = catalog.into_serde::<QueryCatalog>()?;
+        Ok(Self(Rc::new(Snapshot::from(parsed))))
+    }
+
+    /// A second handle on the same catalog, for [`CatalogRef::share`].
+    #[wasm_bindgen(skip_typescript)]
+    pub fn share(&self) -> Self {
+        self.clone()
+    }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A borrowed [`CatalogHandle`]. An `Option<CatalogHandle>` parameter would
+    /// take the caller's handle away, and wasm-bindgen has no optional
+    /// reference.
+    pub type CatalogRef;
+
+    /// Calls [`CatalogHandle::share`].
+    #[wasm_bindgen(method, catch)]
+    fn share(this: &CatalogRef) -> Result<CatalogHandle, JsValue>;
+}
+
+/// One chip per top-level conjunct of `query`.
+///
+/// With a `null` catalog, chips show their text and carry no problems.
+#[wasm_bindgen]
+pub fn chips(
+    query: &str,
+    #[wasm_bindgen(unchecked_param_type = "CatalogHandle | null")] catalog: Option<CatalogRef>,
+) -> Result<Vec<Ts<Chip>>, JsValue> {
+    let shared = catalog.map(|handle| handle.share()).transpose()?;
+    query::chips(query, shared.as_ref().map(|handle| handle.0.as_ref()))
+        .iter()
+        .map(|chip| chip.into_ts().map_err(|e| JsError::from(e).into()))
+        .collect()
+}
+
+/// `query` after a palette commit of `added` to `target`.
+///
+/// The palette commits only text that parses, so other text throws. Blank text
+/// appends nothing, or removes what `target` names.
+#[wasm_bindgen(js_name = commitQuery)]
+pub fn commit_query(query: &str, target: &Ts<EditTarget>, added: &str) -> Result<String, JsError> {
+    let expr = if added.trim().is_empty() {
+        None
+    } else {
+        let parsed = bc_query::parse(added)
+            .map_err(|e| JsError::new(&format!("'{added}' is not a query: {}", e.message)))?;
+        Some(parsed)
+    };
+    Ok(query::commit(query, &target.to_rust()?, expr))
+}
+
+/// `query` without the top-level conjunct whose canonical text is `conjunct`.
+#[wasm_bindgen(js_name = removeConjunct)]
+pub fn remove_conjunct(query: &str, conjunct: &str) -> String {
+    query::remove_conjunct(query, conjunct)
+}
+
+/// A server's query error as one sentence, quoting the text each problem
+/// concerns.
+///
+/// `query` is the text of the request that failed. The problems keep the
+/// server's byte offsets.
+#[wasm_bindgen(js_name = queryFailure)]
+pub fn query_failure(
+    query: &str,
+    #[wasm_bindgen(unchecked_param_type = "readonly QueryProblem[]")] problems: &JsValue,
+) -> Result<String, JsError> {
+    let parsed = problems.into_serde::<Vec<QueryProblem>>()?;
+    Ok(query::failure(query, &parsed))
+}
+
+/// What the pages read from `query`.
+#[wasm_bindgen(js_name = queryFacts)]
+pub fn query_facts(query: &str) -> Result<Ts<QueryFacts>, JsError> {
+    Ok(query::facts(query).into_ts()?)
+}
+
+/// The buckets an account's sparkline fetches.
+///
+/// `firstActivity` is the account's earliest activity, and `today` bounds an
+/// all-time window.
+#[wasm_bindgen(js_name = sparklineBuckets)]
+pub fn sparkline_buckets(
+    query: &str,
+    window: &Ts<DisplayWindow>,
+    #[wasm_bindgen(js_name = firstActivity, unchecked_param_type = "IsoDate | null")]
+    first_activity: Option<String>,
+    #[wasm_bindgen(unchecked_param_type = "IsoDate")] today: &str,
+) -> Result<Ts<SparklineBuckets>, JsError> {
+    let first = first_activity.map(|text| date(&text)).transpose()?;
+    let buckets = query::sparkline_buckets(query, &window.to_rust()?, first, date(today)?);
+    Ok(buckets.into_ts()?)
 }
