@@ -45,7 +45,7 @@ pub enum Quote {
 impl Quote {
     /// Returns the stated amount, per unit or in total.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the stated figure, which may be per unit or a total"]
     pub fn amount(&self) -> &Amount {
         match *self {
             Self::PerUnit(ref amount) | Self::Total(ref amount) => amount,
@@ -54,14 +54,14 @@ impl Quote {
 
     /// Returns the commodity the figure is stated in.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity the quoted figure is stated in"]
     pub fn commodity(&self) -> &CommodityCode {
         self.amount().commodity()
     }
 
     /// Returns `true` for the total form.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the figure is a total, not per unit"]
     pub fn is_total(&self) -> bool {
         matches!(*self, Self::Total(_))
     }

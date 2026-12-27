@@ -25,7 +25,7 @@ pub(crate) struct SpreadNote {
 ///
 /// The note, or `None` when the row counted several postings, the posting
 /// is unspread, one-ended or inverted, or its amount is not a single value.
-#[must_use]
+#[must_use = "returns the spread note to show, if the row warrants one"]
 pub(crate) fn spread_note(row: &BudgetRowTransaction, window_year: i16) -> Option<SpreadNote> {
     let mut counted = row
         .transaction

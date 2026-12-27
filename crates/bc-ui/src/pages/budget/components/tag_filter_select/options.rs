@@ -15,7 +15,7 @@ use bc_ipc::TagInfo;
 /// # Returns
 ///
 /// The tags to render as options, excluding the "none" option.
-#[must_use]
+#[must_use = "returns a new option list and leaves `catalogue` unmodified"]
 pub fn options(catalogue: &[TagInfo], current: Option<&TagInfo>) -> Vec<TagInfo> {
     let mut out = catalogue.to_vec();
     if let Some(cur) = current
@@ -36,7 +36,7 @@ pub fn options(catalogue: &[TagInfo], current: Option<&TagInfo>) -> Vec<TagInfo>
 /// # Returns
 ///
 /// The tag with that ID, or `None` for `""` or an unknown ID.
-#[must_use]
+#[must_use = "returns the chosen tag without changing the selection"]
 pub fn resolve(options: &[TagInfo], id: &str) -> Option<TagInfo> {
     if id.is_empty() {
         return None;

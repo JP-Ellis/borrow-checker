@@ -35,7 +35,7 @@ pub struct BarGeometry {
 /// * `value` - The balance to draw.
 /// * `lo` - Axis minimum (≤ 0).
 /// * `hi` - Axis maximum (≥ 0).
-#[must_use]
+#[must_use = "returns the bar geometry without drawing anything"]
 #[expect(
     clippy::float_arithmetic,
     reason = "percentages for CSS; exactness is irrelevant at sub-pixel scale"

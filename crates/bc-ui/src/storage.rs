@@ -11,7 +11,7 @@ use leptos::web_sys;
 /// # Arguments
 ///
 /// * `key` - Storage key.
-#[must_use]
+#[must_use = "returns the `localStorage` value, `None` if unavailable"]
 pub fn get(key: &str) -> Option<String> {
     web_sys::window()?
         .local_storage()
@@ -42,7 +42,7 @@ pub fn set(key: &str, value: &str) {
 /// # Arguments
 ///
 /// * `key` - Storage key.
-#[must_use]
+#[must_use = "returns the `sessionStorage` value, `None` if unavailable"]
 pub fn session_get(key: &str) -> Option<String> {
     web_sys::window()?
         .session_storage()

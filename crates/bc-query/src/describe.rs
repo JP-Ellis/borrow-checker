@@ -40,7 +40,7 @@ const IN_NEGATED_GROUP: &str = "In a negated group: ";
 /// # Returns
 ///
 /// `None` when the cursor is on no term or word, or the term does not resolve.
-#[must_use]
+#[must_use = "returns the sentence describing the term under `cursor`, if any"]
 pub fn describe<C>(expr: &Expr, cursor: usize, catalog: &C) -> Option<String>
 where
     C: Catalog,

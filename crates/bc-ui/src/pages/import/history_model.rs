@@ -22,7 +22,7 @@ pub(crate) const INCOMPLETE_TEXT: &str =
 /// # Returns
 ///
 /// The label and tone: complete is good, incomplete warns, discarded is muted.
-#[must_use]
+#[must_use = "returns the pill's label and tone for the batch state"]
 pub(crate) fn state_pill(state: &BatchState) -> (&'static str, Tone) {
     match state {
         BatchState::Complete => ("complete", Tone::Good),
@@ -41,7 +41,7 @@ pub(crate) fn state_pill(state: &BatchState) -> (&'static str, Tone) {
 /// # Returns
 ///
 /// `true` for a discarded batch.
-#[must_use]
+#[must_use = "returns whether the batch is discarded and changes nothing"]
 pub(crate) fn is_discarded(state: &BatchState) -> bool {
     matches!(state, BatchState::Discarded)
 }
@@ -55,7 +55,7 @@ pub(crate) fn is_discarded(state: &BatchState) -> bool {
 /// # Returns
 ///
 /// The name to show.
-#[must_use]
+#[must_use = "returns the profile name, or the importer's if there is none"]
 pub(crate) fn batch_name(info: &ImportBatchInfo) -> &str {
     info.profile.as_deref().unwrap_or(&info.importer)
 }
@@ -69,7 +69,7 @@ pub(crate) fn batch_name(info: &ImportBatchInfo) -> &str {
 /// # Returns
 ///
 /// [`INCOMPLETE_TEXT`] for an incomplete run, else its counts.
-#[must_use]
+#[must_use = "formats the History outcome cell and changes nothing"]
 pub(crate) fn outcome_text(info: &ImportBatchInfo) -> String {
     if matches!(info.state, BatchState::Incomplete) {
         return INCOMPLETE_TEXT.to_owned();
@@ -98,7 +98,7 @@ pub(crate) fn outcome_text(info: &ImportBatchInfo) -> String {
 /// # Returns
 ///
 /// The short form, or `raw` unchanged when it does not parse.
-#[must_use]
+#[must_use = "returns the short timestamp, or `raw` if it does not parse"]
 pub(crate) fn short_timestamp(raw: &str, tz: &TimeZone) -> String {
     raw.parse::<Timestamp>().map_or_else(
         |_| raw.to_owned(),
@@ -120,7 +120,7 @@ pub(crate) fn short_timestamp(raw: &str, tz: &TimeZone) -> String {
 /// # Returns
 ///
 /// One line per fact.
-#[must_use]
+#[must_use = "builds the expanded row's lines and changes nothing"]
 pub(crate) fn detail_lines(info: &ImportBatchInfo, tz: &TimeZone) -> Vec<String> {
     let mut lines = vec![format!("Started {}", short_timestamp(&info.started_at, tz))];
     lines.push(info.finished_at.as_deref().map_or_else(
@@ -159,7 +159,7 @@ pub(crate) fn detail_lines(info: &ImportBatchInfo, tz: &TimeZone) -> Vec<String>
 /// # Returns
 ///
 /// `true` for `"1"`.
-#[must_use]
+#[must_use = "returns whether `?discard=` asks to arm, without arming it"]
 pub(crate) fn arm_requested(value: Option<&str>) -> bool {
     value == Some("1")
 }
@@ -178,7 +178,7 @@ pub(crate) fn arm_requested(value: Option<&str>) -> bool {
 /// # Returns
 ///
 /// `true` unless `row` is the batch last scrolled to.
-#[must_use]
+#[must_use = "returns whether the row should scroll, without scrolling it"]
 pub(crate) fn should_scroll(last_scrolled: Option<&str>, row: &str) -> bool {
     last_scrolled != Some(row)
 }

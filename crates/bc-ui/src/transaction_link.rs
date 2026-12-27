@@ -54,7 +54,7 @@ impl TransactionLink {
     /// # Arguments
     ///
     /// * `saved` - The saved transaction.
-    #[must_use]
+    #[must_use = "builds the View toast action without showing or running it"]
     pub fn view_action(self, saved: &Saved) -> Option<ToastAction> {
         let account = saved.accounts.first()?.clone();
         let id = saved.id.clone();
@@ -73,7 +73,7 @@ impl TransactionLink {
 }
 
 /// Reads the [`TransactionLink`] from context. Call during component setup.
-#[must_use]
+#[must_use = "returns a `TransactionLink` without opening anything"]
 pub fn use_transaction_link() -> TransactionLink {
     TransactionLink {
         filter_store: crate::filter_ctx::use_filter_store(),

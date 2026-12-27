@@ -112,7 +112,7 @@ impl Suggestion {
     /// * `detail` - A short description; may be empty.
     /// * `kind` - What it completes.
     /// * `accept_on_enter` - Whether Enter may take it before committing.
-    #[must_use]
+    #[must_use = "constructs a `Suggestion` without offering it anywhere"]
     pub fn new(
         insert: impl Into<String>,
         label: impl Into<String>,
@@ -147,7 +147,7 @@ impl StoredValue {
     ///
     /// * `value` - The value's text.
     /// * `count` - How many entries hold it.
-    #[must_use]
+    #[must_use = "constructs a `StoredValue` from a given count; counts nothing"]
     pub fn new(value: impl Into<String>, count: u64) -> Self {
         Self {
             value: value.into(),
@@ -187,7 +187,7 @@ pub struct TextQuery {
 ///
 /// * `context` - What the cursor sits in, from [`crate::parse_partial`].
 /// * `catalog` - The ledger facts.
-#[must_use]
+#[must_use = "returns the stored-value lookup the cursor calls for, if any"]
 pub fn text_query<C>(context: &CompletionContext, catalog: &C) -> Option<TextQuery>
 where
     C: Catalog,
@@ -229,7 +229,7 @@ where
 ///
 /// * `values` - The stored values to choose from.
 /// * `needle` - The text typed so far.
-#[must_use]
+#[must_use = "returns the matching stored values as ranked suggestions"]
 pub fn text_values(values: &[StoredValue], needle: &str) -> Vec<Suggestion> {
     let folded = needle.to_ascii_lowercase();
     let mut found: Vec<(bool, &StoredValue)> = values
@@ -298,7 +298,7 @@ enum ValueKind {
 /// * `context` - What the cursor sits in, from [`crate::parse_partial`].
 /// * `catalog` - The ledger facts.
 /// * `today` - The date that period suggestions start from.
-#[must_use]
+#[must_use = "returns the ranked suggestions for `context`; inserts nothing"]
 pub fn suggest<C>(context: &CompletionContext, catalog: &C, today: Date) -> Vec<Suggestion>
 where
     C: Catalog,

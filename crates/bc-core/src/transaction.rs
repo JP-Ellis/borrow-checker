@@ -501,7 +501,7 @@ pub struct Service {
 
 impl Service {
     /// Creates a new [`Service`] with the given connection pool.
-    #[must_use]
+    #[must_use = "constructs a transaction `Service` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

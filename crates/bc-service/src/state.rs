@@ -229,7 +229,7 @@ impl AppState {
     ///
     /// The startup pool, unchanged by later settings updates.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the backup directory that restores are confined to"]
     pub fn backup_dir(&self) -> PathBuf {
         self.startup_backup_dir.clone()
     }

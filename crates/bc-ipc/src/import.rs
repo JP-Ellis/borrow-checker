@@ -225,7 +225,7 @@ impl BalanceCheckInfo {
     /// Such as `"Balance check: Assets:Bank AUD agrees with source
     /// 2026-01-03..2026-01-31."`, or `"Balance check: Assets:Bank AUD not
     /// checked: account does not exist."`.
-    #[must_use]
+    #[must_use = "returns the balance check line to print; prints nothing itself"]
     #[inline]
     pub fn line(&self) -> Option<String> {
         let Self {

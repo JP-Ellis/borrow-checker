@@ -18,7 +18,7 @@ impl Span {
     /// * `start` - Byte offset of the first character.
     /// * `end` - Byte offset one past the last character.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs the half-open byte span `[start, end)`"]
     pub const fn new(start: usize, end: usize) -> Self {
         Self { start, end }
     }
@@ -29,7 +29,7 @@ impl Span {
     ///
     /// * `other` - The span to join.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the smallest span covering both, as a new `Span`"]
     pub fn to(self, other: Self) -> Self {
         Self::new(self.start.min(other.start), self.end.max(other.end))
     }

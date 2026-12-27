@@ -38,7 +38,7 @@ pub struct AuditRow {
 ///
 /// One [`AuditRow`] per entry, in input order, with the time label blanked on
 /// consecutive entries that share the same instant.
-#[must_use]
+#[must_use = "returns the rows to render; `entries` is left unchanged"]
 #[expect(
     clippy::module_name_repetitions,
     reason = "audit_rows is the canonical interface name specified by the task SDD"

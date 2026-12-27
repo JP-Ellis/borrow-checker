@@ -30,13 +30,13 @@ pub struct QueryCatalogStore {
 
 impl QueryCatalogStore {
     /// Whether the catalog is loaded, still loading, or failed to load.
-    #[must_use]
+    #[must_use = "returns the catalog's load state without fetching anything"]
     pub fn load(&self) -> Load {
         Load::from_store(self.snapshot.with(Option::is_some), self.failed.get())
     }
 
     /// [`Self::load`], without subscribing the caller.
-    #[must_use]
+    #[must_use = "returns the load state without subscribing or fetching"]
     pub fn load_untracked(&self) -> Load {
         Load::from_store(
             self.snapshot.with_untracked(Option::is_some),
@@ -56,7 +56,7 @@ impl QueryCatalogStore {
 /// # Returns
 ///
 /// The provided store.
-#[must_use]
+#[must_use = "returns the provided store, which is also put into context"]
 pub fn provide_query_catalog() -> QueryCatalogStore {
     let store = QueryCatalogStore {
         snapshot: RwSignal::new(None),
@@ -94,7 +94,7 @@ pub fn provide_query_catalog() -> QueryCatalogStore {
 ///
 /// The provided store.
 #[cfg(debug_assertions)]
-#[must_use]
+#[must_use = "returns the provided store, which is also put into context"]
 pub fn provide_fixed_query_catalog(snapshot: Snapshot) -> QueryCatalogStore {
     let store = QueryCatalogStore {
         snapshot: RwSignal::new(Some(snapshot)),
@@ -110,7 +110,7 @@ pub fn provide_fixed_query_catalog(snapshot: Snapshot) -> QueryCatalogStore {
 /// # Returns
 ///
 /// The store from context, or a detached empty one.
-#[must_use]
+#[must_use = "returns the context's store, or a detached empty one"]
 pub fn use_query_catalog() -> QueryCatalogStore {
     use_context::<QueryCatalogStore>().unwrap_or_else(|| QueryCatalogStore {
         snapshot: RwSignal::new(None),

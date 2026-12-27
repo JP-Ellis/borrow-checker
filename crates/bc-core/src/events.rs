@@ -713,7 +713,7 @@ impl From<&Transaction> for DeletedTransaction {
 
 impl Event {
     /// Returns the string kind tag for this event (used as a DB discriminator).
-    #[must_use]
+    #[must_use = "returns the event's kind tag, as used by the database"]
     #[inline]
     pub fn kind(&self) -> &'static str {
         match self {
@@ -766,7 +766,7 @@ impl Event {
     }
 
     /// Returns the aggregate ID this event belongs to.
-    #[must_use]
+    #[must_use = "returns the ID of the aggregate this event belongs to"]
     #[inline]
     pub fn aggregate_id(&self) -> String {
         match self {
@@ -851,7 +851,7 @@ pub struct SqliteStore {
 
 impl SqliteStore {
     /// Creates a new event store using the given connection pool.
-    #[must_use]
+    #[must_use = "constructs an event store without reading or writing events"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

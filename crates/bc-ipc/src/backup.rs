@@ -26,7 +26,7 @@ impl BackupInfo {
     /// which blocks struct-literal construction from other crates (e.g.
     /// `bc-app`, the only crate that builds these from `bc_core` records).
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `BackupInfo` record; creates no backup file"]
     pub fn new(
         file_name: String,
         path: String,
@@ -64,7 +64,7 @@ impl BackupSettings {
     /// A constructor is required because the struct is `#[non_exhaustive]`,
     /// which blocks struct-literal construction from other crates.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs `BackupSettings` without saving them"]
     pub fn new(
         dir: Option<String>,
         retain_count: Option<u32>,

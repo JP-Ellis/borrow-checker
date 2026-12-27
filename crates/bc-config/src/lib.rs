@@ -28,7 +28,7 @@ mod source;
 ///
 /// `Some(path)` if the home directory can be determined, `None` otherwise.
 #[inline]
-#[must_use]
+#[must_use = "returns the user plugin directory path without creating it"]
 pub fn user_plugin_dir() -> Option<std::path::PathBuf> {
     directories::BaseDirs::new().map(|b| b.data_dir().join("borrow-checker").join("plugins"))
 }
@@ -43,7 +43,7 @@ pub fn user_plugin_dir() -> Option<std::path::PathBuf> {
 ///
 /// All frontends (CLI, TUI, GUI) should use this function rather than
 /// implementing their own path resolution.
-#[must_use]
+#[must_use = "returns the default database path without creating or opening it"]
 #[inline]
 pub fn default_db_path() -> std::path::PathBuf {
     directories::ProjectDirs::from("", "", "borrow-checker").map_or_else(
@@ -57,7 +57,7 @@ pub fn default_db_path() -> std::path::PathBuf {
 /// This is a `backups/` subdirectory of the platform data directory, a sibling
 /// of the default database file (see [`default_db_path`]). Falls back to
 /// `./borrow-checker-backups` when no platform directory can be determined.
-#[must_use]
+#[must_use = "returns the default backup directory path without creating it"]
 #[inline]
 pub fn default_backup_dir() -> std::path::PathBuf {
     directories::ProjectDirs::from("", "", "borrow-checker").map_or_else(
@@ -107,14 +107,14 @@ pub struct CliSection {
 impl CliSection {
     /// Returns `true` if JSON output is the configured default.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether JSON output is the default and changes nothing"]
     pub fn json(&self) -> bool {
         self.json
     }
 
     /// Returns the configured log filter string, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the configured log filter and leaves logging unchanged"]
     pub fn log(&self) -> Option<&str> {
         self.log.as_deref()
     }
@@ -187,42 +187,42 @@ pub struct BackupSection {
 impl BackupSection {
     /// Returns the resolved backup directory (configured value or default).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the effective backup directory without creating it"]
     pub fn resolved_dir(&self) -> std::path::PathBuf {
         self.dir.clone().unwrap_or_else(default_backup_dir)
     }
 
     /// Returns the configured backup directory override, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns only the configured override; `None` means none was set"]
     pub fn dir(&self) -> Option<&std::path::Path> {
         self.dir.as_deref()
     }
 
     /// Returns the "keep N newest" retention limit, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the newest-backup retention count and prunes nothing"]
     pub fn retain_count(&self) -> Option<u32> {
         self.retain_count
     }
 
     /// Returns the "keep newer than N days" retention limit, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the backup age limit in days and prunes nothing"]
     pub fn retain_days(&self) -> Option<u32> {
         self.retain_days
     }
 
     /// Returns whether automatic pre-migration snapshots are enabled.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether to snapshot before migrations; takes no snapshot"]
     pub fn auto_pre_migration(&self) -> bool {
         self.auto_pre_migration
     }
 
     /// Returns whether an automatic snapshot is taken before each import.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether to snapshot before imports; takes no snapshot"]
     pub fn auto_pre_import(&self) -> bool {
         self.auto_pre_import
     }
@@ -233,7 +233,7 @@ impl BackupSection {
     ///
     /// `true` when discard snapshots the database first.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether to snapshot before discards; takes no snapshot"]
     pub fn auto_pre_discard(&self) -> bool {
         self.auto_pre_discard
     }
@@ -370,7 +370,7 @@ pub struct ServerSection {
 impl ServerSection {
     /// Returns the listen address.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the listen address without binding to it"]
     pub fn bind(&self) -> std::net::SocketAddr {
         self.bind
     }
@@ -382,7 +382,7 @@ impl ServerSection {
     ///
     /// Lowercase hostnames without a trailing dot; empty by default.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the extra hostnames the server should answer"]
     pub fn allowed_hosts(&self) -> &[String] {
         &self.allowed_hosts
     }
@@ -852,28 +852,28 @@ impl Settings {
 
     /// Returns the financial year start month (1-based).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the month the financial year starts and changes nothing"]
     pub fn financial_year_start_month(&self) -> u8 {
         self.financial_year_start_month
     }
 
     /// Returns the financial year start day (1-based).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the day the financial year starts and changes nothing"]
     pub fn financial_year_start_day(&self) -> u8 {
         self.financial_year_start_day
     }
 
     /// Returns the fortnightly anchor date, if configured.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the anchor date for fortnightly periods, if configured"]
     pub fn fortnightly_anchor(&self) -> Option<Date> {
         self.fortnightly_anchor
     }
 
     /// Returns the display commodity code.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity code used for display and changes nothing"]
     pub fn display_commodity(&self) -> &CommodityCode {
         &self.display_commodity
     }
@@ -883,7 +883,7 @@ impl Settings {
     /// If a path was explicitly configured or set via [`Self::set_db_path`],
     /// that value is returned; otherwise falls back to [`default_db_path`].
     #[inline]
-    #[must_use]
+    #[must_use = "returns the effective database path without opening it"]
     pub fn db_path(&self) -> std::path::PathBuf {
         self.db_path.clone().unwrap_or_else(default_db_path)
     }
@@ -893,14 +893,14 @@ impl Settings {
     /// Callers (typically the CLI) may append additional directories before
     /// passing the list to `PluginRegistry::load`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the plugin search directories without loading anything"]
     pub fn plugin_paths(&self) -> &[std::path::PathBuf] {
         &self.plugin_dirs
     }
 
     /// Returns the configured import-sources root, or `None` when unset.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the configured import-sources root, if any"]
     pub fn documents_root(&self) -> Option<&std::path::Path> {
         self.documents_root.as_deref()
     }
@@ -952,21 +952,21 @@ impl Settings {
 
     /// Returns the CLI-specific settings from the `[cli]` config section.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the `[cli]` settings and changes nothing"]
     pub fn cli(&self) -> &CliSection {
         &self.cli
     }
 
     /// Returns the backup settings from the `[backup]` config section.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the `[backup]` settings and changes nothing"]
     pub fn backup(&self) -> &BackupSection {
         &self.backup
     }
 
     /// Returns the web server settings from the `[server]` config section.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the `[server]` settings and changes nothing"]
     pub fn server(&self) -> &ServerSection {
         &self.server
     }

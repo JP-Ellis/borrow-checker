@@ -32,7 +32,7 @@ impl QueryCatalog {
     /// * `commodities` - Every commodity.
     /// * `meta_keys` - Every registered metadata key.
     /// * `archived` - The ids of the archived accounts in `accounts`.
-    #[must_use]
+    #[must_use = "constructs a `QueryCatalog` from the given ledger facts"]
     #[inline]
     pub const fn new(
         accounts: Vec<CatalogPath>,
@@ -68,7 +68,7 @@ impl CatalogPath {
     ///
     /// * `id` - The account or tag id.
     /// * `path` - The path segments from the root.
-    #[must_use]
+    #[must_use = "constructs a `CatalogPath` without adding it to a catalog"]
     #[inline]
     pub fn new(id: impl Into<String>, path: Vec<String>) -> Self {
         Self {
@@ -98,7 +98,7 @@ impl CatalogCommodity {
     /// * `code` - The canonical code.
     /// * `symbol` - The display symbol.
     /// * `aliases` - Further exact-match markers.
-    #[must_use]
+    #[must_use = "constructs a `CatalogCommodity` without adding it to a catalog"]
     #[inline]
     pub fn new(code: impl Into<String>, symbol: Option<String>, aliases: Vec<String>) -> Self {
         Self {
@@ -129,7 +129,7 @@ impl CatalogKey {
     /// * `key` - The normalised key.
     /// * `ty` - Its registered type.
     /// * `mismatched` - How many stored values disagree with `ty`.
-    #[must_use]
+    #[must_use = "constructs a `CatalogKey` without adding it to a catalog"]
     #[inline]
     pub fn new(key: impl Into<String>, ty: MetaTypeDto, mismatched: u64) -> Self {
         Self {
@@ -157,7 +157,7 @@ impl MetaValueCount {
     ///
     /// * `value` - The value's text.
     /// * `count` - How many entries hold it.
-    #[must_use]
+    #[must_use = "constructs a `MetaValueCount` from a given count; counts nothing"]
     #[inline]
     pub fn new(value: impl Into<String>, count: u64) -> Self {
         Self {

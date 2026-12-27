@@ -47,7 +47,7 @@ macro_rules! define_id {
         impl $name {
             #[doc = concat!("Creates a new unique `", stringify!($name), "`.")]
             #[inline]
-            #[must_use]
+            #[must_use = "constructs a fresh unique ID without storing it anywhere"]
             pub fn new() -> Self {
                 use ::mti::prelude::MagicTypeIdExt as _;
                 Self($prefix.create_type_id::<::mti::prelude::V7>())

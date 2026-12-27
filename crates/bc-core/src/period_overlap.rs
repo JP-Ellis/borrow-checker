@@ -18,7 +18,7 @@ pub struct PeriodOverlap {
 
 impl PeriodOverlap {
     /// Returns the number of days in the full native period.
-    #[must_use]
+    #[must_use = "returns the day count of the full native period"]
     #[inline]
     pub fn native_days(&self) -> i32 {
         #[expect(
@@ -29,7 +29,7 @@ impl PeriodOverlap {
     }
 
     /// Returns the number of days in the overlap with the display window.
-    #[must_use]
+    #[must_use = "returns the day count shared with the display window"]
     #[inline]
     pub fn overlap_days(&self) -> i32 {
         #[expect(
@@ -42,7 +42,7 @@ impl PeriodOverlap {
     /// Returns `overlap_days / native_days` as an `f64` fraction.
     ///
     /// Returns `0.0` if `native_days` is zero.
-    #[must_use]
+    #[must_use = "returns the pro-rata fraction of the native period overlapped"]
     #[inline]
     pub fn fraction(&self) -> f64 {
         let nd = self.native_days();

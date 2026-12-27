@@ -41,7 +41,7 @@ impl AccountType {
     /// assert_eq!(AccountType::Asset.label(), "asset");
     /// assert_eq!(AccountType::Liability.label(), "liability");
     /// ```
-    #[must_use]
+    #[must_use = "returns the lowercase account type label and changes nothing"]
     #[inline]
     pub fn label(self) -> &'static str {
         match self {
@@ -123,7 +123,7 @@ impl AccountNode {
     /// * `tags` - Tags attached to this account.
     /// * `opened_on` - Date the account was opened, or `None` if not recorded.
     /// * `closed_on` - Date the account was closed, or `None` if still open.
-    #[must_use]
+    #[must_use = "constructs an `AccountNode` without storing it anywhere"]
     #[inline]
     #[expect(
         clippy::too_many_arguments,
@@ -160,7 +160,7 @@ impl AccountNode {
     /// # Arguments
     ///
     /// * `rollup` - Per-commodity subtree totals.
-    #[must_use]
+    #[must_use = "returns the node with `rollup` replaced; the original is consumed"]
     #[inline]
     pub fn with_rollup(mut self, rollup: Vec<Amount>) -> Self {
         self.rollup = rollup;
@@ -172,7 +172,7 @@ impl AccountNode {
     /// # Arguments
     ///
     /// * `has_postings` - Whether the account holds postings of its own.
-    #[must_use]
+    #[must_use = "returns the node with `has_postings` set; the original is consumed"]
     #[inline]
     pub fn with_has_postings(mut self, has_postings: bool) -> Self {
         self.has_postings = has_postings;
@@ -426,7 +426,7 @@ impl Reconciliation {
     /// assert_eq!(Reconciliation::Flagged.label(), "flagged");
     /// assert_eq!(Reconciliation::Reconciled.label(), "reconciled");
     /// ```
-    #[must_use]
+    #[must_use = "returns the lowercase reconciliation label and changes nothing"]
     #[inline]
     pub fn label(self) -> &'static str {
         match self {
@@ -494,7 +494,7 @@ impl AccountRef {
     /// assert_eq!(r.id, "account_abc");
     /// assert_eq!(r.name, "Assets :: Smart Access");
     /// ```
-    #[must_use]
+    #[must_use = "constructs an `AccountRef` without storing it anywhere"]
     #[inline]
     pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
@@ -531,7 +531,7 @@ impl PostingAmount {
     /// # Returns
     ///
     /// The stated [`Amount`], or `None`.
-    #[must_use]
+    #[must_use = "returns the stored amount, if any; derived amounts yield `None`"]
     #[inline]
     pub fn stored(&self) -> Option<&Amount> {
         match *self {
@@ -545,7 +545,7 @@ impl PostingAmount {
     /// # Returns
     ///
     /// `true` for [`Self::Derived`] and [`Self::Ambiguous`].
-    #[must_use]
+    #[must_use = "returns whether the leg's amount was elided and changes nothing"]
     #[inline]
     pub fn is_elided(&self) -> bool {
         !matches!(*self, Self::Stored(_))
@@ -557,7 +557,7 @@ impl PostingAmount {
     ///
     /// The stored amount alone, each commodity of a derived residual, or an
     /// empty slice for a zero residual and for [`Self::Ambiguous`].
-    #[must_use]
+    #[must_use = "returns every stored or derived amount this leg carries"]
     #[inline]
     pub fn amounts(&self) -> &[Amount] {
         match *self {
@@ -575,7 +575,7 @@ impl PostingAmount {
     /// # Returns
     ///
     /// The [`Amount`] to render, or `None`.
-    #[must_use]
+    #[must_use = "returns the single amount to display, if there is one"]
     #[inline]
     pub fn display_amount(&self) -> Option<&Amount> {
         match *self {
@@ -625,7 +625,7 @@ impl Posting {
     /// * `tags` - Tags attached to this posting itself.
     /// * `spread_from` - Accrual spread start date, or `None`.
     /// * `spread_until` - Accrual spread end date (inclusive — the last day of the spread), or `None`.
-    #[must_use]
+    #[must_use = "constructs a `Posting` without adding it to a transaction"]
     #[inline]
     pub fn new(
         id: impl Into<String>,
@@ -654,7 +654,7 @@ impl Posting {
     /// # Arguments
     ///
     /// * `price` - Per-unit or total price, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the posting with `price` set; the original is consumed"]
     #[inline]
     pub fn with_price(mut self, price: Option<Quote>) -> Self {
         self.price = price;
@@ -666,7 +666,7 @@ impl Posting {
     /// # Arguments
     ///
     /// * `cost` - The cost basis, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the posting with `cost` set; the original is consumed"]
     #[inline]
     pub fn with_cost(mut self, cost: Option<Cost>) -> Self {
         self.cost = cost;
@@ -680,7 +680,7 @@ impl Posting {
     /// `None` when the amount is not [`PostingAmount::Stored`]; otherwise the
     /// cost's `weigh(units)`, else the price's, else the amount itself. `None`
     /// also when a per-unit product overflows.
-    #[must_use]
+    #[must_use = "returns the leg's balancing weight, or `None` if it has none"]
     pub fn weight(&self) -> Option<Amount> {
         let amount = self.amount.stored()?;
         match self.cost.as_ref().map(|c| &c.basis).or(self.price.as_ref()) {
@@ -710,7 +710,7 @@ impl AuditEntry {
     /// * `time` - Instant the event occurred.
     /// * `kind` - Event kind (e.g. `"import"`, `"autocat"`).
     /// * `message` - Human-readable message.
-    #[must_use]
+    #[must_use = "constructs an `AuditEntry` without recording it anywhere"]
     #[inline]
     pub fn new(time: jiff::Timestamp, kind: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
@@ -721,7 +721,7 @@ impl AuditEntry {
     }
 
     /// Returns the event time as a `"HH:MM"` label in the system time zone.
-    #[must_use]
+    #[must_use = "returns the event time formatted as `HH:MM` in the system zone"]
     #[inline]
     pub fn time_label(&self) -> String {
         self.time
@@ -773,7 +773,7 @@ impl Transaction {
     /// * `postings` - All postings.
     /// * `audit` - Audit trail entries.
     /// * `balanced` - Whether the postings balance.
-    #[must_use]
+    #[must_use = "constructs a `Transaction` without saving it to the ledger"]
     #[inline]
     #[expect(
         clippy::too_many_arguments,
@@ -805,7 +805,7 @@ impl Transaction {
     }
 
     /// Sets the ID of the transaction this one reverses.
-    #[must_use]
+    #[must_use = "returns the transaction with `reverses` set; the original is consumed"]
     #[inline]
     pub fn with_reverses(mut self, reverses: Option<String>) -> Self {
         self.reverses = reverses;
@@ -850,7 +850,7 @@ impl NewPosting {
     /// * `tags` - Tags to attach to this posting; only each tag's ID is read.
     /// * `spread_from` - Accrual spread start date, or `None`.
     /// * `spread_until` - Accrual spread end date (inclusive — the last day of the spread), or `None`.
-    #[must_use]
+    #[must_use = "constructs a `NewPosting` without writing it to the ledger"]
     #[inline]
     pub fn new(
         account_id: impl Into<String>,
@@ -877,7 +877,7 @@ impl NewPosting {
     /// # Arguments
     ///
     /// * `price` - Per-unit or total price, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the new posting with `price` set; the original is consumed"]
     #[inline]
     pub fn with_price(mut self, price: Option<Quote>) -> Self {
         self.price = price;
@@ -889,7 +889,7 @@ impl NewPosting {
     /// # Arguments
     ///
     /// * `cost` - The cost basis, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the new posting with `cost` set; the original is consumed"]
     #[inline]
     pub fn with_cost(mut self, cost: Option<Cost>) -> Self {
         self.cost = cost;
@@ -930,7 +930,7 @@ impl NewTransaction {
     /// * `reconciliation` - Reconciliation status.
     /// * `tags` - Tags to attach to this transaction; only each tag's ID is read.
     /// * `postings` - All postings.
-    #[must_use]
+    #[must_use = "constructs a `NewTransaction` without creating it in the ledger"]
     #[inline]
     pub fn new(
         date: jiff::civil::Date,
@@ -971,7 +971,7 @@ impl WriteWarning {
     ///
     /// * `account_id` - The account the warning concerns, if any.
     /// * `message` - Human-readable description.
-    #[must_use]
+    #[must_use = "constructs a `WriteWarning` without reporting it anywhere"]
     #[inline]
     pub fn new(account_id: Option<String>, message: impl Into<String>) -> Self {
         Self {
@@ -998,7 +998,7 @@ impl CreatedTransaction {
     ///
     /// * `id` - The assigned transaction ID.
     /// * `warnings` - Warnings raised by the write.
-    #[must_use]
+    #[must_use = "constructs a `CreatedTransaction` reply; creates no transaction"]
     #[inline]
     pub fn new(id: impl Into<String>, warnings: Vec<WriteWarning>) -> Self {
         Self {
@@ -1048,7 +1048,7 @@ impl EditPosting {
     /// * `tags` - Tags to attach; only each tag's ID is read.
     /// * `spread_from` - Accrual spread start, or `None`.
     /// * `spread_until` - Accrual spread end, or `None`.
-    #[must_use]
+    #[must_use = "constructs an `EditPosting` without applying it to the ledger"]
     #[inline]
     pub fn new(
         id: Option<String>,
@@ -1077,7 +1077,7 @@ impl EditPosting {
     /// # Arguments
     ///
     /// * `price` - Per-unit or total price, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the edited posting with `price` set; the original is consumed"]
     #[inline]
     pub fn with_price(mut self, price: Option<Quote>) -> Self {
         self.price = price;
@@ -1089,7 +1089,7 @@ impl EditPosting {
     /// # Arguments
     ///
     /// * `cost` - The cost basis, or `None` to clear.
-    #[must_use]
+    #[must_use = "returns the edited posting with `cost` set; the original is consumed"]
     #[inline]
     pub fn with_cost(mut self, cost: Option<Cost>) -> Self {
         self.cost = cost;
@@ -1134,7 +1134,7 @@ impl EditTransaction {
     /// * `reconciliation` - Reconciliation status (echoed back unchanged).
     /// * `tags` - Transaction-level tags; only each tag's ID is read.
     /// * `postings` - All postings in display order.
-    #[must_use]
+    #[must_use = "constructs an `EditTransaction` without applying the edit"]
     #[inline]
     pub fn new(
         id: impl Into<String>,
@@ -1181,7 +1181,7 @@ impl Filter {
     /// * `query` - The query text.
     /// * `date_from` - Inclusive lower bound of the window.
     /// * `date_until` - Exclusive upper bound of the window.
-    #[must_use]
+    #[must_use = "constructs a `Filter` without running its query"]
     pub fn new(
         query: impl Into<String>,
         date_from: Option<Date>,
@@ -1216,7 +1216,7 @@ impl FilteredTransaction {
     ///
     /// * `transaction` - The whole matched transaction (never pruned server-side).
     /// * `matched_postings` - Posting ids of the legs that matched the posting-scoped predicates.
-    #[must_use]
+    #[must_use = "constructs a `FilteredTransaction` without storing it anywhere"]
     #[inline]
     pub fn new(transaction: Transaction, matched_postings: Vec<String>) -> Self {
         Self {
@@ -1243,7 +1243,7 @@ impl RegisterCursor {
     ///
     /// * `date` - Date of the last row.
     /// * `id` - Transaction id of the last row.
-    #[must_use]
+    #[must_use = "constructs a `RegisterCursor` without fetching the next page"]
     #[inline]
     pub fn new(date: Date, id: String) -> Self {
         Self { date, id }
@@ -1277,7 +1277,7 @@ impl RegisterRequest {
     /// * `include_descendants` - Whether the subtree joins the scope.
     /// * `cursor` - Resume point, `None` for the first page.
     /// * `limit` - Maximum rows to return.
-    #[must_use]
+    #[must_use = "constructs a `RegisterRequest` without sending it"]
     #[inline]
     pub fn new(
         filter: Filter,
@@ -1323,7 +1323,7 @@ impl RegisterRow {
     /// * `matched_postings` - Ids of the matching legs.
     /// * `balance_after` - Real scope balance after this row.
     /// * `filtered_sum_after` - Running sum over matching rows.
-    #[must_use]
+    #[must_use = "constructs a `RegisterRow` without adding it to a page"]
     #[inline]
     pub fn new(
         transaction: Transaction,
@@ -1360,7 +1360,7 @@ impl RegisterPage {
     /// * `rows` - The rows, newest first.
     /// * `total` - Total matching rows.
     /// * `next_cursor` - Resume point for the next page.
-    #[must_use]
+    #[must_use = "constructs a `RegisterPage` from the given rows; fetches nothing"]
     #[inline]
     pub fn new(rows: Vec<RegisterRow>, total: u32, next_cursor: Option<RegisterCursor>) -> Self {
         Self {
@@ -1416,7 +1416,7 @@ impl AccountStats {
     /// * `opening_balance` - Balance at window start.
     /// * `closing_balance` - Balance at window end.
     /// * `tx_count` - Count of distinct in-window transactions (matches the register).
-    #[must_use]
+    #[must_use = "constructs an `AccountStats` from the given figures; computes nothing"]
     #[inline]
     pub fn new(
         inflow: Amount,
@@ -1451,7 +1451,7 @@ impl AccountStats {
     /// # Returns
     ///
     /// `self` with `real_opening`/`real_closing` populated.
-    #[must_use]
+    #[must_use = "returns the stats with real balances set; the original is consumed"]
     #[inline]
     pub fn with_real_balances(mut self, opening: Amount, closing: Amount) -> Self {
         self.real_opening = Some(opening);
@@ -1464,7 +1464,7 @@ impl AccountStats {
     /// # Arguments
     ///
     /// * `first_activity` - Earliest posting date, or `None` with no postings.
-    #[must_use]
+    #[must_use = "returns the stats with `first_activity` set; the original is consumed"]
     #[inline]
     pub fn with_first_activity(mut self, first_activity: Option<Date>) -> Self {
         self.first_activity = first_activity;
@@ -1493,7 +1493,7 @@ impl SparkPoint {
     /// * `label`   - X-axis label.
     /// * `inflow`  - Net inflow amount.
     /// * `outflow` - Net outflow amount (non-negative magnitude).
-    #[must_use]
+    #[must_use = "constructs a `SparkPoint` without adding it to a series"]
     #[inline]
     pub fn new(label: impl Into<String>, inflow: Amount, outflow: Amount) -> Self {
         Self {
@@ -1522,7 +1522,7 @@ impl SparkPoint {
 /// # Returns
 ///
 /// The `(bucket_period, count)` to fetch.
-#[must_use]
+#[must_use = "returns the bucket period and count for the span; fetches nothing"]
 #[inline]
 pub fn sparkline_bucketing_for(start: Date, end: Date) -> (Period, u32) {
     let span_days = start

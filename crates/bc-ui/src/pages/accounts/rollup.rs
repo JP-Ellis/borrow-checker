@@ -12,7 +12,7 @@ pub const STORAGE_KEY: &str = "bc.accounts.rollup";
 pub struct IncludeDescendants(pub RwSignal<bool>);
 
 /// Creates the toggle signal seeded from storage and persists every change.
-#[must_use]
+#[must_use = "returns the toggle, which must be provided as context to be read"]
 pub fn create_include_descendants() -> IncludeDescendants {
     let initial = crate::storage::get(STORAGE_KEY).is_none_or(|v| v != "0");
     let signal = RwSignal::new(initial);
@@ -24,7 +24,7 @@ pub fn create_include_descendants() -> IncludeDescendants {
 
 /// Reads the toggle from context, or a detached default (on) outside the
 /// accounts page (QA showcases).
-#[must_use]
+#[must_use = "returns the toggle signal without reading its value"]
 pub fn use_include_descendants() -> RwSignal<bool> {
     use_context::<IncludeDescendants>().map_or_else(|| RwSignal::new(true), |c| c.0)
 }

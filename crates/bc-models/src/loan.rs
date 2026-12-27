@@ -91,77 +91,77 @@ pub struct LoanTerms {
 impl LoanTerms {
     /// Returns the loan record's ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan record's ID and changes nothing"]
     pub fn id(&self) -> &LoanId {
         &self.id
     }
 
     /// Returns the account this loan is attached to.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the account this loan is attached to"]
     pub fn account_id(&self) -> &AccountId {
         &self.account_id
     }
 
     /// Returns the original principal.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan's original principal, not the balance owing"]
     pub fn principal(&self) -> Decimal {
         self.principal
     }
 
     /// Returns the annual interest rate.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan's annual interest rate and changes nothing"]
     pub fn annual_rate(&self) -> Decimal {
         self.annual_rate
     }
 
     /// Returns the loan start date.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan's start date and changes nothing"]
     pub fn start_date(&self) -> Date {
         self.start_date
     }
 
     /// Returns the total term in months.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan's total term in months and changes nothing"]
     pub fn term_months(&self) -> u32 {
         self.term_months
     }
 
     /// Returns the repayment frequency.
     #[inline]
-    #[must_use]
+    #[must_use = "returns how often repayments fall due and changes nothing"]
     pub fn repayment_frequency(&self) -> &Period {
         &self.repayment_frequency
     }
 
     /// Returns the compounding frequency.
     #[inline]
-    #[must_use]
+    #[must_use = "returns how often interest compounds and changes nothing"]
     pub fn compounding_frequency(&self) -> CompoundingFrequency {
         self.compounding_frequency
     }
 
     /// Returns the offset account IDs linked to this loan.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the IDs of the loan's offset accounts"]
     pub fn offset_account_ids(&self) -> &[AccountId] {
         &self.offset_account_ids
     }
 
     /// Returns the commodity code (e.g. `"AUD"`).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the loan's commodity code and changes nothing"]
     pub fn commodity(&self) -> &str {
         &self.commodity
     }
 
     /// Returns when this record was created.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the loan record was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
@@ -196,7 +196,7 @@ impl AmortizationRow {
     /// * `principal` - Principal portion of this payment.
     /// * `interest` - Interest portion of this payment.
     /// * `remaining_balance` - Remaining principal balance after this payment.
-    #[must_use]
+    #[must_use = "constructs an `AmortizationRow` without storing it anywhere"]
     #[inline]
     pub fn new(
         payment_number: u32,

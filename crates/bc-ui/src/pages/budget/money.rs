@@ -8,7 +8,7 @@ use crate::components::num::meta::DisplayMeta;
 use crate::components::num::meta::display_meta_for;
 
 /// Formats `amount` at its commodity's display precision, marking only negatives.
-#[must_use]
+#[must_use = "returns the formatted amount as a new string"]
 pub(crate) fn fmt(amount: &Amount, currencies: &[CommodityInfo]) -> String {
     if amount.currency_code.is_empty() {
         return "\u{2014}".to_owned();
@@ -20,7 +20,7 @@ pub(crate) fn fmt(amount: &Amount, currencies: &[CommodityInfo]) -> String {
 }
 
 /// Formats each of `amounts` as [`fmt`] does, joined with `separator`.
-#[must_use]
+#[must_use = "returns the formatted amounts joined into a new string"]
 pub(crate) fn fmt_list(
     amounts: &[Amount],
     separator: &str,
@@ -35,7 +35,7 @@ pub(crate) fn fmt_list(
 
 /// Formats `amount`'s value at its commodity's display precision, without the
 /// symbol, marking only negatives.
-#[must_use]
+#[must_use = "returns the formatted value, without symbol, as a new string"]
 pub(crate) fn fmt_value(amount: &Amount, currencies: &[CommodityInfo]) -> String {
     let meta = DisplayMeta {
         symbol: String::new(),

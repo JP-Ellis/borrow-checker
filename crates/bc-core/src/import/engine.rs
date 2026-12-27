@@ -168,7 +168,7 @@ pub enum FailureStage {
 
 impl FailureStage {
     /// Returns the stable snake-case key a machine-readable report uses.
-    #[must_use]
+    #[must_use = "returns the report key for this failure stage"]
     #[inline]
     pub fn label(self) -> &'static str {
         match self {
@@ -208,7 +208,7 @@ impl ProfileFailure {
     ///
     /// * `stage` - The step that failed.
     /// * `message` - The error's message, without a stage prefix.
-    #[must_use]
+    #[must_use = "constructs a failure without recording it anywhere"]
     #[inline]
     pub fn new(stage: FailureStage, message: impl Into<String>) -> Self {
         Self {

@@ -120,7 +120,7 @@ pub(crate) const fn entry_noun(count: u64) -> &'static str {
 
 impl Service {
     /// Creates a registry over the given connection pool.
-    #[must_use]
+    #[must_use = "constructs a metadata registry without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

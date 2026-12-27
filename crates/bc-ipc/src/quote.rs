@@ -24,7 +24,7 @@ pub enum Quote {
 
 impl Quote {
     /// Returns the stated amount, per unit or in total.
-    #[must_use]
+    #[must_use = "returns the quoted `Amount`, which may be per unit or total"]
     #[inline]
     pub fn amount(&self) -> &Amount {
         match *self {
@@ -33,7 +33,7 @@ impl Quote {
     }
 
     /// Returns `true` for the total form.
-    #[must_use]
+    #[must_use = "returns whether the quote is a total price and changes nothing"]
     #[inline]
     pub fn is_total(&self) -> bool {
         matches!(*self, Self::Total(_))
@@ -50,7 +50,7 @@ impl Quote {
     /// `units × per_unit` for [`Self::PerUnit`]; the total's magnitude under
     /// the sign of `units` for [`Self::Total`] (zero when `units` is zero).
     /// `None` when a per-unit product overflows [`Decimal`].
-    #[must_use]
+    #[must_use = "returns the weight of `units` in the quote's currency, if it fits"]
     pub fn weigh(&self, units: Decimal) -> Option<Amount> {
         let value = match *self {
             Self::PerUnit(ref per_unit) => units.checked_mul(per_unit.value)?,
@@ -91,7 +91,7 @@ impl Cost {
     /// * `basis` - Per-unit or total basis.
     /// * `date` - Lot date, or `None`.
     /// * `label` - Lot label, or `None`.
-    #[must_use]
+    #[must_use = "constructs a `Cost` basis without attaching it to a posting"]
     #[inline]
     pub fn new(basis: Quote, date: Option<jiff::civil::Date>, label: Option<String>) -> Self {
         Self { basis, date, label }

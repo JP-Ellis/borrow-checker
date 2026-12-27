@@ -123,7 +123,7 @@ pub fn init() -> Result<OtelGuard, OtelError> {
 ///     .init();
 /// ```
 #[inline]
-#[must_use]
+#[must_use = "the layer forwards no spans until added to a subscriber"]
 pub fn tracing_layer<S>()
 -> tracing_opentelemetry::OpenTelemetryLayer<S, opentelemetry::global::BoxedTracer>
 where

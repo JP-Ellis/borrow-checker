@@ -128,14 +128,14 @@ impl LoadedRegister {
     /// A default, never-reset register also reports `true`: it has no
     /// `next_cursor` because it has never asked for one, not because it
     /// exhausted the register.
-    #[must_use]
+    #[must_use = "returns whether no further page is pending"]
     pub fn fully_loaded(&self) -> bool {
         self.next_cursor.is_none()
     }
 }
 
 /// `id` when its transaction is among `rows`, else `None`.
-#[must_use]
+#[must_use = "returns `id` only if its transaction is still in `rows`"]
 pub fn retain_present(id: Option<String>, rows: &[RegisterRow]) -> Option<String> {
     id.filter(|selected| rows.iter().any(|r| r.transaction.id == *selected))
 }
@@ -160,7 +160,7 @@ pub enum LinkOutcome {
 /// * `id` - The linked transaction.
 /// * `take_pending` - Takes the warnings pending for `id`; called only on a
 ///   miss, so a found row's detail still takes them.
-#[must_use]
+#[must_use = "takes pending warnings on a miss; act on the returned outcome"]
 pub fn link_outcome(
     rows: &[RegisterRow],
     id: &str,
@@ -189,7 +189,7 @@ pub fn link_outcome(
 /// * `register_accounts` - The accounts whose postings the register lists.
 /// * `in_window` - Whether the transaction's date is inside the display window.
 /// * `filtered` - Whether a query narrows the register.
-#[must_use]
+#[must_use = "returns whether the new transaction will appear as a row"]
 pub fn created_row_shows(
     legs: &[String],
     register_accounts: &[String],
@@ -212,7 +212,7 @@ pub enum Step {
 ///
 /// With nothing selected, or a selection that is no longer loaded, either
 /// step selects the first row. `None` only when there are no rows.
-#[must_use]
+#[must_use = "returns the id to select; the selection itself is unchanged"]
 pub fn next_selection(rows: &[RegisterRow], current: Option<&str>, step: Step) -> Option<String> {
     let last = rows.len().checked_sub(1)?;
     let at = current.and_then(|id| rows.iter().position(|r| r.transaction.id == id));
@@ -234,7 +234,7 @@ pub struct ScrollAnchor {
 }
 
 /// The first candidate whose transaction is still among `rows`.
-#[must_use]
+#[must_use = "returns the anchor to restore; no scrolling is done"]
 pub fn resolve_anchor<'a>(
     candidates: &'a [ScrollAnchor],
     rows: &[RegisterRow],
@@ -258,7 +258,7 @@ pub enum BalanceMode {
 
 impl BalanceMode {
     /// The next mode in the toggle's cycle.
-    #[must_use]
+    #[must_use = "returns the next mode; `self` is unchanged"]
     pub fn cycle(self) -> Self {
         match self {
             Self::Real => Self::FilteredSum,
@@ -268,7 +268,7 @@ impl BalanceMode {
     }
 
     /// Storage value.
-    #[must_use]
+    #[must_use = "returns the storage value without writing it"]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Real => "real",
@@ -278,7 +278,7 @@ impl BalanceMode {
     }
 
     /// Parses a storage value; anything unknown is [`Self::Real`].
-    #[must_use]
+    #[must_use = "returns the parsed mode, defaulting to `Real`"]
     pub fn parse(s: &str) -> Self {
         match s {
             "sum" => Self::FilteredSum,
@@ -290,7 +290,7 @@ impl BalanceMode {
     /// Toggle label. The sum reads `filtered sum` only when a non-date filter
     /// is active; without one it differs from the real balance only by
     /// starting at zero.
-    #[must_use]
+    #[must_use = "returns the toggle label for this mode"]
     pub fn label(self, filter_active: bool) -> &'static str {
         match (self, filter_active) {
             (Self::Real, _) => "balance: real",
@@ -303,7 +303,7 @@ impl BalanceMode {
 
 /// The row's value for `mode`; `None` in [`BalanceMode::Hidden`] or for a
 /// mixed-commodity row.
-#[must_use]
+#[must_use = "returns the row's balance under `mode`, if it has one"]
 pub fn balance_value(row: &RegisterRow, mode: BalanceMode) -> Option<&Amount> {
     match mode {
         BalanceMode::Real => row.balance_after.as_ref(),
@@ -313,7 +313,7 @@ pub fn balance_value(row: &RegisterRow, mode: BalanceMode) -> Option<&Amount> {
 }
 
 /// Per-commodity bar axis over the loaded rows: `(min(0, lowest), max(0, highest))`.
-#[must_use]
+#[must_use = "returns the per-commodity bar axes over `rows`"]
 pub fn axes_for(rows: &[RegisterRow], mode: BalanceMode) -> HashMap<String, (Decimal, Decimal)> {
     let mut axes: HashMap<String, (Decimal, Decimal)> = HashMap::new();
     for amount in rows.iter().filter_map(|r| balance_value(r, mode)) {

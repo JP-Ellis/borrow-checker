@@ -140,7 +140,7 @@ mod actions;
 ///
 /// Lists set it as `--bc-date-col` so the header and every row share one track.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the CSS width for the date column"]
 #[inline]
 pub const fn date_col_width(short: bool) -> &'static str {
     if short { "44px" } else { "80px" }
@@ -157,7 +157,7 @@ pub const fn date_col_width(short: bool) -> &'static str {
 /// # Returns
 ///
 /// The first ASCII alphabetic character, uppercased, or `'?'` when none exists.
-#[must_use]
+#[must_use = "returns the avatar initial for `payee`"]
 #[inline]
 pub fn payee_initial(payee: &str) -> char {
     payee
@@ -177,7 +177,7 @@ pub struct TagSummary {
 }
 
 /// Splits `tags` into the first and the rest.
-#[must_use]
+#[must_use = "returns the first tag and the rest; `tags` is unchanged"]
 pub fn summarise_tags(tags: &[String]) -> TagSummary {
     let mut iter = tags.iter().cloned();
     TagSummary {
@@ -196,7 +196,7 @@ pub fn summarise_tags(tags: &[String]) -> TagSummary {
 /// # Returns
 ///
 /// `MM-DD` when `date` falls in `context_year`, otherwise `YYYY-MM-DD`.
-#[must_use]
+#[must_use = "returns the formatted date without displaying it"]
 #[inline]
 pub fn format_date_display(date: jiff::civil::Date, context_year: Option<i16>) -> String {
     if context_year == Some(date.year()) {
@@ -259,7 +259,7 @@ pub fn focal_on_accounts<'a>(
 /// * `tx` - The transaction.
 /// * `perspective` - The row's perspective; [`RowPerspective::Global`] treats
 ///   every posting as a counterpart.
-#[must_use]
+#[must_use = "returns the non-focal account names and changes nothing"]
 pub fn counterpart_names<'a>(tx: &'a Transaction, perspective: &RowPerspective) -> Vec<&'a str> {
     let is_focal = |p: &Posting| match perspective {
         RowPerspective::Account { account_ids } => account_ids.contains(&p.account.id),
@@ -289,7 +289,7 @@ pub fn counterpart_names<'a>(tx: &'a Transaction, perspective: &RowPerspective) 
 /// # Returns
 ///
 /// One [`Amount`] per commodity.
-#[must_use]
+#[must_use = "returns the netted headline amounts; `tx` is unchanged"]
 pub fn headline_amounts(tx: &Transaction, perspective: &RowPerspective) -> Vec<Amount> {
     match perspective {
         RowPerspective::Account { account_ids } => {
@@ -320,7 +320,7 @@ pub fn headline_amounts(tx: &Transaction, perspective: &RowPerspective) -> Vec<A
 /// # Returns
 ///
 /// The one leg's price, or `None`.
-#[must_use]
+#[must_use = "returns the price to show under the headline, if any"]
 pub fn headline_price(tx: &Transaction, perspective: &RowPerspective) -> Option<Quote> {
     let mut legs = match perspective {
         RowPerspective::Account { account_ids } => focal_on_accounts(tx, account_ids)

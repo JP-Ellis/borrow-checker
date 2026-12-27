@@ -55,7 +55,7 @@ impl CommodityResolver {
     /// # Returns
     ///
     /// A resolver over `all`.
-    #[must_use]
+    #[must_use = "constructs a resolver over the given commodities"]
     #[inline]
     pub fn from_commodities(all: &[Commodity]) -> Self {
         let mut by_code = HashMap::with_capacity(all.len());
@@ -81,7 +81,7 @@ impl CommodityResolver {
     /// # Returns
     ///
     /// The registered code, or `None` when nothing matches.
-    #[must_use]
+    #[must_use = "returns the registered code, or `None` if unknown"]
     #[inline]
     pub fn resolve(&self, code: &CommodityCode) -> Option<&str> {
         let raw = code.as_str();

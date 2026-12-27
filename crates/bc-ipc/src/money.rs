@@ -54,7 +54,7 @@ impl Amount {
     ///
     /// * `value` - The decimal value.
     /// * `currency_code` - ISO 4217 or informal code.
-    #[must_use]
+    #[must_use = "constructs an `Amount` from the value and currency code"]
     #[inline]
     pub fn new(value: Decimal, currency_code: impl Into<String>) -> Self {
         Self {
@@ -64,7 +64,7 @@ impl Amount {
     }
 
     /// Returns the decimal value of this amount.
-    #[must_use]
+    #[must_use = "returns the decimal value without the currency code"]
     #[inline]
     pub fn value(&self) -> Decimal {
         self.value
@@ -144,7 +144,7 @@ impl Amount {
     ///
     /// Panics if the currency codes differ or the decimal sum overflows.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the sum as a new `Amount`; both operands are unchanged"]
     #[expect(
         clippy::panic,
         reason = "panics are intentional for unchecked arithmetic"
@@ -172,7 +172,7 @@ impl Amount {
     ///
     /// Panics if the currency codes differ or the decimal difference overflows.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the difference as a new `Amount`; operands are unchanged"]
     #[expect(
         clippy::panic,
         reason = "panics are intentional for unchecked arithmetic"

@@ -152,7 +152,7 @@ pub struct WindowOverlap {
 
 impl WindowOverlap {
     /// Creates a new [`WindowOverlap`].
-    #[must_use]
+    #[must_use = "constructs a `WindowOverlap` from the given dates and flag"]
     #[inline]
     pub fn new(start: jiff::civil::Date, end: jiff::civil::Date, covers_full_window: bool) -> Self {
         Self {
@@ -264,7 +264,7 @@ impl Figure {
     /// One currency gives its total, zero included. Several drop their zero
     /// totals: a lone survivor stands as one amount, and no survivor gives
     /// `None`, as does an empty `amounts`.
-    #[must_use]
+    #[must_use = "returns the per-currency totals as a `Figure`, if any remain"]
     #[inline]
     pub fn totals(amounts: impl IntoIterator<Item = Amount>) -> Option<Self> {
         let mut by_code: std::collections::BTreeMap<String, Decimal> =
@@ -283,7 +283,7 @@ impl Figure {
     }
 
     /// The lone amount, or `None` when the figure spans currencies.
-    #[must_use]
+    #[must_use = "returns the amount only when the figure holds exactly one"]
     #[inline]
     pub fn single(&self) -> Option<&Amount> {
         match self.0.as_slice() {
@@ -293,7 +293,7 @@ impl Figure {
     }
 
     /// Every amount, ordered by currency code.
-    #[must_use]
+    #[must_use = "returns the figure's amounts ordered by currency code"]
     #[inline]
     pub fn amounts(&self) -> &[Amount] {
         &self.0
@@ -487,7 +487,7 @@ pub struct BudgetRowTransaction {
 
 impl BudgetRowTransaction {
     /// Creates a new [`BudgetRowTransaction`].
-    #[must_use]
+    #[must_use = "constructs a `BudgetRowTransaction` without storing it anywhere"]
     #[inline]
     pub fn new(
         transaction: Transaction,
@@ -535,7 +535,7 @@ pub struct NativePeriodRow {
 
 impl NativePeriodRow {
     /// Creates a new [`NativePeriodRow`].
-    #[must_use]
+    #[must_use = "constructs a `NativePeriodRow` from the given figures; computes nothing"]
     #[inline]
     #[expect(clippy::too_many_arguments, reason = "a flat DTO constructor")]
     pub fn new(

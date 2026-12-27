@@ -14,7 +14,7 @@ pub struct TagInfo {
 
 impl TagInfo {
     /// Creates a new [`TagInfo`].
-    #[must_use]
+    #[must_use = "constructs a `TagInfo` without creating the tag"]
     pub fn new(id: impl Into<String>, path: impl Into<String>) -> Self {
         Self {
             id: id.into(),

@@ -176,7 +176,7 @@ impl Period {
     ///
     /// `Custom` lists its non-zero components, months first, as in
     /// `"every 1 month 15 days"`.
-    #[must_use]
+    #[must_use = "returns a new label string describing the period"]
     #[inline]
     pub fn label(&self) -> String {
         match self {
@@ -291,7 +291,7 @@ impl Period {
 
     /// Returns the `[start, end)` date range of the period containing `date`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the `[start, end)` range of the period holding `date`"]
     pub fn range_containing(&self, date: Date) -> (Date, Date) {
         let start = self.period_start_on_or_before(date);
         let end = self.advance(start);
@@ -300,7 +300,7 @@ impl Period {
 
     /// Returns the start date of the next period after `date`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the next period's start; `date` is not modified"]
     pub fn next_after(&self, date: Date) -> Date {
         self.advance(self.period_start_on_or_before(date))
     }
@@ -333,7 +333,7 @@ impl Period {
     /// a month outside 1–12 or a day outside 1–28. The constructors and
     /// deserialisation validate both.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the containing period's start; `date` is not modified"]
     #[expect(
         clippy::too_many_lines,
         reason = "match arms for each variant are clear and self-contained; extracting would obscure the logic"
@@ -515,7 +515,7 @@ impl Period {
 
     /// Advances a period start date by one period length.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the advanced date and leaves `date` unmodified"]
     pub fn advance(&self, date: Date) -> Date {
         match self {
             Self::Daily => date.saturating_add(jiff::Span::new().days(1)),

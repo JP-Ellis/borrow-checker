@@ -37,7 +37,7 @@ pub(crate) const UNKNOWN_REPLY: &str =
 /// # Returns
 ///
 /// The reason shown beside its disabled Preview button, or `None` when it can run.
-#[must_use]
+#[must_use = "returns why the profile cannot preview, `None` when it can"]
 pub(crate) fn block_reason(
     profile: &ImportProfileInfo,
     documents_root_set: bool,
@@ -61,7 +61,7 @@ pub(crate) fn block_reason(
 /// # Returns
 ///
 /// The profile's name when it exists and can run, else `None`.
-#[must_use]
+#[must_use = "returns the profile to preview without starting the preview"]
 pub(crate) fn auto_start_target(wanted: Option<&str>, profiles: &ImportProfiles) -> Option<String> {
     let name = wanted?;
     profiles
@@ -107,7 +107,7 @@ pub(crate) enum RunState {
 impl RunState {
     /// Whether a call is in flight; every Preview, Commit and re-import
     /// button disables while one is.
-    #[must_use]
+    #[must_use = "returns whether a call is in flight and changes nothing"]
     pub(crate) fn busy(&self) -> bool {
         matches!(
             self,
@@ -121,7 +121,7 @@ impl RunState {
     /// True for a commit, a failure that names its partial batch, and an
     /// error: a call that failed in transport may still have committed on the
     /// server. Meaningful only for the state [`after_commit`] returns.
-    #[must_use]
+    #[must_use = "returns whether History and the stores need a refetch"]
     pub(crate) fn refresh_after_commit(&self) -> bool {
         match self {
             Self::Done(_) | Self::Error(_) => true,
@@ -144,7 +144,7 @@ impl RunState {
 /// # Returns
 ///
 /// `Previewed`, `Failed` or `Error`.
-#[must_use]
+#[must_use = "returns the next `RunState` without storing it"]
 pub(crate) fn after_preview(result: Result<PreviewResult, BcError>) -> RunState {
     match result {
         Ok(PreviewResult::Ready(preview)) => RunState::Previewed {
@@ -166,7 +166,7 @@ pub(crate) fn after_preview(result: Result<PreviewResult, BcError>) -> RunState 
 /// # Returns
 ///
 /// `"Import failed at the <stage> stage: <message>"`.
-#[must_use]
+#[must_use = "formats the failure as a sentence without displaying it"]
 pub(crate) fn failure_text(failure: &ImportFailure) -> String {
     format!(
         "Import failed at the {} stage: {}",
@@ -206,7 +206,7 @@ const UNREGISTERED_COMMODITY: &str = "unregistered commodity";
 /// # Returns
 ///
 /// The counted noun, such as `"3 postings"`.
-#[must_use]
+#[must_use = "returns the count with its noun as a new `String`"]
 pub(crate) fn count_noun<N>(n: &N, one: &str, many: &str) -> String
 where
     N: core::fmt::Display + PartialEq + From<u8>,
@@ -224,7 +224,7 @@ where
 /// # Returns
 ///
 /// The phrase.
-#[must_use]
+#[must_use = "returns the skipped legs phrase as a new `String`"]
 pub(crate) fn legs_skipped(n: u64) -> String {
     count_noun(&n, "leg skipped", "legs skipped")
 }
@@ -239,7 +239,7 @@ pub(crate) fn legs_skipped(n: u64) -> String {
 ///
 /// `true` when it would create a transaction, attach a leg, or apply an
 /// account declaration.
-#[must_use]
+#[must_use = "returns whether a commit would write, without committing"]
 pub(crate) fn would_write(p: &ImportPreview) -> bool {
     p.new_transactions > 0
         || p.attached_postings > 0
@@ -263,7 +263,7 @@ fn declarations(p: &ImportPreview) -> u64 {
 ///
 /// Such as `"42 new · 3 attach legs · 2 account declarations · 118 already
 /// imported · 7 legs skipped"`.
-#[must_use]
+#[must_use = "builds the preview's summary line and changes nothing"]
 pub(crate) fn summary_line(p: &ImportPreview) -> String {
     let lead = (!would_write(p)).then(|| "Nothing to import".to_owned());
     let counts = [
@@ -300,7 +300,7 @@ pub(crate) fn summary_line(p: &ImportPreview) -> String {
 /// # Returns
 ///
 /// Such as `"borrow-checker account create 'Assets:Import Test:Checking'"`.
-#[must_use]
+#[must_use = "builds the CLI command without creating the account"]
 pub(crate) fn account_create_command(path: &str) -> String {
     let bare = !path.is_empty()
         && path
@@ -323,7 +323,7 @@ pub(crate) fn account_create_command(path: &str) -> String {
 /// # Returns
 ///
 /// `(source, reason)` per failed file, in read order.
-#[must_use]
+#[must_use = "collects the failed sources and their reasons"]
 pub(crate) fn failed_sources(sources: &[SourceOutcomeInfo]) -> Vec<(String, String)> {
     sources
         .iter()
@@ -344,7 +344,7 @@ pub(crate) fn failed_sources(sources: &[SourceOutcomeInfo]) -> Vec<(String, Stri
 /// # Returns
 ///
 /// The remaining causes, in their given order.
-#[must_use]
+#[must_use = "returns a filtered copy of the causes; the input is unmodified"]
 pub(crate) fn other_causes(causes: &[CauseCount]) -> Vec<CauseCount> {
     causes
         .iter()
@@ -382,7 +382,7 @@ impl FateKind {
     ];
 
     /// The kind of `fate`; a variant this build does not know reads as skipped.
-    #[must_use]
+    #[must_use = "returns the `FateKind` of the row fate and changes nothing"]
     pub(crate) fn of(fate: &RowFateInfo) -> Self {
         match fate {
             RowFateInfo::Create => Self::Create,
@@ -400,7 +400,7 @@ impl FateKind {
     }
 
     /// The chip and pill label.
-    #[must_use]
+    #[must_use = "returns the chip and pill label for this fate"]
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Create => "create",
@@ -413,7 +413,7 @@ impl FateKind {
     }
 
     /// The `data-fate` value and test-id suffix.
-    #[must_use]
+    #[must_use = "returns the `data-fate` slug for this fate"]
     pub(crate) fn slug(self) -> &'static str {
         match self {
             Self::Create => "create",
@@ -426,7 +426,7 @@ impl FateKind {
     }
 
     /// The pill tone.
-    #[must_use]
+    #[must_use = "returns the pill tone for this fate"]
     pub(crate) fn tone(self) -> Tone {
         match self {
             Self::Create | Self::Attach => Tone::Good,
@@ -467,7 +467,7 @@ impl Default for FateFilter {
 
 impl FateFilter {
     /// Whether rows of `kind` show.
-    #[must_use]
+    #[must_use = "returns whether rows of `kind` show and changes nothing"]
     pub(crate) fn contains(self, kind: FateKind) -> bool {
         self.0 & kind.bit() != 0
     }
@@ -491,7 +491,7 @@ impl FateFilter {
 /// # Returns
 ///
 /// One `(kind, count)` per kind.
-#[must_use]
+#[must_use = "counts the rows under each chip and changes nothing"]
 pub(crate) fn fate_counts(rows: &[PreviewRow]) -> Vec<(FateKind, usize)> {
     FateKind::ALL
         .into_iter()
@@ -555,7 +555,7 @@ pub(crate) struct Visible {
 /// # Returns
 ///
 /// The indices to render and how many more the filter matches.
-#[must_use]
+#[must_use = "returns which rows to render and how many remain"]
 pub(crate) fn visible_rows(rows: &[PreviewRow], filter: FateFilter, limit: usize) -> Visible {
     let matching: Vec<usize> = rows
         .iter()
@@ -583,7 +583,7 @@ pub(crate) fn visible_rows(rows: &[PreviewRow], filter: FateFilter, limit: usize
 /// # Returns
 ///
 /// Such as `("skipped: unresolved account", Tone::Warn)`.
-#[must_use]
+#[must_use = "returns the fate pill's label and tone"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "RowFateInfo is non_exhaustive"
@@ -609,7 +609,7 @@ pub(crate) fn fate_pill(fate: &RowFateInfo) -> (String, Tone) {
 /// # Returns
 ///
 /// The owner's ID, or `None` for any other fate.
-#[must_use]
+#[must_use = "returns the owning transaction's ID, if the fate has one"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "RowFateInfo is non_exhaustive"
@@ -633,7 +633,7 @@ pub(crate) fn fate_owner(fate: &RowFateInfo) -> Option<String> {
 ///
 /// Such as `"skipped: unresolved account"` or `"rejected"`, or `None` for a
 /// leg that writes or is stored.
-#[must_use]
+#[must_use = "returns why the leg is not written, `None` if it is not skipped"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "LegFateInfo is non_exhaustive"
@@ -657,7 +657,7 @@ pub(crate) fn leg_skip_note(fate: &LegFateInfo) -> Option<String> {
 ///
 /// Such as `"2 rejected legs skipped (deleted earlier)"`, or `None` for
 /// none.
-#[must_use]
+#[must_use = "returns the rejected legs line, `None` when there are none"]
 pub(crate) fn rejected_line(n: u64) -> Option<String> {
     (n > 0).then(|| {
         format!(
@@ -687,7 +687,7 @@ pub(crate) enum OwnerTarget {
 /// # Returns
 ///
 /// The register to open, or why none opens.
-#[must_use]
+#[must_use = "returns where the lookup leads without navigating there"]
 pub(crate) fn owner_target(reply: Result<Option<String>, BcError>) -> OwnerTarget {
     match reply {
         Ok(Some(account)) => OwnerTarget::Register(format!("/accounts/{account}")),
@@ -705,7 +705,7 @@ pub(crate) fn owner_target(reply: Result<Option<String>, BcError>) -> OwnerTarge
 /// # Returns
 ///
 /// `"<location>: <cause>: <detail>"`, without the location when it is empty.
-#[must_use]
+#[must_use = "formats the diagnostic with its location and changes nothing"]
 pub(crate) fn diagnostic_text(d: &DiagnosticInfo) -> String {
     if d.location.is_empty() {
         row_diagnostic_text(d)
@@ -723,7 +723,7 @@ pub(crate) fn diagnostic_text(d: &DiagnosticInfo) -> String {
 /// # Returns
 ///
 /// `"<cause>: <detail>"`.
-#[must_use]
+#[must_use = "formats the diagnostic without its location"]
 pub(crate) fn row_diagnostic_text(d: &DiagnosticInfo) -> String {
     format!("{}: {}", d.cause, d.detail)
 }
@@ -737,7 +737,7 @@ pub(crate) fn row_diagnostic_text(d: &DiagnosticInfo) -> String {
 /// # Returns
 ///
 /// The `transaction_…` id for a rejected row, else `None`.
-#[must_use]
+#[must_use = "returns the rejected row's release ID without releasing it"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "RowFateInfo is non_exhaustive"
@@ -761,7 +761,7 @@ pub(crate) fn row_release_target(fate: &RowFateInfo) -> Option<String> {
 /// # Returns
 ///
 /// The `source_ref_…` id, or `None`.
-#[must_use]
+#[must_use = "returns the leg's tombstone ID without releasing it"]
 pub(crate) fn leg_release_target(leg: &PreviewLeg) -> Option<String> {
     matches!(leg.fate, LegFateInfo::Rejected)
         .then(|| leg.tombstone.clone())
@@ -777,7 +777,7 @@ pub(crate) fn leg_release_target(leg: &PreviewLeg) -> Option<String> {
 /// # Returns
 ///
 /// Such as `"Could not allow re-import: not found: transaction tx-1"`.
-#[must_use]
+#[must_use = "formats the release error toast without showing it"]
 pub(crate) fn release_error_text(error: &BcError) -> String {
     format!("Could not allow re-import: {error}")
 }
@@ -791,7 +791,7 @@ pub(crate) fn release_error_text(error: &BcError) -> String {
 /// # Returns
 ///
 /// `Done`, the fresh preview marked changed, `Failed` or `Error`.
-#[must_use]
+#[must_use = "returns the next `RunState` without storing it"]
 pub(crate) fn after_commit(result: Result<CommitResult, BcError>) -> RunState {
     match result {
         Ok(CommitResult::Imported(outcome)) => RunState::Done(Box::new(outcome)),
@@ -816,7 +816,7 @@ pub(crate) fn after_commit(result: Result<CommitResult, BcError>) -> RunState {
 /// Such as `"Commit: 42 new, 3 attached"`. A preview that only declares
 /// accounts reads `"Commit: apply 2 account declarations"`. `None` when
 /// nothing would write.
-#[must_use]
+#[must_use = "returns the Commit button's label, `None` if nothing would write"]
 pub(crate) fn commit_label(p: &ImportPreview) -> Option<String> {
     let parts: Vec<String> = [
         (p.new_transactions, "new"),
@@ -852,7 +852,7 @@ pub(crate) fn commit_label(p: &ImportPreview) -> Option<String> {
 ///
 /// Such as `"7 legs will be skipped: 5 unresolved account, 2 unregistered
 /// commodity."`, or `None` when none would be.
-#[must_use]
+#[must_use = "returns the skip warning, `None` when no legs are skipped"]
 pub(crate) fn skip_warning(p: &ImportPreview) -> Option<String> {
     (p.skipped_postings > 0).then(|| {
         let legs = count_noun(&p.skipped_postings, "leg", "legs");
@@ -882,7 +882,7 @@ pub(crate) fn skip_warning(p: &ImportPreview) -> Option<String> {
 ///
 /// Such as `"42 new \u{b7} 3 attached \u{b7} 1 account declaration \u{b7} 7
 /// skipped"`, or `"nothing written"`.
-#[must_use]
+#[must_use = "formats the written counts as one line and changes nothing"]
 pub(crate) fn counts_line(new: u64, attached: u64, declared: u64, skipped: u64) -> String {
     let parts: Vec<String> = [
         (new, "new", "new"),
@@ -910,7 +910,7 @@ pub(crate) fn counts_line(new: u64, attached: u64, declared: u64, skipped: u64) 
 /// # Returns
 ///
 /// `"Opens <path> on <date>"` or `"Closes <path> on <date>"`.
-#[must_use]
+#[must_use = "formats the declared open or close as a line"]
 pub(crate) fn declared_line(declared: &DeclaredAccountInfo) -> String {
     let verb = match declared.kind {
         DeclarationKindInfo::Open => "Opens",

@@ -438,14 +438,14 @@ pub struct Warned<T> {
 impl<T> Warned<T> {
     /// Pairs a value with its warnings.
     #[inline]
-    #[must_use]
+    #[must_use = "pairs the value with its warnings; dropping this loses both"]
     pub const fn new(value: T, warnings: Vec<Warning>) -> Self {
         Self { value, warnings }
     }
 
     /// Wraps a value that raised no warnings.
     #[inline]
-    #[must_use]
+    #[must_use = "wraps the value with no warnings; dropping this loses the value"]
     pub const fn clean(value: T) -> Self {
         Self {
             value,
@@ -455,7 +455,7 @@ impl<T> Warned<T> {
 
     /// Discards the warnings and returns the value.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the wrapped value and discards any warnings"]
     pub fn into_inner(self) -> T {
         self.value
     }

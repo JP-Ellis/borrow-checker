@@ -44,7 +44,7 @@ impl Shared {
     ///
     /// The shared state and a receiver that sees the flag turn `true`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the shared state and the receiver that signals restarts"]
     pub fn new(
         app: bc_service::AppState,
         allowed_hosts: Vec<String>,
@@ -98,7 +98,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
 ///
 /// `404`, `409`, `422` (invalid input or an invalid query) or `500`.
 #[inline]
-#[must_use]
+#[must_use = "returns the status for `e` without building a response"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "BcError is #[non_exhaustive]; a future variant is a server error until mapped"

@@ -145,7 +145,7 @@ impl PluginRegistry {
     ///
     /// The count of loaded plugins.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the number of loaded plugins and changes nothing"]
     pub fn len(&self) -> usize {
         self.importers.len()
     }
@@ -156,7 +156,7 @@ impl PluginRegistry {
     ///
     /// `true` if the registry contains no plugins.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether no plugins were loaded and changes nothing"]
     pub fn is_empty(&self) -> bool {
         self.importers.is_empty()
     }
@@ -186,7 +186,7 @@ impl PluginRegistry {
     /// does not export still answers here; its `export` returns
     /// [`bc_core::ExportError::Unsupported`].
     #[inline]
-    #[must_use]
+    #[must_use = "returns the named plugin, if loaded, without running an export"]
     pub fn exporter(&self, name: &str) -> Option<Arc<PluginImporter>> {
         self.importers
             .iter()
@@ -204,7 +204,7 @@ impl PluginRegistry {
     ///
     /// A [`bc_core::ImporterRegistry`] with one factory per loaded plugin.
     #[inline]
-    #[must_use]
+    #[must_use = "returns a new importer registry holding the loaded plugins"]
     pub fn build_importer_registry(&self) -> bc_core::ImporterRegistry {
         let mut registry = bc_core::ImporterRegistry::new();
         for importer_arc in &self.importers {
@@ -227,7 +227,7 @@ impl PluginRegistry {
     ///
     /// A [`bc_core::ImporterRegistry`] with one factory per loaded plugin.
     #[inline]
-    #[must_use]
+    #[must_use = "consumes the plugin registry; keep the returned importer registry"]
     pub fn into_importer_registry(self) -> bc_core::ImporterRegistry {
         self.build_importer_registry()
     }

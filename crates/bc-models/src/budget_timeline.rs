@@ -34,7 +34,7 @@ pub struct ResolvedPeriod<'a> {
 /// # Returns
 ///
 /// The governing revision, or `None` if `date` precedes the earliest revision.
-#[must_use]
+#[must_use = "returns the revision in force on `date` without applying it"]
 #[inline]
 pub fn governing_revision(revisions: &[BudgetRevision], date: Date) -> Option<&BudgetRevision> {
     revisions.iter().rev().find(|r| r.effective_from() <= date)
@@ -77,7 +77,7 @@ pub fn governing_revision(revisions: &[BudgetRevision], date: Date) -> Option<&B
 ///     .build();
 /// assert_eq!(snap_to_grid_boundary(&[rev], date(2026, 1, 15), None), date(2026, 1, 19));
 /// ```
-#[must_use]
+#[must_use = "returns the snapped date; the `date` passed in is not updated"]
 #[inline]
 pub fn snap_to_grid_boundary(
     revisions: &[BudgetRevision],
@@ -116,7 +116,7 @@ pub fn snap_to_grid_boundary(
 ///
 /// Resolved periods in chronological order. Empty if `from >= to` or no reign
 /// overlaps the window.
-#[must_use]
+#[must_use = "returns the resolved periods as a new `Vec`; nothing is stored"]
 #[inline]
 #[expect(
     clippy::elidable_lifetime_names,
@@ -195,7 +195,7 @@ pub fn periods_overlapping<'a>(
 /// `None` when no carry reaches `period_start`: the destination resets, has a
 /// `Custom` period, is the first period of the timeline, or is preceded by a
 /// resetting period. Rollover is zero in every such case.
-#[must_use]
+#[must_use = "returns where the carry chain starts; no surplus is calculated"]
 #[inline]
 pub fn carry_chain_start(revisions: &[BudgetRevision], period_start: Date) -> Option<Date> {
     let dst = governing_revision(revisions, period_start)?;

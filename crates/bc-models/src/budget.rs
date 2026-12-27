@@ -59,35 +59,35 @@ pub struct Budget {
 impl Budget {
     /// Returns the budget ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the budget's ID and changes nothing"]
     pub fn id(&self) -> &BudgetId {
         &self.id
     }
 
     /// Returns the account ID this budget is anchored to.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the account this budget is anchored to"]
     pub fn account_id(&self) -> &crate::AccountId {
         &self.account_id
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the budget was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
 
     /// Returns the archive timestamp, if archived.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the budget was archived, or `None` if it was not"]
     pub fn archived_at(&self) -> Option<&Timestamp> {
         self.archived_at.as_ref()
     }
 
     /// Returns `true` if this budget has been archived.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the budget is archived and changes nothing"]
     pub fn is_archived(&self) -> bool {
         self.archived_at.is_some()
     }
@@ -131,84 +131,84 @@ pub struct BudgetRevision {
 impl BudgetRevision {
     /// Returns the revision ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the revision's ID and changes nothing"]
     pub fn id(&self) -> &BudgetRevisionId {
         &self.id
     }
 
     /// Returns the anchor ID this revision belongs to.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the budget this revision belongs to"]
     pub fn budget_id(&self) -> &BudgetId {
         &self.budget_id
     }
 
     /// Returns the effective-from date.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the date from which this revision applies"]
     pub fn effective_from(&self) -> Date {
         self.effective_from
     }
 
     /// Returns the display name, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the revision's display name, if set"]
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
     /// Returns the allocation target, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the revision's allocation target, if set"]
     pub fn target(&self) -> Option<&crate::money::Amount> {
         self.target.as_ref()
     }
 
     /// Returns the expression the target was evaluated from, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the expression behind the target, if any"]
     pub fn target_expr(&self) -> Option<&str> {
         self.target_expr.as_deref()
     }
 
     /// Returns the budget period.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the revision's budget period and changes nothing"]
     pub fn period(&self) -> &crate::Period {
         &self.period
     }
 
     /// Returns the rollover policy.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the revision's rollover policy and changes nothing"]
     pub fn rollover(&self) -> RolloverPolicy {
         self.rollover
     }
 
     /// Returns what the target is for.
     #[inline]
-    #[must_use]
+    #[must_use = "returns what the target is for and changes nothing"]
     pub fn intent(&self) -> crate::BudgetIntent {
         self.intent
     }
 
     /// Returns the tag filter, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag the revision filters on, if any"]
     pub fn tag_filter(&self) -> Option<&crate::TagId> {
         self.tag_filter.as_ref()
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the revision was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
 
     /// Returns `true` when no target is set (tracking-only mode).
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the revision has no target, only tracking"]
     pub fn is_tracking_only(&self) -> bool {
         self.target.is_none()
     }

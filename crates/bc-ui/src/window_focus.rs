@@ -14,7 +14,7 @@ use leptos::prelude::*;
 /// # Returns
 ///
 /// A counter that starts at zero and wraps on overflow.
-#[must_use]
+#[must_use = "the returned signal is the only way to observe the focus count"]
 pub fn focus_count() -> ReadSignal<u32> {
     let (count, set_count) = signal(0_u32);
     let handle = window_event_listener(ev::focus, move |_| {

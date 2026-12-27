@@ -67,35 +67,35 @@ pub struct Tag {
 impl Tag {
     /// Returns the tag ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag's ID and changes nothing"]
     pub fn id(&self) -> &TagId {
         &self.id
     }
 
     /// Returns the leaf name segment.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag's leaf name segment, not its full path"]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Returns the parent tag ID, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the parent tag's ID, or `None` if there is none"]
     pub fn parent_id(&self) -> Option<&TagId> {
         self.parent_id.as_ref()
     }
 
     /// Returns the description, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag's description, if any"]
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the tag was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
@@ -114,14 +114,14 @@ pub struct Forest(Vec<Tag>);
 impl Forest {
     /// Constructs a forest from a flat list of tags (any order).
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a forest from `tags` without storing it anywhere"]
     pub fn new(tags: Vec<Tag>) -> Self {
         Self(tags)
     }
 
     /// Looks up a tag by ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag with this ID, if the forest holds it"]
     pub fn get(&self, id: &TagId) -> Option<&Tag> {
         self.0.iter().find(|t| t.id() == id)
     }
@@ -137,7 +137,7 @@ impl Forest {
     ///   A cycle is a data integrity violation and should never occur in valid
     ///   data.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the tag's full path, or `None` if it cannot be built"]
     pub fn path_of(&self, id: &TagId) -> Option<Path> {
         let mut segments: Vec<String> = Vec::new();
         let mut visited = std::collections::HashSet::new();
@@ -182,7 +182,7 @@ impl Forest {
 
     /// Returns the root tag in the ancestor chain of `id`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the topmost ancestor found for `id`, if any"]
     pub fn root_of(&self, id: &TagId) -> Option<&Tag> {
         self.ancestors_of(id).last()
     }
@@ -317,7 +317,7 @@ impl Path {
     /// assert_eq!(tag.segments(), &["owner", "mine"]);
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "returns the path's segments and changes nothing"]
     pub fn segments(&self) -> &[String] {
         &self.0
     }
@@ -342,7 +342,7 @@ impl Path {
     /// assert!(!tag.has_prefix(&["institution", "commbank", "savings"]));
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the path begins with `prefix`"]
     pub fn has_prefix(&self, prefix: &[&str]) -> bool {
         self.0.len() >= prefix.len()
             && self

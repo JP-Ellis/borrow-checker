@@ -52,7 +52,7 @@ impl FxRateService for NoopFxRateService {
 }
 
 /// Returns a [`NoopFxRateService`] wrapped in an [`Arc`].
-#[must_use]
+#[must_use = "returns a shared no-op FX rate service"]
 #[inline]
 pub fn noop_fx() -> Arc<dyn FxRateService> {
     Arc::new(NoopFxRateService)

@@ -36,7 +36,7 @@ impl ToastKind {
     /// # Returns
     ///
     /// A static string: `"info"`, `"success"`, `"warn"`, or `"error"`.
-    #[must_use]
+    #[must_use = "returns the `data-kind` identifier for this toast kind"]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Info => "info",
@@ -158,7 +158,7 @@ impl ToastStore {
 /// # Returns
 ///
 /// The provided [`ToastStore`] handle.
-#[must_use]
+#[must_use = "returns the provided `ToastStore` handle for pushing toasts"]
 pub fn provide_toast_store() -> ToastStore {
     let store = ToastStore {
         items: RwSignal::new(Vec::new()),
@@ -174,7 +174,7 @@ pub fn provide_toast_store() -> ToastStore {
 ///
 /// The shared [`ToastStore`]; a fresh detached store if none was provided
 /// (keeps callers panic-free in isolated test/QA contexts).
-#[must_use]
+#[must_use = "returns the `ToastStore` handle; no toast is pushed by this"]
 pub fn use_toasts() -> ToastStore {
     use_context::<ToastStore>().unwrap_or_else(|| ToastStore {
         items: RwSignal::new(Vec::new()),

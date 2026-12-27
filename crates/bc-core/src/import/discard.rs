@@ -547,7 +547,7 @@ fn parse_timestamp(raw: &str) -> BcResult<Timestamp> {
 /// # Returns
 ///
 /// A [`BcError::InvalidInput`] naming the batch.
-#[must_use]
+#[must_use = "constructs the already-discarded error without raising it"]
 fn already_discarded_error(id: &ImportBatchId) -> BcError {
     BcError::InvalidInput(format!("import batch {id} has already been discarded"))
 }

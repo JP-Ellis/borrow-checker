@@ -78,7 +78,7 @@ pub enum MetaKeyProblem {
 /// # use bc_ipc::normalise_meta_key;
 /// assert_eq!(normalise_meta_key("Payee"), "payee");
 /// ```
-#[must_use]
+#[must_use = "returns a lowercased copy of `key` and leaves the input unchanged"]
 #[inline]
 pub fn normalise_meta_key(key: &str) -> String {
     key.to_ascii_lowercase()
@@ -187,7 +187,7 @@ impl MetaTypeDto {
     /// # use bc_ipc::MetaTypeDto;
     /// assert_eq!(MetaTypeDto::Timestamp.label(), "timestamp");
     /// ```
-    #[must_use]
+    #[must_use = "returns the lowercase metadata type label and changes nothing"]
     #[inline]
     pub fn label(self) -> &'static str {
         match self {
@@ -239,7 +239,7 @@ pub enum MetaValueDto {
 
 impl MetaValueDto {
     /// Returns the type of this value.
-    #[must_use]
+    #[must_use = "returns the `MetaTypeDto` of this value and changes nothing"]
     #[inline]
     pub fn ty(&self) -> MetaTypeDto {
         match *self {
@@ -282,7 +282,7 @@ impl MetaEntryDto {
     ///
     /// * `key` - The key to file the value under.
     /// * `value` - The value.
-    #[must_use]
+    #[must_use = "constructs an unflagged `MetaEntryDto` without storing it"]
     #[inline]
     pub fn new(key: impl Into<String>, value: MetaValueDto) -> Self {
         Self {
@@ -304,7 +304,7 @@ impl MetaEntryDto {
     ///
     /// * `key` - The key to file the text under.
     /// * `text` - The raw text the store could not fit.
-    #[must_use]
+    #[must_use = "constructs a mismatched `MetaEntryDto` without storing it"]
     #[inline]
     pub fn flagged(key: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
@@ -335,7 +335,7 @@ impl MetaKeyDefDto {
     ///
     /// * `key` - The registered key.
     /// * `ty` - The registered value type.
-    #[must_use]
+    #[must_use = "constructs a `MetaKeyDefDto` without registering the key"]
     #[inline]
     pub fn new(key: impl Into<String>, ty: MetaTypeDto) -> Self {
         Self {

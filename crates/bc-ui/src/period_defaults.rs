@@ -28,7 +28,7 @@ impl PeriodDefaults {
     /// Reads the defaults from the settings the backend reports.
     ///
     /// An anchor that does not parse as `YYYY-MM-DD` reads as unconfigured.
-    #[must_use]
+    #[must_use = "constructs `PeriodDefaults` without storing it anywhere"]
     pub fn from_settings(info: &SettingsInfo) -> Self {
         Self {
             fy_start_month: info.financial_year_start_month,
@@ -51,7 +51,7 @@ impl PeriodDefaults {
 /// # Returns
 ///
 /// A [`SettingsInfo`] built from the fallback values.
-#[must_use]
+#[must_use = "constructs the fallback `SettingsInfo` without storing it"]
 pub fn fallback_settings() -> SettingsInfo {
     let defaults = PeriodDefaults::FALLBACK;
     SettingsInfo::new(
@@ -102,7 +102,7 @@ pub fn provide_settings(info: SettingsInfo) -> PeriodDefaults {
 ///
 /// The defaults from context, or the fallback.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the configured period defaults, or the fallback"]
 pub fn use_period_defaults() -> PeriodDefaults {
     use_context::<PeriodDefaults>().unwrap_or(PeriodDefaults::FALLBACK)
 }
@@ -113,7 +113,7 @@ pub fn use_period_defaults() -> PeriodDefaults {
 ///
 /// A snapshot of the settings from context.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns a settings snapshot, `None` outside the shell"]
 pub fn use_settings() -> Option<SettingsInfo> {
     use_context::<SettingsStore>().map(|store| store.0.get_untracked())
 }

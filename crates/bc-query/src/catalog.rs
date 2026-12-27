@@ -54,7 +54,7 @@ impl PathEntry {
     ///
     /// * `id` - The account or tag id.
     /// * `path` - The path segments from the root.
-    #[must_use]
+    #[must_use = "constructs a `PathEntry` without adding it to a snapshot"]
     pub fn new<S>(id: impl Into<String>, path: impl IntoIterator<Item = S>) -> Self
     where
         S: Into<String>,
@@ -66,7 +66,7 @@ impl PathEntry {
     }
 
     /// The colon-joined path.
-    #[must_use]
+    #[must_use = "returns the path joined by colons as a new string"]
     pub fn display(&self) -> String {
         self.path.join(":")
     }
@@ -97,7 +97,7 @@ pub enum MetaType {
 
 impl MetaType {
     /// The type's name as the palette shows it: "number".
-    #[must_use]
+    #[must_use = "returns the type's display name and changes nothing"]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -111,7 +111,7 @@ impl MetaType {
     }
 
     /// The singular noun with its article: "a number".
-    #[must_use]
+    #[must_use = "returns the singular noun phrase, such as `a number`"]
     pub const fn singular(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -125,7 +125,7 @@ impl MetaType {
     }
 
     /// The plural noun: "numbers".
-    #[must_use]
+    #[must_use = "returns the type's plural noun and changes nothing"]
     pub const fn plural(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -159,7 +159,7 @@ impl MetaKey {
     /// * `key` - The normalised key.
     /// * `ty` - Its registered type.
     /// * `mismatched` - How many stored values disagree with `ty`.
-    #[must_use]
+    #[must_use = "constructs a `MetaKey` definition without registering it"]
     pub fn new(key: impl Into<String>, ty: MetaType, mismatched: usize) -> Self {
         Self {
             key: key.into(),
@@ -179,7 +179,7 @@ impl MetaKey {
 /// # Arguments
 ///
 /// * `entries` - Every account, or every tag.
-#[must_use]
+#[must_use = "returns each entry's shortest unambiguous ending, keyed by id"]
 pub fn shortest_endings(entries: &[PathEntry]) -> HashMap<String, String> {
     entries
         .iter()
@@ -229,7 +229,7 @@ impl Snapshot {
     /// * `tags` - Every tag.
     /// * `commodities` - Every commodity.
     /// * `meta_keys` - Every registered metadata key.
-    #[must_use]
+    #[must_use = "constructs a `Snapshot` with no accounts marked archived"]
     pub const fn new(
         accounts: Vec<PathEntry>,
         tags: Vec<PathEntry>,
@@ -250,7 +250,7 @@ impl Snapshot {
     /// # Arguments
     ///
     /// * `ids` - The ids of archived accounts.
-    #[must_use]
+    #[must_use = "returns the snapshot with `ids` archived; the original is consumed"]
     pub fn with_archived(self, ids: Vec<String>) -> Self {
         Self {
             archived: ids,

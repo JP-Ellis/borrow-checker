@@ -64,7 +64,7 @@ impl CommodityAlias {
 /// One message per problem, empty when every entry is usable: an empty `from`
 /// or `to`, a `since` that is not `YYYY-MM-DD`, or two entries mapping one
 /// code from the same date.
-#[must_use]
+#[must_use = "returns the problems found; ignoring them accepts bad aliases"]
 #[inline]
 pub fn problems(aliases: &[CommodityAlias]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -145,7 +145,7 @@ pub fn warn_advisories(aliases: &[CommodityAlias]) {
 ///
 /// An entry whose `since` does not parse is skipped; an importer's `validate`
 /// should reject it before any row is read.
-#[must_use]
+#[must_use = "returns the aliased code; `code` itself is not modified"]
 #[inline]
 pub fn resolve<'a>(aliases: &'a [CommodityAlias], code: &'a str, on: &Date) -> &'a str {
     aliases

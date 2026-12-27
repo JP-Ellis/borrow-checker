@@ -93,7 +93,7 @@ impl MetaRow {
     /// the editor refuses an unusable key at the input, and a row that holds one
     /// anyway is dropped rather than sent for the backend to fail the whole
     /// transaction over.
-    #[must_use]
+    #[must_use = "returns the entry to save, or `None` if the row is pruned"]
     pub fn emitted(&self) -> Option<MetaEntryDto> {
         let Some(ref draft) = self.draft else {
             return self.source.clone();
@@ -118,7 +118,7 @@ impl MetaRow {
     }
 
     /// Returns the key this row currently carries, preferring the draft's.
-    #[must_use]
+    #[must_use = "returns the row's current key and changes nothing"]
     pub fn key(&self) -> &str {
         match self.draft {
             Some(ref draft) => draft.key.as_str(),
@@ -130,7 +130,7 @@ impl MetaRow {
     ///
     /// The flag is the store's verdict when the entry loaded, never a judgement
     /// on what the user has typed since.
-    #[must_use]
+    #[must_use = "returns whether the store flagged the loaded value"]
     pub fn was_flagged(&self) -> bool {
         self.source.as_ref().is_some_and(|entry| entry.mismatched)
     }
@@ -139,7 +139,7 @@ impl MetaRow {
     ///
     /// A flagged row is one text box whatever its key's type, so its whole value
     /// lives in `text` and its blankness is that box being empty.
-    #[must_use]
+    #[must_use = "returns whether the value control is empty"]
     pub fn is_blank(&self) -> bool {
         match self.draft {
             Some(ref draft) => {
@@ -156,7 +156,7 @@ impl MetaRow {
     /// Returns whether this row carries neither a key nor a value.
     ///
     /// Drives the `Backspace`-deletes-the-row rule.
-    #[must_use]
+    #[must_use = "returns whether the row has neither key nor value"]
     pub fn is_empty(&self) -> bool {
         match self.draft {
             Some(ref draft) => draft.key.trim().is_empty() && self.is_blank(),
@@ -173,7 +173,7 @@ impl MetaDraft {
     /// * `source` - The entry as loaded, if this row has one.
     /// * `keys` - The registry snapshot, which decides the type when it knows the key.
     /// * `default_commodity` - Commodity to seed a fresh amount row with.
-    #[must_use]
+    #[must_use = "returns the seeded `MetaDraft` without attaching it to a row"]
     pub fn seed(
         source: Option<&MetaEntryDto>,
         keys: &[MetaKeyDefDto],
@@ -219,7 +219,7 @@ impl MetaDraft {
 ///
 /// * `keys` - The registry snapshot.
 /// * `key` - The key to look up.
-#[must_use]
+#[must_use = "returns the registered type of `key`, if the registry has it"]
 pub fn registered_type(keys: &[MetaKeyDefDto], key: &str) -> Option<MetaTypeDto> {
     keys.iter()
         .find(|def| def.key.eq_ignore_ascii_case(key))
@@ -236,7 +236,7 @@ pub fn registered_type(keys: &[MetaKeyDefDto], key: &str) -> Option<MetaTypeDto>
 /// # Arguments
 ///
 /// * `value` - The value to render.
-#[must_use]
+#[must_use = "returns the canonical string form of `value`"]
 pub fn canonical_text(value: &MetaValueDto) -> String {
     match *value {
         MetaValueDto::Text(ref text) => text.clone(),
@@ -264,7 +264,7 @@ pub fn canonical_text(value: &MetaValueDto) -> String {
 ///
 /// * `row` - The row to classify.
 /// * `keys` - The registry snapshot.
-#[must_use]
+#[must_use = "returns how the row should be presented and changes nothing"]
 pub fn classify(row: &MetaRow, keys: &[MetaKeyDefDto]) -> RowKind {
     let Some(ty) = registered_type(keys, row.key()) else {
         // A key the snapshot does not know is untyped rather than broken. A row
@@ -302,7 +302,7 @@ pub fn classify(row: &MetaRow, keys: &[MetaKeyDefDto]) -> RowKind {
 ///
 /// * `ty` - The type to parse against.
 /// * `draft` - The draft holding the raw controls.
-#[must_use]
+#[must_use = "returns whether the draft parses as `ty`; nothing is converted"]
 pub fn parses_as(ty: MetaTypeDto, draft: &MetaDraft) -> bool {
     match ty {
         MetaTypeDto::Text | MetaTypeDto::Boolean => true,
@@ -328,7 +328,7 @@ pub fn parses_as(ty: MetaTypeDto, draft: &MetaDraft) -> bool {
 /// # Arguments
 ///
 /// * `row` - The row to check.
-#[must_use]
+#[must_use = "returns the problem with the row's key for the caller to show"]
 pub fn key_problem(row: &MetaRow) -> Option<MetaKeyProblem> {
     let draft = row.draft.as_ref()?;
     let problem = validate_meta_key(draft.key.trim()).err()?;
@@ -354,7 +354,7 @@ pub fn key_problem(row: &MetaRow) -> Option<MetaKeyProblem> {
 ///
 /// * `ty` - The key's registered type.
 /// * `text` - The raw text the row would send.
-#[must_use]
+#[must_use = "returns whether the write path would accept `text` as `ty`"]
 pub fn text_parses_as(ty: MetaTypeDto, text: &str) -> bool {
     match ty {
         MetaTypeDto::Text => true,
@@ -442,7 +442,7 @@ fn draft_value(ty: MetaTypeDto, draft: &MetaDraft) -> MetaValueDto {
 /// # Arguments
 ///
 /// * `entries` - The owner's entries as loaded.
-#[must_use]
+#[must_use = "returns new rows; they must be stored in the edit buffer"]
 pub fn rows_from_entries(entries: &[MetaEntryDto]) -> Vec<MetaRow> {
     entries
         .iter()
@@ -462,7 +462,7 @@ pub fn rows_from_entries(entries: &[MetaEntryDto]) -> Vec<MetaRow> {
 /// # Arguments
 ///
 /// * `rows` - The buffer.
-#[must_use]
+#[must_use = "returns the entries to save; `rows` is left unchanged"]
 pub fn emit_rows(rows: &[MetaRow]) -> Vec<MetaEntryDto> {
     rows.iter().filter_map(MetaRow::emitted).collect()
 }
@@ -472,7 +472,7 @@ pub fn emit_rows(rows: &[MetaRow]) -> Vec<MetaEntryDto> {
 /// # Arguments
 ///
 /// * `rows` - The buffer.
-#[must_use]
+#[must_use = "returns an unused `uid` without reserving it"]
 pub fn next_uid(rows: &[MetaRow]) -> u64 {
     rows.iter()
         .map(|row| row.uid)
@@ -571,7 +571,7 @@ pub fn move_row(rows: &mut [MetaRow], uid: u64, up: bool) -> bool {
 ///
 /// * `entries` - The owner's entries.
 /// * `key` - The key to look up.
-#[must_use]
+#[must_use = "returns the first text value filed under `key`, if any"]
 pub fn first_text_by_key<'a>(entries: &'a [MetaEntryDto], key: &str) -> Option<&'a str> {
     entries
         .iter()

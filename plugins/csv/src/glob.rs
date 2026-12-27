@@ -45,7 +45,7 @@ pub fn matching_files(dir: &str, pattern: &str) -> Result<Vec<PathBuf>, ImportEr
 /// With no `*`, the match is exact. With one `*`, the text before it must be a
 /// prefix and the text after it a suffix of `name`. Extra `*` beyond the first
 /// are treated as literal (split occurs on the first `*` only).
-#[must_use]
+#[must_use = "returns whether `name` matches the pattern and changes nothing"]
 pub fn glob_match(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == name,

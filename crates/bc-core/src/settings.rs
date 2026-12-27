@@ -20,7 +20,7 @@ pub struct Store {
 
 impl Store {
     /// Creates a [`Store`] with the given connection pool.
-    #[must_use]
+    #[must_use = "constructs a settings `Store` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

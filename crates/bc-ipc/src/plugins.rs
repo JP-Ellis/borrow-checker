@@ -39,7 +39,7 @@ impl PluginInfo {
     ///
     /// A new [`PluginInfo`] with the given metadata.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `PluginInfo` record; loads no plugin"]
     pub fn new(name: String, sdk_abi: u32, file_name: String, is_deprecated: bool) -> Self {
         Self {
             name,

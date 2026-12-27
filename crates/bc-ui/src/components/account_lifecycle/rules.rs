@@ -31,7 +31,7 @@ pub enum Preview {
 /// # Returns
 ///
 /// `true` when the confirm button is enabled.
-#[must_use]
+#[must_use = "returns whether the confirm button should be enabled"]
 pub const fn can_confirm(preview: Preview, ticked: bool) -> bool {
     match preview {
         Preview::Loading => false,
@@ -51,7 +51,7 @@ pub const fn can_confirm(preview: Preview, ticked: bool) -> bool {
 /// # Returns
 ///
 /// `true` when the confirm button is enabled.
-#[must_use]
+#[must_use = "returns whether the close confirm button should be enabled"]
 pub const fn can_close(on: Option<Date>, preview: Preview, ticked: bool) -> bool {
     on.is_some() && can_confirm(preview, ticked)
 }
@@ -69,7 +69,7 @@ pub const fn can_close(on: Option<Date>, preview: Preview, ticked: bool) -> bool
 /// # Returns
 ///
 /// `true` when the action should carry its descendants.
-#[must_use]
+#[must_use = "returns the `cascade` flag the confirm should send"]
 pub const fn sends_cascade(preview: Preview, ticked: bool) -> bool {
     matches!(preview, Preview::Ready { cascade } if cascade > 0) && ticked
 }
@@ -85,7 +85,7 @@ pub const fn sends_cascade(preview: Preview, ticked: bool) -> bool {
 /// # Returns
 ///
 /// `true` when the box must untick.
-#[must_use]
+#[must_use = "returns whether the \"these too\" box must untick"]
 pub fn cascade_changed<T>(shown: Option<&[T]>, cascade: &[T]) -> bool
 where
     T: PartialEq,
@@ -103,7 +103,7 @@ where
 /// # Returns
 ///
 /// `None` when no posting falls after `on`.
-#[must_use]
+#[must_use = "returns the warning text for the caller to show, if any"]
 pub fn postings_after(count: u64, on: Date) -> Option<String> {
     match count {
         0 => None,

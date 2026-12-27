@@ -71,7 +71,7 @@ impl PluginImporter {
     ///
     /// A new [`PluginImporter`] ready for use.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `PluginImporter` without registering it anywhere"]
     pub(crate) fn new(
         name: String,
         sdk_abi: u32,
@@ -98,7 +98,7 @@ impl PluginImporter {
     ///
     /// The ABI version number.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the plugin's ABI version and changes nothing"]
     pub fn sdk_abi(&self) -> u32 {
         self.sdk_abi
     }
@@ -109,7 +109,7 @@ impl PluginImporter {
     ///
     /// A reference to the source path.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the path the plugin was loaded from and changes nothing"]
     pub fn source_path(&self) -> &std::path::Path {
         &self.source_path
     }
@@ -124,7 +124,7 @@ impl PluginImporter {
     ///
     /// `true` when `sdk_abi >= HOST_ABI_DEPRECATED_MIN && sdk_abi < HOST_ABI_MIN`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the plugin's ABI is deprecated; emits no warning"]
     #[expect(
         clippy::absurd_extreme_comparisons,
         clippy::impossible_comparisons,
@@ -153,7 +153,7 @@ impl PluginImporter {
     ///
     /// A [`PluginImporter`] identical to this one except for its root.
     #[inline]
-    #[must_use]
+    #[must_use = "returns a re-rooted copy; the original keeps its own root"]
     pub fn with_documents_root(&self, root: std::path::PathBuf) -> PluginImporter {
         PluginImporter {
             name: self.name.clone(),

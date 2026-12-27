@@ -58,7 +58,7 @@ impl SidecarEntry {
     ///
     /// * `handle` - The short handle written into the export.
     /// * `transaction` - The transaction as it stood at export time.
-    #[must_use]
+    #[must_use = "constructs a `SidecarEntry` without adding it to a sidecar"]
     pub fn new(handle: String, transaction: Transaction) -> Self {
         Self {
             handle,
@@ -77,7 +77,7 @@ impl Sidecar {
     /// * `event_watermark` - The highest event `seq` committed before the
     ///   export's first read.
     /// * `entries` - The exported transactions.
-    #[must_use]
+    #[must_use = "constructs a sidecar in memory without writing it to disk"]
     pub fn new(
         database_id: String,
         exported_at: Timestamp,
@@ -98,7 +98,7 @@ impl Sidecar {
     /// # Arguments
     ///
     /// * `export` - Path of the export file.
-    #[must_use]
+    #[must_use = "returns the sidecar path for `export` without creating it"]
     pub fn path_for(export: &Path) -> PathBuf {
         let mut name: OsString = export.as_os_str().to_owned();
         name.push(".bc.json");
@@ -142,7 +142,7 @@ impl Sidecar {
     }
 
     /// Finds the entry for `handle`.
-    #[must_use]
+    #[must_use = "returns the entry for `handle`, or `None` if absent"]
     pub fn entry(&self, handle: &str) -> Option<&SidecarEntry> {
         self.entries.iter().find(|e| e.handle == handle)
     }

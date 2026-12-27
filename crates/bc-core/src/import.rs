@@ -65,7 +65,7 @@ impl RawMetaEntry {
     /// * `key` - The key to file the value under.
     /// * `value` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a resolved metadata entry without attaching it"]
     pub fn resolved(key: MetaKey, value: MetaValue) -> Self {
         Self {
             key,
@@ -80,7 +80,7 @@ impl RawMetaEntry {
     /// * `key` - The key to file the account under.
     /// * `path` - The account path, e.g. `"Assets:Bank:Checking"`.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an account-path metadata entry without attaching it"]
     pub fn account_path(key: MetaKey, path: impl Into<String>) -> Self {
         Self {
             key,
@@ -288,7 +288,7 @@ impl SourceOutcome {
     ///
     /// * `source` - The source.
     /// * `status` - Whether it parsed.
-    #[must_use]
+    #[must_use = "constructs a `SourceOutcome` without recording it anywhere"]
     #[inline]
     pub fn new(source: SourceLocation, status: SourceStatus) -> Self {
         Self { source, status }
@@ -300,7 +300,7 @@ impl SourceOutcome {
     ///
     /// * `display` - The source as a person reads it.
     /// * `directives` - How many directives it yielded.
-    #[must_use]
+    #[must_use = "returns a parsed-source outcome; nothing is stored by this call"]
     #[inline]
     pub fn parsed(display: impl Into<String>, directives: usize) -> Self {
         Self {
@@ -315,7 +315,7 @@ impl SourceOutcome {
     ///
     /// * `display` - The source as a person reads it.
     /// * `reason` - Why it failed.
-    #[must_use]
+    #[must_use = "returns a failed-source outcome; nothing is reported by this call"]
     #[inline]
     pub fn failed(display: impl Into<String>, reason: impl Into<String>) -> Self {
         Self {
@@ -327,7 +327,7 @@ impl SourceOutcome {
     }
 
     /// Returns why the source failed, or `None` when it parsed.
-    #[must_use]
+    #[must_use = "returns why the source failed, or `None` if it parsed"]
     #[inline]
     pub fn failure(&self) -> Option<&str> {
         match &self.status {
@@ -358,7 +358,7 @@ impl Output {
     ///
     /// * `directives` - Every directive, in source order.
     /// * `sources` - Every source's outcome, in read order.
-    #[must_use]
+    #[must_use = "constructs an importer output from directives and sources"]
     #[inline]
     pub fn new(directives: Vec<Directive>, sources: Vec<SourceOutcome>) -> Self {
         Self {
@@ -388,7 +388,7 @@ pub enum Declaration {
 
 /// Splits directives into declarations and transactions, keeping source order
 /// within each.
-#[must_use]
+#[must_use = "returns the directives split into declarations and transactions"]
 #[inline]
 pub fn split(directives: Vec<Directive>) -> (Vec<Declaration>, Vec<RawTransaction>) {
     let mut declarations = Vec::new();
@@ -491,7 +491,7 @@ impl Config {
     /// # Returns
     ///
     /// A [`Config`] wrapping the given value.
-    #[must_use]
+    #[must_use = "constructs an importer `Config` wrapping the JSON value"]
     #[inline]
     pub fn from_value(value: serde_json::Value) -> Self {
         Self(value)
@@ -539,7 +539,7 @@ impl Config {
     /// # Returns
     ///
     /// A reference to the raw JSON value.
-    #[must_use]
+    #[must_use = "returns the raw JSON behind this config and changes nothing"]
     #[inline]
     pub fn as_value(&self) -> &serde_json::Value {
         &self.0

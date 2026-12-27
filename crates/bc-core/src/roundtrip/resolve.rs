@@ -143,7 +143,7 @@ impl Resolver {
     /// * `tags` - Every tag.
     /// * `commodities` - Every registered commodity.
     /// * `keys` - Every registered metadata key and its type.
-    #[must_use]
+    #[must_use = "constructs a resolver over the already-loaded ledger"]
     #[inline]
     pub fn new(
         accounts: HashMap<String, AccountId>,
@@ -174,7 +174,7 @@ impl Resolver {
     }
 
     /// Returns the path of `id`, for reports.
-    #[must_use]
+    #[must_use = "returns the account's path for reports, if it is known"]
     #[inline]
     pub fn account_path(&self, id: &AccountId) -> Option<&str> {
         self.paths.get(id).map(String::as_str)

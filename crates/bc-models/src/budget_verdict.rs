@@ -37,7 +37,7 @@ pub enum Verdict {
 impl BudgetIntent {
     /// The intent a new budget on an account of `account_type` starts with.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the default intent for the type without applying it"]
     pub fn default_for(account_type: AccountType) -> Self {
         if account_type == AccountType::Expense {
             Self::Limit
@@ -48,7 +48,7 @@ impl BudgetIntent {
 
     /// Classifies `ratio = actual ÷ reference` into this intent's bands.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the band for `ratio`; nothing is recorded"]
     pub fn verdict(self, ratio: Decimal) -> Verdict {
         let warn_low = Decimal::new(85, 2);
         let one = Decimal::ONE;
@@ -98,7 +98,7 @@ fn elapsed_days(start: Date, end: Date, today: Date) -> Option<(Decimal, Decimal
 ///
 /// `None` before the window opens; `1` once it has closed.
 #[inline]
-#[must_use]
+#[must_use = "returns the elapsed fraction of the window, once it has opened"]
 pub fn elapsed_fraction(start: Date, end: Date, today: Date) -> Option<Decimal> {
     elapsed_days(start, end, today).map(|(elapsed, total)| {
         #[expect(
@@ -116,7 +116,7 @@ pub fn elapsed_fraction(start: Date, end: Date, today: Date) -> Option<Decimal> 
 /// Multiplies before dividing, so `300 × 1 ÷ 30` is exactly `10`; dividing
 /// the fraction first would give `9.99…`.
 #[inline]
-#[must_use]
+#[must_use = "returns the paced target as of `today`; nothing is stored"]
 pub fn pace_reference(target: Decimal, start: Date, end: Date, today: Date) -> Option<Decimal> {
     elapsed_days(start, end, today).map(|(elapsed, total)| {
         #[expect(
@@ -132,7 +132,7 @@ pub fn pace_reference(target: Decimal, start: Date, end: Date, today: Date) -> O
 /// Verdict for `actual` against `reference`; `None` when there is no usable
 /// reference or the ratio overflows.
 #[inline]
-#[must_use]
+#[must_use = "returns the verdict, if any, without recording it"]
 pub fn verdict_for(
     intent: BudgetIntent,
     actual: Decimal,
@@ -159,7 +159,7 @@ pub struct Judgement {
 /// No verdict when either side is missing, the commodities differ, the
 /// window has not opened, or the paced reference is zero.
 #[inline]
-#[must_use]
+#[must_use = "returns the judgement of `actual` without recording it"]
 pub fn judge(
     intent: BudgetIntent,
     actual: Option<&Amount>,

@@ -25,7 +25,7 @@ use bc_query::value_text;
 /// # Arguments
 ///
 /// * `filter` - The active filter.
-#[must_use]
+#[must_use = "returns the parsed query, `None` when it is blank or unparsable"]
 pub fn query_expr(filter: &Filter) -> Option<Expr> {
     let text = filter.query.trim();
     if text.is_empty() {
@@ -82,7 +82,7 @@ impl Endings {
 ///
 /// * `filter` - The active filter.
 /// * `catalog` - The query catalog, once loaded.
-#[must_use]
+#[must_use = "builds the chips for the stored query without changing the filter"]
 pub fn chips_from_filter<C>(filter: &Filter, catalog: Option<&C>) -> Vec<Chip>
 where
     C: Catalog,
@@ -197,7 +197,7 @@ where
 ///
 /// * `query` - The query the server received.
 /// * `problems` - Its problems, with byte spans into `query`.
-#[must_use]
+#[must_use = "formats the problems as a sentence without displaying it"]
 pub fn query_failure(query: &str, problems: &[bc_ipc::QueryProblem]) -> String {
     let parts: Vec<String> = problems
         .iter()
@@ -219,7 +219,7 @@ pub fn query_failure(query: &str, problems: &[bc_ipc::QueryProblem]) -> String {
 /// * `prefix` - What failed, for errors other than a query's.
 /// * `error` - The error.
 /// * `query` - The query the load sent.
-#[must_use]
+#[must_use = "formats the load error as a sentence without displaying it"]
 pub fn load_error_text(prefix: &str, error: &bc_ipc::BcError, query: &str) -> String {
     if let bc_ipc::BcError::Query(problems) = error {
         query_failure(query, problems)
@@ -257,7 +257,7 @@ pub struct Edit {
 
 impl Edit {
     /// A blank palette whose commit joins the stored query.
-    #[must_use]
+    #[must_use = "constructs a blank appending edit without opening the palette"]
     pub const fn append() -> Self {
         Self {
             target: EditTarget::Append,
@@ -270,7 +270,7 @@ impl Edit {
     /// # Arguments
     ///
     /// * `text` - The conjunct's canonical text.
-    #[must_use]
+    #[must_use = "constructs a conjunct edit without opening the palette"]
     pub fn conjunct(text: &str) -> Self {
         Self {
             target: EditTarget::Conjunct(text.to_owned()),
@@ -283,7 +283,7 @@ impl Edit {
     /// # Arguments
     ///
     /// * `text` - The stored query's text.
-    #[must_use]
+    #[must_use = "constructs a whole-query edit without opening the palette"]
     pub fn whole(text: &str) -> Self {
         Self {
             target: EditTarget::Whole,
@@ -304,7 +304,7 @@ impl Edit {
 /// * `filter` - The active filter.
 /// * `target` - Where the commit lands.
 /// * `expr` - The committed query, `None` when the text was blank.
-#[must_use]
+#[must_use = "returns the committed filter and leaves the original unmodified"]
 pub fn commit(filter: &Filter, target: &EditTarget, expr: Option<Expr>) -> Filter {
     let stored = query_expr(filter);
     let next = match target {
@@ -327,7 +327,7 @@ pub fn commit(filter: &Filter, target: &EditTarget, expr: Option<Expr>) -> Filte
 ///
 /// * `filter` - The active filter.
 /// * `target` - The conjunct's canonical text.
-#[must_use]
+#[must_use = "returns a filter without the conjunct; the original is unmodified"]
 pub fn remove_conjunct(filter: &Filter, target: &str) -> Filter {
     let kept = query_expr(filter).and_then(|expr| shape::remove(&expr, target));
     with_query(filter, kept.as_ref())
@@ -470,7 +470,7 @@ mod wasm {
         }
 
         /// The current URL state. Untracked.
-        #[must_use]
+        #[must_use = "returns the current URL state without tracking it"]
         pub fn current(&self) -> UrlState {
             self.state.get_untracked()
         }
@@ -520,7 +520,7 @@ mod wasm {
         /// # Arguments
         ///
         /// * `path` - An in-app path with no query string.
-        #[must_use]
+        #[must_use = "returns the link with the current query string, without navigating"]
         pub fn href(&self, path: &str) -> String {
             let search = self.state.with(|s| s.clone().without_tx().to_search());
             format!("{path}{search}")
@@ -533,7 +533,7 @@ mod wasm {
     /// # Returns
     ///
     /// The provided [`FilterStore`] handle.
-    #[must_use]
+    #[must_use = "returns the provided `FilterStore`, which is also put into context"]
     pub fn provide_filter_store() -> FilterStore {
         let location = use_location();
         let nav = use_navigate();
@@ -558,7 +558,7 @@ mod wasm {
     /// # Returns
     ///
     /// The [`FilterStore`] handle from context, or a detached one.
-    #[must_use]
+    #[must_use = "returns the context's `FilterStore`, or a detached one"]
     pub fn use_filter_store() -> FilterStore {
         use_context::<FilterStore>().unwrap_or_else(|| {
             FilterStore::from_location(
@@ -599,7 +599,7 @@ mod wasm {
     /// # Returns
     ///
     /// The opener from context, or one that ignores every edit.
-    #[must_use]
+    #[must_use = "returns the palette opener without opening the palette"]
     pub fn use_palette_opener() -> PaletteOpener {
         use_context::<PaletteOpener>().unwrap_or_else(|| PaletteOpener(Callback::new(|_| {})))
     }

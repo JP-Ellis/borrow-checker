@@ -12,7 +12,7 @@ use crate::filter_ctx::query_expr;
 /// # Arguments
 ///
 /// * `user` - The active global filter.
-#[must_use]
+#[must_use = "returns a new budget filter and leaves `user` unmodified"]
 pub fn budget_effective_filter(user: &Filter) -> Filter {
     let kept = query_expr(user).and_then(|expr| shape::budget_query(&expr).kept);
     Filter::new(kept.map_or_default(|expr| print(&expr)), None, None)
@@ -23,7 +23,7 @@ pub fn budget_effective_filter(user: &Filter) -> Filter {
 /// # Arguments
 ///
 /// * `filter` - The active global filter.
-#[must_use]
+#[must_use = "returns the hint to show; this function displays nothing"]
 pub fn inert_hint(filter: &Filter) -> Option<String> {
     let split = shape::budget_query(&query_expr(filter)?);
     let mut sentences: Vec<String> = Vec::new();

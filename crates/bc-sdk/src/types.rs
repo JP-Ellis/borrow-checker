@@ -38,7 +38,7 @@ impl Date {
     ///
     /// A new [`Date`] with the given fields.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `Date` without validating or storing it"]
     pub fn new(year: i32, month: u8, day: u8) -> Self {
         Self { year, month, day }
     }
@@ -141,7 +141,7 @@ impl Amount {
     ///
     /// A new [`Amount`] with the given fields.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an `Amount` without storing it anywhere"]
     pub fn new(value: Decimal, commodity: impl Into<String>) -> Self {
         Self {
             value,
@@ -250,7 +250,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `value` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a metadata entry without attaching it to anything"]
     pub fn new(key: impl Into<String>, value: MetaValue) -> Self {
         Self {
             key: key.into(),
@@ -265,7 +265,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `text` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a text metadata entry without attaching it"]
     pub fn text(key: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -280,7 +280,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `number` - The value. Trailing zeros survive to the host.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a number metadata entry without attaching it"]
     pub fn number(key: impl Into<String>, number: Decimal) -> Self {
         Self {
             key: key.into(),
@@ -295,7 +295,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `flag` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a boolean metadata entry without attaching it"]
     pub fn boolean(key: impl Into<String>, flag: bool) -> Self {
         Self {
             key: key.into(),
@@ -310,7 +310,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `date` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a date metadata entry without attaching it"]
     pub fn date(key: impl Into<String>, date: Date) -> Self {
         Self {
             key: key.into(),
@@ -326,7 +326,7 @@ impl MetaEntry {
     /// * `timestamp` - The value, e.g. `"2026-01-15T09:30:00Z"`. The host
     ///   rejects text it cannot read as RFC 3339.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a timestamp metadata entry without attaching it"]
     pub fn timestamp(key: impl Into<String>, timestamp: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -341,7 +341,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `amount` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an amount metadata entry without attaching it"]
     pub fn amount(key: impl Into<String>, amount: Amount) -> Self {
         Self {
             key: key.into(),
@@ -356,7 +356,7 @@ impl MetaEntry {
     /// * `key` - The metadata key.
     /// * `path` - The account path, e.g. `"Assets:Bank:Checking"`.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an account metadata entry without attaching it"]
     pub fn account(key: impl Into<String>, path: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -543,7 +543,7 @@ impl From<RawTransaction> for Directive {
 
 impl Directive {
     /// Returns the transaction this directive carries, if it is one.
-    #[must_use]
+    #[must_use = "consumes the directive; any transaction survives only in the result"]
     #[inline]
     pub fn into_transaction(self) -> Option<RawTransaction> {
         match self {
@@ -590,7 +590,7 @@ impl SourceOutcome {
     /// * `display` - The source as a person reads it, e.g. a file path.
     /// * `directives` - How many directives it yielded.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a parsed-source outcome without recording it anywhere"]
     pub fn parsed(display: impl Into<String>, directives: usize) -> Self {
         Self {
             source: SourceLocation::builder().display(display).build(),
@@ -605,7 +605,7 @@ impl SourceOutcome {
     /// * `display` - The source as a person reads it, e.g. a file path.
     /// * `reason` - Why it failed.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a failed-source outcome without reporting it anywhere"]
     pub fn failed(display: impl Into<String>, reason: impl Into<String>) -> Self {
         Self {
             source: SourceLocation::builder().display(display).build(),
@@ -639,7 +639,7 @@ impl ImportOutput {
     /// * `directives` - Every directive, in source order.
     /// * `sources` - Every source's outcome, in read order.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs the import output; return it to the host"]
     pub fn new(directives: Vec<Directive>, sources: Vec<SourceOutcome>) -> Self {
         Self {
             directives,
@@ -655,7 +655,7 @@ impl ImportOutput {
     /// * `display` - The source as a person reads it, e.g. a file path.
     /// * `directives` - Every directive it yielded, in source order.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a one-source import output; return it to the host"]
     pub fn single(display: impl Into<String>, directives: Vec<Directive>) -> Self {
         let outcome = SourceOutcome::parsed(display, directives.len());
         Self::new(directives, vec![outcome])
@@ -663,7 +663,7 @@ impl ImportOutput {
 
     /// Returns the transactions among [`Self::directives`], in source order.
     #[inline]
-    #[must_use]
+    #[must_use = "consumes the output; other directives and outcomes are dropped"]
     pub fn into_transactions(self) -> Vec<RawTransaction> {
         self.directives
             .into_iter()
@@ -693,7 +693,7 @@ impl ImportConfig {
     ///
     /// A new [`ImportConfig`] wrapping the given string.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an `ImportConfig` without parsing the JSON"]
     pub fn from_json_string(s: String) -> Self {
         Self(s)
     }
@@ -731,7 +731,7 @@ impl ImportConfig {
     ///
     /// The raw JSON string stored in this config.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the raw JSON text without parsing it"]
     pub fn as_str(&self) -> &str {
         &self.0
     }

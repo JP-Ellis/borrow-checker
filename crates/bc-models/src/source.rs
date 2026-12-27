@@ -126,14 +126,14 @@ pub struct SourceRef {
 impl SourceRef {
     /// Returns the source reference ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the source reference's ID and changes nothing"]
     pub fn id(&self) -> &SourceRefId {
         &self.id
     }
 
     /// Returns the owning transaction's ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the owning transaction"]
     pub fn transaction_id(&self) -> &TransactionId {
         &self.transaction_id
     }
@@ -141,56 +141,56 @@ impl SourceRef {
     /// Returns the posting this reference points at, or `None` if that posting
     /// has been deleted.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the referenced posting's ID, or `None` if deleted"]
     pub fn posting_id(&self) -> Option<&PostingId> {
         self.posting_id.as_ref()
     }
 
     /// Returns the account whose statement produced this row.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the account whose statement gave this row"]
     pub fn account_id(&self) -> &AccountId {
         &self.account_id
     }
 
     /// Returns the value date.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the row's value date and changes nothing"]
     pub fn date(&self) -> Date {
         self.date
     }
 
     /// Returns the raw narration.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the raw imported narration and changes nothing"]
     pub fn narration(&self) -> &str {
         &self.narration
     }
 
     /// Returns the statement amount, or `None` for an elided leg.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the statement amount, or `None` for an elided leg"]
     pub fn amount(&self) -> Option<&Amount> {
         self.amount.as_ref()
     }
 
     /// Returns the institution reference, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the institution's reference, if any"]
     pub fn reference(&self) -> Option<&str> {
         self.reference.as_deref()
     }
 
     /// Returns the occurrence ordinal.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the occurrence ordinal and changes nothing"]
     pub fn occurrence(&self) -> u32 {
         self.occurrence
     }
 
     /// Returns the import run that wrote this reference, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the import run that wrote this, if any"]
     pub fn import_batch_id(&self) -> Option<&ImportBatchId> {
         self.import_batch_id.as_ref()
     }
@@ -202,21 +202,21 @@ impl SourceRef {
     /// `true` if the posting was inserted by that import, `false` if it already
     /// existed or the reference came from outside an import.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether that import created the posting"]
     pub fn owns_posting(&self) -> bool {
         self.owns_posting
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the source reference was created"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
 
     /// Returns this reference's dedup fingerprint.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the dedup key as a new `String`; nothing is stored"]
     pub fn fingerprint(&self) -> String {
         Self::compute_fingerprint(self.date, &self.narration, self.amount(), self.reference())
     }
@@ -239,7 +239,7 @@ impl SourceRef {
     /// # Returns
     ///
     /// A canonical string usable as an exact-match dedup key.
-    #[must_use]
+    #[must_use = "returns the dedup key for these components; nothing is stored"]
     pub fn compute_fingerprint(
         date: Date,
         narration: &str,

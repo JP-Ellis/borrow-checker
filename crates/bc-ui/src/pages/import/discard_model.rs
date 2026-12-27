@@ -191,7 +191,7 @@ fn entries(c: &DiscardCounts) -> [Entry; 16] {
 /// # Returns
 ///
 /// The sentences, in display order.
-#[must_use]
+#[must_use = "returns the consequence lines for display and changes nothing"]
 pub(crate) fn consequences(c: &DiscardCounts, tense: Tense) -> Vec<Consequence> {
     let entries = entries(c);
     let mut lines: Vec<Consequence> = entries
@@ -272,7 +272,7 @@ fn removal_line(c: &DiscardCounts, tense: Tense) -> String {
 /// Such as `"Discard: remove 120 postings"`, or `"Discard: remove 1
 /// posting, revert 2 edits, restore 1 transaction"` for a discard that also
 /// takes back edits and deletes.
-#[must_use]
+#[must_use = "builds the confirm button's label without discarding anything"]
 pub(crate) fn confirm_label(c: &DiscardCounts) -> String {
     let mut parts = Vec::new();
     if c.removed_postings > 0 || !rewrites(c) {
@@ -305,7 +305,7 @@ pub(crate) fn confirm_label(c: &DiscardCounts) -> String {
 /// # Returns
 ///
 /// The sentence, and whether it takes the warn tone.
-#[must_use]
+#[must_use = "returns the undo warning and whether it takes the warn tone"]
 pub(crate) fn safety_line(snapshot_planned: bool) -> (&'static str, bool) {
     if snapshot_planned {
         (
@@ -340,7 +340,7 @@ pub(crate) enum DiscardState {
 
 impl DiscardState {
     /// The previewed counts, when the discard can run.
-    #[must_use]
+    #[must_use = "returns the previewed counts, `None` unless the discard can run"]
     pub(crate) fn ready_counts(&self) -> Option<&DiscardCounts> {
         match self {
             Self::Ready { counts, .. } => Some(counts),
@@ -358,7 +358,7 @@ impl DiscardState {
 /// # Returns
 ///
 /// `Ready`, `Blocked` or `Error`.
-#[must_use]
+#[must_use = "returns the next `DiscardState` without storing it"]
 pub(crate) fn after_preview_discard(result: Result<DiscardPreview, BcError>) -> DiscardState {
     match result {
         Ok(DiscardPreview::Ready {
@@ -395,7 +395,7 @@ pub(crate) enum DiscardFailure {
 /// # Returns
 ///
 /// The failure's meaning; a batch now discarded wins over the error's kind.
-#[must_use]
+#[must_use = "returns what the failed discard means without handling it"]
 pub(crate) fn classify(err: &BcError, now_discarded: bool) -> DiscardFailure {
     if now_discarded {
         DiscardFailure::AlreadyDiscarded
@@ -417,7 +417,7 @@ pub(crate) fn classify(err: &BcError, now_discarded: bool) -> DiscardFailure {
 /// # Returns
 ///
 /// `true` when `discarding` names `batch_id`.
-#[must_use]
+#[must_use = "returns whether this batch's discard is in flight"]
 pub(crate) fn is_discarding(discarding: Option<&str>, batch_id: &str) -> bool {
     discarding == Some(batch_id)
 }
@@ -434,7 +434,7 @@ pub(crate) fn is_discarding(discarding: Option<&str>, batch_id: &str) -> bool {
 /// Such as `"csv batch from 2026-10-11 09:30: 3 postings on 2 transactions"`,
 /// `"bc-apply batch from 2026-10-11 09:30: 1 transaction edited or deleted"`
 /// for a batch that added no legs, or both, `;`-joined, for one that did both.
-#[must_use]
+#[must_use = "formats the dependant batch's link text and changes nothing"]
 pub(crate) fn dependant_text(d: &DiscardDependant, tz: &TimeZone) -> String {
     let mut parts: Vec<String> = Vec::new();
     if d.postings > 0 {

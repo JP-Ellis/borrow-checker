@@ -19,7 +19,7 @@ import_style!(style, "sidebar.module.scss");
 pub const EXPANDED_STORAGE_KEY: &str = "bc.sidebar.expanded";
 
 /// Reads the persisted expansion set, or `None` when absent or unreadable.
-#[must_use]
+#[must_use = "returns the stored expansion set for the caller to apply"]
 pub fn load_expanded() -> Option<HashSet<String>> {
     let raw = crate::storage::get(EXPANDED_STORAGE_KEY)?;
     serde_json::from_str::<Vec<String>>(&raw)

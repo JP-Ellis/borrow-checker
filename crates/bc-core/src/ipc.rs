@@ -118,7 +118,7 @@ pub trait AuditEntryExt {
     ///
     /// A [`bc_ipc::AuditEntry`] with a short kind tag and a human-readable
     /// message.
-    #[must_use]
+    #[must_use = "returns the UI audit entry for `event`; nothing is logged"]
     fn from_event(
         ts: jiff::Timestamp,
         event: &Event,
@@ -494,7 +494,7 @@ pub trait NativePeriodRowExt {
     ///
     /// The equivalent IPC native period row, its amounts in the status's
     /// commodity. Without a commodity the row has no target and no spend.
-    #[must_use]
+    #[must_use = "returns the DTO period row built from `status`"]
     fn from_native(status: &NativePeriodStatus, label: impl Into<String>) -> Self;
 }
 
@@ -606,7 +606,7 @@ impl<'a> AccountRefs<'a> {
     /// # Returns
     ///
     /// An index over `accounts`.
-    #[must_use]
+    #[must_use = "constructs an account index over `accounts`"]
     #[inline]
     pub fn new(accounts: &'a [bc_models::Account]) -> Self {
         Self {
@@ -625,7 +625,7 @@ impl<'a> AccountRefs<'a> {
     /// # Returns
     ///
     /// The reference, named by its `" :: "` display path.
-    #[must_use]
+    #[must_use = "returns a reference naming the account by path, or by ID"]
     #[inline]
     pub fn get(&self, id: &bc_models::AccountId) -> bc_ipc::AccountRef {
         let key = id.to_string();
@@ -672,7 +672,7 @@ pub trait AccountNodeExt {
     /// # Returns
     ///
     /// The equivalent IPC account node.
-    #[must_use]
+    #[must_use = "returns the DTO account node built from `account`"]
     fn from_model(
         account: &bc_models::Account,
         forest: &bc_models::TagForest,
@@ -733,7 +733,7 @@ const fn type_rank(ty: bc_models::AccountType) -> u8 {
 /// # Returns
 ///
 /// The same accounts, each once, in tree order.
-#[must_use]
+#[must_use = "returns the accounts reordered as a tree; the input is unchanged"]
 #[inline]
 pub fn accounts_in_tree_order(accounts: &[bc_models::Account]) -> Vec<&bc_models::Account> {
     let mut children: std::collections::HashMap<&bc_models::AccountId, Vec<&bc_models::Account>> =
@@ -788,7 +788,7 @@ pub trait AccountDetailExt {
     /// # Returns
     ///
     /// The equivalent IPC account detail.
-    #[must_use]
+    #[must_use = "returns the DTO account detail built from `account`"]
     fn from_model(
         account: &bc_models::Account,
         account_map: &std::collections::HashMap<String, &bc_models::Account>,
@@ -879,7 +879,7 @@ pub trait TransactionExt {
     /// # Returns
     ///
     /// The equivalent IPC transaction.
-    #[must_use]
+    #[must_use = "returns the DTO transaction with account names and tags resolved"]
     fn from_model_with_accounts(
         tx: &bc_models::Transaction,
         account_map: &std::collections::HashMap<String, &bc_models::Account>,
@@ -1003,7 +1003,7 @@ pub trait RejectedRowExt {
     /// # Returns
     ///
     /// The equivalent IPC row.
-    #[must_use]
+    #[must_use = "returns the DTO rejected row with accounts rendered as paths"]
     fn from_core(row: &crate::RejectedRow, resolver: &crate::AccountResolver) -> Self;
 }
 
@@ -1053,7 +1053,7 @@ pub trait TransactionProvenanceExt {
     /// # Returns
     ///
     /// The equivalent IPC summary.
-    #[must_use]
+    #[must_use = "returns the DTO provenance with accounts rendered as paths"]
     fn from_summary(summary: &crate::ProvenanceSummary, resolver: &crate::AccountResolver) -> Self;
 }
 

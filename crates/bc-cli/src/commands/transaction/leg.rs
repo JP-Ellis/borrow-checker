@@ -7,7 +7,7 @@ use core::fmt::Write as _;
 /// `2 AAPL {105 AUD, 2024-03-01, "lot-a"} @ 150 AUD`.
 ///
 /// Returns `None` for an elided leg.
-#[must_use]
+#[must_use = "returns the leg's Beancount text without printing it"]
 pub fn render_leg(posting: &bc_models::Posting) -> Option<String> {
     let amount = posting.amount()?;
     let mut out = render_amount(amount);

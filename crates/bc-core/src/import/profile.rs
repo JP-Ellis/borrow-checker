@@ -43,7 +43,7 @@ impl Service {
     /// # Arguments
     ///
     /// * `pool` - A SQLite connection pool connected to the BorrowChecker database.
-    #[must_use]
+    #[must_use = "constructs a profile `Service` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

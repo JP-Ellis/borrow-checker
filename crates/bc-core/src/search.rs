@@ -55,7 +55,7 @@ impl TransactionQuery {
     /// * `expr` - The typed query, `None` for none.
     /// * `date_from` - Inclusive lower date bound.
     /// * `date_until` - Exclusive upper date bound.
-    #[must_use]
+    #[must_use = "constructs a query without running it"]
     pub const fn new(
         expr: Option<ResolvedExpr>,
         date_from: Option<Date>,
@@ -77,7 +77,7 @@ impl TransactionQuery {
     /// * `date_until` - Exclusive upper date bound.
     /// * `accounts` - Account ids; each matches its subtree; several union.
     /// * `tags` - Tag ids, matched exactly; several union.
-    #[must_use]
+    #[must_use = "constructs a windowed query without running it"]
     pub fn windowed(
         date_from: Option<Date>,
         date_until: Option<Date>,
@@ -136,7 +136,7 @@ impl TransactionQuery {
     /// # Returns
     ///
     /// `None` when nothing remains, so the budget takes its unfiltered path.
-    #[must_use]
+    #[must_use = "returns the budget's query, or `None` if it filters nothing"]
     pub fn for_budget(&self) -> Option<Self> {
         let inert = |e: &ResolvedExpr| {
             matches!(

@@ -38,7 +38,7 @@ impl TransferSuggestion {
     /// * `credit_account` - Display name of the credit leg's account.
     /// * `debit_narration` - The debit leg's bank narration.
     /// * `credit_narration` - The credit leg's bank narration.
-    #[must_use]
+    #[must_use = "constructs a `TransferSuggestion` without linking the two legs"]
     #[inline]
     #[expect(
         clippy::too_many_arguments,

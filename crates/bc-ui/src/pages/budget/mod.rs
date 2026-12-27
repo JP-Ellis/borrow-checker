@@ -69,7 +69,7 @@ impl BudgetPageCtx {
     ///
     /// The display period defaults to [`Period::Monthly`] and the window start
     /// is set to the first day of the current calendar month.
-    #[must_use]
+    #[must_use = "constructs the page context without providing it to any component"]
     #[inline]
     #[expect(
         clippy::expect_used,

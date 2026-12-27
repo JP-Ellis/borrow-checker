@@ -35,28 +35,28 @@ pub struct Usage {
 
 impl Usage {
     /// Returns the key's registration.
-    #[must_use]
+    #[must_use = "returns the key's registration and changes nothing"]
     #[inline]
     pub fn def(&self) -> &MetaKeyDef {
         &self.def
     }
 
     /// Returns the key these counts describe.
-    #[must_use]
+    #[must_use = "returns the key these usage counts describe"]
     #[inline]
     pub fn key(&self) -> &MetaKey {
         self.def.key()
     }
 
     /// Returns the number of entries on transactions.
-    #[must_use]
+    #[must_use = "returns the count of entries on transactions"]
     #[inline]
     pub const fn transactions(&self) -> u64 {
         self.transactions
     }
 
     /// Returns the number of entries on postings.
-    #[must_use]
+    #[must_use = "returns the count of entries on postings"]
     #[inline]
     pub const fn postings(&self) -> u64 {
         self.postings
@@ -69,14 +69,14 @@ impl Usage {
     /// retype would do. A key registered `text` always answers zero, because
     /// every value fits a text key and a retype to text clears the mark, so a
     /// zero here does not promise that narrowing the key is free.
-    #[must_use]
+    #[must_use = "returns the count of entries not matching the key's type"]
     #[inline]
     pub const fn mismatched(&self) -> u64 {
         self.mismatched
     }
 
     /// Returns the number of entries across both owner tables.
-    #[must_use]
+    #[must_use = "returns the combined transaction and posting entry count"]
     #[inline]
     pub const fn total(&self) -> u64 {
         self.transactions.saturating_add(self.postings)

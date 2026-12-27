@@ -98,7 +98,7 @@ impl EditablePosting {
     /// write path is unaffected by a `Derived`/`Ambiguous` source amount — it
     /// is never written back, so a load-then-save round trip still nulls the
     /// leg out (see [`Self::derived_residual`]).
-    #[must_use]
+    #[must_use = "returns the editable copy; `p` is left unchanged"]
     pub fn from_posting(p: &Posting, uid: u64) -> Self {
         Self {
             id: Some(p.id.clone()),
@@ -154,7 +154,7 @@ impl EditablePosting {
     /// # Returns
     ///
     /// `true` when the raw amount text is empty or whitespace.
-    #[must_use]
+    #[must_use = "returns whether the amount is left to be inferred"]
     pub fn is_elided(&self) -> bool {
         self.amount.trim().is_empty()
     }
@@ -249,7 +249,7 @@ impl EditableTransaction {
     /// # Returns
     ///
     /// The first present-amount currency code, or an empty string if none.
-    #[must_use]
+    #[must_use = "returns the currency to seed new legs with"]
     pub fn default_currency(&self) -> String {
         self.postings
             .iter()
@@ -426,7 +426,7 @@ impl EditableTransaction {
     /// # Returns
     ///
     /// An unreconciled draft with an empty `payee` metadata row and two legs.
-    #[must_use]
+    #[must_use = "returns an unsaved draft; nothing is written to the ledger"]
     pub fn new_draft(seed: Option<&AccountRef>, currency: &str, today: jiff::civil::Date) -> Self {
         let mut metadata = Vec::new();
         push_blank_row(&mut metadata, currency);
@@ -463,7 +463,7 @@ impl EditableTransaction {
     /// # Arguments
     ///
     /// * `err` - The error from a conversion of this buffer.
-    #[must_use]
+    #[must_use = "returns the error message for the caller to show"]
     pub fn describe_error(&self, err: &EditError) -> String {
         let (index, detail) = match err {
             EditError::Amount { index, message } => (*index, message.clone()),
@@ -486,7 +486,7 @@ impl EditableTransaction {
 ///
 /// * `state` - The buffer's [`BalanceState`].
 /// * `currencies` - The served commodity set, for amount formatting.
-#[must_use]
+#[must_use = "returns the warning; it is not raised by this call"]
 pub fn unbalanced_warning(
     state: &BalanceState,
     currencies: &[CommodityInfo],
@@ -509,7 +509,7 @@ pub fn unbalanced_warning(
 /// * `amounts` - The amounts to render.
 /// * `currencies` - The served commodity set, for symbols and decimals.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the joined amounts text without displaying it"]
 pub fn render_amounts(amounts: &[Amount], currencies: &[CommodityInfo]) -> String {
     amounts
         .iter()
@@ -520,7 +520,7 @@ pub fn render_amounts(amounts: &[Amount], currencies: &[CommodityInfo]) -> Strin
 
 /// Native fallback for [`render_amounts`].
 #[cfg(not(target_arch = "wasm32"))]
-#[must_use]
+#[must_use = "returns the joined amounts text without displaying it"]
 pub fn render_amounts(amounts: &[Amount], _currencies: &[CommodityInfo]) -> String {
     amounts
         .iter()
@@ -723,7 +723,7 @@ pub fn leg_weight(
 /// Test-only helper.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-#[must_use]
+#[must_use = "returns the parsed tags; `input` is left unchanged"]
 fn parse_tags(input: &str) -> Vec<String> {
     input
         .split(',')
@@ -843,7 +843,7 @@ pub enum BalanceState {
 /// # Returns
 ///
 /// The derived balance state.
-#[must_use]
+#[must_use = "returns the buffer's balance state and changes nothing"]
 pub fn derive_balance(working: &EditableTransaction, currencies: &[CommodityInfo]) -> BalanceState {
     let elided = working.postings.iter().filter(|p| p.is_elided()).count();
     if elided >= 2 {
@@ -918,7 +918,7 @@ pub fn derive_balance(working: &EditableTransaction, currencies: &[CommodityInfo
 ///
 /// The amount(s) to display, one per commodity; empty when there is nothing
 /// to show.
-#[must_use]
+#[must_use = "returns the ghost amounts for the caller to display"]
 pub fn ghost_amounts(
     working: &EditableTransaction,
     dirty: bool,

@@ -5,7 +5,7 @@ use bc_ipc::BudgetRevisionView;
 /// Mirrors the editor's own `Option<Option<BudgetRevisionView>>` shape (`None`
 /// = closed, `Some(None)` = add form, `Some(Some(rev))` = amending `rev`), so
 /// it takes that type by reference rather than a two-case abstraction.
-#[must_use]
+#[must_use = "returns whether the editor is amending revision `id`"]
 #[expect(
     clippy::option_option,
     reason = "mirrors the editor signal's own None / Some(None) / Some(Some(rev)) shape"
@@ -29,7 +29,7 @@ pub(crate) fn revision_selected(editor: &Option<Option<BudgetRevisionView>>, id:
 /// # Returns
 ///
 /// The seed revision, or `None` when the budget has no revisions.
-#[must_use]
+#[must_use = "returns the revision to seed the add form; fills nothing in"]
 pub(crate) fn add_seed(
     revisions: &[BudgetRevisionView],
     on: jiff::civil::Date,
@@ -42,7 +42,7 @@ pub(crate) fn add_seed(
 }
 
 /// Title for the amend form, naming which revision the save changes.
-#[must_use]
+#[must_use = "returns the amend form's title without setting it"]
 pub(crate) fn amend_title(effective_from: jiff::civil::Date) -> String {
     format!("Amend revision from {effective_from}")
 }

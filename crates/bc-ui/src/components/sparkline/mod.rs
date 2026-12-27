@@ -47,7 +47,7 @@ static NEXT_SPARKLINE_ID: AtomicUsize = AtomicUsize::new(0);
 /// # Returns
 ///
 /// A `Vec<(f32, f32)>` of `(x, y)` SVG coordinates.
-#[must_use]
+#[must_use = "returns the SVG coordinates without drawing anything"]
 #[expect(
     clippy::arithmetic_side_effects,
     clippy::float_arithmetic,
@@ -106,7 +106,7 @@ pub fn scale_to_svg(values: &[i64], y_top: f32, y_bottom: f32, width: f32) -> Ve
 /// # Returns
 ///
 /// A `Vec<(f32, f32)>` of `(x, y)` SVG coordinates.
-#[must_use]
+#[must_use = "returns the SVG coordinates on the shared y-axis"]
 #[expect(
     clippy::arithmetic_side_effects,
     clippy::float_arithmetic,
@@ -151,7 +151,7 @@ fn scale_to_svg_with_bounds(
 // MARK: Utilities
 
 /// Converts `(f32, f32)` point pairs to an SVG `points` attribute string.
-#[must_use]
+#[must_use = "returns the SVG `points` attribute string"]
 #[inline]
 fn points_attr(pts: &[(f32, f32)]) -> String {
     pts.iter()
@@ -164,7 +164,7 @@ fn points_attr(pts: &[(f32, f32)]) -> String {
 ///
 /// Appends `(last_x, chart_bot)` and `(first_x, chart_bot)` so the resulting
 /// polygon fills the area between the polyline and the chart floor.
-#[must_use]
+#[must_use = "returns the `points` string for the closed fill polygon"]
 #[inline]
 fn fill_points_attr(pts: &[(f32, f32)], chart_bot: f32) -> String {
     let (Some(&(first_x, _)), Some(&(last_x, _))) = (pts.first(), pts.last()) else {

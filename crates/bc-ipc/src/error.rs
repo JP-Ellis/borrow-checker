@@ -75,7 +75,7 @@ impl QueryProblem {
     /// * `message` - What is wrong.
     /// * `start` - Byte offset of the first character concerned.
     /// * `end` - Byte offset one past the last.
-    #[must_use]
+    #[must_use = "constructs a `QueryProblem` without raising or reporting it"]
     pub fn new(message: impl Into<String>, start: usize, end: usize) -> Self {
         Self {
             message: message.into(),

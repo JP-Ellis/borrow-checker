@@ -44,7 +44,7 @@ pub fn provide_write_epoch() {
 ///
 /// The shell's epoch, or a detached one outside the shell that nothing else
 /// watches.
-#[must_use]
+#[must_use = "returns the shell's `WriteEpoch`, or a detached one"]
 pub fn use_write_epoch() -> WriteEpoch {
     use_context::<WriteEpoch>().unwrap_or_else(|| WriteEpoch(RwSignal::new(0)))
 }

@@ -60,7 +60,7 @@ impl DbLock {
 
     /// Returns the path of the lock file.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the lock file's path and changes nothing"]
     pub fn path(&self) -> &Path {
         &self.path
     }

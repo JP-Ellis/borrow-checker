@@ -187,7 +187,7 @@ pub struct ImportOutcome {
 
 impl ImportOutcome {
     /// Returns each source that failed, as `(source, reason)`, in read order.
-    #[must_use]
+    #[must_use = "returns the failed sources with the reason for each"]
     #[inline]
     pub fn failed_sources(&self) -> Vec<(String, String)> {
         failed_sources(&self.sources)
@@ -615,7 +615,7 @@ impl SkipCause {
     /// # Returns
     ///
     /// A short noun phrase such as `unresolved account`.
-    #[must_use]
+    #[must_use = "returns the report label for this skip cause"]
     #[inline]
     pub fn label(self) -> &'static str {
         match self {
@@ -659,7 +659,7 @@ pub enum Blocker {
 
 impl Blocker {
     /// Returns the stable snake-case key a machine-readable report uses.
-    #[must_use]
+    #[must_use = "returns the report key for this blocker"]
     #[inline]
     pub fn kind(&self) -> &'static str {
         match self {
@@ -671,7 +671,7 @@ impl Blocker {
     }
 
     /// Returns the lower-case heading a human-readable report prints.
-    #[must_use]
+    #[must_use = "returns the report heading for this blocker"]
     #[inline]
     pub fn label(&self) -> &'static str {
         match self {
@@ -684,7 +684,7 @@ impl Blocker {
 
     /// Returns one line per item: `<source>: <reason>`, a path, a code, or
     /// `<cause> ×<count>`.
-    #[must_use]
+    #[must_use = "returns the blocker's printable lines, one per item"]
     #[inline]
     pub fn items(&self) -> Vec<String> {
         match self {
@@ -707,7 +707,7 @@ impl ImportPlan {
     /// unreadable files, unresolved accounts, unresolved commodities, then
     /// every other charged cause. Empty when every source parsed and the run
     /// would skip nothing.
-    #[must_use]
+    #[must_use = "returns what stops the plan from being clean"]
     #[inline]
     pub fn blockers(&self) -> Vec<Blocker> {
         let mut blockers = Vec::new();
@@ -744,7 +744,7 @@ impl ImportPlan {
     }
 
     /// Returns each source that failed, as `(source, reason)`, in read order.
-    #[must_use]
+    #[must_use = "returns the failed sources with the reason for each"]
     #[inline]
     pub fn failed_sources(&self) -> Vec<(String, String)> {
         failed_sources(&self.sources)
@@ -752,7 +752,7 @@ impl ImportPlan {
 
     /// Returns `true` when the run would skip nothing: [`Self::blockers`] is
     /// empty.
-    #[must_use]
+    #[must_use = "returns whether the run would skip nothing"]
     #[inline]
     pub fn is_clean(&self) -> bool {
         self.blockers().is_empty()
@@ -760,7 +760,7 @@ impl ImportPlan {
 
     /// Returns the diagnostics no row claims, in encounter order: those of
     /// account declarations, and any whose location names no row.
-    #[must_use]
+    #[must_use = "returns the diagnostics that no row claims"]
     #[inline]
     pub fn unmatched_diagnostics(&self) -> Vec<&Diagnostic> {
         let mut claimed: HashMap<&Diagnostic, usize> = HashMap::new();

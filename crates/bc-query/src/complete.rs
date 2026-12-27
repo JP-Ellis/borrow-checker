@@ -75,7 +75,7 @@ impl CompletionContext {
     /// * `kind` - What to offer.
     /// * `replace` - The text a chosen suggestion replaces.
     /// * `open_groups` - How many `(` are open before the cursor.
-    #[must_use]
+    #[must_use = "constructs a `CompletionContext` without reading any query text"]
     pub const fn new(kind: CompletionKind, replace: Span, open_groups: usize) -> Self {
         Self {
             kind,
@@ -94,7 +94,7 @@ impl CompletionContext {
 ///
 /// * `text` - The query text.
 /// * `cursor` - The cursor's byte offset.
-#[must_use]
+#[must_use = "returns what the cursor sits in, for building suggestions"]
 pub fn parse_partial(text: &str, cursor: usize) -> CompletionContext {
     let mut end = cursor.min(text.len());
     while !text.is_char_boundary(end) {

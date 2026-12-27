@@ -109,7 +109,7 @@ pub enum Op {
 
 impl Op {
     /// The operator as written; empty for [`Op::Match`].
-    #[must_use]
+    #[must_use = "returns the operator's written form and changes nothing"]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Match => "",
@@ -124,7 +124,7 @@ impl Op {
 
 impl Expr {
     /// The text this expression was parsed from.
-    #[must_use]
+    #[must_use = "returns the source span the expression was parsed from"]
     pub fn span(&self) -> Span {
         match self {
             Self::Or(_, span) | Self::And(_, span) | Self::Not(_, span) => *span,
@@ -134,7 +134,7 @@ impl Expr {
     }
 
     /// A copy with every span zeroed, for comparing structure alone.
-    #[must_use]
+    #[must_use = "returns a span-free copy; the original expression is unchanged"]
     pub fn without_spans(&self) -> Self {
         match self {
             Self::Or(items, _) => Self::Or(
@@ -160,7 +160,7 @@ impl Term {
     /// * `field` - The field before the colon.
     /// * `criterion` - Everything after the colon.
     /// * `span` - The whole term.
-    #[must_use]
+    #[must_use = "constructs a `Term` node without adding it to an expression"]
     pub const fn new(field: Field, criterion: Criterion, span: Span) -> Self {
         Self {
             field,
@@ -187,7 +187,7 @@ impl Field {
     /// * `name` - The name without `@`.
     /// * `meta` - Whether it names a metadata key.
     /// * `span` - The name as written.
-    #[must_use]
+    #[must_use = "constructs a `Field` name node from the given parts"]
     pub fn new(name: &str, meta: bool, span: Span) -> Self {
         Self {
             name: name.to_owned(),
@@ -204,7 +204,7 @@ impl Value {
     ///
     /// * `text` - The unescaped text.
     /// * `span` - The value as written.
-    #[must_use]
+    #[must_use = "constructs a `Value` node holding a copy of `text`"]
     pub fn new(text: &str, span: Span) -> Self {
         Self {
             text: text.to_owned(),
@@ -220,7 +220,7 @@ impl Value {
 
 impl Criterion {
     /// The criterion as written.
-    #[must_use]
+    #[must_use = "returns the source span of the criterion as written"]
     pub fn span(&self) -> Span {
         match self {
             Self::Any(span)

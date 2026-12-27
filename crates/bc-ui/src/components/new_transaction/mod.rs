@@ -68,7 +68,7 @@ pub fn provide_new_tx_opener(open: Callback<Option<AccountRef>>) {
 /// # Returns
 ///
 /// The opener from context, or one that ignores every seed.
-#[must_use]
+#[must_use = "returns the opener; no transaction is opened until it is run"]
 pub fn use_new_tx_opener() -> NewTxOpener {
     use_context::<NewTxOpener>().unwrap_or_else(|| NewTxOpener(Callback::new(|_| {})))
 }

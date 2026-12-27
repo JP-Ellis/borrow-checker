@@ -38,7 +38,7 @@ pub enum Tone {
 
 impl Tone {
     /// Returns the CSS class for the pill background and text colour.
-    #[must_use]
+    #[must_use = "returns the pill's CSS class without applying it"]
     #[inline]
     pub fn css_class(self) -> &'static str {
         match self {

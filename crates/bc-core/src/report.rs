@@ -51,7 +51,7 @@ impl Row {
     ///
     /// The constructed [`Row`].
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a report `Row` without adding it to any report"]
     pub fn new(
         account_id: AccountId,
         path: String,

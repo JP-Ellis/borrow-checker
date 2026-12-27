@@ -21,7 +21,7 @@ const MIN_LEN: usize = 3;
 /// # Returns
 ///
 /// A map from each ID to its handle.
-#[must_use]
+#[must_use = "returns the short handle assigned to each transaction ID"]
 pub fn abbreviate(ids: &[TransactionId]) -> HashMap<TransactionId, String> {
     let mut keyed: Vec<(String, &TransactionId)> =
         ids.iter().map(|id| (reversed_suffix(id), id)).collect();

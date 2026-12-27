@@ -42,7 +42,7 @@ impl BudgetWindow {
     /// Never panics — day 1 is always valid for any year/month from a valid
     /// `Date`.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs this month's window without storing it anywhere"]
     pub fn this_month(today: Date) -> Self {
         #[expect(
             clippy::expect_used,
@@ -70,7 +70,7 @@ impl BudgetWindow {
     /// Never panics — day 1 is always valid for any year/month from a valid
     /// `Date`.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs last month's window without storing it anywhere"]
     pub fn last_month(today: Date) -> Self {
         #[expect(
             clippy::expect_used,
@@ -98,7 +98,7 @@ impl BudgetWindow {
     /// Never panics — quarter-start months (1, 4, 7, 10) with day 1 are
     /// always valid dates.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs this quarter's window without storing it anywhere"]
     #[expect(
         clippy::arithmetic_side_effects,
         clippy::integer_division,
@@ -134,7 +134,7 @@ impl BudgetWindow {
     ///
     /// A window for the previous calendar quarter.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs last quarter's window without storing it anywhere"]
     pub fn last_quarter(today: Date) -> Self {
         let this = Self::this_quarter(today);
         let end = this.start;
@@ -164,7 +164,7 @@ impl BudgetWindow {
     ///
     /// Never panics — Jan 1 of any year is always a valid date.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs this year's window without storing it anywhere"]
     pub fn this_year(today: Date) -> Self {
         #[expect(clippy::expect_used, reason = "Jan 1 of any year is always valid")]
         let start = Date::new(today.year(), 1, 1).expect("Jan 1 is always valid");
@@ -187,7 +187,7 @@ impl BudgetWindow {
     ///
     /// Never panics — Jan 1 of any year is always a valid date.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs last year's window without storing it anywhere"]
     pub fn last_year(today: Date) -> Self {
         #[expect(clippy::expect_used, reason = "Jan 1 of any year is always valid")]
         let end = Date::new(today.year(), 1, 1).expect("Jan 1 is always valid");
@@ -208,7 +208,7 @@ impl BudgetWindow {
     ///
     /// A `BudgetWindow` covering the given range.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a labelled custom window without storing it anywhere"]
     pub fn custom(start: Date, end: Date, label: impl Into<String>) -> Self {
         Self {
             start,
@@ -230,7 +230,7 @@ impl BudgetWindow {
     ///
     /// A `Vec<BudgetWindow>` with six entries.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the six preset windows as a new `Vec`"]
     pub fn standard_presets(today: Date) -> Vec<Self> {
         vec![
             Self::this_month(today),
@@ -248,7 +248,7 @@ impl BudgetWindow {
     ///
     /// `(end - start)` expressed as a count of days.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the window's length in days and changes nothing"]
     pub fn days(&self) -> i64 {
         #[expect(
             clippy::arithmetic_side_effects,

@@ -96,84 +96,84 @@ pub struct Commodity {
 impl Commodity {
     /// Returns the commodity ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity's ID and changes nothing"]
     pub fn id(&self) -> &CommodityId {
         &self.id
     }
 
     /// Returns the commodity code (e.g. `"AUD"`).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity's code and changes nothing"]
     pub fn code(&self) -> &str {
         &self.code
     }
 
     /// Returns the exchange, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the exchange of the commodity, if any"]
     pub fn exchange(&self) -> Option<&str> {
         self.exchange.as_deref()
     }
 
     /// Returns the human-readable name, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity's human-readable name, if any"]
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
     /// Returns the description, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity's description, if any"]
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
 
     /// Returns the display symbol, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity's display symbol, if any"]
     pub fn symbol(&self) -> Option<&str> {
         self.symbol.as_deref()
     }
 
     /// Returns the alternate input markers for this commodity.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the alternate input markers and changes nothing"]
     pub fn aliases(&self) -> &[String] {
         &self.aliases
     }
 
     /// Returns the number of minor-unit digits used when formatting amounts.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the minor-unit digit count; no amount is formatted"]
     pub fn decimals(&self) -> u8 {
         self.decimals
     }
 
     /// Returns whether this is an ISO 4217 currency.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether this is an ISO 4217 currency"]
     pub fn is_iso(&self) -> bool {
         self.is_iso
     }
 
     /// Returns whether the display symbol follows the amount.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the symbol goes after the amount"]
     pub fn symbol_after(&self) -> bool {
         self.symbol_after
     }
 
     /// Returns the date from which this commodity is valid.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the first date the commodity is valid, if bounded"]
     pub fn active_from(&self) -> Option<Date> {
         self.active_from
     }
 
     /// Returns the date until which this commodity is valid.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the last date the commodity is valid, if bounded"]
     pub fn active_until(&self) -> Option<Date> {
         self.active_until
     }

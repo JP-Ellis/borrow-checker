@@ -36,7 +36,7 @@ use crate::pages::accounts::tree::type_rank;
 /// # Returns
 ///
 /// `(depth, account)` pairs, roots at depth `0`.
-#[must_use]
+#[must_use = "returns the accounts in tree order; `details` is unmodified"]
 pub(crate) fn tree_order(details: &[AccountDetail]) -> Vec<(usize, &AccountDetail)> {
     let known: HashSet<&str> = details.iter().map(|d| d.id.as_str()).collect();
     let mut children: HashMap<&str, Vec<&AccountDetail>> = HashMap::new();
@@ -72,13 +72,13 @@ pub(crate) fn tree_order(details: &[AccountDetail]) -> Vec<(usize, &AccountDetai
 }
 
 /// A date as ISO `YYYY-MM-DD`, or empty when absent.
-#[must_use]
+#[must_use = "returns the ISO date text, empty when there is no date"]
 pub(crate) fn date_text(date: Option<Date>) -> String {
     date.map_or_default(|d| d.to_string())
 }
 
 /// The lifecycle state shown for an account: `archived` wins over `closed`.
-#[must_use]
+#[must_use = "returns the account's lifecycle state label"]
 pub(crate) fn state_label(details: &AccountDetail) -> &'static str {
     if details.archived {
         "archived"
@@ -147,7 +147,7 @@ impl Default for RowDraft {
 impl RowDraft {
     /// Whether a field holds text that does not parse, which blocks the
     /// row's save and keeps it dirty.
-    #[must_use]
+    #[must_use = "returns whether any field holds unparsable text"]
     pub(crate) fn has_unparsed(&self) -> bool {
         self.unparsed_cost.is_some() || self.unparsed_rate.is_some()
     }
@@ -160,7 +160,7 @@ impl RowDraft {
     /// * `details` - Every saved account.
     /// * `account_type` - The type to start with; a known parent overrides it.
     /// * `parent_id` - The parent to start under; an unknown ID is dropped.
-    #[must_use]
+    #[must_use = "constructs a draft without adding it to the table"]
     pub(crate) fn new_account(
         details: &[AccountDetail],
         account_type: Option<AccountType>,
@@ -249,7 +249,7 @@ pub(crate) fn parse_decimal(text: &str) -> Result<Option<Decimal>, String> {
 
 /// Whether a row needs saving: its draft differs from `base`, or a field
 /// holds text that does not parse.
-#[must_use]
+#[must_use = "returns whether the row needs saving, without saving it"]
 pub(crate) fn is_dirty(base: &AccountDetail, edited: &RowDraft) -> bool {
     edited.has_unparsed() || diff(base, edited).is_some()
 }
@@ -270,7 +270,7 @@ pub(crate) fn is_dirty(base: &AccountDetail, edited: &RowDraft) -> bool {
 /// # Returns
 ///
 /// `None` when nothing changed.
-#[must_use]
+#[must_use = "returns the patch without applying it, `None` if unchanged"]
 pub(crate) fn diff(base: &AccountDetail, edited: &RowDraft) -> Option<AccountPatchDto> {
     let mut patch = AccountPatchDto::default();
     let name = edited.name.trim();
@@ -331,7 +331,7 @@ pub(crate) fn diff(base: &AccountDetail, edited: &RowDraft) -> Option<AccountPat
 /// # Returns
 ///
 /// The candidate parents; empty when `id` is not in `details`.
-#[must_use]
+#[must_use = "returns the candidate parents without moving the account"]
 pub(crate) fn valid_parents<'a>(
     details: &'a [AccountDetail],
     id: &str,
@@ -370,7 +370,7 @@ pub(crate) fn valid_parents<'a>(
 ///
 /// * `details` - Every saved account.
 /// * `account_type` - The new account's type, if chosen.
-#[must_use]
+#[must_use = "returns the parent picker's options for a new account"]
 pub(crate) fn new_parents(
     details: &[AccountDetail],
     account_type: Option<AccountType>,
@@ -436,7 +436,7 @@ pub(crate) fn create_args(draft: &RowDraft) -> Result<CreateAccountArgs, String>
 /// # Returns
 ///
 /// The options; empty when `id` is not in `details`.
-#[must_use]
+#[must_use = "returns the parent picker's options and changes nothing"]
 pub(crate) fn parent_choices<'a>(
     details: &'a [AccountDetail],
     id: &str,
@@ -474,7 +474,7 @@ pub(crate) struct Row {
 
 impl Row {
     /// A clean row over `base`.
-    #[must_use]
+    #[must_use = "constructs a clean row without adding it to the table"]
     pub(crate) fn new(base: AccountDetail) -> Self {
         Self {
             draft: RowDraft::from(&base),
@@ -484,7 +484,7 @@ impl Row {
     }
 
     /// Whether the row needs saving; see [`is_dirty`].
-    #[must_use]
+    #[must_use = "returns whether the row needs saving, without saving it"]
     pub(crate) fn is_dirty(&self) -> bool {
         is_dirty(&self.base, &self.draft)
     }
@@ -555,19 +555,19 @@ impl Drafts {
     }
 
     /// The drafts, oldest first.
-    #[must_use]
+    #[must_use = "returns the drafts, oldest first, without changing them"]
     pub(crate) fn rows(&self) -> &[NewRow] {
         &self.rows
     }
 
     /// The draft `key`, if present.
-    #[must_use]
+    #[must_use = "returns the draft with `key`, if present"]
     pub(crate) fn get(&self, key: u64) -> Option<&NewRow> {
         self.rows.iter().find(|r| r.key == key)
     }
 
     /// The draft `key`, if present, for editing.
-    #[must_use]
+    #[must_use = "returns a mutable borrow of the draft; nothing changes until used"]
     pub(crate) fn get_mut(&mut self, key: u64) -> Option<&mut NewRow> {
         self.rows.iter_mut().find(|r| r.key == key)
     }

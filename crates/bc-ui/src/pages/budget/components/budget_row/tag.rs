@@ -18,7 +18,7 @@
 /// * `tag_filter` - The row's full tag path, if filtered.
 /// * `account_id` - The row's account.
 /// * `parent_account_id` - The parent row's account; `None` for a type root.
-#[must_use]
+#[must_use = "returns the chip text, or `None` when the label is not only a tag"]
 pub(crate) fn tag_chip(
     label: &str,
     tag_filter: Option<&str>,

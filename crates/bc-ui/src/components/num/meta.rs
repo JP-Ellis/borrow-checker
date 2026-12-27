@@ -40,7 +40,7 @@ pub struct DisplayMeta {
 /// # Returns
 ///
 /// The resolved [`DisplayMeta`].
-#[must_use]
+#[must_use = "returns the display metadata to format amounts in `code`"]
 pub fn display_meta_for(code: &str, currencies: &[CommodityInfo]) -> DisplayMeta {
     if let Some(c) = currencies
         .iter()
@@ -68,7 +68,7 @@ pub fn display_meta_for(code: &str, currencies: &[CommodityInfo]) -> DisplayMeta
 ///
 /// Rounds half away from zero, as `Intl.NumberFormat` does, so a value
 /// that displays as zero carries no sign.
-#[must_use]
+#[must_use = "returns the sign `value` shows once rounded"]
 pub fn display_sign(value: &Decimal, decimals: u8) -> Ordering {
     value
         .round_dp_with_strategy(u32::from(decimals), RoundingStrategy::MidpointAwayFromZero)

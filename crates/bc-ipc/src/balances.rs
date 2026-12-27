@@ -37,7 +37,7 @@ pub struct Balances {
 
 impl Balances {
     /// Creates an empty [`Balances`].
-    #[must_use]
+    #[must_use = "creates an empty `Balances` holding no currencies"]
     #[inline]
     pub fn new() -> Self {
         Self {
@@ -87,7 +87,7 @@ impl Balances {
     /// # Returns
     ///
     /// The non-zero running total, or `None`.
-    #[must_use]
+    #[must_use = "returns the running total for `currency_code`, if non-zero"]
     #[inline]
     pub fn get(&self, currency_code: &str) -> Option<Decimal> {
         self.entries
@@ -105,14 +105,14 @@ impl Balances {
     }
 
     /// Returns the number of distinct non-zero currencies held.
-    #[must_use]
+    #[must_use = "returns the number of currencies with a non-zero total"]
     #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns `true` if no currency holds a non-zero amount.
-    #[must_use]
+    #[must_use = "returns whether every currency nets to zero and changes nothing"]
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()

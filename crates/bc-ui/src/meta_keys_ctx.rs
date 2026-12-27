@@ -30,7 +30,7 @@ pub struct MetaKeyStore(pub RwSignal<Vec<MetaKeyDefDto>>);
 ///
 /// The provided [`MetaKeyStore`] handle.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the provided `MetaKeyStore`, which is also put into context"]
 pub fn provide_meta_key_store() -> MetaKeyStore {
     let signal = RwSignal::new(Vec::<MetaKeyDefDto>::new());
     let store = MetaKeyStore(signal);
@@ -58,7 +58,7 @@ pub fn provide_meta_key_store() -> MetaKeyStore {
 ///
 /// A reactive [`RwSignal`] of the registered keys.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the registered keys signal, empty when there is no context"]
 pub fn use_meta_key_store() -> RwSignal<Vec<MetaKeyDefDto>> {
     use_context::<MetaKeyStore>().map_or_else(|| RwSignal::new(Vec::new()), |store| store.0)
 }

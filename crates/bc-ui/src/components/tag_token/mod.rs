@@ -18,7 +18,7 @@ import_style!(style, "tag_token.module.scss");
 
 /// Returns the inline background style for a [`TagToken`] at 12% alpha of
 /// the given CSS custom property tone.
-#[must_use]
+#[must_use = "returns the inline style string without applying it"]
 #[inline]
 pub fn tag_background_style(tone_var: &str) -> String {
     format!("background-color: color-mix(in srgb, var({tone_var}) 12%, transparent)")
