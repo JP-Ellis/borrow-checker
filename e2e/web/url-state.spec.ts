@@ -1,12 +1,12 @@
 /**
  * The query and the accounts window live in the URL, as `q`, `period` and
  * `start`. A palette commit, a chip removal and a granularity choice push a
- * history entry; stepping and jump to latest replace it. Hand-edited links
- * canonicalise in place.
+ * history entry; stepping and jump to latest replace it.
  *
- * The last location replays only on a tab's first load at bare `/`. The
- * debug build's `/__test` QA routes are never mirrored, a trip through them
- * never replays again, and a blocked localStorage leaves the app working.
+ * `url-canonical.spec.ts` covers hand-edited links and the replay of the last
+ * location on a tab's first load at bare `/`. Here, the debug build's
+ * `/__test` QA routes are never mirrored, a trip through them never replays
+ * again, and a blocked localStorage leaves the app working.
  *
  * The seed is relative to today. Transport has nothing this month: its newest
  * transaction is last month, and its only `commute` one is six months ago.
@@ -206,19 +206,6 @@ test('jump to latest needs a period window and a query without dates', async ({ 
   await expect(periodButton(page, 'latest')).toBeDisabled();
 });
 
-test('a hand-edited window snaps to its period without a history entry', async ({ page }) => {
-  await page.goto('/budget');
-  await page.goto('/accounts?period=monthly&start=2025-12-15');
-  await expect(page).toHaveURL(/\/accounts\?period=monthly&start=2025-12-01$/);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/budget$/);
-});
-
-test('a half-specified window falls back to all time', async ({ page }) => {
-  await page.goto('/accounts?period=monthly');
-  await expect(page).toHaveURL(/\/accounts$/);
-});
-
 test('reserved characters in the query survive a reload and a commit', async ({ page }) => {
   const query = '"Coffee & Co #1"';
   await page.goto(`/accounts?q=${encodeURIComponent(query)}`);
@@ -239,31 +226,6 @@ test('the budget page keeps the filter across a reload', async ({ page }) => {
   await expect(chipLabels(page)).toHaveText(['tag:me']);
   await page.reload();
   await expect(chipLabels(page)).toHaveText(['tag:me']);
-});
-
-test('a new tab at / replays the last location and a reload there does not', async ({ context, page }) => {
-  const restored = /\/accounts\?q=tag%3Ame$/;
-  await page.goto('/');
-  await expect(page.getByRole('navigation', { name: 'main navigation' })).toBeVisible();
-
-  const other = await context.newPage();
-  other.on('pageerror', (e) => pageErrors.push(e));
-  await other.goto('/accounts');
-  await runQuery(other, 'tag:me');
-  await expect(other).toHaveURL(restored);
-
-  const fresh = await context.newPage();
-  fresh.on('pageerror', (e) => pageErrors.push(e));
-  await fresh.goto('/');
-  await expect(fresh).toHaveURL(restored);
-  await expect(fresh.getByRole('status').filter({ hasText: 'Restored filter: tag:me' })).toBeVisible();
-
-  // localStorage still holds the other tabs' location; this tab has loaded before.
-  await page.reload();
-  await expect(page.getByRole('navigation', { name: 'main navigation' })).toBeVisible();
-  await page.waitForTimeout(1000);
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('status').filter({ hasText: 'Restored filter' })).toHaveCount(0);
 });
 
 test('a cold start announces the restored window, and Clear undoes it', async ({ context, page }) => {
