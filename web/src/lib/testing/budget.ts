@@ -1,12 +1,16 @@
 /** Invented budget replies for tests and QA pages: each builder patches a plain one. */
 import type {
   BudgetOverview,
+  BudgetRevisionView,
+  BudgetRowTransaction,
   BudgetSummary,
   BudgetTreeNode,
   DecimalString,
   NativePeriodRow,
+  Transaction,
 } from '#lib/api/generated/contract.ts';
 import { amount } from './accounts.ts';
+import { registerRow } from './register.ts';
 
 const ZERO = amount('0').value;
 
@@ -117,4 +121,41 @@ export function nativePeriod(start: string, patch: Partial<NativePeriodRow> = {}
 /** `value` as a finished load. */
 export function loaded<T>(value: T) {
   return { value, error: undefined, busy: false };
+}
+
+/** An open-ended monthly limit of A$600 from 1 January 2026, for the window shown. */
+export function budgetRevision(patch: Partial<BudgetRevisionView> = {}): BudgetRevisionView {
+  return {
+    id: 'rev-1',
+    effective_from: '2026-01-01',
+    reign_end: null,
+    name: null,
+    target: amount('600.00'),
+    target_expr: null,
+    intent: 'limit',
+    sign_flip: false,
+    period: { type: 'monthly' },
+    period_label: 'monthly',
+    rollover: 'reset_to_zero',
+    tag_filter: null,
+    window_overlap: { start: '2026-06-01', end: '2026-07-01', covers_full_window: true },
+    ...patch,
+  };
+}
+
+/** A transaction that a budget row counts by its postings `counted`. */
+export function countedRow(
+  transaction: Partial<Transaction> & { id: string },
+  counted: string[],
+  patch: Partial<BudgetRowTransaction> = {},
+): BudgetRowTransaction {
+  return {
+    transaction: registerRow(transaction).transaction,
+    bucket: null,
+    double_counted: false,
+    counted,
+    contribution: null,
+    unvalued: [],
+    ...patch,
+  };
 }
