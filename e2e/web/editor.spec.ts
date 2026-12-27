@@ -130,6 +130,19 @@ test('a failed reconciliation is reported and kept in the draft', async ({ page 
   await expect(saveButton(page)).toBeVisible();
 });
 
+test('an unreachable server is reported and the draft survives', async ({ page }) => {
+  await openGroceries(page, 'Coles');
+  const desc = page.getByPlaceholder('description');
+  await desc.fill('Typed while the server was down');
+  await page.route('**/rpc/**', (route) => route.abort());
+
+  await saveButton(page).click();
+
+  await expect(page.getByText("Couldn't save changes")).toContainText('network error');
+  await expect(desc).toHaveValue('Typed while the server was down');
+  await expect(saveButton(page)).toBeVisible();
+});
+
 test('an expired sign-in is reported and the draft survives', async ({ page }) => {
   await openGroceries(page, 'Coles');
   const desc = page.getByPlaceholder('description');
