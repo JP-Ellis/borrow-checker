@@ -186,7 +186,7 @@ test('liftCostBlock parts a block, and leaves a malformed one', () => {
 });
 
 test('a spread takes its dates from the date box', () => {
-  expect(defaultSpread('2026-06-12')).toEqual({ from: '2026-06-12', until: '2026-09-12' });
+  expect(defaultSpread('2026-06-12')).toEqual({ from: '2026-06-12', until: '2026-09-11' });
   expect(defaultSpread('12 June')).toBeNull();
   expect(spreadLabel('2026-06-12', '2026-09-30', '2026-06-12')).toBe('↳ 30 Sep 2026');
   expect(spreadLabel('2026-06-12', '2026-09-30', '12 June')).toBe('12 Jun 2026 ↳ 30 Sep 2026');

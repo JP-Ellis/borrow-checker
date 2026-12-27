@@ -21,14 +21,26 @@ pub struct Spread {
 }
 
 impl Spread {
-    /// Seeds a new spread: from the transaction date to three months later.
+    /// Seeds a new spread of three months, the first day being the transaction
+    /// date.
+    ///
+    /// The last day is the day before the same day three months later. When that
+    /// month is too short to have the same day, it is the last of the month.
     #[must_use = "returns the default date range; no spread is set by this"]
     pub fn starting_on(tx_date: Date) -> Self {
+        let until = tx_date
+            .checked_add(Span::new().months(3_i32))
+            .and_then(|end| {
+                if end.day() == tx_date.day() {
+                    end.yesterday()
+                } else {
+                    Ok(end)
+                }
+            })
+            .unwrap_or(tx_date);
         Self {
             from: tx_date,
-            until: tx_date
-                .checked_add(Span::new().months(3_i32))
-                .unwrap_or(tx_date),
+            until,
         }
     }
 
@@ -75,14 +87,16 @@ mod tests {
         assert_eq!(spread.label(tx_date), expected);
     }
 
-    #[test]
-    fn default_is_three_months_from_tx_date() {
-        assert_eq!(
-            Spread::starting_on(D(2026, 6, 12)),
-            Spread {
-                from: D(2026, 6, 12),
-                until: D(2026, 9, 12),
-            }
-        );
+    #[rstest]
+    #[case::mid_month(D(2026, 6, 12), D(2026, 9, 11))]
+    #[case::first_of_the_month(D(2026, 7, 1), D(2026, 9, 30))]
+    #[case::last_day_that_february_has(D(2026, 11, 28), D(2027, 2, 27))]
+    #[case::day_missing_from_february(D(2026, 11, 30), D(2027, 2, 28))]
+    #[case::day_missing_from_a_leap_february(D(2027, 11, 30), D(2028, 2, 29))]
+    #[case::day_missing_from_november(D(2026, 8, 31), D(2026, 11, 30))]
+    #[case::month_ends_that_match(D(2026, 12, 31), D(2027, 3, 30))]
+    #[case::end_of_february(D(2027, 2, 28), D(2027, 5, 27))]
+    fn default_covers_three_months(#[case] from: Date, #[case] until: Date) {
+        assert_eq!(Spread::starting_on(from), Spread { from, until });
     }
 }
