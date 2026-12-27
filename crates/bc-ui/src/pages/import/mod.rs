@@ -261,7 +261,9 @@ fn run_view(state: RunState) -> AnyView {
         RunState::Committing { preview } | RunState::Releasing { preview } => {
             view! { <PreviewPanel preview=*preview changed=false /> }.into_any()
         }
-        RunState::Done(result) => view! { <OutcomePanel result=*result /> }.into_any(),
+        RunState::Done { result, warnings } => {
+            view! { <OutcomePanel result=*result warnings=warnings /> }.into_any()
+        }
         RunState::Failed(failure) => view! { <FailureBanner failure=failure /> }.into_any(),
         RunState::Error(message) => view! { <ErrorBanner message=message /> }.into_any(),
     }

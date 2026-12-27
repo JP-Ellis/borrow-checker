@@ -953,29 +953,54 @@ impl TransactionExt for bc_api::Transaction {
     }
 }
 
-// MARK: Write warnings
+// MARK: Warnings
 
-impl From<&Warning> for bc_api::WriteWarning {
+impl From<&Warning> for bc_api::Warning {
     /// Anchors the warning to its account when it names one; the message is
     /// the warning's display text.
     fn from(warning: &Warning) -> Self {
-        let account_id = match *warning {
-            Warning::CommodityOutsideAccountList { ref account_id, .. }
-            | Warning::PostingBeforeAccountOpened { ref account_id, .. }
-            | Warning::PostingAfterAccountClosed { ref account_id, .. }
-            | Warning::PostingIntoArchivedAccount { ref account_id, .. }
-            | Warning::QuoteInOwnCommodity { ref account_id, .. }
-            | Warning::InvertedSpread { ref account_id, .. }
-            | Warning::LaterValuationExists { ref account_id, .. }
-            | Warning::OtherCommodityHeld { ref account_id, .. }
-            | Warning::DeclarationConflict { ref account_id, .. }
-            | Warning::DeclarationNotApplied { ref account_id, .. }
-            | Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {
-                Some(account_id.to_string())
+        use bc_api::WarningKind as Kind;
+
+        let (kind, account_id) = match *warning {
+            Warning::CommodityOutsideAccountList { ref account_id, .. } => {
+                (Kind::CommodityOutsideAccountList, Some(account_id))
             }
-            Warning::UnbalancedMerge { .. } | Warning::BudgetSignFlip { .. } => None,
+            Warning::PostingBeforeAccountOpened { ref account_id, .. } => {
+                (Kind::PostingBeforeAccountOpened, Some(account_id))
+            }
+            Warning::PostingAfterAccountClosed { ref account_id, .. } => {
+                (Kind::PostingAfterAccountClosed, Some(account_id))
+            }
+            Warning::PostingIntoArchivedAccount { ref account_id, .. } => {
+                (Kind::PostingIntoArchivedAccount, Some(account_id))
+            }
+            Warning::QuoteInOwnCommodity { ref account_id, .. } => {
+                (Kind::QuoteInOwnCommodity, Some(account_id))
+            }
+            Warning::InvertedSpread { ref account_id, .. } => {
+                (Kind::InvertedSpread, Some(account_id))
+            }
+            Warning::LaterValuationExists { ref account_id, .. } => {
+                (Kind::LaterValuationExists, Some(account_id))
+            }
+            Warning::OtherCommodityHeld { ref account_id, .. } => {
+                (Kind::OtherCommodityHeld, Some(account_id))
+            }
+            Warning::DeclarationConflict { ref account_id, .. } => {
+                (Kind::DeclarationConflict, Some(account_id))
+            }
+            Warning::DeclarationNotApplied { ref account_id, .. } => {
+                (Kind::DeclarationNotApplied, Some(account_id))
+            }
+            Warning::BalanceDrift(ref drift) => (Kind::BalanceDrift, Some(&drift.account_id)),
+            Warning::UnbalancedMerge { .. } => (Kind::UnbalancedMerge, None),
+            Warning::BudgetSignFlip { .. } => (Kind::BudgetSignFlip, None),
         };
-        Self::new(account_id, warning.to_string())
+        Self::new(
+            kind,
+            account_id.map(ToString::to_string),
+            warning.to_string(),
+        )
     }
 }
 
@@ -1176,6 +1201,7 @@ impl crate::transaction::Service {
 mod tests {
     use std::collections::HashMap;
 
+    use bc_api::WarningKind;
     use bc_models::AccountId;
     use bc_models::AccountType;
     use bc_models::Amount;
@@ -1206,98 +1232,98 @@ mod tests {
     use crate::budget_tree::BudgetTreeSummary;
     use crate::period_overlap::PeriodOverlap;
 
+    /// An account ID with a known text form.
+    fn some_account() -> AccountId {
+        "account_01h455vb4pex5vsknk084sn02q"
+            .parse()
+            .expect("a well-formed account id")
+    }
+
+    /// [`some_account`]'s text form.
+    fn some_account_id() -> String {
+        some_account().to_string()
+    }
+
     #[rstest]
     #[case::commodity(crate::Warning::CommodityOutsideAccountList {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         commodity_code: "USD".to_owned(),
-    }, true)]
+    }, WarningKind::CommodityOutsideAccountList, true)]
     #[case::before_opened(crate::Warning::PostingBeforeAccountOpened {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         date: jiff::civil::date(2026, 1, 1),
         opened_on: jiff::civil::date(2026, 2, 1),
-    }, true)]
+    }, WarningKind::PostingBeforeAccountOpened, true)]
     #[case::after_closed(crate::Warning::PostingAfterAccountClosed {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         date: jiff::civil::date(2026, 2, 1),
         closed_on: jiff::civil::date(2026, 1, 31),
-    }, true)]
+    }, WarningKind::PostingAfterAccountClosed, true)]
     #[case::archived(crate::Warning::PostingIntoArchivedAccount {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
-    }, true)]
+    }, WarningKind::PostingIntoArchivedAccount, true)]
     #[case::quote(crate::Warning::QuoteInOwnCommodity {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         commodity_code: "AUD".to_owned(),
-    }, true)]
+    }, WarningKind::QuoteInOwnCommodity, true)]
     #[case::spread(crate::Warning::InvertedSpread {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Expenses:Food".to_owned(),
         spread_from: jiff::civil::date(2026, 3, 1),
         spread_until: jiff::civil::date(2026, 2, 1),
-    }, true)]
+    }, WarningKind::InvertedSpread, true)]
     #[case::conflict(crate::Warning::DeclarationConflict {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         field: crate::warning::DeclaredField::OpenedOn,
         stored: "2026-01-01".to_owned(),
         declared: "2026-02-01".to_owned(),
-    }, true)]
+    }, WarningKind::DeclarationConflict, true)]
     #[case::not_applied(crate::Warning::DeclarationNotApplied {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         reason: "closed".to_owned(),
-    }, true)]
+    }, WarningKind::DeclarationNotApplied, true)]
     #[case::balance_drift(crate::Warning::BalanceDrift(crate::BalanceDrift {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:Bank".to_owned(),
         commodity_code: "AUD".to_owned(),
         date: jiff::civil::date(2026, 3, 31),
         reported: dec!(100),
         derived: dec!(90),
         kind: crate::warning::DriftKind::Closing,
-    }), true)]
+    }), WarningKind::BalanceDrift, true)]
     #[case::other_commodity_held(crate::Warning::OtherCommodityHeld {
-        account_id: AccountId::new(),
+        account_id: some_account(),
         account_path: "Assets:House".to_owned(),
         commodity: "AUD".to_owned(),
-    }, true)]
+    }, WarningKind::OtherCommodityHeld, true)]
     #[case::unbalanced_merge(crate::Warning::UnbalancedMerge {
         residual: Amount::new(dec!(1.50), CommodityCode::new("AUD")),
-    }, false)]
+    }, WarningKind::UnbalancedMerge, false)]
     #[case::budget_sign_flip(crate::Warning::BudgetSignFlip {
         budget_id: bc_models::BudgetId::new(),
         effective_from: jiff::civil::date(2026, 1, 1),
         neighbour_effective_from: jiff::civil::date(2026, 2, 1),
-    }, false)]
-    fn write_warning_carries_account_and_display_text(
+    }, WarningKind::BudgetSignFlip, false)]
+    #[case::later_valuation(crate::Warning::LaterValuationExists {
+        account_id: some_account(),
+        account_path: "Assets:House".to_owned(),
+        later: jiff::civil::date(2026, 3, 1),
+    }, WarningKind::LaterValuationExists, true)]
+    fn a_warning_reaches_the_client_with_its_kind_account_and_text(
         #[case] warning: crate::Warning,
+        #[case] kind: WarningKind,
         #[case] anchored: bool,
     ) {
-        let converted = bc_api::WriteWarning::from(&warning);
-
-        let expected_id = match warning {
-            crate::Warning::CommodityOutsideAccountList { ref account_id, .. }
-            | crate::Warning::PostingBeforeAccountOpened { ref account_id, .. }
-            | crate::Warning::PostingAfterAccountClosed { ref account_id, .. }
-            | crate::Warning::PostingIntoArchivedAccount { ref account_id, .. }
-            | crate::Warning::QuoteInOwnCommodity { ref account_id, .. }
-            | crate::Warning::InvertedSpread { ref account_id, .. }
-            | crate::Warning::LaterValuationExists { ref account_id, .. }
-            | crate::Warning::OtherCommodityHeld { ref account_id, .. }
-            | crate::Warning::DeclarationConflict { ref account_id, .. }
-            | crate::Warning::DeclarationNotApplied { ref account_id, .. }
-            | crate::Warning::BalanceDrift(crate::BalanceDrift { ref account_id, .. }) => {
-                Some(account_id.to_string())
-            }
-            crate::Warning::UnbalancedMerge { .. } | crate::Warning::BudgetSignFlip { .. } => None,
-        };
-        assert_eq!(converted.account_id.is_some(), anchored);
-        assert_eq!(converted.account_id, expected_id);
-        assert_eq!(converted.message, warning.to_string());
+        let expected =
+            bc_api::Warning::new(kind, anchored.then(some_account_id), warning.to_string());
+        assert_eq!(bc_api::Warning::from(&warning), expected);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1682,18 +1708,6 @@ mod tests {
             ],
             "an account whose parent is missing follows the tree"
         );
-    }
-
-    /// An account ID with a known text form.
-    fn some_account() -> AccountId {
-        "account_01h455vb4pex5vsknk084sn02q"
-            .parse()
-            .expect("a well-formed account id")
-    }
-
-    /// [`some_account`]'s text form.
-    fn some_account_id() -> String {
-        some_account().to_string()
     }
 
     #[rstest]

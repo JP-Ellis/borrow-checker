@@ -1,7 +1,8 @@
 //! WASM-only typed wrappers for the commands `bc-server` serves.
 //!
-//! Each function sends one [`Command`] through [`call`], which takes the name,
-//! argument and output types from [`bc_api::commands`].
+//! Each function runs one [`Command`] through [`call`], or through [`send`]
+//! when the command can raise warnings. Both take the name, argument and
+//! output types from [`bc_api::commands`].
 //!
 //! # Usage
 //!
@@ -42,12 +43,13 @@ use bc_api::QueryCatalog;
 use bc_api::Reconciliation;
 use bc_api::RegisterPage;
 use bc_api::RegisterRequest;
+use bc_api::Reply;
 use bc_api::RolloverPolicy;
 use bc_api::SettingsInfo;
 use bc_api::TagInfo;
 use bc_api::Transaction;
 use bc_api::TransferSuggestion;
-use bc_api::WriteWarning;
+use bc_api::Warning;
 use bc_api::commands;
 use bc_api::commands::ArchiveAccountArgs;
 use bc_api::commands::ArchiveBudgetArgs;
@@ -97,6 +99,20 @@ use bc_api::commands::UpdateCurrencyArgs;
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen_futures::JsFuture;
 
+/// Runs command `C` and returns its value.
+///
+/// For a command that raises no warnings; [`send`] returns the whole [`Reply`].
+///
+/// # Errors
+///
+/// As [`send`].
+async fn call<C>(args: &C::Args) -> Result<C::Output, BcError>
+where
+    C: Command,
+{
+    send::<C>(args).await.map(|reply| reply.value)
+}
+
 /// Sends command `C` to `bc-server` over HTTP and decodes the reply.
 ///
 /// Posts `args` as the JSON body to `/rpc/{name}`.
@@ -106,7 +122,7 @@ use wasm_bindgen_futures::JsFuture;
 /// Returns [`BcError::Internal`] if the request cannot be built, the fetch
 /// fails (network down, server restarting) or the response body does not
 /// decode; otherwise returns the server's [`BcError`].
-async fn call<C>(args: &C::Args) -> Result<C::Output, BcError>
+async fn send<C>(args: &C::Args) -> Result<Reply<C::Output>, BcError>
 where
     C: Command,
 {
@@ -301,8 +317,8 @@ pub async fn preview_archive_account(id: &str) -> Result<ArchivePreviewDto, BcEr
 /// Returns a [`BcError`] from the backend if validation fails, or
 /// [`BcError::Internal`] if the request itself fails.
 #[inline]
-pub async fn create_transaction(tx: &NewTransaction) -> Result<CreatedTransaction, BcError> {
-    call::<commands::CreateTransaction>(&CreateTransactionArgs { tx: tx.clone() }).await
+pub async fn create_transaction(tx: &NewTransaction) -> Result<Reply<CreatedTransaction>, BcError> {
+    send::<commands::CreateTransaction>(&CreateTransactionArgs { tx: tx.clone() }).await
 }
 
 /// Lists all tags from the backend as id/path pairs.
@@ -599,7 +615,7 @@ pub async fn archive_budget(budget_id: &str) -> Result<(), BcError> {
 ///
 /// # Returns
 ///
-/// The write's warnings, rendered for display.
+/// The warnings the write raised; empty in the common case.
 ///
 /// # Errors
 ///
@@ -619,8 +635,8 @@ pub async fn create_budget(
     period: bc_api::Period,
     rollover: RolloverPolicy,
     tag_filter: Option<&TagInfo>,
-) -> Result<Vec<String>, BcError> {
-    call::<commands::CreateBudget>(&CreateBudgetArgs {
+) -> Result<Vec<Warning>, BcError> {
+    send::<commands::CreateBudget>(&CreateBudgetArgs {
         account_id: account_id.to_owned(),
         effective_from,
         name: name.map(ToOwned::to_owned),
@@ -632,6 +648,7 @@ pub async fn create_budget(
         tag_filter: tag_filter.cloned(),
     })
     .await
+    .map(|reply| reply.warnings)
 }
 
 /// Sets the accrual spread on a posting.
@@ -712,7 +729,7 @@ pub async fn resolve_effective_date(
 ///
 /// # Returns
 ///
-/// The write's warnings, rendered for display.
+/// The warnings the write raised; empty in the common case.
 ///
 /// # Errors
 ///
@@ -733,8 +750,8 @@ pub async fn revise_budget(
     rollover: RolloverPolicy,
     period: bc_api::Period,
     tag_filter: Option<&TagInfo>,
-) -> Result<Vec<String>, BcError> {
-    call::<commands::ReviseBudget>(&ReviseBudgetArgs {
+) -> Result<Vec<Warning>, BcError> {
+    send::<commands::ReviseBudget>(&ReviseBudgetArgs {
         budget_id: budget_id.to_owned(),
         revision_id: revision_id.map(ToOwned::to_owned),
         effective_from,
@@ -747,6 +764,7 @@ pub async fn revise_budget(
         tag_filter: tag_filter.cloned(),
     })
     .await
+    .map(|reply| reply.warnings)
 }
 
 /// Removes a budget revision.
@@ -832,12 +850,13 @@ pub async fn release_rejected_sources(targets: &[String]) -> Result<u64, BcError
 pub async fn edit_transaction(
     tx: &EditTransaction,
     base: &EditTransaction,
-) -> Result<Vec<WriteWarning>, BcError> {
-    call::<commands::EditTransaction>(&EditTransactionArgs {
+) -> Result<Vec<Warning>, BcError> {
+    send::<commands::EditTransaction>(&EditTransactionArgs {
         tx: tx.clone(),
         base: base.clone(),
     })
     .await
+    .map(|reply| reply.warnings)
 }
 
 /// Loads one transaction by ID.
@@ -970,17 +989,22 @@ pub async fn suggest_transfers() -> Result<Vec<TransferSuggestion>, BcError> {
 
 /// Merges `absorbed` into `survivor` (survivor is the debit leg).
 ///
+/// # Returns
+///
+/// The warnings the write raised; empty in the common case.
+///
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if an id is invalid or the pair is not
 /// mergeable, or [`BcError::Internal`] if the request fails.
 #[inline]
-pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<(), BcError> {
-    call::<commands::MergeTransactions>(&MergeTransactionsArgs {
+pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<Vec<Warning>, BcError> {
+    send::<commands::MergeTransactions>(&MergeTransactionsArgs {
         survivor: survivor.to_owned(),
         absorbed: absorbed.to_owned(),
     })
     .await
+    .map(|reply| reply.warnings)
 }
 
 /// Reverses the most recent merge on `transaction`, returning the restored id.
@@ -1045,6 +1069,8 @@ pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
 
 /// Runs `profile` if its source still parses to `fingerprint`.
 ///
+/// The reply's warnings concern the legs the run wrote.
+///
 /// A changed source writes nothing and returns [`CommitResult::Changed`]
 /// with the fresh preview.
 ///
@@ -1054,8 +1080,11 @@ pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
 /// [`BcError::NotFound`] if no profile has that name, or
 /// [`BcError::Internal`] if the request fails.
 #[inline]
-pub async fn commit_import(profile: &str, fingerprint: &str) -> Result<CommitResult, BcError> {
-    call::<commands::CommitImport>(&CommitImportArgs {
+pub async fn commit_import(
+    profile: &str,
+    fingerprint: &str,
+) -> Result<Reply<CommitResult>, BcError> {
+    send::<commands::CommitImport>(&CommitImportArgs {
         profile: profile.to_owned(),
         fingerprint: fingerprint.to_owned(),
     })

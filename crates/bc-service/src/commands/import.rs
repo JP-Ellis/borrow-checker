@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bc_api::BcError;
+use bc_api::Reply;
 use bc_core::api::ImportBatchInfoExt as _;
 use bc_core::api::ImportPreviewExt as _;
 use bc_core::api::ImportResultExt as _;
@@ -25,7 +26,7 @@ impl Handle<bc_api::commands::ListImportProfiles> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<bc_api::ImportProfiles, BcError> {
+    ) -> Result<Reply<bc_api::ImportProfiles>, BcError> {
         let mut stored = self.profiles.list_all().await?;
         stored.sort_by(|left, right| left.name.cmp(&right.name));
         let profiles = stored
@@ -41,10 +42,12 @@ impl Handle<bc_api::commands::ListImportProfiles> for AppState {
                     .build())
             })
             .collect::<Result<Vec<_>, BcError>>()?;
-        Ok(bc_api::ImportProfiles::builder()
-            .documents_root_set(self.documents_root_set)
-            .profiles(profiles)
-            .build())
+        Ok(Reply::new(
+            bc_api::ImportProfiles::builder()
+                .documents_root_set(self.documents_root_set)
+                .profiles(profiles)
+                .build(),
+        ))
     }
 }
 
@@ -63,12 +66,12 @@ impl Handle<bc_api::commands::PreviewImport> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::PreviewImportArgs,
-    ) -> Result<bc_api::PreviewResult, BcError> {
+    ) -> Result<Reply<bc_api::PreviewResult>, BcError> {
         let bc_api::commands::PreviewImportArgs { profile } = args;
-        Ok(match plan(self, profile).await? {
+        Ok(Reply::new(match plan(self, profile).await? {
             Ok(preview) => bc_api::PreviewResult::Ready(preview),
             Err(failure) => bc_api::PreviewResult::Failed(failure),
-        })
+        }))
     }
 }
 
@@ -86,7 +89,7 @@ impl Handle<bc_api::commands::CommitImport> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CommitImportArgs,
-    ) -> Result<bc_api::CommitResult, BcError> {
+    ) -> Result<Reply<bc_api::CommitResult>, BcError> {
         let bc_api::commands::CommitImportArgs {
             profile,
             fingerprint,
@@ -108,20 +111,24 @@ impl Handle<bc_api::commands::CommitImport> for AppState {
         let snapshot = report.snapshot.clone();
         let result = only_result(report)?;
         match result.result {
-            Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(bc_api::CommitResult::Imported(
-                bc_api::ImportResult::from_outcome(&outcome, snapshot.as_deref()),
+            Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(Reply::with_warnings(
+                bc_api::CommitResult::Imported(bc_api::ImportResult::from_outcome(
+                    &outcome,
+                    snapshot.as_deref(),
+                )),
+                &outcome.warnings,
             )),
             Ok(other) => Err(BcError::Internal(format!(
                 "a commit returned a plan: {other:?}"
             ))),
             Err(failure) if failure.stage == bc_core::FailureStage::SourceChanged => {
-                Ok(match plan(self, profile).await? {
+                Ok(Reply::new(match plan(self, profile).await? {
                     Ok(preview) => bc_api::CommitResult::Changed(preview),
                     Err(fresh) => bc_api::CommitResult::Failed(fresh),
-                })
+                }))
             }
-            Err(failure) => Ok(bc_api::CommitResult::Failed(bc_api::ImportFailure::from(
-                &failure,
+            Err(failure) => Ok(Reply::new(bc_api::CommitResult::Failed(
+                bc_api::ImportFailure::from(&failure),
             ))),
         }
     }
@@ -198,7 +205,7 @@ impl Handle<bc_api::commands::ListImportBatches> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::ImportBatchInfo>, BcError> {
+    ) -> Result<Reply<Vec<bc_api::ImportBatchInfo>>, BcError> {
         let names: HashMap<bc_models::ProfileId, String> = self
             .profiles
             .list_all()
@@ -213,20 +220,21 @@ impl Handle<bc_api::commands::ListImportBatches> for AppState {
             .into_iter()
             .map(|record| (record.outcome.batch_id.clone(), record))
             .collect();
-        Ok(self
-            .batches
-            .list()
-            .await?
-            .iter()
-            .map(|batch| {
-                let profile = batch
-                    .profile_id
-                    .as_ref()
-                    .and_then(|id| names.get(id))
-                    .map(String::as_str);
-                bc_api::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
-            })
-            .collect())
+        Ok(Reply::new(
+            self.batches
+                .list()
+                .await?
+                .iter()
+                .map(|batch| {
+                    let profile = batch
+                        .profile_id
+                        .as_ref()
+                        .and_then(|id| names.get(id))
+                        .map(String::as_str);
+                    bc_api::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -244,21 +252,21 @@ impl Handle<bc_api::commands::PreviewDiscard> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::BatchArgs,
-    ) -> Result<bc_api::DiscardPreview, BcError> {
+    ) -> Result<Reply<bc_api::DiscardPreview>, BcError> {
         let bc_api::commands::BatchArgs { batch } = args;
         let id = parse_batch(&batch)?;
         match self.batches.preview_discard(&id).await {
-            Ok(outcome) => Ok(bc_api::DiscardPreview::Ready {
+            Ok(outcome) => Ok(Reply::new(bc_api::DiscardPreview::Ready {
                 counts: bc_api::DiscardCounts::from(&outcome),
                 snapshot_planned: self.auto_pre_discard,
-            }),
+            })),
             Err(bc_core::BcError::DiscardBlocked { dependants, .. }) => {
-                Ok(bc_api::DiscardPreview::Blocked {
+                Ok(Reply::new(bc_api::DiscardPreview::Blocked {
                     dependants: dependants
                         .iter()
                         .map(bc_api::DiscardDependant::from)
                         .collect(),
-                })
+                }))
             }
             Err(other) => Err(other.into()),
         }
@@ -282,7 +290,7 @@ impl Handle<bc_api::commands::DiscardBatch> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::BatchArgs,
-    ) -> Result<bc_api::DiscardInfo, BcError> {
+    ) -> Result<Reply<bc_api::DiscardInfo>, BcError> {
         let bc_api::commands::BatchArgs { batch } = args;
         let id = parse_batch(&batch)?;
         self.batches.ensure_discardable(&id).await?;
@@ -297,6 +305,7 @@ impl Handle<bc_api::commands::DiscardBatch> for AppState {
             .ok_or_else(|| {
                 BcError::Internal(format!("batch {id} was discarded but left no record"))
             })
+            .map(Reply::new)
     }
 }
 
@@ -338,6 +347,7 @@ fn parse_batch(raw: &str) -> Result<bc_models::ImportBatchId, BcError> {
 mod tests {
     use bc_api::BcError;
     use bc_api::Command as _;
+    use bc_api::Reply;
     use bc_api::commands;
     use bc_core::Directive;
     use bc_core::ImportConfig;
@@ -487,13 +497,21 @@ mod tests {
             .expect("create profile");
     }
 
-    /// Dispatches `cmd` and decodes its result as `T`.
-    async fn call<T>(state: &AppState, cmd: &str, args: Value) -> T
+    /// Dispatches `cmd` and decodes its reply, warnings included.
+    async fn reply<T>(state: &AppState, cmd: &str, args: Value) -> Reply<T>
     where
         T: DeserializeOwned,
     {
         let out = crate::dispatch(state, cmd, args).await.expect(cmd);
         serde_json::from_value(out).expect("decode")
+    }
+
+    /// Dispatches `cmd` and decodes the value of its reply as `T`.
+    async fn call<T>(state: &AppState, cmd: &str, args: Value) -> T
+    where
+        T: DeserializeOwned,
+    {
+        reply(state, cmd, args).await.value
     }
 
     /// Previews `name`, expecting a plan.
@@ -684,6 +702,61 @@ mod tests {
         assert!(std::path::Path::new(&snapshot).is_file(), "{snapshot}");
         let listed: Vec<String> = batches(&state).await.into_iter().map(|b| b.id).collect();
         assert_eq!(listed, vec![imported.batch_id]);
+    }
+
+    #[tokio::test]
+    async fn a_commit_into_an_archived_account_warns() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        account(&state, "Checking", AccountType::Asset).await;
+        account(&state, "Groceries", AccountType::Expense).await;
+        profile(
+            &state,
+            "groceries",
+            "shop",
+            shop_config("Supermarket", "Groceries"),
+        )
+        .await;
+        let groceries = state
+            .accounts
+            .list_all()
+            .await
+            .expect("accounts")
+            .into_iter()
+            .find(|a| a.name() == "Groceries")
+            .expect("Groceries")
+            .id()
+            .clone();
+        state
+            .accounts
+            .archive(&groceries, bc_core::Cascade::Reject)
+            .await
+            .expect("archive");
+        let fingerprint = preview(&state, "groceries").await.fingerprint;
+
+        let committed: Reply<bc_api::CommitResult> = reply(
+            &state,
+            commands::CommitImport::NAME,
+            json!({ "profile": "groceries", "fingerprint": fingerprint }),
+        )
+        .await;
+
+        assert!(
+            matches!(committed.value, bc_api::CommitResult::Imported(_)),
+            "{committed:?}"
+        );
+        let raised: Vec<_> = committed
+            .warnings
+            .into_iter()
+            .map(|w| (w.kind, w.account_id))
+            .collect();
+        assert_eq!(
+            raised,
+            vec![(
+                bc_api::WarningKind::PostingIntoArchivedAccount,
+                Some(groceries.to_string())
+            )]
+        );
     }
 
     #[tokio::test]

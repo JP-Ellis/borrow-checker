@@ -17,9 +17,11 @@ use bc_api::LegFateInfo;
 use bc_api::PreviewLeg;
 use bc_api::PreviewResult;
 use bc_api::PreviewRow;
+use bc_api::Reply;
 use bc_api::RowFateInfo;
 use bc_api::SourceOutcomeInfo;
 use bc_api::SourceStatusInfo;
+use bc_api::Warning;
 
 use crate::components::status_pill::Tone;
 
@@ -97,7 +99,12 @@ pub(crate) enum RunState {
         preview: Box<ImportPreview>,
     },
     /// The commit wrote a batch.
-    Done(Box<ImportResult>),
+    Done {
+        /// What it wrote.
+        result: Box<ImportResult>,
+        /// The warnings the commit raised.
+        warnings: Vec<Warning>,
+    },
     /// The run failed with a stage and message.
     Failed(ImportFailure),
     /// The call itself failed.
@@ -124,7 +131,7 @@ impl RunState {
     #[must_use = "returns whether History and the stores need a refetch"]
     pub(crate) fn refresh_after_commit(&self) -> bool {
         match self {
-            Self::Done(_) | Self::Error(_) => true,
+            Self::Done { .. } | Self::Error(_) => true,
             Self::Failed(failure) => failure.batch_id.is_some(),
             Self::Idle
             | Self::Previewing
@@ -792,16 +799,22 @@ pub(crate) fn release_error_text(error: &BcError) -> String {
 ///
 /// `Done`, the fresh preview marked changed, `Failed` or `Error`.
 #[must_use = "returns the next `RunState` without storing it"]
-pub(crate) fn after_commit(result: Result<CommitResult, BcError>) -> RunState {
-    match result {
-        Ok(CommitResult::Imported(outcome)) => RunState::Done(Box::new(outcome)),
-        Ok(CommitResult::Changed(preview)) => RunState::Previewed {
+pub(crate) fn after_commit(result: Result<Reply<CommitResult>, BcError>) -> RunState {
+    let reply = match result {
+        Ok(reply) => reply,
+        Err(e) => return RunState::Error(e.to_string()),
+    };
+    match reply.value {
+        CommitResult::Imported(outcome) => RunState::Done {
+            result: Box::new(outcome),
+            warnings: reply.warnings,
+        },
+        CommitResult::Changed(preview) => RunState::Previewed {
             preview: Box::new(preview),
             changed: true,
         },
-        Ok(CommitResult::Failed(failure)) => RunState::Failed(failure),
-        Ok(_) => RunState::Error(UNKNOWN_REPLY.to_owned()),
-        Err(e) => RunState::Error(e.to_string()),
+        CommitResult::Failed(failure) => RunState::Failed(failure),
+        _ => RunState::Error(UNKNOWN_REPLY.to_owned()),
     }
 }
 
@@ -928,6 +941,9 @@ mod tests {
     use bc_api::BcError;
     use bc_api::ImportProfiles;
     use bc_api::PreviewRow;
+    use bc_api::Reply;
+    use bc_api::Warning;
+    use bc_api::WarningKind;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
     use serde_json::json;
@@ -1496,25 +1512,33 @@ mod tests {
 
     #[test]
     fn an_import_is_done_and_refreshes() {
-        let state = after_commit(Ok(fixtures::commit(
-            "imported",
-            json!({ "new_transactions": 4_u64 }),
+        let warnings = vec![Warning::new(
+            WarningKind::PostingIntoArchivedAccount,
+            Some("acct-food".to_owned()),
+            "Expenses:Food is archived",
+        )];
+        let state = after_commit(Ok(Reply::with_warnings(
+            fixtures::commit("imported", json!({ "new_transactions": 4_u64 })),
+            warnings.clone(),
         )));
         assert_eq!(
             state,
-            RunState::Done(Box::new(fixtures::import_result(
-                json!({ "new_transactions": 4_u64 })
-            )))
+            RunState::Done {
+                result: Box::new(fixtures::import_result(
+                    json!({ "new_transactions": 4_u64 })
+                )),
+                warnings,
+            }
         );
         assert_eq!(state.refresh_after_commit(), true);
     }
 
     #[test]
     fn a_changed_source_swaps_in_the_fresh_preview() {
-        let state = after_commit(Ok(fixtures::commit(
+        let state = after_commit(Ok(Reply::new(fixtures::commit(
             "changed",
             json!({ "new_transactions": 4_u64 }),
-        )));
+        ))));
         assert_eq!(
             state,
             RunState::Previewed {
@@ -1532,10 +1556,10 @@ mod tests {
         #[case] batch: serde_json::Value,
         #[case] refresh: bool,
     ) {
-        let state = after_commit(Ok(fixtures::commit(
+        let state = after_commit(Ok(Reply::new(fixtures::commit(
             "failed",
             json!({ "stage": { "kind": "engine" }, "message": "disk full", "batch_id": batch }),
-        )));
+        ))));
         assert_eq!(state.refresh_after_commit(), refresh);
     }
 

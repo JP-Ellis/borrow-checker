@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import { type Reply, reply } from './support/rpc.js';
 
 async function capturedRegister(page: Page, account: string, parents: string[] = []) {
   await page.goto('/');
@@ -17,7 +18,8 @@ async function capturedRegister(page: Page, account: string, parents: string[] =
   }
   const response = page.waitForResponse('**/rpc/register_page');
   await nav.getByText(account, { exact: true }).click();
-  return (await (await response).json()) as { rows: { transaction: { id: string } }[] };
+  const body = (await (await response).json()) as Reply<{ rows: { transaction: { id: string } }[] }>;
+  return body.value;
 }
 
 for (const [account, parents] of [['Groceries', []], ['Utilities', ['Expenses']]] as const) {
@@ -27,7 +29,7 @@ for (const [account, parents] of [['Groceries', []], ['Utilities', ['Expenses']]
     for (const row of pageJson.rows) {
       const res = await page.request.post('/rpc/get_transaction', { data: { id: row.transaction.id } });
       expect(res.ok()).toBe(true);
-      expect(await res.json()).toEqual(row.transaction);
+      expect(await res.json()).toEqual(reply(row.transaction));
     }
   });
 }

@@ -1,5 +1,6 @@
 //! Transaction delete and import-provenance commands.
 
+use bc_api::Reply;
 use bc_core::api::RejectedRowExt as _;
 use bc_core::api::TransactionProvenanceExt as _;
 use bc_models::AccountId;
@@ -28,7 +29,7 @@ impl Handle<bc_api::commands::DeleteTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::DeleteTransactionArgs,
-    ) -> Result<bc_api::DeleteOutcome, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::DeleteOutcome>, bc_api::BcError> {
         let bc_api::commands::DeleteTransactionArgs {
             id,
             forget_provenance,
@@ -42,11 +43,11 @@ impl Handle<bc_api::commands::DeleteTransaction> for AppState {
             bc_core::DeleteMode::KeepProvenance
         };
         let outcome = self.transactions.delete(&tx_id, mode).await?;
-        Ok(bc_api::DeleteOutcome::new(
+        Ok(Reply::new(bc_api::DeleteOutcome::new(
             to_u64(outcome.references_kept),
             to_u64(outcome.references_forgotten),
             to_u64(outcome.reversals_deleted),
-        ))
+        )))
     }
 }
 
@@ -60,16 +61,16 @@ impl Handle<bc_api::commands::TransactionProvenance> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::TransactionProvenanceArgs,
-    ) -> Result<bc_api::TransactionProvenance, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::TransactionProvenance>, bc_api::BcError> {
         let bc_api::commands::TransactionProvenanceArgs { id } = args;
         let tx_id = id
             .parse::<bc_models::TransactionId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
         let summary = self.sources.summary(&tx_id).await?;
         let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
-        Ok(bc_api::TransactionProvenance::from_summary(
+        Ok(Reply::new(bc_api::TransactionProvenance::from_summary(
             &summary, &resolver,
-        ))
+        )))
     }
 }
 
@@ -83,15 +84,16 @@ impl Handle<bc_api::commands::ListRejectedSources> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ListRejectedSourcesArgs,
-    ) -> Result<Vec<bc_api::RejectedRow>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::RejectedRow>>, bc_api::BcError> {
         let bc_api::commands::ListRejectedSourcesArgs { account } = args;
         let account_id = account.as_deref().map(parse_account_id).transpose()?;
         let rows = self.sources.rejected(account_id.as_ref()).await?;
         let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
-        Ok(rows
-            .iter()
-            .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
-            .collect())
+        Ok(Reply::new(
+            rows.iter()
+                .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
+                .collect(),
+        ))
     }
 }
 
@@ -108,14 +110,14 @@ impl Handle<bc_api::commands::ReleaseRejectedSources> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ReleaseRejectedSourcesArgs,
-    ) -> Result<u64, bc_api::BcError> {
+    ) -> Result<Reply<u64>, bc_api::BcError> {
         let bc_api::commands::ReleaseRejectedSourcesArgs { targets } = args;
         let parsed = targets
             .iter()
             .map(|raw| raw.parse::<bc_core::ReleaseTarget>())
             .collect::<Result<Vec<_>, _>>()?;
         let released = self.sources.release(&parsed).await?;
-        Ok(to_u64(released))
+        Ok(Reply::new(to_u64(released)))
     }
 }
 
@@ -249,7 +251,7 @@ mod tests {
             }
         }
 
-        /// Dispatches `cmd` and decodes its answer.
+        /// Dispatches `cmd` and decodes its reply's value.
         async fn call<T>(&self, cmd: &str, args: Value) -> T
         where
             T: serde::de::DeserializeOwned,
@@ -257,7 +259,9 @@ mod tests {
             let value = crate::dispatch(&self.state, cmd, args)
                 .await
                 .expect("command succeeds");
-            serde_json::from_value(value).expect("decode answer")
+            serde_json::from_value::<Reply<T>>(value)
+                .expect("decode reply")
+                .value
         }
 
         /// Deletes the transaction, keeping or forgetting its provenance.

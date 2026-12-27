@@ -117,12 +117,20 @@ fn retain_one() -> String {
     .to_string()
 }
 
+/// The `value` of a success body.
+fn value_of(body: &str) -> Value {
+    let reply: bc_api::Reply<Value> = serde_json::from_str(body).expect("a Reply body");
+    reply.value
+}
+
 /// The backup settings' `retain_count` as the server reports it.
 async fn retain_count(base: &str) -> Value {
     let (status, body) = post(base, "get_backup_settings", "{}").await;
     assert_eq!(status, 200, "{body}");
-    let settings: Value = serde_json::from_str(&body).expect("json");
-    settings.get("retain_count").cloned().expect("retain_count")
+    value_of(&body)
+        .get("retain_count")
+        .cloned()
+        .expect("retain_count")
 }
 
 /// Asserts `status` is the app shell's: 200 with a built frontend, 503
@@ -147,8 +155,8 @@ async fn restore(base: &str, path: &Path) -> (u16, String) {
 async fn take_backup(base: &str) -> std::path::PathBuf {
     let (status, body) = post(base, "backup_database", "{}").await;
     assert_eq!(status, 200, "{body}");
-    let info: Value = serde_json::from_str(&body).expect("json");
-    info.get("path")
+    value_of(&body)
+        .get("path")
         .and_then(Value::as_str)
         .expect("path")
         .into()
@@ -159,7 +167,7 @@ async fn a_command_round_trips() {
     let s = start().await;
     let (status, body) = post(&s.base, "list_tags", "{}").await;
     assert_eq!(status, 200);
-    assert_eq!(body, "[]");
+    assert_eq!(body, r#"{"value":[],"warnings":[]}"#);
 }
 
 #[tokio::test]
@@ -204,7 +212,7 @@ async fn provenance_of_a_transaction_without_imports_is_empty() {
     .await;
     assert_eq!(status, 200, "{body}");
     let provenance: bc_api::TransactionProvenance =
-        serde_json::from_str(&body).expect("a TransactionProvenance body");
+        serde_json::from_value(value_of(&body)).expect("a TransactionProvenance value");
     assert_eq!(provenance, bc_api::TransactionProvenance::new(0, vec![]));
 }
 
@@ -213,7 +221,7 @@ async fn an_empty_ledger_lists_no_rejected_sources() {
     let s = start().await;
     let (status, body) = post(&s.base, "list_rejected_sources", "{}").await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body, "[]");
+    assert_eq!(value_of(&body), json!([]));
 }
 
 #[tokio::test]
@@ -248,15 +256,18 @@ async fn an_unknown_command_is_404_with_a_bc_error() {
     let s = start().await;
     let (status, body) = post(&s.base, "drop_everything", "{}").await;
     assert_eq!(status, 404);
-    let err: BcError = serde_json::from_str(&body).expect("a BcError body");
-    assert!(matches!(err, BcError::NotFound(_)), "{err:?}");
+    assert_eq!(
+        body,
+        r#"{"kind":"not_found","detail":"unknown command: drop_everything"}"#
+    );
 }
 
 #[tokio::test]
 async fn bad_arguments_are_422() {
     let s = start().await;
-    let (status, _) = post(&s.base, "reverse_transaction", r#"{"id":7}"#).await;
+    let (status, body) = post(&s.base, "reverse_transaction", r#"{"id":7}"#).await;
     assert_eq!(status, 422);
+    assert_validation_error(&body);
 }
 
 #[tokio::test]

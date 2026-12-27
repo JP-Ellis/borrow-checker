@@ -1,5 +1,7 @@
 //! Command handlers for tag lifecycle operations.
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -13,7 +15,7 @@ impl Handle<bc_api::commands::CreateTag> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CreateTagArgs,
-    ) -> Result<String, bc_api::BcError> {
+    ) -> Result<Reply<String>, bc_api::BcError> {
         let bc_api::commands::CreateTagArgs { path } = args;
         let parsed = path
             .parse::<bc_models::TagPath>()
@@ -23,7 +25,7 @@ impl Handle<bc_api::commands::CreateTag> for AppState {
             .create_path(&parsed)
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(id.to_string())
+        Ok(Reply::new(id.to_string()))
     }
 }
 
@@ -34,7 +36,10 @@ impl Handle<bc_api::commands::CreateTag> for AppState {
 /// Returns [`bc_api::BcError::Validation`] for a bad ID or a sibling collision,
 /// [`bc_api::BcError::Internal`] on a service failure.
 impl Handle<bc_api::commands::RenameTag> for AppState {
-    async fn handle(&self, args: bc_api::commands::RenameTagArgs) -> Result<(), bc_api::BcError> {
+    async fn handle(
+        &self,
+        args: bc_api::commands::RenameTagArgs,
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::RenameTagArgs { id, new_name } = args;
         let tag_id = id
             .parse::<bc_models::TagId>()
@@ -43,6 +48,7 @@ impl Handle<bc_api::commands::RenameTag> for AppState {
             .rename(&tag_id, &new_name)
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))
+            .map(Reply::new)
     }
 }
 
@@ -53,7 +59,10 @@ impl Handle<bc_api::commands::RenameTag> for AppState {
 /// Returns [`bc_api::BcError::Validation`] for a bad ID, [`bc_api::BcError::Internal`]
 /// on a service failure (including the tag being a budget filter).
 impl Handle<bc_api::commands::DeleteTag> for AppState {
-    async fn handle(&self, args: bc_api::commands::DeleteTagArgs) -> Result<(), bc_api::BcError> {
+    async fn handle(
+        &self,
+        args: bc_api::commands::DeleteTagArgs,
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::DeleteTagArgs { id } = args;
         let tag_id = id
             .parse::<bc_models::TagId>()
@@ -62,6 +71,7 @@ impl Handle<bc_api::commands::DeleteTag> for AppState {
             .delete(&tag_id)
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))
+            .map(Reply::new)
     }
 }
 
@@ -74,7 +84,7 @@ impl Handle<bc_api::commands::ListTags> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::TagInfo>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::TagInfo>>, bc_api::BcError> {
         let forest = self
             .tags
             .forest()
@@ -85,13 +95,14 @@ impl Handle<bc_api::commands::ListTags> for AppState {
             .list()
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(tags
-            .iter()
-            .filter_map(|t| {
-                forest
-                    .path_of(t.id())
-                    .map(|p| bc_api::TagInfo::new(t.id().to_string(), p.to_string()))
-            })
-            .collect())
+        Ok(Reply::new(
+            tags.iter()
+                .filter_map(|t| {
+                    forest
+                        .path_of(t.id())
+                        .map(|p| bc_api::TagInfo::new(t.id().to_string(), p.to_string()))
+                })
+                .collect(),
+        ))
     }
 }

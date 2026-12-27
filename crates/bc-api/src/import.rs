@@ -461,8 +461,6 @@ pub struct ImportResult {
     /// Each account open and close the run's declarations applied, in
     /// application order.
     pub declared: Vec<DeclaredAccountInfo>,
-    /// Advisory warnings on legs that were written.
-    pub warnings: Vec<String>,
     /// What comparing the source's printed balances with the ledger found,
     /// one entry per account and commodity series.
     pub balance_checks: Vec<BalanceCheckInfo>,
@@ -915,7 +913,6 @@ mod tests {
             created_tags: vec!["shop".to_owned()],
             created_accounts: vec!["Expenses:Snacks".to_owned()],
             declared: declared(),
-            warnings: vec!["Checking is archived".to_owned()],
             balance_checks: balance_checks(),
             snapshot: Some("/backups/ledger/20260103-090000.pre-import.sqlite".to_owned()),
         });

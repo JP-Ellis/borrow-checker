@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -26,13 +28,13 @@ impl Handle<bc_api::commands::BackupDatabase> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<bc_api::BackupInfo, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::BackupInfo>, bc_api::BcError> {
         let rec = self
             .backup
             .backup(bc_core::BackupKind::Manual, None)
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(record_to_info(&rec))
+        Ok(Reply::new(record_to_info(&rec)))
     }
 }
 
@@ -45,12 +47,12 @@ impl Handle<bc_api::commands::ListBackups> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::BackupInfo>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::BackupInfo>>, bc_api::BcError> {
         let list = self
             .backup
             .list()
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(list.iter().map(record_to_info).collect())
+        Ok(Reply::new(list.iter().map(record_to_info).collect()))
     }
 }
 
@@ -67,7 +69,7 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::RestoreDatabaseArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::RestoreDatabaseArgs { path } = args;
         let candidate = PathBuf::from(&path);
         bc_core::BackupService::validate(&candidate)
@@ -80,7 +82,7 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
         let marker = restore_marker_path(&self.db_path);
         std::fs::write(&marker, path.as_bytes())
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -93,16 +95,16 @@ impl Handle<bc_api::commands::GetBackupSettings> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<bc_api::BackupSettings, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::BackupSettings>, bc_api::BcError> {
         let settings =
             bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
         let b = settings.backup();
-        Ok(bc_api::BackupSettings::new(
+        Ok(Reply::new(bc_api::BackupSettings::new(
             b.dir().map(|p| p.display().to_string()),
             b.retain_count(),
             b.retain_days(),
             b.auto_pre_migration(),
-        ))
+        )))
     }
 }
 
@@ -118,7 +120,7 @@ impl Handle<bc_api::commands::UpdateBackupSettings> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::UpdateBackupSettingsArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::UpdateBackupSettingsArgs { settings } = args;
         bc_config::persist_backup_section(
             settings.dir.as_deref(),
@@ -141,7 +143,7 @@ impl Handle<bc_api::commands::UpdateBackupSettings> for AppState {
             b.auto_pre_migration(),
         );
         self.backup.set_policy(policy);
-        Ok(())
+        Ok(Reply::new(()))
     }
 }
 
@@ -155,18 +157,21 @@ impl Handle<bc_api::commands::DeleteBackup> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::DeleteBackupArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::DeleteBackupArgs { file_name } = args;
-        self.backup.delete(&file_name).map_err(|e| {
-            if matches!(
-                e,
-                bc_core::BcError::InvalidInput(_) | bc_core::BcError::NotFound(_)
-            ) {
-                bc_api::BcError::Validation(e.to_string())
-            } else {
-                bc_api::BcError::Internal(e.to_string())
-            }
-        })
+        self.backup
+            .delete(&file_name)
+            .map_err(|e| {
+                if matches!(
+                    e,
+                    bc_core::BcError::InvalidInput(_) | bc_core::BcError::NotFound(_)
+                ) {
+                    bc_api::BcError::Validation(e.to_string())
+                } else {
+                    bc_api::BcError::Internal(e.to_string())
+                }
+            })
+            .map(Reply::new)
     }
 }
 

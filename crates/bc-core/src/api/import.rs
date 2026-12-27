@@ -373,6 +373,9 @@ impl From<&ProfileFailure> for bc_api::ImportFailure {
 pub trait ImportResultExt {
     /// Converts `outcome`, with the snapshot the sweep took before it.
     ///
+    /// The outcome's warnings are about the call, so they belong on the
+    /// [`bc_api::Reply`] that carries the result.
+    ///
     /// # Arguments
     ///
     /// * `outcome` - The committed run's outcome.
@@ -399,7 +402,6 @@ impl ImportResultExt for bc_api::ImportResult {
             .created_tags(outcome.created_tags.clone())
             .created_accounts(outcome.created_accounts.clone())
             .declared(declared_infos(&outcome.declared))
-            .warnings(outcome.warnings.iter().map(ToString::to_string).collect())
             .balance_checks(balance_check_infos(&outcome.balance_checks))
             .maybe_snapshot(snapshot.map(|path| path.display().to_string()))
             .build()

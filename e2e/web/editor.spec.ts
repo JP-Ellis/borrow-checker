@@ -257,14 +257,14 @@ test('posting inputs follow the refetched posting order', async ({ page }) => {
   // copy as another user's change.
   await page.route('**/rpc/get_transaction', async (route) => {
     const response = await route.fetch();
-    const tx = await response.json();
-    tx.postings.reverse();
-    await route.fulfill({ response, json: tx });
+    const body = await response.json();
+    body.value.postings.reverse();
+    await route.fulfill({ response, json: body });
   });
   await page.route('**/rpc/register_page', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
-    for (const row of body.rows) row.transaction.postings.reverse();
+    for (const row of body.value.rows) row.transaction.postings.reverse();
     await route.fulfill({ response, json: body });
   });
   const rows = page.getByTestId('posting-row');

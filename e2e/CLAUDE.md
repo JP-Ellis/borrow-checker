@@ -53,7 +53,9 @@ Each Playwright version needs `aubx playwright install chromium` once.
   its own invocation, because Playwright collects every spec before any test
   runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
 - **The client uses `fetch`,** so `page.route('**/rpc/<command>', …)` can hold
-  a request open or fail it. Use it to reach save-race and error paths.
+  a request open or fail it. Use it to reach save-race and error paths. Wrap a
+  mocked success in `reply()` from `web/support/rpc.ts`; a mocked failure is
+  `{ kind, detail }` with its status.
 - **Two contexts stand in for two people.** `browser.newContext()` gives each
   page its own browser state against the same server.
 

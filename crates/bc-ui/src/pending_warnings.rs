@@ -4,7 +4,6 @@
 //! host records the warnings here under the new id, and the existing-mode
 //! detail that next mounts for that id takes them as its band.
 
-use bc_api::WriteWarning;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 
@@ -15,13 +14,32 @@ use crate::components::toast::ToastKind;
 #[cfg(target_arch = "wasm32")]
 use crate::components::toast::ToastStore;
 
+/// A warning about a saved transaction: one the server raised, or the editor's
+/// own about the imbalance it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveWarning {
+    /// The account whose leg carries the warning mark, if the warning concerns one.
+    pub account_id: Option<String>,
+    /// The display text.
+    pub message: String,
+}
+
+impl From<bc_api::Warning> for SaveWarning {
+    fn from(warning: bc_api::Warning) -> Self {
+        Self {
+            account_id: warning.account_id,
+            message: warning.message,
+        }
+    }
+}
+
 /// One transaction's warnings, waiting for that transaction's detail to mount.
 ///
 /// Holds a single slot: a later [`PendingWarnings::set`] replaces whatever an
 /// earlier save left untaken.
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Copy)]
-pub struct PendingWarnings(StoredValue<Option<(String, Vec<WriteWarning>)>>);
+pub struct PendingWarnings(StoredValue<Option<(String, Vec<SaveWarning>)>>);
 
 #[cfg(target_arch = "wasm32")]
 impl PendingWarnings {
@@ -31,7 +49,7 @@ impl PendingWarnings {
     ///
     /// * `id` - The transaction the warnings belong to.
     /// * `warnings` - The warnings its detail should show.
-    pub fn set(self, id: String, warnings: Vec<WriteWarning>) {
+    pub fn set(self, id: String, warnings: Vec<SaveWarning>) {
         self.0.set_value(Some((id, warnings)));
     }
 
@@ -46,7 +64,7 @@ impl PendingWarnings {
     /// The recorded warnings, which leave the slot, or an empty list when the
     /// slot holds another transaction's warnings or nothing.
     #[must_use = "the warnings leave the slot, so dropping them loses them"]
-    pub fn take(self, id: &str) -> Vec<WriteWarning> {
+    pub fn take(self, id: &str) -> Vec<SaveWarning> {
         self.0
             .try_update_value(|slot| take_matching(slot, id))
             .unwrap_or_default()
@@ -63,7 +81,7 @@ impl PendingWarnings {
 /// # Returns
 ///
 /// The warnings for `id`, or an empty list with `slot` left untouched.
-fn take_matching(slot: &mut Option<(String, Vec<WriteWarning>)>, id: &str) -> Vec<WriteWarning> {
+fn take_matching(slot: &mut Option<(String, Vec<SaveWarning>)>, id: &str) -> Vec<SaveWarning> {
     if slot.as_ref().is_some_and(|(held, _)| held == id) {
         slot.take().map_or_default(|(_, warnings)| warnings)
     } else {
@@ -77,7 +95,7 @@ fn take_matching(slot: &mut Option<(String, Vec<WriteWarning>)>, id: &str) -> Ve
 ///
 /// * `warnings` - The save's warnings.
 #[must_use = "builds the toast text without showing a toast"]
-pub fn saved_with_warnings_message(warnings: &[WriteWarning]) -> String {
+pub fn saved_with_warnings_message(warnings: &[SaveWarning]) -> String {
     core::iter::once("Transaction saved with warnings")
         .chain(warnings.iter().map(|w| w.message.as_str()))
         .collect::<Vec<_>>()
@@ -105,7 +123,7 @@ pub enum WarnedToast {
 /// * `warnings` - The save's warnings; empty for a clean save.
 /// * `warned` - How a warned save's toast behaves; ignored for a clean save.
 #[cfg(target_arch = "wasm32")]
-pub fn toast_created(toasts: ToastStore, warnings: &[WriteWarning], warned: WarnedToast) {
+pub fn toast_created(toasts: ToastStore, warnings: &[SaveWarning], warned: WarnedToast) {
     if warnings.is_empty() {
         toasts.push(ToastKind::Success, "Transaction saved", None);
         return;
@@ -141,33 +159,28 @@ pub fn use_pending_warnings() -> PendingWarnings {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_api::WriteWarning;
     use pretty_assertions::assert_eq;
 
+    use super::SaveWarning;
     use super::saved_with_warnings_message;
     use super::take_matching;
 
-    fn entry() -> (String, Vec<WriteWarning>) {
-        (
-            "tx-1".to_owned(),
-            vec![WriteWarning::new(
-                Some("acct-cash".to_owned()),
-                "account is closed",
-            )],
-        )
+    fn closed() -> SaveWarning {
+        SaveWarning {
+            account_id: Some("acct-cash".to_owned()),
+            message: "account is closed".to_owned(),
+        }
+    }
+
+    fn entry() -> (String, Vec<SaveWarning>) {
+        ("tx-1".to_owned(), vec![closed()])
     }
 
     #[test]
     fn matching_id_takes_and_empties_the_slot() {
         let mut slot = Some(entry());
         let taken = take_matching(&mut slot, "tx-1");
-        assert_eq!(
-            taken,
-            vec![WriteWarning::new(
-                Some("acct-cash".to_owned()),
-                "account is closed"
-            )]
-        );
+        assert_eq!(taken, vec![closed()]);
         assert_eq!(slot, None);
     }
 
@@ -181,8 +194,11 @@ mod tests {
     #[test]
     fn message_puts_each_warning_on_its_own_line() {
         let warnings = [
-            WriteWarning::new(Some("acct-cash".to_owned()), "account is closed"),
-            WriteWarning::new(None, "unbalanced by 12.50 AUD"),
+            closed(),
+            SaveWarning {
+                account_id: None,
+                message: "unbalanced by 12.50 AUD".to_owned(),
+            },
         ];
         assert_eq!(
             saved_with_warnings_message(&warnings),

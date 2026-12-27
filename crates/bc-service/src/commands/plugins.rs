@@ -1,5 +1,7 @@
 //! Command handlers for plugin operations.
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -18,8 +20,10 @@ impl Handle<bc_api::commands::ListPlugins> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::PluginInfo>, bc_api::BcError> {
-        Ok(collect_plugin_info(self.plugin_registry.as_ref()))
+    ) -> Result<Reply<Vec<bc_api::PluginInfo>>, bc_api::BcError> {
+        Ok(Reply::new(collect_plugin_info(
+            self.plugin_registry.as_ref(),
+        )))
     }
 }
 

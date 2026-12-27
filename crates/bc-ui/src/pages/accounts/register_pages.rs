@@ -7,8 +7,9 @@ use bc_api::Amount;
 use bc_api::RegisterCursor;
 use bc_api::RegisterPage;
 use bc_api::RegisterRow;
-use bc_api::WriteWarning;
 use rust_decimal::Decimal;
+
+use crate::pending_warnings::SaveWarning;
 
 /// Rows fetched per request.
 pub const PAGE_SIZE: u32 = 100;
@@ -147,7 +148,7 @@ pub enum LinkOutcome {
     Expand,
     /// The row is not loaded, and the save that linked it had warnings. They
     /// return as a sticky toast, so "View" never loses them.
-    Rewarn(Vec<WriteWarning>),
+    Rewarn(Vec<SaveWarning>),
     /// The row is not loaded and nothing was pending: a stale or pasted link.
     Silent,
 }
@@ -164,7 +165,7 @@ pub enum LinkOutcome {
 pub fn link_outcome(
     rows: &[RegisterRow],
     id: &str,
-    take_pending: impl FnOnce() -> Vec<WriteWarning>,
+    take_pending: impl FnOnce() -> Vec<SaveWarning>,
 ) -> LinkOutcome {
     if rows.iter().any(|r| r.transaction.id == id) {
         return LinkOutcome::Expand;
@@ -334,7 +335,6 @@ mod tests {
     use bc_api::Amount;
     use bc_api::Reconciliation;
     use bc_api::Transaction;
-    use bc_api::WriteWarning;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;
@@ -359,11 +359,11 @@ mod tests {
         RegisterRow::new(tx, vec![], amt(real), amt(sum))
     }
 
-    fn closed() -> Vec<WriteWarning> {
-        vec![WriteWarning::new(
-            Some("acct-food".to_owned()),
-            "account is closed",
-        )]
+    fn closed() -> Vec<SaveWarning> {
+        vec![SaveWarning {
+            account_id: Some("acct-food".to_owned()),
+            message: "account is closed".to_owned(),
+        }]
     }
 
     #[test]

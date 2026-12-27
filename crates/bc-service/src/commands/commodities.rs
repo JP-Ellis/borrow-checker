@@ -1,5 +1,7 @@
 //! Command handlers for commodity/currency queries.
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -12,13 +14,15 @@ impl Handle<bc_api::commands::ListCurrencies> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::CommodityInfo>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::CommodityInfo>>, bc_api::BcError> {
         let list = self
             .commodities
             .list_all()
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(list.iter().map(bc_api::CommodityInfo::from).collect())
+        Ok(Reply::new(
+            list.iter().map(bc_api::CommodityInfo::from).collect(),
+        ))
     }
 }
 
@@ -32,11 +36,11 @@ impl Handle<bc_api::commands::CreateCurrency> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CreateCurrencyArgs,
-    ) -> Result<bc_api::CommodityInfo, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::CommodityInfo>, bc_api::BcError> {
         let bc_api::commands::CreateCurrencyArgs { info } = args;
         let c = bc_models::Commodity::try_from(info)?;
         let stored = self.commodities.create(&c).await?;
-        Ok(bc_api::CommodityInfo::from(&stored))
+        Ok(Reply::new(bc_api::CommodityInfo::from(&stored)))
     }
 }
 
@@ -93,7 +97,7 @@ impl Handle<bc_api::commands::UpdateCurrency> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::UpdateCurrencyArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::UpdateCurrencyArgs { info } = args;
         let incoming = bc_models::Commodity::try_from(info)?;
         let all = self
@@ -111,7 +115,7 @@ impl Handle<bc_api::commands::UpdateCurrency> for AppState {
                 ))
             })?;
         let merged = carry_forward_unmapped_fields(&incoming, stored);
-        Ok(self.commodities.update(&merged).await?)
+        Ok(Reply::new(self.commodities.update(&merged).await?))
     }
 }
 
@@ -126,12 +130,12 @@ impl Handle<bc_api::commands::DeleteCurrency> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::DeleteCurrencyArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::DeleteCurrencyArgs { id } = args;
         let cid = id.parse::<bc_models::CommodityId>().map_err(|e| {
             bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}"))
         })?;
-        Ok(self.commodities.delete(&cid).await?)
+        Ok(Reply::new(self.commodities.delete(&cid).await?))
     }
 }
 

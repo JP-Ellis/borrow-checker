@@ -8,7 +8,7 @@
 | Crate | Compile target | Role |
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
-| `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `BcError`. |
+| `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
 | `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-expr` and `bc-query`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
 | `bc-service` | native | Command bodies and `dispatch`. |
@@ -33,7 +33,7 @@ The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin sys
    and `bc-api`; `bc-core`, `bc-config` and `bc-plugins` each import `bc-api`
    under an optional `api` feature for their own DTO conversion, never for
    command logic.
-1. All commands return `Result<T, BcError>` where `T` is a `bc-api` type.
+1. All commands return `Result<Reply<T>, BcError>` where `T` is a `bc-api` type.
 1. Monetary amounts: `rust_decimal::Decimal`, never `f64`.
 1. IDs: `String` (mti newtype IDs serialise to their string form).
 1. Enum variants carry `#[non_exhaustive]` for forward compatibility.
@@ -76,6 +76,10 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
      named struct in the same file, or `NoArgs`.
   1. A body: `impl Handle<commands::MyCommand> for AppState` in
      `crates/bc-service/src/commands/<domain>.rs`
+- A body returns `Reply::new(value)`, or `Reply::with_warnings(value, warnings)`
+  when the call succeeded and something about it is worth saying. A finding
+  that is the content of a report, such as an import preview's, stays in the
+  value.
 - `bc_service::dispatch` expands from the registry. No other list of commands
   exists.
 - A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
@@ -147,6 +151,20 @@ expands its row. Every other URL write drops `tx`, so it opens once. Warnings
 from a "View" toast travel beside it in `PendingWarnings`
 (`crates/bc-ui/src/pending_warnings.rs`), never in the URL.
 
+## Wire Shapes
+
+A success body is `{"value": …, "warnings": [{"kind", "account_id", "message"}]}`
+for every command. `kind` is a `WarningKind`, so a client branches on it without
+reading `message`. In `client.rs`, a wrapper for a command that raises warnings
+returns them; the others return the bare value.
+
+A failure body is a `BcError`: `{"kind": "not_found", "detail": …}`. The status
+is 404 for `not_found`, 409 for `conflict` and the account-state kinds
+(`already_archived`, `already_closed`, `not_archived`, `not_closed`), 422 for
+`validation`, `query` and `preflight`, and 500 for `internal`. A 401 comes from
+a sign-in proxy, and `client.rs` turns it into `BcError::SignedOut` whatever its
+body holds.
+
 ## Error Propagation
 
 ```
@@ -154,4 +172,6 @@ bc-core error  →  bc-service handler  maps to  BcError  →  bc-ui ErrorBanner
 ```
 
 `bc-service` maps every `bc-core` error to a `BcError` variant before returning.
+The conversion in `crates/bc-core/src/api.rs` names every core variant, so a new
+one does not compile until it has a kind.
 `bc-ui` displays the `BcError::to_string()` in an inline error banner — never panics.

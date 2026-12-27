@@ -4,6 +4,8 @@
 //! them, so there is no create command here — only the three operations a user
 //! performs afterwards.
 
+use bc_api::Reply;
+
 use crate::AppState;
 use crate::Handle;
 
@@ -39,13 +41,15 @@ impl Handle<bc_api::commands::ListMetadataKeys> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
-    ) -> Result<Vec<bc_api::MetaKeyDefDto>, bc_api::BcError> {
+    ) -> Result<Reply<Vec<bc_api::MetaKeyDefDto>>, bc_api::BcError> {
         let defs = self
             .metadata
             .list()
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        Ok(defs.iter().map(bc_api::MetaKeyDefDto::from).collect())
+        Ok(Reply::new(
+            defs.iter().map(bc_api::MetaKeyDefDto::from).collect(),
+        ))
     }
 }
 
@@ -65,7 +69,7 @@ impl Handle<bc_api::commands::RetypeMetadataKey> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::RetypeMetadataKeyArgs,
-    ) -> Result<bc_api::MetaTypeDto, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::MetaTypeDto>, bc_api::BcError> {
         let bc_api::commands::RetypeMetadataKeyArgs { key, ty } = args;
         let parsed = parse_key(&key)?;
         let report = self
@@ -74,7 +78,7 @@ impl Handle<bc_api::commands::RetypeMetadataKey> for AppState {
             .await?;
         // The refitted and mismatched counts are not part of the API contract, so
         // they are dropped here rather than widening the command's return type.
-        Ok(bc_api::MetaTypeDto::from(report.from))
+        Ok(Reply::new(bc_api::MetaTypeDto::from(report.from)))
     }
 }
 
@@ -90,13 +94,13 @@ impl Handle<bc_api::commands::RenameMetadataKey> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::RenameMetadataKeyArgs,
-    ) -> Result<(), bc_api::BcError> {
+    ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::RenameMetadataKeyArgs { from, to } = args;
         let parsed_from = parse_key(&from)?;
         let parsed_to = parse_key(&to)?;
         // The count of entries carried is not part of the API contract, so it is
         // dropped here rather than widening the command's return type.
         self.metadata.rename(&parsed_from, &parsed_to).await?;
-        Ok(())
+        Ok(Reply::new(()))
     }
 }

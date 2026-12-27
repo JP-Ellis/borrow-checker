@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import type { Reply } from './support/rpc.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];
@@ -36,7 +37,8 @@ function field(page: Page, account: string, label: string) {
 async function rpc<T>(page: Page, command: string, data: object): Promise<T> {
   const response = await page.request.post(`/rpc/${command}`, { data });
   expect(response.ok(), `${command}: ${await response.text()}`).toBeTruthy();
-  return response.json();
+  const body = (await response.json()) as Reply<T>;
+  return body.value;
 }
 
 type Detail = { id: string; name: string; path: string; event_count: number };
@@ -108,9 +110,7 @@ test('stale row offers reload', async ({ page }) => {
   await field(page, 'Entertainment', 'description').fill('Edited here');
 
   // Another writer changes the account after the page loaded it.
-  const listed = await page.request.post('/rpc/list_account_details', { data: {} });
-  expect(listed.ok()).toBeTruthy();
-  const details: { id: string; name: string; event_count: number }[] = await listed.json();
+  const details = await rpc<Detail[]>(page, 'list_account_details', {});
   const target = details.find((d) => d.name === 'Entertainment');
   expect(target).toBeDefined();
   const updated = await page.request.post('/rpc/update_account', {

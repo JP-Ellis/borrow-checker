@@ -19,7 +19,7 @@ pub trait Command {
     const NAME: &'static str;
     /// The arguments, a JSON object on the wire.
     type Args: Serialize + DeserializeOwned;
-    /// The result on success.
+    /// The result on success, sent as the `value` of a [`Reply`](crate::Reply).
     type Output: Serialize + DeserializeOwned;
 }
 
@@ -100,7 +100,7 @@ registry! {
     CreateTransaction = "create_transaction", CreateTransactionArgs => crate::CreatedTransaction;
 
     /// Applies a desired transaction state (edit in place).
-    EditTransaction = "edit_transaction", EditTransactionArgs => Vec<crate::WriteWarning>;
+    EditTransaction = "edit_transaction", EditTransactionArgs => ();
 
     /// Sets a transaction's reconciliation state.
     SetReconciliation = "set_reconciliation", SetReconciliationArgs => ();
@@ -179,7 +179,7 @@ registry! {
     ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => jiff::civil::Date;
 
     /// Adds or amends a budget revision.
-    ReviseBudget = "revise_budget", ReviseBudgetArgs => Vec<String>;
+    ReviseBudget = "revise_budget", ReviseBudgetArgs => ();
 
     /// Removes a budget revision.
     RemoveBudgetRevision = "remove_budget_revision", RemoveBudgetRevisionArgs => ();
@@ -188,7 +188,7 @@ registry! {
     ArchiveBudget = "archive_budget", ArchiveBudgetArgs => ();
 
     /// Creates a new budget on an account.
-    CreateBudget = "create_budget", CreateBudgetArgs => Vec<String>;
+    CreateBudget = "create_budget", CreateBudgetArgs => ();
 
     /// Sets an accrual spread on a posting.
     SetPostingSpread = "set_posting_spread", SetPostingSpreadArgs => ();

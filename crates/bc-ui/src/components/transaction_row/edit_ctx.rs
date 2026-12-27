@@ -3,10 +3,10 @@
 use bc_api::AccountRef;
 use bc_api::CommodityInfo;
 use bc_api::TagInfo;
-use bc_api::WriteWarning;
 use leptos::prelude::*;
 
 use crate::components::transaction_row::editable::EditableTransaction;
+use crate::pending_warnings::SaveWarning;
 
 /// Context shared across the editable detail view via Leptos context.
 ///
@@ -37,7 +37,7 @@ pub struct TxEditCtx {
     pub matched: StoredValue<Option<Vec<String>>>,
     /// Warnings from the last save, shown in the band above the save bar and
     /// as a mark on each leg whose account a warning names.
-    pub warnings: RwSignal<Vec<WriteWarning>>,
+    pub warnings: RwSignal<Vec<SaveWarning>>,
 }
 
 impl TxEditCtx {

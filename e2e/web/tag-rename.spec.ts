@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import type { Reply } from './support/rpc.js';
 
 const ACCOUNT = 'Groceries';
 const DESCRIPTION = 'Supermarket';
@@ -33,11 +34,11 @@ test('a tag rename during an open edit does not block the save', async ({ browse
   await open(a);
   const listed = await b.request.post('/rpc/list_tags', { data: {} });
   expect(listed.ok()).toBeTruthy();
-  const tags = await listed.json();
-  const probe = tags.find((t: { path: string }) => t.path === 'e2e-rename-probe');
+  const { value: tags } = (await listed.json()) as Reply<{ id: string; path: string }[]>;
+  const probe = tags.find((t) => t.path === 'e2e-rename-probe');
   expect(probe).toBeDefined();
   const renamed = await b.request.post('/rpc/rename_tag', {
-    data: { id: probe.id, new_name: 'e2e-rename-probe-renamed' },
+    data: { id: probe!.id, new_name: 'e2e-rename-probe-renamed' },
   });
   expect(renamed.ok()).toBeTruthy();
 

@@ -1,12 +1,12 @@
 //! Opening a saved transaction in an account register from any page.
 
-use bc_api::WriteWarning;
 use leptos::prelude::*;
 
 use crate::components::toast::ToastAction;
 use crate::components::transaction_row::Saved;
 use crate::filter_ctx::FilterStore;
 use crate::pending_warnings::PendingWarnings;
+use crate::pending_warnings::SaveWarning;
 use crate::pending_warnings::use_pending_warnings;
 use crate::url_state::History;
 use crate::url_state::transaction_link_state;
@@ -40,7 +40,7 @@ impl TransactionLink {
         account_id: &str,
         tx_id: &str,
         date: jiff::civil::Date,
-        warnings: Vec<WriteWarning>,
+        warnings: Vec<SaveWarning>,
     ) {
         self.pending.set(tx_id.to_owned(), warnings);
         let next = transaction_link_state(&self.filter_store.current(), tx_id, date);

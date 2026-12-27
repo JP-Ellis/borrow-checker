@@ -13,7 +13,6 @@ use bc_api::Reconciliation;
 use bc_api::TagInfo;
 use bc_api::Transaction;
 use bc_api::TransactionProvenance;
-use bc_api::WriteWarning;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -30,6 +29,7 @@ use crate::components::transaction_row::edit_ctx::TxEditCtx;
 use crate::components::transaction_row::editable::EditablePosting;
 use crate::components::transaction_row::editable::EditableTransaction;
 use crate::currency_ctx::CurrencyStore;
+use crate::pending_warnings::SaveWarning;
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 
@@ -621,11 +621,15 @@ pub fn DetailModesQa() -> impl IntoView {
         leptos::logging::log!("QA draft created: {created:?}");
     });
     let warnings = StoredValue::new(vec![
-        WriteWarning::new(
-            Some("checking".to_owned()),
-            "Assets:Checking is dated 2026-06-01 but the account closed on 2026-05-31",
-        ),
-        WriteWarning::new(None, "unbalanced by A$1.00"),
+        SaveWarning {
+            account_id: Some("checking".to_owned()),
+            message: "Assets:Checking is dated 2026-06-01 but the account closed on 2026-05-31"
+                .to_owned(),
+        },
+        SaveWarning {
+            account_id: None,
+            message: "unbalanced by A$1.00".to_owned(),
+        },
     ]);
     // Each detail provides its own `TxEditCtx`; a closure gives each one an
     // owner of its own, as the register's expanded row does.
