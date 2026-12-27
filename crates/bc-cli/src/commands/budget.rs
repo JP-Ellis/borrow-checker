@@ -257,6 +257,36 @@ fn rollover_flag(policy: RolloverPolicy) -> &'static str {
     }
 }
 
+/// Pairs `--target` with `--commodity`.
+///
+/// # Arguments
+///
+/// * `target` - The `--target` text.
+/// * `commodity` - The `--commodity` code.
+///
+/// # Returns
+///
+/// The target, or `None` when neither flag is given.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] when only one flag is given.
+fn target_text(
+    target: Option<String>,
+    commodity: Option<String>,
+) -> CliResult<Option<BudgetTargetText>> {
+    match (target, commodity) {
+        (Some(text), Some(code)) => Ok(Some(BudgetTargetText::new(text, code))),
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(CliError::Arg(
+            "--commodity is required when --target is set".to_owned(),
+        )),
+        (None, Some(_)) => Err(CliError::Arg(
+            "--target is required when --commodity is set".to_owned(),
+        )),
+    }
+}
+
 /// List all active budgets.
 async fn list(ctx: &AppContext) -> CliResult<()> {
     let args = commands::ListBudgetsArgs { as_of: today() };
@@ -341,23 +371,15 @@ async fn create(
         },
     )?;
 
-    if target.is_some() && commodity.is_none() {
-        return Err(CliError::Arg(
-            "--commodity is required when --target is set".to_owned(),
-        ));
-    }
-    if commodity.is_some() && target.is_none() {
-        return Err(CliError::Arg(
-            "--target is required when --commodity is set".to_owned(),
-        ));
-    }
-
+    let (target_value, target_currency) = target_text(target, commodity)?
+        .map(|t| (t.text, t.currency_code))
+        .unzip();
     let args = commands::CreateBudgetArgs {
         account_id: account,
         effective_from: parse_date_or_today(effective.as_deref())?,
         name,
-        target,
-        target_currency: commodity,
+        target: target_value,
+        target_currency,
         intent: intent_arg.map(BudgetIntent::from),
         period,
         rollover: rollover_arg.into(),
@@ -502,15 +524,7 @@ async fn update_budget(
     let new_target = if clear_target {
         Some(None)
     } else {
-        target
-            .map(|text| {
-                commodity
-                    .map(|code| Some(BudgetTargetText::new(text, code)))
-                    .ok_or_else(|| {
-                        CliError::Arg("--commodity is required when --target is set".to_owned())
-                    })
-            })
-            .transpose()?
+        target_text(target, commodity)?.map(Some)
     };
     let args = commands::AmendBudgetArgs {
         budget_id: id.clone(),

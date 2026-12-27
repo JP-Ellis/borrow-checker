@@ -232,6 +232,17 @@ fn update_budget_clear_target() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
+#[test]
+fn update_budget_with_a_commodity_and_no_target_is_refused() {
+    let ctx = TestContext::new();
+    let acc_id = create_expense_account(&ctx);
+    let budget_id = create_budget(&ctx, &acc_id);
+
+    let mut cmd = ctx.command();
+    cmd.args(["budget", "update", "--id", &budget_id, "--commodity", "USD"]);
+    cmd_snapshot!(ctx, &mut cmd);
+}
+
 /// `budget create --json` reports the initial revision as core stored it: the
 /// expression's value and the account type's default intent.
 #[test]
