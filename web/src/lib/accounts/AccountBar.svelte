@@ -9,13 +9,15 @@ interface Props {
   /** The full path, such as `Assets :: Bank :: Savings`. */
   path: string;
   stats: Pick<Resource<unknown, AccountStats>, 'value' | 'error' | 'busy'>;
+  /** Starts a new transaction in the account. */
+  onadd: () => void;
 }
 
 /**
  * The account's path and closing balance, pinned above the page. Under a
  * filter, the real balance stands beside the filtered one.
  */
-const { path, stats }: Props = $props();
+const { path, stats, onadd }: Props = $props();
 
 const currencies = useCurrencies();
 const shown = $derived(stats.error === undefined ? stats.value : undefined);
@@ -42,9 +44,14 @@ function text(amount: Amount): string {
       >
     {/if}
   </span>
+  <button type="button" aria-label="+ tx: add transaction" data-testid="add-tx" onclick={onadd}>
+    + tx <kbd>↵</kbd>
+  </button>
 </div>
 
 <style lang="scss">
+@use 'mixins/focus';
+
 .bar {
   position: sticky;
   top: 0;
@@ -79,7 +86,8 @@ function text(amount: Amount): string {
 }
 
 .sep,
-.figures { flex-shrink: 0; }
+.figures,
+button { flex-shrink: 0; }
 
 .busy {
   opacity: 0.4;
@@ -88,7 +96,8 @@ function text(amount: Amount): string {
 
 @container accounts-main (max-width: 419px) {
   .bar { padding: 0 var(--bc-space-3); gap: var(--bc-space-2); }
-  .balance_real { display: none; }
+  .balance_real,
+  kbd { display: none; }
 }
 
 .sep { color: var(--bc-ink-dim); }
@@ -99,5 +108,26 @@ function text(amount: Amount): string {
   color: var(--bc-ink-mute);
   font-size: var(--bc-text-caption);
   font-variant-numeric: tabular-nums;
+}
+
+button {
+  margin-left: auto;
+  padding: var(--bc-space-1) var(--bc-space-3);
+  border: 1px solid var(--bc-accent);
+  border-radius: var(--bc-radius-control);
+  background: var(--bc-accent);
+  color: white;
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  cursor: pointer;
+
+  &:focus-visible { @include focus.focus-ring(2px); }
+}
+
+kbd {
+  padding: 0 var(--bc-space-1);
+  border-radius: var(--bc-radius-kbd);
+  background: rgba(0 0 0 / 0.12);
+  font-size: var(--bc-text-eyebrow);
 }
 </style>

@@ -6,6 +6,7 @@ import DetailActions, { type Gate } from './DetailActions.svelte';
 import { type Saved, StoredEditor } from './editor.svelte.ts';
 import { isTyping } from './keys.ts';
 import ReversalNote from './ReversalNote.svelte';
+import type { SaveWarning } from './save-text.ts';
 import TransactionForm from './TransactionForm.svelte';
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
   matched: readonly string[];
   /** Runs after each save, once the list has been told to reload. */
   onsaved?: ((saved: Saved) => void) | undefined;
+  /** What the server said about a save made elsewhere. A new list replaces the band. */
+  warnings?: readonly SaveWarning[] | undefined;
 }
 
 /**
@@ -24,7 +27,7 @@ interface Props {
  * open confirmation or else discards, Ctrl+S saves and `a` shows the audit
  * trail. Mount one per transaction.
  */
-const { transaction, nodes, matched, onsaved }: Props = $props();
+const { transaction, nodes, matched, onsaved, warnings = [] }: Props = $props();
 
 const editor = untrack(() => new StoredEditor(transaction, (saved) => onsaved?.(saved)));
 const reversed = $derived(editor.stored.reverses);
@@ -37,6 +40,10 @@ $effect(() => {
   // It waits for a save to settle, and is then looked at again.
   if (editor.saving) return;
   untrack(() => editor.offer(copy));
+});
+
+$effect(() => {
+  if (warnings.length > 0) editor.warn(warnings);
 });
 
 function onkeydown(event: KeyboardEvent) {
@@ -119,25 +126,12 @@ function onkeydown(event: KeyboardEvent) {
 @use 'panel';
 
 .detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bc-space-5);
-  padding: var(--bc-space-6) var(--bc-space-7) 0;
+  @include panel.panel;
   border-bottom: 1px solid var(--bc-border);
-  outline: none;
-  background: var(--bc-surface);
-  font-size: var(--bc-text-body);
-}
-
-/* The bands at the end reach both edges and touch each other. */
-.warnings,
-.save {
-  margin-inline: calc(-1 * var(--bc-space-7));
-  padding: var(--bc-space-3) var(--bc-space-7);
-  border-top: 1px solid var(--bc-border);
 }
 
 .warnings {
+  @include panel.band;
   display: flex;
   flex-direction: column;
   gap: var(--bc-space-1);
@@ -146,21 +140,7 @@ function onkeydown(event: KeyboardEvent) {
   font-size: var(--bc-text-caption);
 }
 
-.save {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--bc-space-3);
-  background: var(--bc-surface-accent);
-
-  p {
-    margin: 0 auto 0 0;
-    color: var(--bc-ink-mute);
-    font-size: var(--bc-text-caption);
-  }
-}
-
-.save .failure { color: var(--bc-bad); }
+.save { @include panel.save-bar; }
 
 button { @include panel.button; }
 </style>

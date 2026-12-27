@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { FilterStore, type HistoryMode, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { NewTransactionStore, provideNewTransaction } from '#lib/stores/new-transaction.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import TopBar from './TopBar.svelte';
@@ -30,6 +31,7 @@ async function topBar(url: string) {
     provide: () => {
       provideFilter(filter);
       providePalette(palette);
+      provideNewTransaction(new NewTransactionStore());
       provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
     },
     component: TopBar,

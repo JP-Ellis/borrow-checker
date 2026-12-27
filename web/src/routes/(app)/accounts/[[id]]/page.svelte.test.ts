@@ -10,6 +10,7 @@ import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { provideTransactionLink, TransactionLink } from '#lib/stores/transaction-link.ts';
 import { statsOf } from '#lib/testing/accounts.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { payee, registerRow } from '#lib/testing/register.ts';
@@ -75,13 +76,14 @@ async function accountsPage(id?: string) {
       provideToasts(new ToastStore());
       provideSettings(settingsStore(SETTINGS));
       provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
-      provideFilter(
+      const filter = provideFilter(
         new FilterStore(
           () => ({ pathname: '/accounts', search: '?q=tag%3Ame' }),
           () => {},
           FALLBACK_PERIOD_DEFAULTS,
         ),
       );
+      provideTransactionLink(new TransactionLink(filter));
     },
     component: Page,
     with: props,

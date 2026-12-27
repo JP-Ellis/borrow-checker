@@ -1,10 +1,11 @@
 <script lang="ts">
-import type { ComponentProps } from 'svelte';
+import { type ComponentProps, onMount } from 'svelte';
 import Register from '#lib/accounts/Register.svelte';
 import type { Amount, DecimalString } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
+import { provideTransactionLink, TransactionLink } from '#lib/stores/transaction-link.ts';
 import { accountsOf, provideEditing } from '#lib/testing/editing.ts';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
 import { SETTINGS } from '#lib/testing/settings.ts';
@@ -13,13 +14,14 @@ import Specimen from '../../../Specimen.svelte';
 
 provideEditing();
 provideSettings(settingsStore(SETTINGS));
-provideFilter(
+const filter = provideFilter(
   new FilterStore(
     () => page.url,
     () => {},
     FALLBACK_PERIOD_DEFAULTS,
   ),
 );
+provideTransactionLink(new TransactionLink(filter));
 
 const CHECKING = 'Assets :: Checking';
 const aud = (value: string): Amount => ({ value: value as DecimalString, currency_code: 'AUD' });
@@ -62,10 +64,15 @@ const LOADED: State = {
   error: undefined,
   extend: () => {},
 };
+const DRAFTING = 'a new transaction above the rows';
+const registers: Record<string, Register> = $state({});
+onMount(() => registers[DRAFTING]?.openDraft());
+
 const REFUSED = "The filter didn’t run: unclosed '('";
 
 const CASES: readonly [caption: string, register: State, failure?: string][] = [
   ['every row loaded (j, k, Enter and Escape work)', LOADED],
+  [DRAFTING, LOADED],
   ['more rows to load', { ...LOADED, total: 250, more: true }],
   ['loading the next page', { ...LOADED, total: 250, more: true, busy: true }],
   ['no transactions', { ...LOADED, rows: [], total: 0 }],
@@ -79,8 +86,10 @@ const CASES: readonly [caption: string, register: State, failure?: string][] = [
   {#each CASES as [caption, register, failure] (caption)}
     <Specimen {caption}>
       <Register
+        bind:this={registers[caption]}
         {register}
         {failure}
+        node={{ id: CHECKING, name: CHECKING }}
         nodes={NODES}
         focalAccounts={new Set([CHECKING])}
         latest={{ run: () => {}, busy: false }}

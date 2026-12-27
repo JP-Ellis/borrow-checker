@@ -49,6 +49,7 @@ const stats = resource(
   async ({ args }) => (await call('get_account_stats', args)).value,
 );
 
+let registerView: Register;
 const register = registerPages(
   () => ({
     filter: registerFilter(query, filter.window),
@@ -129,9 +130,11 @@ async function jumpToLatest() {
 }
 </script>
 
-<AccountBar {path} {stats} />
+<AccountBar {path} {stats} onadd={() => registerView.openDraft()} />
 <Dashboard {node} {nodes} {include} {stats} />
 <Register
+  bind:this={registerView}
+  {node}
   {register}
   {failure}
   {nodes}

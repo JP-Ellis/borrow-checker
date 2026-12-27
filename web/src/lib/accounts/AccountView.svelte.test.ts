@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type {
@@ -18,6 +18,7 @@ import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { provideTransactionLink, TransactionLink } from '#lib/stores/transaction-link.ts';
 import { COMMODITIES } from '#lib/testing/editing.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
@@ -118,13 +119,14 @@ async function accountView(search = '', saves: Record<string, Reply<unknown>> = 
       providePalette(new PaletteStore());
       provideToasts(toasts);
       provideSettings(settingsStore(SETTINGS));
-      provideFilter(
+      const filter = provideFilter(
         new FilterStore(
           () => location,
           (url) => (location.search = new URL(url, 'http://localhost').search),
           FALLBACK_PERIOD_DEFAULTS,
         ),
       );
+      provideTransactionLink(new TransactionLink(filter));
     },
     component: AccountView,
     with: props,
@@ -289,4 +291,40 @@ test('a save that takes its row out of the period says where it went and what it
 test('a save under all time is never out of the period', async () => {
   const { toasts } = await saveOutOfView('');
   expect(toasts.items).toHaveLength(1);
+});
+
+test('the warnings of a save come back when View finds no row for it', async () => {
+  const { toasts, answer } = await saveOutOfView('?period=monthly&start=2026-04-01');
+  const shown = () => toasts.items.filter(({ message }) => message.includes('with warnings'));
+  const [warned] = shown();
+  if (warned === undefined) throw new Error('no toast');
+  toasts.dismiss(warned.id);
+  warned.action?.onActivate();
+  await answer({ rows: [] });
+  await vi.waitFor(() => expect(shown()).toHaveLength(1));
+  expect(shown()[0]).toMatchObject({ message: warned.message, action: undefined });
+});
+
+test('Enter starts one transaction in the account, but not from a link', async () => {
+  const { screen, answer } = await accountView();
+  await answer({ rows: ROWS });
+  const draft = screen.getByTestId('register-draft');
+  const link = document.createElement('a');
+  link.href = '#';
+  link.onclick = (event) => event.preventDefault();
+  document.body.append(link);
+  onTestFinished(() => link.remove());
+
+  link.focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(draft).not.toBeInTheDocument();
+  link.blur();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(draft.getByTestId('posting-amount').nth(0)).toHaveFocus();
+  await expect.element(draft.getByTestId('account-input').nth(0)).toHaveValue('Bank');
+
+  await userEvent.keyboard('12');
+  await screen.getByTestId('add-tx').click();
+  await expect.element(draft.getByTestId('account-input').nth(0)).toHaveFocus();
+  await expect.element(draft.getByTestId('posting-amount').nth(0)).toHaveValue('12');
 });
