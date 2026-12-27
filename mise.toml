@@ -42,6 +42,7 @@ config_roots = [
 "aqua:j178/prek" = "0.6.2"
 "github:basro/stylance-rs" = "0.8"
 "github:trunk-rs/trunk" = "v0.22.3"
+"github:wasm-bindgen/wasm-pack" = "0.15.2"
 "npm:sass" = "2"
 
 [env]
@@ -78,6 +79,31 @@ trunk serve --dist dist-web \
   --address "{{usage.address}}" --port "{{usage.port}}" \
   --proxy-backend http://127.0.0.1:7171/rpc
 '''
+
+  [tasks."build:wasm"]
+  description = "Build bc-wasm for the Svelte app into web/src/lib/wasm/"
+  depends = ["install:wasm-targets"]
+  sources = [
+    "crates/bc-wasm/src/**/*.rs",
+    "crates/bc-wasm/Cargo.toml",
+    "crates/bc-api/src/**/*.rs",
+    "crates/bc-api/Cargo.toml",
+    "crates/bc-expr/src/**/*.rs",
+    "crates/bc-expr/Cargo.toml",
+    "crates/bc-period/src/**/*.rs",
+    "crates/bc-period/Cargo.toml",
+    "crates/bc-query/src/**/*.rs",
+    "crates/bc-query/Cargo.toml",
+    "Cargo.toml",
+    "Cargo.lock"
+  ]
+  outputs = [
+    "web/src/lib/wasm/bc_wasm.js",
+    "web/src/lib/wasm/bc_wasm.d.ts",
+    "web/src/lib/wasm/bc_wasm_bg.wasm",
+    "web/src/lib/wasm/bc_wasm_bg.wasm.d.ts"
+  ]
+  run = "wasm-pack build crates/bc-wasm --release --target web --no-pack --out-dir ../../web/src/lib/wasm"
 
   [tasks."build:server"]
   description = "Build a release web server with the browser bundle embedded"

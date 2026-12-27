@@ -10,11 +10,16 @@ use bc_query::currency::split_marked_amount;
 use rust_decimal::Decimal;
 use rust_decimal::RoundingStrategy;
 use rust_decimal::prelude::ToPrimitive as _;
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use tsify::Tsify;
 
 // MARK: Display
 
 /// Formatting metadata resolved for a single currency code.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize, Tsify))]
 #[expect(
     clippy::exhaustive_structs,
     reason = "each user interface builds one from a commodity"
