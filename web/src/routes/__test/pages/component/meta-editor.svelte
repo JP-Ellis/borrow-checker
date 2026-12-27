@@ -37,6 +37,7 @@ provideMetaKeys({
   add(key) {
     keys = [...keys, key];
   },
+  refresh: () => {},
 });
 
 function currency(id: string, code: string, symbol: string, is_iso: boolean): CommodityInfo {
@@ -44,6 +45,7 @@ function currency(id: string, code: string, symbol: string, is_iso: boolean): Co
 }
 provideCurrencies({
   list: [currency('c1', 'AUD', 'A$', true), currency('c2', 'USD', 'US$', false)],
+  refresh: () => {},
 });
 
 function entry(key: string, value: MetaValueDto, mismatched = false): MetaEntryDto {

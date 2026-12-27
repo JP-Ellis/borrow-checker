@@ -23,6 +23,7 @@ async function cell(balance: Balance | null) {
         get list() {
           return list;
         },
+        refresh: () => {},
       }),
     component: BalanceCell,
     with: { balance },

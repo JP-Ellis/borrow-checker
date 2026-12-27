@@ -3,7 +3,7 @@ import type { DecimalString } from '#lib/api/generated/contract.ts';
 import BalanceCell, { type Balance } from '#lib/components/BalanceCell.svelte';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 
-provideCurrencies({ list: [] });
+provideCurrencies({ list: [], refresh: () => {} });
 
 function aud(value: string, lo: string, hi: string): Balance {
   return {
