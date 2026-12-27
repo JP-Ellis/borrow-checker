@@ -11,12 +11,12 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-# Conversion from bc-plugins::PluginImporter into bc-ipc::PluginInfo (native only).
-ipc = ["dep:bc-ipc"]
+# Conversion from bc-plugins::PluginImporter into bc-api::PluginInfo (native only).
+api = ["dep:bc-api"]
 
 [dependencies]
+bc-api = { workspace = true, optional = true }
 bc-core = { workspace = true }
-bc-ipc = { workspace = true, optional = true }
 bc-models = { workspace = true }
 jiff = { workspace = true }
 rust_decimal = { workspace = true }

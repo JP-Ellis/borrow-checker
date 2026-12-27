@@ -1,11 +1,11 @@
 //! The preview panel: what a commit would do, broken parts first.
 
-use bc_ipc::AccountTotal;
-use bc_ipc::BalanceCheckInfo;
-use bc_ipc::CauseCount;
-use bc_ipc::DeclaredAccountInfo;
-use bc_ipc::ImportPreview;
-use bc_ipc::UnresolvedItem;
+use bc_api::AccountTotal;
+use bc_api::BalanceCheckInfo;
+use bc_api::CauseCount;
+use bc_api::DeclaredAccountInfo;
+use bc_api::ImportPreview;
+use bc_api::UnresolvedItem;
 use leptos::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 

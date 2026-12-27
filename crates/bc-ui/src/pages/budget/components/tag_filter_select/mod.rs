@@ -4,7 +4,7 @@
 mod options;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::TagInfo;
+use bc_api::TagInfo;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 
@@ -33,7 +33,7 @@ pub fn TagFilterSelect(
 ) -> impl IntoView {
     let catalogue: RwSignal<Vec<TagInfo>> = RwSignal::new(Vec::new());
     let _tags_resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_ipc::client::list_tags().await {
+        if let Ok(list) = bc_api::client::list_tags().await {
             catalogue.set(list);
         }
     });

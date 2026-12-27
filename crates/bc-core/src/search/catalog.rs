@@ -120,14 +120,14 @@ impl DbCatalog {
     }
 
     /// This catalog with the accounts `ids` archived, for tests.
-    #[cfg(all(test, feature = "ipc"))]
+    #[cfg(all(test, feature = "api"))]
     pub(crate) fn with_archived(mut self, ids: Vec<String>) -> Self {
         self.archived = ids;
         self
     }
 
     /// The ids of the archived accounts.
-    #[cfg(feature = "ipc")]
+    #[cfg(feature = "api")]
     pub(crate) fn archived(&self) -> &[String] {
         &self.archived
     }

@@ -1,7 +1,7 @@
 //! Leptos-free text for the History section.
 
-use bc_ipc::BatchState;
-use bc_ipc::ImportBatchInfo;
+use bc_api::BatchState;
+use bc_api::ImportBatchInfo;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 

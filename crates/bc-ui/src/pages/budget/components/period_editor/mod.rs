@@ -7,7 +7,7 @@ pub(crate) mod qa;
 /// Draft state and validation, Leptos-free for host tests.
 pub(crate) mod draft;
 
-use bc_ipc::Period;
+use bc_api::Period;
 use leptos::prelude::*;
 use stylance::import_style;
 

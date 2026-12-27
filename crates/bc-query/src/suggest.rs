@@ -156,10 +156,10 @@ impl StoredValue {
     }
 }
 
-#[cfg(feature = "ipc")]
-impl From<bc_ipc::MetaValueCount> for StoredValue {
+#[cfg(feature = "api")]
+impl From<bc_api::MetaValueCount> for StoredValue {
     /// Converts the server's value count.
-    fn from(dto: bc_ipc::MetaValueCount) -> Self {
+    fn from(dto: bc_api::MetaValueCount) -> Self {
         Self::new(dto.value, dto.count)
     }
 }

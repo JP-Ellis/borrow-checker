@@ -21,18 +21,18 @@ Each module has one clear responsibility. Domain logic belongs in `pages/` or
 ## Resource Pattern
 
 Every component that fetches remote data uses `LocalResource` (required because
-`bc_ipc::client` futures are not `Send`). Pass the IPC client function directly
+`bc_api::client` futures are not `Send`). Pass the API client function directly
 when no reactive signals are captured; use a closure when the fetch depends on
 signals:
 
 ```rust
 // Simple case — no reactive dependencies
-let plugins = LocalResource::new(bc_ipc::client::list_plugins);
+let plugins = LocalResource::new(bc_api::client::list_plugins);
 
 // Reactive case — re-fetches when a signal changes
 let transactions = LocalResource::new(move || async move {
     data_version.get(); // subscribe
-    bc_ipc::client::list_transactions(&account_id).await
+    bc_api::client::list_transactions(&account_id).await
 });
 
 // Match on the resource in the view
@@ -61,7 +61,7 @@ replaces its value on every refetch and cannot express "extend what is loaded".
 
 After any write command (create, amend, void, allocate):
 
-1. `bc_ipc::client::<command>(&args).await`
+1. `bc_api::client::<command>(&args).await`
 1. `Ok`: call `.refetch()` on every affected `Resource`
 1. `Err`: surface the `BcError` display string in a dismissible inline banner
 
@@ -70,7 +70,7 @@ No optimistic updates.
 ## No unwrap()
 
 - Never `.unwrap()` in component or command code
-- Map `BcError` from `bc_ipc::client`: `.map_err(|e| e.to_string())`
+- Map `BcError` from `bc_api::client`: `.map_err(|e| e.to_string())`
 - Surface errors via inline `ErrorBanner`, never panic
 
 ## Naming Conventions
@@ -79,7 +79,7 @@ No optimistic updates.
 | --------------------- | --------------------------------- |
 | Component function | `PascalCase` |
 | Skeleton component | `<NameSkeleton />` |
-| Fetch function | IPC client fn passed directly (no wrapper needed) |
+| Fetch function | API client fn passed directly (no wrapper needed) |
 | Resource signal | `<resource>` (snake_case) |
 | CSS classes | `kebab-case`, BEM preferred |
 | CSS custom properties | `--bc-<token>` |

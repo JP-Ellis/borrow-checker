@@ -12,17 +12,17 @@ use super::backup_row;
 use super::style;
 use crate::components::error_banner::ErrorBanner;
 
-/// Builds a couple of fixed [`bc_ipc::BackupInfo`] rows for the showcase.
-fn sample_backups() -> Vec<bc_ipc::BackupInfo> {
+/// Builds a couple of fixed [`bc_api::BackupInfo`] rows for the showcase.
+fn sample_backups() -> Vec<bc_api::BackupInfo> {
     vec![
-        bc_ipc::BackupInfo::new(
+        bc_api::BackupInfo::new(
             "20260701-020000000.pre-migration.sqlite".to_owned(),
             "/data/backups/ledger_01h455vb4pex5vsknk084sn02q/20260701-020000000.pre-migration.sqlite".to_owned(),
             "pre-migration".to_owned(),
             "2026-07-01T02:00:00".to_owned(),
             1_258_291,
         ),
-        bc_ipc::BackupInfo::new(
+        bc_api::BackupInfo::new(
             "20260703-091500000.manual.sqlite".to_owned(),
             "/data/backups/ledger_01h455vb4pex5vsknk084sn02q/20260703-091500000.manual.sqlite".to_owned(),
             "manual".to_owned(),
@@ -32,9 +32,9 @@ fn sample_backups() -> Vec<bc_ipc::BackupInfo> {
     ]
 }
 
-/// Fixed [`bc_ipc::BackupSettings`] used across the showcase states.
-fn sample_settings() -> bc_ipc::BackupSettings {
-    bc_ipc::BackupSettings::new(None, Some(5), Some(30), true)
+/// Fixed [`bc_api::BackupSettings`] used across the showcase states.
+fn sample_settings() -> bc_api::BackupSettings {
+    bc_api::BackupSettings::new(None, Some(5), Some(30), true)
 }
 
 /// Renders a single named showcase section.
@@ -49,7 +49,7 @@ fn section(
     label: &'static str,
     show_savebar: bool,
     banner: Option<&'static str>,
-    backups: Vec<bc_ipc::BackupInfo>,
+    backups: Vec<bc_api::BackupInfo>,
 ) -> impl IntoView {
     let banner_signal = RwSignal::new(Option::<String>::None);
     let settings = sample_settings();

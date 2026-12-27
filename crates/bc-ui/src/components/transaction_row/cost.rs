@@ -1,10 +1,10 @@
 // Pure helpers for the cost chip: buffer ↔ [`Cost`] and chip text.
 // No Leptos here so it is host-tested through the shim in `main.rs`.
 
-use bc_ipc::Amount;
-use bc_ipc::CommodityInfo;
-use bc_ipc::Cost;
-use bc_ipc::Quote;
+use bc_api::Amount;
+use bc_api::CommodityInfo;
+use bc_api::Cost;
+use bc_api::Quote;
 use jiff::civil::Date;
 
 use crate::components::transaction_row::editable::parse_marked_amount;
@@ -274,10 +274,10 @@ pub fn quote_text(quote: &Quote, fmt: impl Fn(&Amount) -> String) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Amount;
-    use bc_ipc::CommodityInfo;
-    use bc_ipc::Cost;
-    use bc_ipc::Quote;
+    use bc_api::Amount;
+    use bc_api::CommodityInfo;
+    use bc_api::Cost;
+    use bc_api::Quote;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

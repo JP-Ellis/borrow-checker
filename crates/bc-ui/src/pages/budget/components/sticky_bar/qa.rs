@@ -1,9 +1,9 @@
 //! QA page for [`super::StickyBar`].
 
-use bc_ipc::BcError;
-use bc_ipc::BudgetOverview;
-use bc_ipc::BudgetSummary;
-use bc_ipc::Period;
+use bc_api::BcError;
+use bc_api::BudgetOverview;
+use bc_api::BudgetSummary;
+use bc_api::Period;
 use jiff::civil::Date;
 use leptos::prelude::*;
 

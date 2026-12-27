@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 
-use bc_ipc::Amount;
-use bc_ipc::RegisterCursor;
-use bc_ipc::RegisterPage;
-use bc_ipc::RegisterRow;
-use bc_ipc::WriteWarning;
+use bc_api::Amount;
+use bc_api::RegisterCursor;
+use bc_api::RegisterPage;
+use bc_api::RegisterRow;
+use bc_api::WriteWarning;
 use rust_decimal::Decimal;
 
 /// Rows fetched per request.
@@ -62,7 +62,7 @@ impl LoadedRegister {
     /// Starts an extend, or `None` while a request is in flight or the end
     /// has been reached. After a failed request only an [`LoadTrigger::Explicit`]
     /// call (or a reset) tries again; the scroll handler keeps calling this and
-    /// would otherwise re-fire one IPC call per scroll event against a
+    /// would otherwise re-fire one API call per scroll event against a
     /// persistent backend error.
     pub fn begin_extend(&mut self, trigger: LoadTrigger) -> Option<(u32, RegisterCursor)> {
         if self.loading {
@@ -331,10 +331,10 @@ pub fn axes_for(rows: &[RegisterRow], mode: BalanceMode) -> HashMap<String, (Dec
 mod tests {
     use core::cell::Cell;
 
-    use bc_ipc::Amount;
-    use bc_ipc::Reconciliation;
-    use bc_ipc::Transaction;
-    use bc_ipc::WriteWarning;
+    use bc_api::Amount;
+    use bc_api::Reconciliation;
+    use bc_api::Transaction;
+    use bc_api::WriteWarning;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;

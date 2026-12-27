@@ -3,7 +3,7 @@
 // Leptos-free and also mounted natively via `include!` in `main.rs`'s
 // `pages_tests` shim, which is why this header uses `//` rather than `//!`.
 
-use bc_ipc::AccountDetail;
+use bc_api::AccountDetail;
 
 /// The account's default commodity, and open and close dates.
 ///
@@ -33,8 +33,8 @@ pub(crate) fn meta_text(detail: &AccountDetail) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::AccountDetail;
-    use bc_ipc::AccountType;
+    use bc_api::AccountDetail;
+    use bc_api::AccountType;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
 

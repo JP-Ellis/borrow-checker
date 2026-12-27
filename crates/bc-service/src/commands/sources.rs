@@ -1,11 +1,11 @@
 //! Transaction delete and import-provenance commands.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
-use bc_core::ipc::RejectedRowExt as _;
-use bc_core::ipc::TransactionProvenanceExt as _;
+use bc_core::api::RejectedRowExt as _;
+use bc_core::api::TransactionProvenanceExt as _;
 use bc_models::AccountId;
 
 use crate::AppState;
@@ -16,36 +16,36 @@ fn to_u64(n: usize) -> u64 {
 }
 
 /// Parses an account id argument.
-fn parse_account_id(raw: &str) -> Result<AccountId, bc_ipc::BcError> {
+fn parse_account_id(raw: &str) -> Result<AccountId, bc_api::BcError> {
     raw.parse::<AccountId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid account id: {e}")))
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid account id: {e}")))
 }
 
 /// Deletes a transaction, keeping or forgetting its import provenance.
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for an unparsable id and
-/// [`bc_ipc::BcError::NotFound`] for an unknown transaction.
+/// Returns [`bc_api::BcError::Validation`] for an unparsable id and
+/// [`bc_api::BcError::NotFound`] for an unknown transaction.
 pub async fn delete_transaction(
     state: &AppState,
-    args: bc_ipc::commands::DeleteTransactionArgs,
-) -> Result<bc_ipc::DeleteOutcome, bc_ipc::BcError> {
-    let bc_ipc::commands::DeleteTransactionArgs {
+    args: bc_api::commands::DeleteTransactionArgs,
+) -> Result<bc_api::DeleteOutcome, bc_api::BcError> {
+    let bc_api::commands::DeleteTransactionArgs {
         id,
         forget_provenance,
         ..
     } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
     let mode = if forget_provenance {
         bc_core::DeleteMode::ForgetProvenance
     } else {
         bc_core::DeleteMode::KeepProvenance
     };
     let outcome = state.transactions.delete(&tx_id, mode).await?;
-    Ok(bc_ipc::DeleteOutcome::new(
+    Ok(bc_api::DeleteOutcome::new(
         to_u64(outcome.references_kept),
         to_u64(outcome.references_forgotten),
         to_u64(outcome.reversals_deleted),
@@ -57,18 +57,18 @@ pub async fn delete_transaction(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for an unparsable id.
+/// Returns [`bc_api::BcError::Validation`] for an unparsable id.
 pub async fn transaction_provenance(
     state: &AppState,
-    args: bc_ipc::commands::TransactionProvenanceArgs,
-) -> Result<bc_ipc::TransactionProvenance, bc_ipc::BcError> {
-    let bc_ipc::commands::TransactionProvenanceArgs { id, .. } = args;
+    args: bc_api::commands::TransactionProvenanceArgs,
+) -> Result<bc_api::TransactionProvenance, bc_api::BcError> {
+    let bc_api::commands::TransactionProvenanceArgs { id, .. } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
     let summary = state.sources.summary(&tx_id).await?;
     let resolver = bc_core::AccountResolver::load(&state.accounts).await?;
-    Ok(bc_ipc::TransactionProvenance::from_summary(
+    Ok(bc_api::TransactionProvenance::from_summary(
         &summary, &resolver,
     ))
 }
@@ -78,18 +78,18 @@ pub async fn transaction_provenance(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for an unparsable account id.
+/// Returns [`bc_api::BcError::Validation`] for an unparsable account id.
 pub async fn list_rejected_sources(
     state: &AppState,
-    args: bc_ipc::commands::ListRejectedSourcesArgs,
-) -> Result<Vec<bc_ipc::RejectedRow>, bc_ipc::BcError> {
-    let bc_ipc::commands::ListRejectedSourcesArgs { account, .. } = args;
+    args: bc_api::commands::ListRejectedSourcesArgs,
+) -> Result<Vec<bc_api::RejectedRow>, bc_api::BcError> {
+    let bc_api::commands::ListRejectedSourcesArgs { account, .. } = args;
     let account_id = account.as_deref().map(parse_account_id).transpose()?;
     let rows = state.sources.rejected(account_id.as_ref()).await?;
     let resolver = bc_core::AccountResolver::load(&state.accounts).await?;
     Ok(rows
         .iter()
-        .map(|row| bc_ipc::RejectedRow::from_core(row, &resolver))
+        .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
         .collect())
 }
 
@@ -97,16 +97,16 @@ pub async fn list_rejected_sources(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for a target that parses as
+/// Returns [`bc_api::BcError::Validation`] for a target that parses as
 /// neither id, and for a reference that still backs a live posting or names
-/// a leg of a deleted transaction. Returns [`bc_ipc::BcError::NotFound`] for
+/// a leg of a deleted transaction. Returns [`bc_api::BcError::NotFound`] for
 /// an unknown reference and for a transaction id with no rejected rows,
 /// including a live transaction's id. No target is released on error.
 pub async fn release_rejected_sources(
     state: &AppState,
-    args: bc_ipc::commands::ReleaseRejectedSourcesArgs,
-) -> Result<u64, bc_ipc::BcError> {
-    let bc_ipc::commands::ReleaseRejectedSourcesArgs { targets, .. } = args;
+    args: bc_api::commands::ReleaseRejectedSourcesArgs,
+) -> Result<u64, bc_api::BcError> {
+    let bc_api::commands::ReleaseRejectedSourcesArgs { targets, .. } = args;
     let parsed = targets
         .iter()
         .map(|raw| raw.parse::<bc_core::ReleaseTarget>())
@@ -118,7 +118,7 @@ pub async fn release_rejected_sources(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::commands;
+    use bc_api::commands;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -256,7 +256,7 @@ mod tests {
         }
 
         /// Deletes the transaction, keeping or forgetting its provenance.
-        async fn delete(&self, forget_provenance: bool) -> bc_ipc::DeleteOutcome {
+        async fn delete(&self, forget_provenance: bool) -> bc_api::DeleteOutcome {
             self.call(
                 commands::DELETE_TRANSACTION,
                 json!({ "id": self.tx.to_string(), "forget_provenance": forget_provenance }),
@@ -265,7 +265,7 @@ mod tests {
         }
 
         /// Lists rejected rows, optionally for one account.
-        async fn rejected(&self, account: Option<&AccountId>) -> Vec<bc_ipc::RejectedRow> {
+        async fn rejected(&self, account: Option<&AccountId>) -> Vec<bc_api::RejectedRow> {
             self.call(
                 commands::LIST_REJECTED_SOURCES,
                 json!({ "account": account.map(ToString::to_string) }),
@@ -277,20 +277,20 @@ mod tests {
     #[tokio::test]
     async fn a_hand_entry_has_no_provenance() {
         let ledger = ledger().await;
-        let provenance: bc_ipc::TransactionProvenance = ledger
+        let provenance: bc_api::TransactionProvenance = ledger
             .call(
                 commands::TRANSACTION_PROVENANCE,
                 json!({ "id": ledger.tx.to_string() }),
             )
             .await;
-        assert_eq!(provenance, bc_ipc::TransactionProvenance::new(0, vec![]));
+        assert_eq!(provenance, bc_api::TransactionProvenance::new(0, vec![]));
     }
 
     #[tokio::test]
     async fn an_import_names_its_accounts_by_path() {
         let ledger = ledger().await;
         ledger.import_every_leg().await;
-        let provenance: bc_ipc::TransactionProvenance = ledger
+        let provenance: bc_api::TransactionProvenance = ledger
             .call(
                 commands::TRANSACTION_PROVENANCE,
                 json!({ "id": ledger.tx.to_string() }),
@@ -298,7 +298,7 @@ mod tests {
             .await;
         assert_eq!(
             provenance,
-            bc_ipc::TransactionProvenance::new(
+            bc_api::TransactionProvenance::new(
                 2,
                 vec!["Assets:Savings".to_owned(), "Assets:Everyday".to_owned()]
             )
@@ -306,12 +306,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::keep(false, bc_ipc::DeleteOutcome::new(2, 0, 0))]
-    #[case::forget(true, bc_ipc::DeleteOutcome::new(0, 2, 0))]
+    #[case::keep(false, bc_api::DeleteOutcome::new(2, 0, 0))]
+    #[case::forget(true, bc_api::DeleteOutcome::new(0, 2, 0))]
     #[tokio::test]
     async fn deleting_an_import_reports_its_references(
         #[case] forget_provenance: bool,
-        #[case] expected: bc_ipc::DeleteOutcome,
+        #[case] expected: bc_api::DeleteOutcome,
     ) {
         let ledger = ledger().await;
         ledger.import_every_leg().await;
@@ -329,7 +329,7 @@ mod tests {
             .expect("reverse");
         assert_eq!(
             ledger.delete(false).await,
-            bc_ipc::DeleteOutcome::new(0, 0, 1)
+            bc_api::DeleteOutcome::new(0, 0, 1)
         );
     }
 
@@ -342,7 +342,7 @@ mod tests {
         let rows = ledger.rejected(None).await;
 
         let [
-            bc_ipc::RejectedRow::Transaction {
+            bc_api::RejectedRow::Transaction {
                 deleted_transaction_id,
                 legs,
             },
@@ -351,7 +351,7 @@ mod tests {
             panic!("expected one rejected transaction, got {rows:?}");
         };
         assert_eq!(*deleted_transaction_id, ledger.tx.to_string());
-        let mut seen: Vec<(&str, Option<bc_ipc::Amount>)> = legs
+        let mut seen: Vec<(&str, Option<bc_api::Amount>)> = legs
             .iter()
             .map(|leg| (leg.account.as_str(), leg.amount.clone()))
             .collect();
@@ -361,11 +361,11 @@ mod tests {
             vec![
                 (
                     "Assets:Everyday",
-                    Some(bc_ipc::Amount::new(dec!(-50.00), "AUD"))
+                    Some(bc_api::Amount::new(dec!(-50.00), "AUD"))
                 ),
                 (
                     "Assets:Savings",
-                    Some(bc_ipc::Amount::new(dec!(50.00), "AUD"))
+                    Some(bc_api::Amount::new(dec!(50.00), "AUD"))
                 ),
             ]
         );

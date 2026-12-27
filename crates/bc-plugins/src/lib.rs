@@ -7,9 +7,9 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+#[cfg(feature = "api")]
+mod api;
 pub(crate) mod host;
-#[cfg(feature = "ipc")]
-mod ipc;
 pub(crate) mod plugin_importer;
 pub(crate) mod registry;
 pub(crate) mod translate;

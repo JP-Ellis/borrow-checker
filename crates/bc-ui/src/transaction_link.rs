@@ -1,6 +1,6 @@
 //! Opening a saved transaction in an account register from any page.
 
-use bc_ipc::WriteWarning;
+use bc_api::WriteWarning;
 use leptos::prelude::*;
 
 use crate::components::toast::ToastAction;

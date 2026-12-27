@@ -1,7 +1,7 @@
 //! What a commit did, and how a failed run is reported.
 
-use bc_ipc::ImportFailure;
-use bc_ipc::ImportResult;
+use bc_api::ImportFailure;
+use bc_api::ImportResult;
 use leptos::prelude::*;
 
 use crate::components::error_banner::ErrorBanner;

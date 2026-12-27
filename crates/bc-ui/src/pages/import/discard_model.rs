@@ -1,9 +1,9 @@
 //! Leptos-free text and state for discarding a batch.
 
-use bc_ipc::BcError;
-use bc_ipc::DiscardCounts;
-use bc_ipc::DiscardDependant;
-use bc_ipc::DiscardPreview;
+use bc_api::BcError;
+use bc_api::DiscardCounts;
+use bc_api::DiscardDependant;
+use bc_api::DiscardPreview;
 use jiff::tz::TimeZone;
 
 use crate::pages::import::history_model::short_timestamp;
@@ -461,8 +461,8 @@ pub(crate) fn dependant_text(d: &DiscardDependant, tz: &TimeZone) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::BcError;
-    use bc_ipc::DiscardPreview;
+    use bc_api::BcError;
+    use bc_api::DiscardPreview;
     use jiff::tz::TimeZone;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

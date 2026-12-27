@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountType;
+use bc_api::AccountNode;
+use bc_api::AccountType;
 
 /// Sort key for the fixed type order of the sidebar's top level.
 pub(crate) fn type_rank(ty: AccountType) -> u8 {

@@ -283,11 +283,11 @@ impl Catalog for Snapshot {
     }
 }
 
-#[cfg(feature = "ipc")]
-impl From<bc_ipc::QueryCatalog> for Snapshot {
+#[cfg(feature = "api")]
+impl From<bc_api::QueryCatalog> for Snapshot {
     /// Converts the server's catalog into the palette's copy.
-    fn from(catalog: bc_ipc::QueryCatalog) -> Self {
-        let path = |entry: bc_ipc::CatalogPath| PathEntry::new(entry.id, entry.path);
+    fn from(catalog: bc_api::QueryCatalog) -> Self {
+        let path = |entry: bc_api::CatalogPath| PathEntry::new(entry.id, entry.path);
         Self::new(
             catalog.accounts.into_iter().map(path).collect(),
             catalog.tags.into_iter().map(path).collect(),
@@ -316,17 +316,17 @@ impl From<bc_ipc::QueryCatalog> for Snapshot {
     }
 }
 
-/// The query type for an IPC key type.
-#[cfg(feature = "ipc")]
-const fn meta_type(ty: bc_ipc::MetaTypeDto) -> MetaType {
+/// The query type for an API key type.
+#[cfg(feature = "api")]
+const fn meta_type(ty: bc_api::MetaTypeDto) -> MetaType {
     match ty {
-        bc_ipc::MetaTypeDto::Text => MetaType::Text,
-        bc_ipc::MetaTypeDto::Number => MetaType::Number,
-        bc_ipc::MetaTypeDto::Boolean => MetaType::Boolean,
-        bc_ipc::MetaTypeDto::Date => MetaType::Date,
-        bc_ipc::MetaTypeDto::Timestamp => MetaType::Timestamp,
-        bc_ipc::MetaTypeDto::Amount => MetaType::Amount,
-        bc_ipc::MetaTypeDto::Account => MetaType::Account,
+        bc_api::MetaTypeDto::Text => MetaType::Text,
+        bc_api::MetaTypeDto::Number => MetaType::Number,
+        bc_api::MetaTypeDto::Boolean => MetaType::Boolean,
+        bc_api::MetaTypeDto::Date => MetaType::Date,
+        bc_api::MetaTypeDto::Timestamp => MetaType::Timestamp,
+        bc_api::MetaTypeDto::Amount => MetaType::Amount,
+        bc_api::MetaTypeDto::Account => MetaType::Account,
     }
 }
 
@@ -425,23 +425,23 @@ mod tests {
         assert!(!resolved.has_errors(), "{:?}", resolved.diagnostics);
     }
 
-    #[cfg(feature = "ipc")]
+    #[cfg(feature = "api")]
     #[test]
-    fn an_ipc_catalog_becomes_a_snapshot() {
-        let dto = bc_ipc::QueryCatalog::new(
-            vec![bc_ipc::CatalogPath::new(
+    fn an_api_catalog_becomes_a_snapshot() {
+        let dto = bc_api::QueryCatalog::new(
+            vec![bc_api::CatalogPath::new(
                 "a1",
                 vec!["Assets".to_owned(), "Bank".to_owned()],
             )],
-            vec![bc_ipc::CatalogPath::new("t1", vec!["trip".to_owned()])],
-            vec![bc_ipc::CatalogCommodity::new(
+            vec![bc_api::CatalogPath::new("t1", vec!["trip".to_owned()])],
+            vec![bc_api::CatalogCommodity::new(
                 "AUD",
                 Some("A$".to_owned()),
                 vec!["AU$".to_owned()],
             )],
-            vec![bc_ipc::CatalogKey::new(
+            vec![bc_api::CatalogKey::new(
                 "km",
-                bc_ipc::MetaTypeDto::Number,
+                bc_api::MetaTypeDto::Number,
                 2,
             )],
             vec!["a1".to_owned()],

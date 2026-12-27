@@ -2,7 +2,7 @@
 //! display window and a transaction to open:
 //! `?q=<query>&period=<granularity>&start=<YYYY-MM-DD>&tx=<id>`.
 
-use bc_ipc::Period;
+use bc_api::Period;
 use jiff::civil::Date;
 use percent_encoding::AsciiSet;
 use percent_encoding::NON_ALPHANUMERIC;
@@ -307,7 +307,7 @@ pub fn search_of(location: &str) -> &str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Period;
+    use bc_api::Period;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

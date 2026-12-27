@@ -1,10 +1,10 @@
 //! QA showcase for the lifecycle panels' preview states — fixture previews,
-//! no IPC.
+//! no API calls.
 
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::ArchivePreviewDto;
-use bc_ipc::ClosePreviewDto;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::ArchivePreviewDto;
+use bc_api::ClosePreviewDto;
 use jiff::civil::date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;

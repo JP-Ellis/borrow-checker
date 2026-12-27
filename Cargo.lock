@@ -338,15 +338,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bc-api"
+version = "0.1.0"
+dependencies = [
+ "bc-models",
+ "bc-period",
+ "bon",
+ "insta",
+ "jiff",
+ "pretty_assertions",
+ "rstest",
+ "rust_decimal",
+ "rust_decimal_macros",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "bc-cli"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "assert_fs",
+ "bc-api",
  "bc-config",
  "bc-core",
  "bc-expr",
- "bc-ipc",
  "bc-models",
  "bc-otel",
  "bc-plugins",
@@ -377,7 +398,7 @@ dependencies = [
 name = "bc-config"
 version = "0.1.0"
 dependencies = [
- "bc-ipc",
+ "bc-api",
  "bc-models",
  "config",
  "directories",
@@ -395,9 +416,9 @@ dependencies = [
 name = "bc-core"
 version = "0.1.0"
 dependencies = [
+ "bc-api",
  "bc-config",
  "bc-expr",
- "bc-ipc",
  "bc-models",
  "bc-query",
  "bon",
@@ -427,27 +448,6 @@ dependencies = [
  "rstest",
  "rust_decimal",
  "rust_decimal_macros",
-]
-
-[[package]]
-name = "bc-ipc"
-version = "0.1.0"
-dependencies = [
- "bc-models",
- "bc-period",
- "bon",
- "insta",
- "jiff",
- "pretty_assertions",
- "rstest",
- "rust_decimal",
- "rust_decimal_macros",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
@@ -565,8 +565,8 @@ dependencies = [
 name = "bc-plugins"
 version = "0.1.0"
 dependencies = [
+ "bc-api",
  "bc-core",
- "bc-ipc",
  "bc-models",
  "jiff",
  "pretty_assertions",
@@ -588,8 +588,8 @@ dependencies = [
 name = "bc-query"
 version = "0.1.0"
 dependencies = [
+ "bc-api",
  "bc-expr",
- "bc-ipc",
  "insta",
  "jiff",
  "pretty_assertions",
@@ -649,8 +649,8 @@ name = "bc-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bc-api",
  "bc-config",
- "bc-ipc",
  "bc-otel",
  "bc-service",
  "clap",
@@ -669,10 +669,10 @@ dependencies = [
 name = "bc-service"
 version = "0.1.0"
 dependencies = [
+ "bc-api",
  "bc-config",
  "bc-core",
  "bc-expr",
- "bc-ipc",
  "bc-models",
  "bc-plugins",
  "insta",
@@ -692,9 +692,9 @@ dependencies = [
 name = "bc-ui"
 version = "0.1.0"
 dependencies = [
+ "bc-api",
  "bc-config",
  "bc-expr",
- "bc-ipc",
  "bc-models",
  "bc-query",
  "console_error_panic_hook",

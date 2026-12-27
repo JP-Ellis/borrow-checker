@@ -1,7 +1,7 @@
 //! QA showcase for the transfer-suggestion card (debug builds only).
 
-use bc_ipc::Amount;
-use bc_ipc::TransferSuggestion;
+use bc_api::Amount;
+use bc_api::TransferSuggestion;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

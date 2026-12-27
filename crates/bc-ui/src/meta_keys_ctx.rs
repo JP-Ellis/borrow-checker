@@ -10,7 +10,7 @@
 //! local append that never got that far.
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::MetaKeyDefDto;
+use bc_api::MetaKeyDefDto;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 
@@ -39,7 +39,7 @@ pub fn provide_meta_key_store() -> MetaKeyStore {
     let _resource = LocalResource::new(move || {
         focused.track();
         async move {
-            if let Ok(list) = bc_ipc::client::list_metadata_keys().await {
+            if let Ok(list) = bc_api::client::list_metadata_keys().await {
                 signal.set(list);
             }
         }

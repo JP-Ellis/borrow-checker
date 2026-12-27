@@ -1,25 +1,25 @@
 //! Leptos-free state and text for the import page, so it runs under a native
 //! `cargo nextest`.
 
-use bc_ipc::BcError;
-use bc_ipc::CauseCount;
-use bc_ipc::CommitResult;
-use bc_ipc::DeclarationKindInfo;
-use bc_ipc::DeclaredAccountInfo;
-use bc_ipc::DiagnosticInfo;
-use bc_ipc::FailureStageInfo;
-use bc_ipc::ImportFailure;
-use bc_ipc::ImportPreview;
-use bc_ipc::ImportProfileInfo;
-use bc_ipc::ImportProfiles;
-use bc_ipc::ImportResult;
-use bc_ipc::LegFateInfo;
-use bc_ipc::PreviewLeg;
-use bc_ipc::PreviewResult;
-use bc_ipc::PreviewRow;
-use bc_ipc::RowFateInfo;
-use bc_ipc::SourceOutcomeInfo;
-use bc_ipc::SourceStatusInfo;
+use bc_api::BcError;
+use bc_api::CauseCount;
+use bc_api::CommitResult;
+use bc_api::DeclarationKindInfo;
+use bc_api::DeclaredAccountInfo;
+use bc_api::DiagnosticInfo;
+use bc_api::FailureStageInfo;
+use bc_api::ImportFailure;
+use bc_api::ImportPreview;
+use bc_api::ImportProfileInfo;
+use bc_api::ImportProfiles;
+use bc_api::ImportResult;
+use bc_api::LegFateInfo;
+use bc_api::PreviewLeg;
+use bc_api::PreviewResult;
+use bc_api::PreviewRow;
+use bc_api::RowFateInfo;
+use bc_api::SourceOutcomeInfo;
+use bc_api::SourceStatusInfo;
 
 use crate::components::status_pill::Tone;
 
@@ -925,9 +925,9 @@ pub(crate) fn declared_line(declared: &DeclaredAccountInfo) -> String {
 mod tests {
     use std::collections::BTreeSet;
 
-    use bc_ipc::BcError;
-    use bc_ipc::ImportProfiles;
-    use bc_ipc::PreviewRow;
+    use bc_api::BcError;
+    use bc_api::ImportProfiles;
+    use bc_api::PreviewRow;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
     use serde_json::json;

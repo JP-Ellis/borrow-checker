@@ -5,7 +5,7 @@ pub(crate) mod header;
 /// The metadata line's text.
 mod meta;
 
-use bc_ipc::AccountNode;
+use bc_api::AccountNode;
 use header::AccountHeader;
 use leptos::prelude::*;
 use stylance::import_style;
@@ -53,7 +53,7 @@ pub fn AccountDashboard(
     has_children: Signal<bool>,
     /// Resolved account statistics (filtered when a filter is active; carries
     /// the real opening/closing for a muted reference).
-    stats: Signal<Option<bc_ipc::AccountStats>>,
+    stats: Signal<Option<bc_api::AccountStats>>,
     /// Monotonic counter bumped by the parent after any successful mutation.
     /// The sparkline LocalResource re-fetches whenever this changes.
     #[prop(optional)]
@@ -124,7 +124,7 @@ pub fn AccountDashboard(
             if count == 0 {
                 return Ok(vec![]);
             }
-            bc_ipc::client::get_account_sparkline(
+            bc_api::client::get_account_sparkline(
                 &id,
                 commodity.as_deref(),
                 rollup_on,
@@ -145,7 +145,7 @@ pub fn AccountDashboard(
     let balance_line = Memo::new(move |_| {
         let stats = stats.get();
         let cur = currencies.get();
-        let fmt = |a: &bc_ipc::Amount| {
+        let fmt = |a: &bc_api::Amount| {
             let meta = crate::components::num::meta::display_meta_for(&a.currency_code, &cur);
             crate::components::num::format_amount(&a.value, &meta)
         };
@@ -177,7 +177,7 @@ pub fn AccountDashboard(
             v.get();
         }
         let account = detail_id.get_value();
-        async move { bc_ipc::client::get_account_detail(&account).await }
+        async move { bc_api::client::get_account_detail(&account).await }
     });
     let changed = Callback::new(move |()| match on_change {
         Some(callback) => callback.run(()),
@@ -318,11 +318,11 @@ pub fn AccountDashboard(
                     format!("Cash Flow (Empty Range{marker})")
                 } else {
                     let unit = match bucket {
-                        bc_ipc::Period::Daily => "Days",
-                        bc_ipc::Period::Weekly => "Weeks",
-                        bc_ipc::Period::Monthly => "Months",
-                        bc_ipc::Period::Quarterly => "Quarters",
-                        bc_ipc::Period::CalendarYear => "Years",
+                        bc_api::Period::Daily => "Days",
+                        bc_api::Period::Weekly => "Weeks",
+                        bc_api::Period::Monthly => "Months",
+                        bc_api::Period::Quarterly => "Quarters",
+                        bc_api::Period::CalendarYear => "Years",
                         _ => "Periods",
                     };
                     format!("Cash Flow (Last {n} {unit}{marker})")

@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use axum::http::StatusCode;
-use bc_ipc::BcError;
+use bc_api::BcError;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 use serde_json::Value;
@@ -203,9 +203,9 @@ async fn provenance_of_a_transaction_without_imports_is_empty() {
     )
     .await;
     assert_eq!(status, 200, "{body}");
-    let provenance: bc_ipc::TransactionProvenance =
+    let provenance: bc_api::TransactionProvenance =
         serde_json::from_str(&body).expect("a TransactionProvenance body");
-    assert_eq!(provenance, bc_ipc::TransactionProvenance::new(0, vec![]));
+    assert_eq!(provenance, bc_api::TransactionProvenance::new(0, vec![]));
 }
 
 #[tokio::test]

@@ -94,11 +94,11 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// Returns [`bc_ipc::BcError::Internal`] if the lock is still held
+    /// Returns [`bc_api::BcError::Internal`] if the lock is still held
     /// elsewhere after the wait, the database cannot be opened or migrated, or
     /// seeding fails.
     #[inline]
-    pub async fn open(settings: &bc_config::Settings) -> Result<Self, bc_ipc::BcError> {
+    pub async fn open(settings: &bc_config::Settings) -> Result<Self, bc_api::BcError> {
         Self::open_with_importers(settings, |_| {}).await
     }
 
@@ -123,8 +123,8 @@ impl AppState {
     pub(crate) async fn open_with_importers(
         settings: &bc_config::Settings,
         register: impl FnOnce(&mut bc_core::ImporterRegistry),
-    ) -> Result<Self, bc_ipc::BcError> {
-        let internal = |e: &dyn core::fmt::Display| bc_ipc::BcError::Internal(e.to_string());
+    ) -> Result<Self, bc_api::BcError> {
+        let internal = |e: &dyn core::fmt::Display| bc_api::BcError::Internal(e.to_string());
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let lock = acquire_lock(&db_path).await.map_err(|e| internal(&e))?;
         apply_pending_restore(&db_path).await;

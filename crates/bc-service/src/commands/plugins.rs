@@ -1,7 +1,7 @@
 //! Command handlers for plugin operations.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 use crate::AppState;
@@ -17,7 +17,7 @@ use crate::AppState;
 ///
 /// This command does not perform I/O at call time and will not fail under
 /// normal operation. The `Result` wrapper matches every other command.
-pub fn list_plugins(state: &AppState) -> Result<Vec<bc_ipc::PluginInfo>, bc_ipc::BcError> {
+pub fn list_plugins(state: &AppState) -> Result<Vec<bc_api::PluginInfo>, bc_api::BcError> {
     Ok(collect_plugin_info(state.plugin_registry.as_ref()))
 }
 
@@ -55,14 +55,14 @@ pub(crate) fn load_plugin_registry(
 ///
 /// # Returns
 ///
-/// One [`bc_ipc::PluginInfo`] per loaded plugin, empty without a registry.
+/// One [`bc_api::PluginInfo`] per loaded plugin, empty without a registry.
 pub(crate) fn collect_plugin_info(
     registry: Option<&bc_plugins::PluginRegistry>,
-) -> Vec<bc_ipc::PluginInfo> {
+) -> Vec<bc_api::PluginInfo> {
     registry.map_or_else(Vec::new, |loaded| {
         loaded
             .plugins()
-            .map(|p| bc_ipc::PluginInfo::from(p.as_ref()))
+            .map(|p| bc_api::PluginInfo::from(p.as_ref()))
             .collect()
     })
 }

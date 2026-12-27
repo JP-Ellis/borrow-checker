@@ -1,7 +1,7 @@
 //! An armed discard: its rolled-back consequences, then confirm.
 
-use bc_ipc::DiscardCounts;
-use bc_ipc::DiscardDependant;
+use bc_api::DiscardCounts;
+use bc_api::DiscardDependant;
 use jiff::tz::TimeZone;
 use leptos::prelude::*;
 
@@ -68,7 +68,7 @@ pub fn DiscardPanel(
         // The panel may unmount while the call is in flight, so everything it
         // owns is touched through `try_*` and `is_disposed`; the rest lives above it.
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::discard_batch(&id).await {
+            match bc_api::client::discard_batch(&id).await {
                 Ok(info) => {
                     last_discard.try_set(Some((id.clone(), previewed != info.counts)));
                     armed.try_set(None);
@@ -78,7 +78,7 @@ pub fn DiscardPanel(
                 }
                 Err(err) => {
                     let now_discarded =
-                        bc_ipc::client::list_import_batches()
+                        bc_api::client::list_import_batches()
                             .await
                             .is_ok_and(|list| {
                                 list.iter()
@@ -143,7 +143,7 @@ pub fn DiscardPanel(
 fn load_preview(state: RwSignal<DiscardState>, id: String) {
     state.set(DiscardState::Loading);
     leptos::task::spawn_local(async move {
-        let reply = bc_ipc::client::preview_discard(&id).await;
+        let reply = bc_api::client::preview_discard(&id).await;
         state.try_set(discard_model::after_preview_discard(reply));
     });
 }

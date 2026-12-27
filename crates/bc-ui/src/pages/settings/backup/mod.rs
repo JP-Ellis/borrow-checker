@@ -29,7 +29,7 @@ import_style!(style, "backup.module.scss");
 ///
 /// `true` when the draft differs from the pristine snapshot.
 #[must_use = "returns whether the draft differs from the pristine settings"]
-pub fn settings_dirty(a: &bc_ipc::BackupSettings, b: &bc_ipc::BackupSettings) -> bool {
+pub fn settings_dirty(a: &bc_api::BackupSettings, b: &bc_api::BackupSettings) -> bool {
     a != b
 }
 
@@ -104,7 +104,7 @@ pub fn is_highlighted(path: &str, file_name: &str, wanted: &str) -> bool {
 /// `true` when `wanted` is non-empty and [`is_highlighted`] matches no listed
 /// backup.
 #[must_use = "returns whether the linked backup is absent from the list"]
-pub fn wanted_is_missing(wanted: Option<&str>, listed: &[bc_ipc::BackupInfo]) -> bool {
+pub fn wanted_is_missing(wanted: Option<&str>, listed: &[bc_api::BackupInfo]) -> bool {
     wanted.is_some_and(|w| {
         !w.is_empty()
             && !listed
@@ -129,8 +129,8 @@ mod tests {
     use super::settings_dirty;
     use super::wanted_is_missing;
 
-    fn base() -> bc_ipc::BackupSettings {
-        bc_ipc::BackupSettings::new(None, Some(5), None, true)
+    fn base() -> bc_api::BackupSettings {
+        bc_api::BackupSettings::new(None, Some(5), None, true)
     }
 
     #[test]
@@ -198,8 +198,8 @@ mod tests {
         assert_eq!(is_highlighted(path, file_name, wanted), expected);
     }
 
-    fn listed() -> Vec<bc_ipc::BackupInfo> {
-        vec![bc_ipc::BackupInfo::new(
+    fn listed() -> Vec<bc_api::BackupInfo> {
+        vec![bc_api::BackupInfo::new(
             "1.pre-discard.sqlite".to_owned(),
             "/b/x/1.pre-discard.sqlite".to_owned(),
             "pre-discard".to_owned(),
@@ -235,11 +235,11 @@ mod tests {
     reason = "Leptos view! macro expands verbosely; logic is straightforward"
 )]
 pub fn BackupPanel() -> impl IntoView {
-    let pristine = RwSignal::new(Option::<bc_ipc::BackupSettings>::None);
-    let draft = RwSignal::new(Option::<bc_ipc::BackupSettings>::None);
+    let pristine = RwSignal::new(Option::<bc_api::BackupSettings>::None);
+    let draft = RwSignal::new(Option::<bc_api::BackupSettings>::None);
     let banner = RwSignal::new(Option::<String>::None);
     let saving = RwSignal::new(false);
-    let backups = RwSignal::new(Vec::<bc_ipc::BackupInfo>::new());
+    let backups = RwSignal::new(Vec::<bc_api::BackupInfo>::new());
     // Whether the list has loaded once, so the missing-backup notice waits for it.
     let listed = RwSignal::new(false);
     let wanted = StoredValue::new(use_query_map().with_untracked(|q| q.get("backup")));
@@ -250,14 +250,14 @@ pub fn BackupPanel() -> impl IntoView {
             return;
         }
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::get_backup_settings().await {
+            match bc_api::client::get_backup_settings().await {
                 Ok(s) => {
                     pristine.set(Some(s.clone()));
                     draft.set(Some(s));
                 }
                 Err(e) => banner.set(Some(e.to_string())),
             }
-            if let Ok(list) = bc_ipc::client::list_backups().await {
+            if let Ok(list) = bc_api::client::list_backups().await {
                 backups.set(list);
                 listed.set(true);
             }
@@ -284,7 +284,7 @@ pub fn BackupPanel() -> impl IntoView {
         }
         saving.set(true);
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::update_backup_settings(&d).await {
+            match bc_api::client::update_backup_settings(&d).await {
                 Ok(()) => {
                     pristine.set(Some(d));
                     banner.set(None);
@@ -297,9 +297,9 @@ pub fn BackupPanel() -> impl IntoView {
 
     let create_backup = move |_| {
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::backup_database().await {
+            match bc_api::client::backup_database().await {
                 Ok(_) => {
-                    if let Ok(list) = bc_ipc::client::list_backups().await {
+                    if let Ok(list) = bc_api::client::list_backups().await {
                         backups.set(list);
                     }
                 }
@@ -475,8 +475,8 @@ pub fn BackupPanel() -> impl IntoView {
 /// * `highlighted` - Whether a `?backup=` link names this backup.
 #[cfg(target_arch = "wasm32")]
 fn backup_row(
-    b: bc_ipc::BackupInfo,
-    backups: RwSignal<Vec<bc_ipc::BackupInfo>>,
+    b: bc_api::BackupInfo,
+    backups: RwSignal<Vec<bc_api::BackupInfo>>,
     banner: RwSignal<Option<String>>,
     highlighted: bool,
 ) -> impl IntoView {
@@ -517,7 +517,7 @@ fn backup_row(
                         let path = path.clone();
                         armed.set(false);
                         leptos::task::spawn_local(async move {
-                            match bc_ipc::client::restore_database(&path).await {
+                            match bc_api::client::restore_database(&path).await {
                                 Ok(()) => {
                                     banner
                                         .set(Some("Restoring… the page will reload".to_owned()));
@@ -571,7 +571,7 @@ fn backup_row(
 #[cfg(target_arch = "wasm32")]
 fn delete_gate(
     file_name: String,
-    backups: RwSignal<Vec<bc_ipc::BackupInfo>>,
+    backups: RwSignal<Vec<bc_api::BackupInfo>>,
     banner: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let deleting = RwSignal::new(false);
@@ -582,8 +582,8 @@ fn delete_gate(
                 let file_name = file_name.clone();
                 deleting.set(false);
                 leptos::task::spawn_local(async move {
-                    match bc_ipc::client::delete_backup(&file_name).await {
-                        Ok(()) => match bc_ipc::client::list_backups().await {
+                    match bc_api::client::delete_backup(&file_name).await {
+                        Ok(()) => match bc_api::client::list_backups().await {
                             Ok(list) => backups.set(list),
                             Err(e) => {
                                 leptos::logging::error!("list_backups failed: {e}");
@@ -655,7 +655,7 @@ fn reload_when_back(banner: RwSignal<Option<String>>, attempts: u32) {
     set_timeout(
         move || {
             leptos::task::spawn_local(async move {
-                if bc_ipc::client::get_settings().await.is_ok() {
+                if bc_api::client::get_settings().await.is_ok() {
                     if let Some(w) = web_sys::window()
                         && let Err(e) = w.location().reload()
                     {

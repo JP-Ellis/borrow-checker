@@ -1,6 +1,6 @@
 //! The one mapping from core's verdict to budget-page colours.
 
-use bc_ipc::Verdict;
+use bc_api::Verdict;
 
 /// A verdict's colour family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub(crate) fn verdict_color(verdict: Option<Verdict>) -> &'static str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Verdict;
+    use bc_api::Verdict;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

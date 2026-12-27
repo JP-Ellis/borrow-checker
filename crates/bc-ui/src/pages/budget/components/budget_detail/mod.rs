@@ -10,11 +10,11 @@ pub(crate) mod select;
 /// Leptos-free for native testing.
 pub(crate) mod spread_note;
 
-use bc_ipc::AccountRef;
-use bc_ipc::BudgetRevisionView;
-use bc_ipc::BudgetRowTransaction;
-use bc_ipc::BudgetTreeNode;
-use bc_ipc::RowKind;
+use bc_api::AccountRef;
+use bc_api::BudgetRevisionView;
+use bc_api::BudgetRowTransaction;
+use bc_api::BudgetTreeNode;
+use bc_api::RowKind;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -41,7 +41,7 @@ import_style!(style, "detail.module.scss");
 ///
 /// Spread overlaps can list transactions dated outside the window, so the
 /// window alone does not make a row's year obvious.
-fn shared_year(list: &[bc_ipc::BudgetRowTransaction], start: jiff::civil::Date) -> Option<i16> {
+fn shared_year(list: &[bc_api::BudgetRowTransaction], start: jiff::civil::Date) -> Option<i16> {
     list.iter()
         .all(|row| row.transaction.date.year() == start.year())
         .then_some(start.year())
@@ -77,7 +77,7 @@ pub fn BudgetDetail(
 
     /* --- transaction list, shared by every row kind --- */
     let row_id_for_txns = StoredValue::new(node.id.clone());
-    let txns: LocalResource<Result<Vec<BudgetRowTransaction>, bc_ipc::BcError>> =
+    let txns: LocalResource<Result<Vec<BudgetRowTransaction>, bc_api::BcError>> =
         LocalResource::new(move || {
             let row_id = row_id_for_txns.get_value();
             data_version.get();
@@ -87,8 +87,8 @@ pub fn BudgetDetail(
                 .filter
                 .with(crate::pages::budget::query::budget_effective_filter);
             async move {
-                let filter = (eff != bc_ipc::Filter::default()).then_some(eff);
-                bc_ipc::client::get_budget_row_transactions(&row_id, p, ws, filter.as_ref()).await
+                let filter = (eff != bc_api::Filter::default()).then_some(eff);
+                bc_api::client::get_budget_row_transactions(&row_id, p, ws, filter.as_ref()).await
             }
         });
 
@@ -220,14 +220,14 @@ pub fn BudgetDetail(
 
     /* --- revision timeline state --- */
     let budget_id_for_revs = StoredValue::new(node.id.clone());
-    let revisions: LocalResource<Result<Vec<BudgetRevisionView>, bc_ipc::BcError>> =
+    let revisions: LocalResource<Result<Vec<BudgetRevisionView>, bc_api::BcError>> =
         LocalResource::new(move || {
             let bid = budget_id_for_revs.get_value();
             data_version.get();
             let p = period.get();
             let ws = window_start.get();
             let end = period_nav::step_window(&p, ws, true);
-            async move { bc_ipc::client::list_budget_revisions(&bid, ws, end).await }
+            async move { bc_api::client::list_budget_revisions(&bid, ws, end).await }
         });
 
     // None = no editor open; Some(None) = add form; Some(Some(rev)) = amend that revision.
@@ -245,7 +245,7 @@ pub fn BudgetDetail(
     let remove_revision = move |rev_id: String| {
         let bid = budget_id_for_remove.get_value();
         leptos::task::spawn_local(async move {
-            if bc_ipc::client::remove_budget_revision(&bid, &rev_id)
+            if bc_api::client::remove_budget_revision(&bid, &rev_id)
                 .await
                 .is_ok()
             {
@@ -271,7 +271,7 @@ pub fn BudgetDetail(
         let budget_id = budget_id_for_archive.get_value();
         archiving.set(true);
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::archive_budget(&budget_id).await {
+            match bc_api::client::archive_budget(&budget_id).await {
                 Ok(()) => {
                     archiving.set(false);
                     open_detail_id.set(None);

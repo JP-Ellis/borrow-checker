@@ -1,6 +1,6 @@
 //! Import sub-command.
 
-use bc_core::ipc::RejectedRowExt as _;
+use bc_core::api::RejectedRowExt as _;
 use rust_decimal::Decimal;
 
 use crate::commands::transaction::spec::account_lookup;
@@ -786,17 +786,17 @@ pub(crate) fn files_to_json(files: &[FileOutcome]) -> serde_json::Value {
         .collect()
 }
 
-/// The `ipc` form of a run's balance checks, the shape both the text and the
+/// The `api` form of a run's balance checks, the shape both the text and the
 /// `--json` report print.
-pub(crate) fn balance_infos(checks: &[bc_core::BalanceCheck]) -> Vec<bc_ipc::BalanceCheckInfo> {
-    checks.iter().map(bc_ipc::BalanceCheckInfo::from).collect()
+pub(crate) fn balance_infos(checks: &[bc_core::BalanceCheck]) -> Vec<bc_api::BalanceCheckInfo> {
+    checks.iter().map(bc_api::BalanceCheckInfo::from).collect()
 }
 
 /// The balance-check lines of a report, empty when there is nothing to say.
-fn render_balance_checks(lines: &[bc_ipc::BalanceCheckInfo]) -> Vec<String> {
+fn render_balance_checks(lines: &[bc_api::BalanceCheckInfo]) -> Vec<String> {
     lines
         .iter()
-        .filter_map(bc_ipc::BalanceCheckInfo::line)
+        .filter_map(bc_api::BalanceCheckInfo::line)
         .collect()
 }
 
@@ -804,7 +804,7 @@ fn render_balance_checks(lines: &[bc_ipc::BalanceCheckInfo]) -> Vec<String> {
 /// `checks`, as `sync` prints them under a profile's row.
 pub(crate) fn balance_findings(
     warnings: &[bc_core::Warning],
-    checks: &[bc_ipc::BalanceCheckInfo],
+    checks: &[bc_api::BalanceCheckInfo],
 ) -> Vec<String> {
     warnings
         .iter()
@@ -815,7 +815,7 @@ pub(crate) fn balance_findings(
 }
 
 /// The `balance_checks` entries of a `--json` payload.
-fn balance_checks_to_json(lines: &[bc_ipc::BalanceCheckInfo]) -> serde_json::Value {
+fn balance_checks_to_json(lines: &[bc_api::BalanceCheckInfo]) -> serde_json::Value {
     serde_json::to_value(lines).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
 }
 
@@ -850,7 +850,7 @@ pub(crate) struct Report<'out> {
     /// `check_postings` can raise is checked for every posting.
     warnings: &'out [bc_core::Warning],
     /// What the run's balance checks found, one entry per series.
-    balance_checks: Vec<bc_ipc::BalanceCheckInfo>,
+    balance_checks: Vec<bc_api::BalanceCheckInfo>,
     /// Each file the importer read, and whether it parsed.
     files: Vec<FileOutcome>,
 }
@@ -1142,7 +1142,7 @@ pub(crate) struct PlanReport {
     /// is a lower bound; see [`render_warnings`].
     warnings: Vec<bc_core::Warning>,
     /// What the run's balance checks would find, one entry per series.
-    balance_checks: Vec<bc_ipc::BalanceCheckInfo>,
+    balance_checks: Vec<bc_api::BalanceCheckInfo>,
     /// Each file the importer read, and whether it parsed.
     files: Vec<FileOutcome>,
 }
@@ -1658,12 +1658,12 @@ async fn execute_rejected_list(account: Option<&str>, ctx: &AppContext) -> CliRe
         None => None,
     };
 
-    let rows: Vec<bc_ipc::RejectedRow> = ctx
+    let rows: Vec<bc_api::RejectedRow> = ctx
         .sources
         .rejected(account_id.as_ref())
         .await?
         .iter()
-        .map(|row| bc_ipc::RejectedRow::from_core(row, &resolver))
+        .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
         .collect();
 
     if ctx.json {
@@ -1707,14 +1707,14 @@ async fn execute_release(ids: &[String], ctx: &AppContext) -> CliResult<()> {
 /// # Arguments
 ///
 /// * `rows` - The rejected rows, in listing order.
-fn render_rejected(rows: &[bc_ipc::RejectedRow]) -> String {
+fn render_rejected(rows: &[bc_api::RejectedRow]) -> String {
     if rows.is_empty() {
         return "No rejected statement rows.\n".to_owned();
     }
     let mut blocks: Vec<String> = Vec::with_capacity(rows.len());
     for row in rows {
         let (legs, heading, release_id) = match row {
-            bc_ipc::RejectedRow::Leg {
+            bc_api::RejectedRow::Leg {
                 transaction_id,
                 leg,
             } => (
@@ -1722,7 +1722,7 @@ fn render_rejected(rows: &[bc_ipc::RejectedRow]) -> String {
                 format!("leg deleted from {transaction_id}"),
                 leg.reference.as_str(),
             ),
-            bc_ipc::RejectedRow::Transaction {
+            bc_api::RejectedRow::Transaction {
                 deleted_transaction_id,
                 legs,
             } => (
@@ -1834,21 +1834,21 @@ mod tests {
     }
 
     /// A leg on `account` with a fixed reference, date `2025-06-27` and `COFFEE`.
-    fn rejected_leg(reference: &str, account: &str, amount: Option<&str>) -> bc_ipc::RejectedLeg {
-        bc_ipc::RejectedLeg::new(
+    fn rejected_leg(reference: &str, account: &str, amount: Option<&str>) -> bc_api::RejectedLeg {
+        bc_api::RejectedLeg::new(
             reference.to_owned(),
             account.to_owned(),
             date(2025, 6, 27),
             "COFFEE".to_owned(),
             amount.map(|v| {
-                bc_ipc::Amount::new(v.parse::<Decimal>().expect("decimal literal"), "AUD")
+                bc_api::Amount::new(v.parse::<Decimal>().expect("decimal literal"), "AUD")
             }),
         )
     }
 
-    fn rejected_fixture() -> Vec<bc_ipc::RejectedRow> {
+    fn rejected_fixture() -> Vec<bc_api::RejectedRow> {
         vec![
-            bc_ipc::RejectedRow::Transaction {
+            bc_api::RejectedRow::Transaction {
                 deleted_transaction_id: "transaction_01h455vb4pex5vsknk084sn02q".to_owned(),
                 legs: vec![
                     rejected_leg(
@@ -1863,7 +1863,7 @@ mod tests {
                     ),
                 ],
             },
-            bc_ipc::RejectedRow::Leg {
+            bc_api::RejectedRow::Leg {
                 transaction_id: "transaction_01h455vb4pex5vsknk084sn02r".to_owned(),
                 leg: rejected_leg(
                     "source_ref_01h455vb4pex5vsknk084sn02c",
@@ -2732,9 +2732,9 @@ mod tests {
     }
 
     /// One agreed, one differing and one of each unchecked reason.
-    fn balance_check_fixture() -> Vec<bc_ipc::BalanceCheckInfo> {
+    fn balance_check_fixture() -> Vec<bc_api::BalanceCheckInfo> {
         let line = |path: &str, status| {
-            bc_ipc::BalanceCheckInfo::builder()
+            bc_api::BalanceCheckInfo::builder()
                 .account(path.to_owned())
                 .commodity("AUD".to_owned())
                 .from("2026-10-01".to_owned())
@@ -2742,25 +2742,25 @@ mod tests {
                 .status(status)
                 .build()
         };
-        let unchecked = |reason| bc_ipc::BalanceCheckStatusInfo::Unchecked { reason };
+        let unchecked = |reason| bc_api::BalanceCheckStatusInfo::Unchecked { reason };
         vec![
-            line("Assets:Bank", bc_ipc::BalanceCheckStatusInfo::Agreed),
-            line("Assets:Savings", bc_ipc::BalanceCheckStatusInfo::Differs),
+            line("Assets:Bank", bc_api::BalanceCheckStatusInfo::Agreed),
+            line("Assets:Savings", bc_api::BalanceCheckStatusInfo::Differs),
             line(
                 "Assets:Nowhere",
-                unchecked(bc_ipc::UncheckedReasonInfo::MissingAccount),
+                unchecked(bc_api::UncheckedReasonInfo::MissingAccount),
             ),
             line(
                 "Assets:Foreign",
-                unchecked(bc_ipc::UncheckedReasonInfo::UnknownCommodity),
+                unchecked(bc_api::UncheckedReasonInfo::UnknownCommodity),
             ),
             line(
                 "Assets:Huge",
-                unchecked(bc_ipc::UncheckedReasonInfo::Overflow),
+                unchecked(bc_api::UncheckedReasonInfo::Overflow),
             ),
             line(
                 "Assets:Unreadable",
-                unchecked(bc_ipc::UncheckedReasonInfo::LedgerUnreadable),
+                unchecked(bc_api::UncheckedReasonInfo::LedgerUnreadable),
             ),
         ]
     }

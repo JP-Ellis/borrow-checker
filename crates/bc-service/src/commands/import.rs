@@ -1,16 +1,16 @@
 //! Command handlers for running import profiles and managing their batches.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bc_core::ipc::ImportBatchInfoExt as _;
-use bc_core::ipc::ImportPreviewExt as _;
-use bc_core::ipc::ImportResultExt as _;
-use bc_ipc::BcError;
+use bc_api::BcError;
+use bc_core::api::ImportBatchInfoExt as _;
+use bc_core::api::ImportPreviewExt as _;
+use bc_core::api::ImportResultExt as _;
 
 use crate::AppState;
 
@@ -24,7 +24,7 @@ use crate::AppState;
 /// Returns [`BcError::Validation`] if a stored profile will not parse, or
 /// [`BcError::Internal`] if the profiles cannot be read or a config cannot
 /// be rendered.
-pub async fn list_import_profiles(state: &AppState) -> Result<bc_ipc::ImportProfiles, BcError> {
+pub async fn list_import_profiles(state: &AppState) -> Result<bc_api::ImportProfiles, BcError> {
     let mut stored = state.profiles.list_all().await?;
     stored.sort_by(|left, right| left.name.cmp(&right.name));
     let profiles = stored
@@ -32,7 +32,7 @@ pub async fn list_import_profiles(state: &AppState) -> Result<bc_ipc::ImportProf
         .map(|profile| {
             let config_text = serde_json::to_string_pretty(profile.config.as_value())
                 .map_err(|e| BcError::Internal(e.to_string()))?;
-            Ok(bc_ipc::ImportProfileInfo::builder()
+            Ok(bc_api::ImportProfileInfo::builder()
                 .name(profile.name.clone())
                 .importer(profile.importer.clone())
                 .installed(state.importers.names().any(|name| name == profile.importer))
@@ -40,7 +40,7 @@ pub async fn list_import_profiles(state: &AppState) -> Result<bc_ipc::ImportProf
                 .build())
         })
         .collect::<Result<Vec<_>, BcError>>()?;
-    Ok(bc_ipc::ImportProfiles::builder()
+    Ok(bc_api::ImportProfiles::builder()
         .documents_root_set(state.documents_root_set)
         .profiles(profiles)
         .build())
@@ -51,7 +51,7 @@ pub async fn list_import_profiles(state: &AppState) -> Result<bc_ipc::ImportProf
 /// Dry-runs a profile and reports each row's fate.
 ///
 /// A missing importer or an unparsable source is an `Ok`
-/// [`bc_ipc::PreviewResult::Failed`], following the engine.
+/// [`bc_api::PreviewResult::Failed`], following the engine.
 ///
 /// # Errors
 ///
@@ -59,19 +59,19 @@ pub async fn list_import_profiles(state: &AppState) -> Result<bc_ipc::ImportProf
 /// [`BcError::Internal`] if the run cannot start.
 pub async fn preview_import(
     state: &AppState,
-    args: bc_ipc::commands::PreviewImportArgs,
-) -> Result<bc_ipc::PreviewResult, BcError> {
-    let bc_ipc::commands::PreviewImportArgs { profile, .. } = args;
+    args: bc_api::commands::PreviewImportArgs,
+) -> Result<bc_api::PreviewResult, BcError> {
+    let bc_api::commands::PreviewImportArgs { profile, .. } = args;
     Ok(match plan(state, profile).await? {
-        Ok(preview) => bc_ipc::PreviewResult::Ready(preview),
-        Err(failure) => bc_ipc::PreviewResult::Failed(failure),
+        Ok(preview) => bc_api::PreviewResult::Ready(preview),
+        Err(failure) => bc_api::PreviewResult::Failed(failure),
     })
 }
 
 /// Runs a profile if its source still parses to the previewed fingerprint.
 ///
 /// A changed source writes nothing, takes no snapshot, and returns
-/// [`bc_ipc::CommitResult::Changed`] with a fresh preview.
+/// [`bc_api::CommitResult::Changed`] with a fresh preview.
 ///
 /// # Errors
 ///
@@ -80,9 +80,9 @@ pub async fn preview_import(
 /// [`BcError::Internal`] if the run cannot start or the snapshot fails.
 pub async fn commit_import(
     state: &AppState,
-    args: bc_ipc::commands::CommitImportArgs,
-) -> Result<bc_ipc::CommitResult, BcError> {
-    let bc_ipc::commands::CommitImportArgs {
+    args: bc_api::commands::CommitImportArgs,
+) -> Result<bc_api::CommitResult, BcError> {
+    let bc_api::commands::CommitImportArgs {
         profile,
         fingerprint,
         ..
@@ -102,19 +102,19 @@ pub async fn commit_import(
     let snapshot = report.snapshot.clone();
     let result = only_result(report)?;
     match result.result {
-        Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(bc_ipc::CommitResult::Imported(
-            bc_ipc::ImportResult::from_outcome(&outcome, snapshot.as_deref()),
+        Ok(bc_core::ProfileRun::Imported(outcome)) => Ok(bc_api::CommitResult::Imported(
+            bc_api::ImportResult::from_outcome(&outcome, snapshot.as_deref()),
         )),
         Ok(other) => Err(BcError::Internal(format!(
             "a commit returned a plan: {other:?}"
         ))),
         Err(failure) if failure.stage == bc_core::FailureStage::SourceChanged => {
             Ok(match plan(state, profile).await? {
-                Ok(preview) => bc_ipc::CommitResult::Changed(preview),
-                Err(fresh) => bc_ipc::CommitResult::Failed(fresh),
+                Ok(preview) => bc_api::CommitResult::Changed(preview),
+                Err(fresh) => bc_api::CommitResult::Failed(fresh),
             })
         }
-        Err(failure) => Ok(bc_ipc::CommitResult::Failed(bc_ipc::ImportFailure::from(
+        Err(failure) => Ok(bc_api::CommitResult::Failed(bc_api::ImportFailure::from(
             &failure,
         ))),
     }
@@ -138,7 +138,7 @@ pub async fn commit_import(
 async fn plan(
     state: &AppState,
     profile: String,
-) -> Result<Result<bc_ipc::ImportPreview, bc_ipc::ImportFailure>, BcError> {
+) -> Result<Result<bc_api::ImportPreview, bc_api::ImportFailure>, BcError> {
     let report = state
         .engine
         .sync(
@@ -152,7 +152,7 @@ async fn plan(
             let fingerprint = result.fingerprint.ok_or_else(|| {
                 BcError::Internal("a planned run carried no source fingerprint".to_owned())
             })?;
-            Ok(Ok(bc_ipc::ImportPreview::from_plan(
+            Ok(Ok(bc_api::ImportPreview::from_plan(
                 &result.profile.name,
                 fingerprint,
                 &planned,
@@ -161,7 +161,7 @@ async fn plan(
         Ok(other) => Err(BcError::Internal(format!(
             "a dry run returned an outcome: {other:?}"
         ))),
-        Err(failure) => Ok(Err(bc_ipc::ImportFailure::from(&failure))),
+        Err(failure) => Ok(Err(bc_api::ImportFailure::from(&failure))),
     }
 }
 
@@ -189,7 +189,7 @@ fn only_result(report: bc_core::SyncReport) -> Result<bc_core::ProfileResult, Bc
 /// [`BcError::Internal`] if the batches cannot be read.
 pub async fn list_import_batches(
     state: &AppState,
-) -> Result<Vec<bc_ipc::ImportBatchInfo>, BcError> {
+) -> Result<Vec<bc_api::ImportBatchInfo>, BcError> {
     let names: HashMap<bc_models::ProfileId, String> = state
         .profiles
         .list_all()
@@ -215,7 +215,7 @@ pub async fn list_import_batches(
                 .as_ref()
                 .and_then(|id| names.get(id))
                 .map(String::as_str);
-            bc_ipc::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
+            bc_api::ImportBatchInfo::from_batch(batch, profile, discards.get(&batch.id))
         })
         .collect())
 }
@@ -223,7 +223,7 @@ pub async fn list_import_batches(
 /// Computes what discarding a batch would do, in a rolled-back transaction.
 ///
 /// A batch later runs built on is an `Ok`
-/// [`bc_ipc::DiscardPreview::Blocked`] naming them.
+/// [`bc_api::DiscardPreview::Blocked`] naming them.
 ///
 /// # Errors
 ///
@@ -232,20 +232,20 @@ pub async fn list_import_batches(
 /// [`BcError::Internal`] on a database failure.
 pub async fn preview_discard(
     state: &AppState,
-    args: bc_ipc::commands::BatchArgs,
-) -> Result<bc_ipc::DiscardPreview, BcError> {
-    let bc_ipc::commands::BatchArgs { batch, .. } = args;
+    args: bc_api::commands::BatchArgs,
+) -> Result<bc_api::DiscardPreview, BcError> {
+    let bc_api::commands::BatchArgs { batch, .. } = args;
     let id = parse_batch(&batch)?;
     match state.batches.preview_discard(&id).await {
-        Ok(outcome) => Ok(bc_ipc::DiscardPreview::Ready {
-            counts: bc_ipc::DiscardCounts::from(&outcome),
+        Ok(outcome) => Ok(bc_api::DiscardPreview::Ready {
+            counts: bc_api::DiscardCounts::from(&outcome),
             snapshot_planned: state.auto_pre_discard,
         }),
         Err(bc_core::BcError::DiscardBlocked { dependants, .. }) => {
-            Ok(bc_ipc::DiscardPreview::Blocked {
+            Ok(bc_api::DiscardPreview::Blocked {
                 dependants: dependants
                     .iter()
-                    .map(bc_ipc::DiscardDependant::from)
+                    .map(bc_api::DiscardDependant::from)
                     .collect(),
             })
         }
@@ -268,9 +268,9 @@ pub async fn preview_discard(
 /// the snapshot or the discard fails.
 pub async fn discard_batch(
     state: &AppState,
-    args: bc_ipc::commands::BatchArgs,
-) -> Result<bc_ipc::DiscardInfo, BcError> {
-    let bc_ipc::commands::BatchArgs { batch, .. } = args;
+    args: bc_api::commands::BatchArgs,
+) -> Result<bc_api::DiscardInfo, BcError> {
+    let bc_api::commands::BatchArgs { batch, .. } = args;
     let id = parse_batch(&batch)?;
     state.batches.ensure_discardable(&id).await?;
     let snapshot = pre_discard_snapshot(state).await?;
@@ -281,7 +281,7 @@ pub async fn discard_batch(
         .await?
         .iter()
         .find(|record| record.outcome.batch_id == id)
-        .map(bc_ipc::DiscardInfo::from)
+        .map(bc_api::DiscardInfo::from)
         .ok_or_else(|| BcError::Internal(format!("batch {id} was discarded but left no record")))
 }
 
@@ -321,6 +321,8 @@ fn parse_batch(raw: &str) -> Result<bc_models::ImportBatchId, BcError> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::BcError;
+    use bc_api::commands;
     use bc_core::Directive;
     use bc_core::ImportConfig;
     use bc_core::ImportError;
@@ -331,8 +333,6 @@ mod tests {
     use bc_core::RawTransaction;
     use bc_core::SourceLocation;
     use bc_core::SourceOutcome;
-    use bc_ipc::BcError;
-    use bc_ipc::commands;
     use bc_models::AccountType;
     use bc_models::CommodityCode;
     use pretty_assertions::assert_eq;
@@ -481,17 +481,17 @@ mod tests {
     }
 
     /// Previews `name`, expecting a plan.
-    async fn preview(state: &AppState, name: &str) -> bc_ipc::ImportPreview {
-        let result: bc_ipc::PreviewResult =
+    async fn preview(state: &AppState, name: &str) -> bc_api::ImportPreview {
+        let result: bc_api::PreviewResult =
             call(state, commands::PREVIEW_IMPORT, json!({ "profile": name })).await;
-        let bc_ipc::PreviewResult::Ready(preview) = result else {
+        let bc_api::PreviewResult::Ready(preview) = result else {
             panic!("expected a preview, got {result:?}");
         };
         preview
     }
 
     /// Commits `name` against `fingerprint`.
-    async fn commit(state: &AppState, name: &str, fingerprint: &str) -> bc_ipc::CommitResult {
+    async fn commit(state: &AppState, name: &str, fingerprint: &str) -> bc_api::CommitResult {
         call(
             state,
             commands::COMMIT_IMPORT,
@@ -512,7 +512,7 @@ mod tests {
     }
 
     /// Lists every batch.
-    async fn batches(state: &AppState) -> Vec<bc_ipc::ImportBatchInfo> {
+    async fn batches(state: &AppState) -> Vec<bc_api::ImportBatchInfo> {
         call(state, commands::LIST_IMPORT_BATCHES, json!({})).await
     }
 
@@ -529,7 +529,7 @@ mod tests {
         )
         .await;
 
-        let listed: bc_ipc::ImportProfiles =
+        let listed: bc_api::ImportProfiles =
             call(&state, commands::LIST_IMPORT_PROFILES, json!({})).await;
 
         assert!(!listed.documents_root_set);
@@ -573,20 +573,20 @@ mod tests {
         assert_eq!(
             preview.unresolved_accounts,
             vec![
-                bc_ipc::UnresolvedItem::builder()
+                bc_api::UnresolvedItem::builder()
                     .name("Dining".to_owned())
                     .postings(1)
                     .build()
             ]
         );
         let row = preview.rows.first().expect("one row");
-        assert_eq!(row.fate, bc_ipc::RowFateInfo::Create);
-        let fates: Vec<bc_ipc::LegFateInfo> = row.legs.iter().map(|leg| leg.fate.clone()).collect();
+        assert_eq!(row.fate, bc_api::RowFateInfo::Create);
+        let fates: Vec<bc_api::LegFateInfo> = row.legs.iter().map(|leg| leg.fate.clone()).collect();
         assert_eq!(
             fates,
             vec![
-                bc_ipc::LegFateInfo::New,
-                bc_ipc::LegFateInfo::Skipped {
+                bc_api::LegFateInfo::New,
+                bc_api::LegFateInfo::Skipped {
                     cause: "unresolved account".to_owned()
                 },
             ]
@@ -596,22 +596,22 @@ mod tests {
     }
 
     #[rstest]
-    #[case::parse_fails("broken", "broken", bc_ipc::FailureStageInfo::Importer)]
-    #[case::importer_missing("legacy", "missing", bc_ipc::FailureStageInfo::UnknownImporter)]
+    #[case::parse_fails("broken", "broken", bc_api::FailureStageInfo::Importer)]
+    #[case::importer_missing("legacy", "missing", bc_api::FailureStageInfo::UnknownImporter)]
     #[tokio::test]
     async fn a_failed_run_is_a_result_not_an_error(
         #[case] name: &str,
         #[case] importer: &str,
-        #[case] stage: bc_ipc::FailureStageInfo,
+        #[case] stage: bc_api::FailureStageInfo,
     ) {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
         profile(&state, name, importer, json!({})).await;
 
-        let result: bc_ipc::PreviewResult =
+        let result: bc_api::PreviewResult =
             call(&state, commands::PREVIEW_IMPORT, json!({ "profile": name })).await;
 
-        let bc_ipc::PreviewResult::Failed(failure) = result else {
+        let bc_api::PreviewResult::Failed(failure) = result else {
             panic!("expected a failure, got {result:?}");
         };
         assert_eq!(failure.stage, stage);
@@ -651,7 +651,7 @@ mod tests {
 
         let result = commit(&state, "groceries", &fingerprint).await;
 
-        let bc_ipc::CommitResult::Imported(imported) = result else {
+        let bc_api::CommitResult::Imported(imported) = result else {
             panic!("expected an import, got {result:?}");
         };
         assert_eq!(imported.new_transactions, 1);
@@ -675,13 +675,13 @@ mod tests {
         });
         profile(&state, "groceries", "shop", config).await;
         let expected = vec![
-            bc_ipc::SourceOutcomeInfo::builder()
+            bc_api::SourceOutcomeInfo::builder()
                 .source("statement.csv".to_owned())
-                .status(bc_ipc::SourceStatusInfo::Parsed { directives: 1 })
+                .status(bc_api::SourceStatusInfo::Parsed { directives: 1 })
                 .build(),
-            bc_ipc::SourceOutcomeInfo::builder()
+            bc_api::SourceOutcomeInfo::builder()
                 .source("statement-2.csv".to_owned())
-                .status(bc_ipc::SourceStatusInfo::Failed {
+                .status(bc_api::SourceStatusInfo::Failed {
                     reason: "bad value for field 'Date'".to_owned(),
                 })
                 .build(),
@@ -691,7 +691,7 @@ mod tests {
         assert_eq!(previewed.sources, expected);
 
         let result = commit(&state, "groceries", &previewed.fingerprint).await;
-        let bc_ipc::CommitResult::Imported(imported) = result else {
+        let bc_api::CommitResult::Imported(imported) = result else {
             panic!("a failed file still commits what parsed, got {result:?}");
         };
         assert_eq!(imported.new_transactions, 1);
@@ -730,7 +730,7 @@ mod tests {
 
         let result = commit(&state, "groceries", &previewed).await;
 
-        let bc_ipc::CommitResult::Changed(fresh) = result else {
+        let bc_api::CommitResult::Changed(fresh) = result else {
             panic!("expected a changed source, got {result:?}");
         };
         assert_ne!(fresh.fingerprint, previewed);
@@ -773,7 +773,7 @@ mod tests {
     async fn run(state: &AppState, name: &str) -> String {
         let fingerprint = preview(state, name).await.fingerprint;
         let result = commit(state, name, &fingerprint).await;
-        let bc_ipc::CommitResult::Imported(imported) = result else {
+        let bc_api::CommitResult::Imported(imported) = result else {
             panic!("expected an import, got {result:?}");
         };
         imported.batch_id
@@ -796,7 +796,7 @@ mod tests {
     }
 
     /// Arms the discard of `batch`.
-    async fn preview_discard(state: &AppState, batch: &str) -> bc_ipc::DiscardPreview {
+    async fn preview_discard(state: &AppState, batch: &str) -> bc_api::DiscardPreview {
         call(state, commands::PREVIEW_DISCARD, json!({ "batch": batch })).await
     }
 
@@ -812,12 +812,12 @@ mod tests {
         assert_eq!(only.id, batch);
         assert_eq!(only.profile.as_deref(), Some("groceries"));
         assert_eq!(only.importer, "shop");
-        assert_eq!(only.state, bc_ipc::BatchState::Complete);
+        assert_eq!(only.state, bc_api::BatchState::Complete);
         assert!(only.finished_at.is_some());
         assert_eq!(
             only.counts,
             Some(
-                bc_ipc::BatchCounts::builder()
+                bc_api::BatchCounts::builder()
                     .new_transactions(1)
                     .attached_postings(0)
                     .skipped_postings(0)
@@ -833,7 +833,7 @@ mod tests {
         let (state, batch) = committed(&dir).await;
 
         let armed = preview_discard(&state, &batch).await;
-        let bc_ipc::DiscardPreview::Ready {
+        let bc_api::DiscardPreview::Ready {
             counts,
             snapshot_planned,
         } = armed
@@ -845,11 +845,11 @@ mod tests {
         assert_eq!(counts.removed_postings, 2);
         assert_eq!(
             batches(&state).await.first().map(|b| b.state.clone()),
-            Some(bc_ipc::BatchState::Complete),
+            Some(bc_api::BatchState::Complete),
             "arming wrote nothing"
         );
 
-        let info: bc_ipc::DiscardInfo =
+        let info: bc_api::DiscardInfo =
             call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
 
         assert_eq!(info.counts, counts);
@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(backups(&state, "pre-discard"), 1);
         let listed = batches(&state).await;
         let row = listed.first().expect("the batch stays in the history");
-        assert_eq!(row.state, bc_ipc::BatchState::Discarded);
+        assert_eq!(row.state, bc_api::BatchState::Discarded);
         assert_eq!(row.discard, Some(info));
     }
 
@@ -894,7 +894,7 @@ mod tests {
         let result = commit(&state, "groceries", &fingerprint).await;
 
         assert!(!state.auto_pre_discard);
-        let bc_ipc::CommitResult::Imported(imported) = result else {
+        let bc_api::CommitResult::Imported(imported) = result else {
             panic!("expected an import, got {result:?}");
         };
         assert_eq!(imported.new_transactions, 1, "the commit wrote");
@@ -909,13 +909,13 @@ mod tests {
         state.auto_pre_discard = false;
 
         let armed = preview_discard(&state, &batch).await;
-        let info: bc_ipc::DiscardInfo =
+        let info: bc_api::DiscardInfo =
             call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
 
         assert!(
             matches!(
                 armed,
-                bc_ipc::DiscardPreview::Ready {
+                bc_api::DiscardPreview::Ready {
                     snapshot_planned: false,
                     ..
                 }
@@ -933,7 +933,7 @@ mod tests {
     async fn a_discarded_batch_refuses_again(#[case] cmd: &str) {
         let dir = tempfile::tempdir().expect("tempdir");
         let (state, batch) = committed(&dir).await;
-        let _first: bc_ipc::DiscardInfo =
+        let _first: bc_api::DiscardInfo =
             call(&state, commands::DISCARD_BATCH, json!({ "batch": batch })).await;
 
         let result = crate::dispatch(&state, cmd, json!({ "batch": batch })).await;
@@ -994,7 +994,7 @@ mod tests {
         assert!(
             matches!(
                 again.rows.first().map(|row| &row.fate),
-                Some(bc_ipc::RowFateInfo::Attach { .. })
+                Some(bc_api::RowFateInfo::Attach { .. })
             ),
             "the Groceries leg now attaches: {again:?}"
         );
@@ -1004,7 +1004,7 @@ mod tests {
         let result =
             crate::dispatch(&state, commands::DISCARD_BATCH, json!({ "batch": first })).await;
 
-        let bc_ipc::DiscardPreview::Blocked { dependants } = armed else {
+        let bc_api::DiscardPreview::Blocked { dependants } = armed else {
             panic!("expected a blocked discard, got {armed:?}");
         };
         let summary: Vec<(&str, &str, u64, u64)> = dependants
@@ -1025,11 +1025,11 @@ mod tests {
             0,
             "a blocked discard takes no snapshot"
         );
-        let states: Vec<bc_ipc::BatchState> =
+        let states: Vec<bc_api::BatchState> =
             batches(&state).await.into_iter().map(|b| b.state).collect();
         assert_eq!(
             states,
-            vec![bc_ipc::BatchState::Complete, bc_ipc::BatchState::Complete]
+            vec![bc_api::BatchState::Complete, bc_api::BatchState::Complete]
         );
     }
 
@@ -1053,7 +1053,7 @@ mod tests {
             .await
             .expect("update profile");
         let second = run(&state, "groceries").await;
-        let pairs = |listed: &[bc_ipc::ImportBatchInfo]| -> Vec<(String, bc_ipc::BatchState)> {
+        let pairs = |listed: &[bc_api::ImportBatchInfo]| -> Vec<(String, bc_api::BatchState)> {
             listed
                 .iter()
                 .map(|b| (b.id.clone(), b.state.clone()))
@@ -1064,20 +1064,20 @@ mod tests {
         assert_eq!(
             pairs(&before),
             vec![
-                (second.clone(), bc_ipc::BatchState::Complete),
-                (first.clone(), bc_ipc::BatchState::Complete),
+                (second.clone(), bc_api::BatchState::Complete),
+                (first.clone(), bc_api::BatchState::Complete),
             ]
         );
 
-        let info: bc_ipc::DiscardInfo =
+        let info: bc_api::DiscardInfo =
             call(&state, commands::DISCARD_BATCH, json!({ "batch": second })).await;
 
         let after = batches(&state).await;
         assert_eq!(
             pairs(&after),
             vec![
-                (second, bc_ipc::BatchState::Discarded),
-                (first, bc_ipc::BatchState::Complete),
+                (second, bc_api::BatchState::Discarded),
+                (first, bc_api::BatchState::Complete),
             ]
         );
         assert_eq!(after.first().map(|b| b.discard.clone()), Some(Some(info)));

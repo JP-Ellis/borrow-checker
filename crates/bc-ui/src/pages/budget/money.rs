@@ -1,7 +1,7 @@
 //! Amount formatting shared by every budget page component.
 
-use bc_ipc::Amount;
-use bc_ipc::CommodityInfo;
+use bc_api::Amount;
+use bc_api::CommodityInfo;
 
 use crate::components::num::format_unsigned_positive;
 use crate::components::num::meta::DisplayMeta;

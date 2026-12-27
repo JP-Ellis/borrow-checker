@@ -7,12 +7,12 @@ use crate::AppState;
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the catalog cannot be loaded.
+/// Returns [`bc_api::BcError`] if the catalog cannot be loaded.
 #[expect(
     clippy::module_name_repetitions,
     reason = "the function is named after its command, `query_catalog`"
 )]
-pub async fn query_catalog(state: &AppState) -> Result<bc_ipc::QueryCatalog, bc_ipc::BcError> {
+pub async fn query_catalog(state: &AppState) -> Result<bc_api::QueryCatalog, bc_api::BcError> {
     Ok(state.transactions.query_catalog().await?)
 }
 
@@ -21,12 +21,12 @@ pub async fn query_catalog(state: &AppState) -> Result<bc_ipc::QueryCatalog, bc_
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the values cannot be read.
+/// Returns [`bc_api::BcError`] if the values cannot be read.
 pub async fn metadata_values(
     state: &AppState,
-    args: bc_ipc::commands::MetadataValuesArgs,
-) -> Result<Vec<bc_ipc::MetaValueCount>, bc_ipc::BcError> {
-    let bc_ipc::commands::MetadataValuesArgs {
+    args: bc_api::commands::MetadataValuesArgs,
+) -> Result<Vec<bc_api::MetaValueCount>, bc_api::BcError> {
+    let bc_api::commands::MetadataValuesArgs {
         key, needle, limit, ..
     } = args;
     let values = state
@@ -35,6 +35,6 @@ pub async fn metadata_values(
         .await?;
     Ok(values
         .into_iter()
-        .map(|(value, count)| bc_ipc::MetaValueCount::new(value, count))
+        .map(|(value, count)| bc_api::MetaValueCount::new(value, count))
         .collect())
 }

@@ -1,6 +1,6 @@
-//! QA showcase for [`super::CurrenciesPanel`] — mock currency set, no IPC.
+//! QA showcase for [`super::CurrenciesPanel`] — mock currency set, no API calls.
 
-use bc_ipc::CommodityInfo;
+use bc_api::CommodityInfo;
 use leptos::prelude::*;
 
 use super::CurrenciesPanel;

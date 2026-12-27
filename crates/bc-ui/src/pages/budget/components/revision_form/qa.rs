@@ -1,9 +1,9 @@
 //! QA showcase for [`RevisionForm`].
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetRevisionView;
-use bc_ipc::Period;
-use bc_ipc::RolloverPolicy;
+use bc_api::Amount;
+use bc_api::BudgetRevisionView;
+use bc_api::Period;
+use bc_api::RolloverPolicy;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -20,7 +20,7 @@ pub fn RevisionFormQa() -> impl IntoView {
         .period(Period::Weekly)
         .period_label("weekly")
         .rollover(RolloverPolicy::CarryForward)
-        .intent(bc_ipc::BudgetIntent::Limit)
+        .intent(bc_api::BudgetIntent::Limit)
         .build();
 
     let seed_sample = BudgetRevisionView::builder()
@@ -33,7 +33,7 @@ pub fn RevisionFormQa() -> impl IntoView {
         })
         .period_label("fortnightly")
         .rollover(RolloverPolicy::CapAtTarget)
-        .intent(bc_ipc::BudgetIntent::Limit)
+        .intent(bc_api::BudgetIntent::Limit)
         .build();
 
     let noop = Callback::new(|()| ());
@@ -44,7 +44,7 @@ pub fn RevisionFormQa() -> impl IntoView {
             <RevisionForm
                 budget_id="budget_demo".to_owned()
                 title="Add revision"
-                default_intent=bc_ipc::BudgetIntent::Limit
+                default_intent=bc_api::BudgetIntent::Limit
                 allow_snap=false
                 on_saved=noop
                 on_cancel=noop
@@ -54,7 +54,7 @@ pub fn RevisionFormQa() -> impl IntoView {
                 budget_id="budget_demo".to_owned()
                 title="Add revision"
                 seed=Some(seed_sample)
-                default_intent=bc_ipc::BudgetIntent::Goal
+                default_intent=bc_api::BudgetIntent::Goal
                 allow_snap=true
                 on_saved=noop
                 on_cancel=noop
@@ -64,7 +64,7 @@ pub fn RevisionFormQa() -> impl IntoView {
                 budget_id="budget_demo".to_owned()
                 title="Amend revision from 2027-01-01"
                 revision=amend_sample
-                default_intent=bc_ipc::BudgetIntent::Limit
+                default_intent=bc_api::BudgetIntent::Limit
                 allow_snap=true
                 on_saved=noop
                 on_cancel=noop

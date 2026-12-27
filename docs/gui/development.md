@@ -55,8 +55,8 @@ builds `target/release/borrow-checker-server` with that bundle embedded.
 ## Headless component screenshots
 
 Component QA routes under `/__test/component/*` are compiled in under
-`debug_assertions` and render from seeded fixtures with no IPC, so they can be
-screenshotted without a server.
+`debug_assertions` and render from seeded fixtures with no API calls, so they can
+be screenshotted without a server.
 
 1. **Regenerate the Stylance bundle first.** `style/bundle.scss` is generated and
    gitignored, so a fresh checkout has a stale copy missing any newly-added

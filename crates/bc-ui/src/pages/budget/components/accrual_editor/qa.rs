@@ -75,7 +75,7 @@ fn AccrualEditorSavingState() -> impl IntoView {
 /// Renders the editor in an error state for QA purposes.
 #[component]
 fn AccrualEditorErrorState() -> impl IntoView {
-    /* The real error signal is set internally on IPC failure.
+    /* The real error signal is set internally on API failure.
     This wrapper triggers an error by using a clearly invalid posting ID
     format — shown here as a static display for visual reference. */
     view! {
@@ -87,7 +87,7 @@ fn AccrualEditorErrorState() -> impl IntoView {
                 on_change=Callback::new(|()| {})
             />
             <p style="font-size:10px;color:var(--bc-ink-mute);margin-top:4px;">
-                "(click Save spread to trigger an IPC error in dev mode)"
+                "(click Save spread to trigger an API error in dev mode)"
             </p>
         </div>
     }

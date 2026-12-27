@@ -10,12 +10,12 @@
 // This file is Leptos-free so `main.rs`'s `components_tests` shim can `include!`
 // it and run its tests on the host.
 
-use bc_ipc::MetaEntryDto;
-use bc_ipc::MetaKeyDefDto;
-use bc_ipc::MetaKeyProblem;
-use bc_ipc::MetaTypeDto;
-use bc_ipc::MetaValueDto;
-use bc_ipc::validate_meta_key;
+use bc_api::MetaEntryDto;
+use bc_api::MetaKeyDefDto;
+use bc_api::MetaKeyProblem;
+use bc_api::MetaTypeDto;
+use bc_api::MetaValueDto;
+use bc_api::validate_meta_key;
 use rust_decimal::Decimal;
 
 /// One editable row of an owner's metadata.
@@ -431,7 +431,7 @@ fn draft_value(ty: MetaTypeDto, draft: &MetaDraft) -> MetaValueDto {
         ),
         MetaTypeDto::Amount => draft.text.trim().parse::<Decimal>().map_or_else(
             |_err| MetaValueDto::Text(raw_text(ty, draft)),
-            |number| MetaValueDto::Amount(bc_ipc::Amount::new(number, draft.commodity.trim())),
+            |number| MetaValueDto::Amount(bc_api::Amount::new(number, draft.commodity.trim())),
         ),
         MetaTypeDto::Account => MetaValueDto::Account(draft.account_id.trim().to_owned()),
     }
@@ -590,12 +590,12 @@ pub fn first_text_by_key<'a>(entries: &'a [MetaEntryDto], key: &str) -> Option<&
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Amount;
-    use bc_ipc::MetaEntryDto;
-    use bc_ipc::MetaKeyDefDto;
-    use bc_ipc::MetaKeyProblem;
-    use bc_ipc::MetaTypeDto;
-    use bc_ipc::MetaValueDto;
+    use bc_api::Amount;
+    use bc_api::MetaEntryDto;
+    use bc_api::MetaKeyDefDto;
+    use bc_api::MetaKeyProblem;
+    use bc_api::MetaTypeDto;
+    use bc_api::MetaValueDto;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
     use rust_decimal::Decimal;

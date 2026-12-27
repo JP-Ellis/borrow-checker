@@ -123,8 +123,8 @@ done
     { task = "test:docs" },
   ]
 
-  # Every workspace feature (`ipc`, `models`) is purely additive: it adds
-  # `From` impls, an `ipc` module, and their tests. Enabling all of them runs a
+  # Every workspace feature (`api`, `models`) is purely additive: it adds
+  # `From` impls, an `api` module, and their tests. Enabling all of them runs a
   # superset of what any other combination would, so a feature powerset here
   # would add no coverage while forcing a separate dependency build per
   # package. `lint:full` still checks that each crate compiles with them off.
@@ -200,7 +200,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
 
   # MARK: Linting
 
-  # `--workspace` unifies features, so bc-service turns `ipc`/`models` on for
+  # `--workspace` unifies features, so bc-service turns `api`/`models` on for
   # every crate. Naming the five feature-bearing crates on their own is the only
   # way to lint them with those features off, the way bc-cli and bc-ui consume
   # them.
@@ -212,9 +212,9 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   depends = ["//e2e:lint", "install:wasm-targets", "install:rust-components"]
   run = [
     "cargo clippy --workspace --all-targets --all-features -- -D warnings",
-    "cargo clippy -p bc-config -p bc-core -p bc-ipc -p bc-plugins -p bc-query --all-targets -- -D warnings",
-    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
-    "cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
+    "cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets -- -D warnings",
+    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
+    "cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
     "cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings",
   ]
 
@@ -226,14 +226,14 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = '''
 {% if usage.fix %}
   cargo clippy --workspace --all-targets --all-features --fix --allow-staged --allow-dirty -- -D warnings
-  cargo clippy -p bc-config -p bc-core -p bc-ipc -p bc-plugins -p bc-query --all-targets --fix --allow-staged --allow-dirty -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
-  cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
+  cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets --fix --allow-staged --allow-dirty -- -D warnings
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 --fix --allow-staged --allow-dirty -- -D warnings
 {% else %}
   cargo clippy --workspace --all-targets -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
-  cargo clippy -p bc-ipc -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings
 {% endif %}
 '''

@@ -7,7 +7,7 @@
 // their label. No Leptos here — this is host-tested via the `include!` shim in
 // `main.rs`.
 
-use bc_ipc::AuditEntry;
+use bc_api::AuditEntry;
 
 /// One rendered audit row.
 ///
@@ -69,7 +69,7 @@ pub fn audit_rows(entries: &[AuditEntry]) -> Vec<AuditRow> {
     reason = "test code: index bounds are asserted by the test setup"
 )]
 mod tests {
-    use bc_ipc::AuditEntry;
+    use bc_api::AuditEntry;
     use pretty_assertions::assert_eq;
 
     use super::audit_rows;

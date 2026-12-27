@@ -9,13 +9,13 @@
 )]
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::Posting;
-use bc_ipc::Quote;
-use bc_ipc::Transaction;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::Posting;
+use bc_api::Quote;
+use bc_api::Transaction;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::WriteWarning;
+use bc_api::WriteWarning;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
@@ -126,7 +126,7 @@ pub mod view;
 /// How the open editor answers a refetched server copy.
 pub mod server_copy;
 
-/// Pure helpers for the cost chip: buffer/[`bc_ipc::Cost`] conversion and
+/// Pure helpers for the cost chip: buffer/[`bc_api::Cost`] conversion and
 /// chip/quote text.
 pub mod cost;
 
@@ -448,9 +448,9 @@ pub fn TransactionRow(
     #[prop(optional, into)]
     accounts: Signal<Vec<AccountRef>>,
     /// All known tags for the transaction/posting tag pickers in the detail
-    /// view; when empty the detail fetches them over IPC instead.
+    /// view; when empty the detail fetches them over the API instead.
     #[prop(optional)]
-    all_tags: Vec<bc_ipc::TagInfo>,
+    all_tags: Vec<bc_api::TagInfo>,
     /// Ids of legs that matched the posting-scoped filter predicates; `None`
     /// when the register is unfiltered. Forwarded to the expanded detail, where
     /// non-matching legs are dimmed as an open-time hint.
@@ -747,11 +747,11 @@ pub struct Saved {
 /// clickable reconciliation pill, transaction tags, note), the optional audit
 /// log, the delete and reverse actions, the warning band, and the save bar.
 ///
-/// An existing transaction saves through [`bc_ipc::client::edit_transaction`]
-/// (plus [`bc_ipc::client::set_reconciliation`] when the status changed), and
+/// An existing transaction saves through [`bc_api::client::edit_transaction`]
+/// (plus [`bc_api::client::set_reconciliation`] when the status changed), and
 /// its save bar shows only while dirty. A draft has no base, stale-base check,
 /// reload, audit log, delete or reverse; it saves through
-/// [`bc_ipc::client::create_transaction`] and keeps its save bar shown.
+/// [`bc_api::client::create_transaction`] and keeps its save bar shown.
 ///
 /// # Arguments
 ///
@@ -768,7 +768,7 @@ pub struct Saved {
 ///   Runs even when the editor closed during the save.
 /// * `accounts` - All selectable accounts for the recategorise picker; an empty
 ///   list degrades to free-text-only pickers.
-/// * `all_tags` - Known tags to seed the pickers; empty falls back to the IPC
+/// * `all_tags` - Known tags to seed the pickers; empty falls back to the API
 ///   fetch.
 /// * `warnings` - Warnings to show in the band at mount.
 #[cfg(target_arch = "wasm32")]
@@ -801,9 +801,9 @@ pub fn TransactionDetail(
     /// All selectable accounts for the recategorise picker.
     #[prop(optional, into)]
     accounts: Signal<Vec<AccountRef>>,
-    /// Known tags to seed the pickers; empty falls back to the IPC fetch.
+    /// Known tags to seed the pickers; empty falls back to the API fetch.
     #[prop(optional)]
-    all_tags: Vec<bc_ipc::TagInfo>,
+    all_tags: Vec<bc_api::TagInfo>,
     /// Original ids of the filter-matched legs, or `None` when unfiltered;
     /// non-matching legs render dimmed as an open-time hint.
     #[prop(optional_no_strip)]
@@ -844,7 +844,7 @@ pub fn TransactionDetail(
     )]
     let all_tags = ctx.all_tags;
     let _tags_resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_ipc::client::list_tags().await {
+        if let Ok(list) = bc_api::client::list_tags().await {
             all_tags.set(list);
         }
     });
@@ -862,7 +862,7 @@ pub fn TransactionDetail(
     let stale_base = RwSignal::new(false);
 
     let gate = RwSignal::new(Gate::Closed);
-    let provenance: RwSignal<Option<Result<bc_ipc::TransactionProvenance, ()>>> =
+    let provenance: RwSignal<Option<Result<bc_api::TransactionProvenance, ()>>> =
         RwSignal::new(None);
     // `None` while the audit read is in flight, `Err(())` when it failed.
     let reversal_check: RwSignal<Option<Result<bool, ()>>> = RwSignal::new(None);
@@ -877,7 +877,7 @@ pub fn TransactionDetail(
         let id = tx_id_audit.clone();
         async move {
             if show_audit.get_untracked() {
-                bc_ipc::client::get_transaction_audit(&id).await
+                bc_api::client::get_transaction_audit(&id).await
             } else {
                 Ok(vec![])
             }
@@ -917,9 +917,9 @@ pub fn TransactionDetail(
     let cycle_recon = move |_| {
         working.update(|w| {
             w.reconciliation = match w.reconciliation {
-                bc_ipc::Reconciliation::Unreconciled => bc_ipc::Reconciliation::Flagged,
-                bc_ipc::Reconciliation::Flagged => bc_ipc::Reconciliation::Reconciled,
-                bc_ipc::Reconciliation::Reconciled | _ => bc_ipc::Reconciliation::Unreconciled,
+                bc_api::Reconciliation::Unreconciled => bc_api::Reconciliation::Flagged,
+                bc_api::Reconciliation::Flagged => bc_api::Reconciliation::Reconciled,
+                bc_api::Reconciliation::Reconciled | _ => bc_api::Reconciliation::Unreconciled,
             };
         });
     };
@@ -973,7 +973,7 @@ pub fn TransactionDetail(
         }
         let id = ctx_reload.working.with_untracked(|w| w.id.clone());
         leptos::task::spawn_local(async move {
-            let fetched = bc_ipc::client::get_transaction(&id).await;
+            let fetched = bc_api::client::get_transaction(&id).await;
             if working.is_disposed() {
                 return;
             }
@@ -1018,7 +1018,7 @@ pub fn TransactionDetail(
         error.set(None);
         band.set(Vec::new());
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::create_transaction(&new_tx).await {
+            match bc_api::client::create_transaction(&new_tx).await {
                 Ok(created) => {
                     let mut all = created.warnings;
                     all.extend(unbalanced);
@@ -1094,7 +1094,7 @@ pub fn TransactionDetail(
         error.set(None);
         band.set(Vec::new());
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::edit_transaction(&edit, &base).await {
+            match bc_api::client::edit_transaction(&edit, &base).await {
                 Ok(mut saved_warnings) => {
                     saved_warnings.extend(unbalanced);
                     // Taken before the editor can close: the host still needs
@@ -1113,7 +1113,7 @@ pub fn TransactionDetail(
                     // the edit; the refetch below still runs and picks up
                     // whatever the database actually holds.
                     let recon_error = if recon_changed {
-                        bc_ipc::client::set_reconciliation(&id, recon).await.err()
+                        bc_api::client::set_reconciliation(&id, recon).await.err()
                     } else {
                         None
                     };
@@ -1124,7 +1124,7 @@ pub fn TransactionDetail(
                     // during this round trip; the `pre_save_snapshot` check
                     // below keeps any keystroke. `saving` stays true so a
                     // second save or a discard cannot race the refetch.
-                    let refetched = bc_ipc::client::get_transaction(&id).await;
+                    let refetched = bc_api::client::get_transaction(&id).await;
                     // Escape or opening another row closes the editor, but
                     // not this task. The save stands; only the register is
                     // left to refresh.
@@ -1213,7 +1213,7 @@ pub fn TransactionDetail(
                 }
                 Err(e) => {
                     saving.set(false);
-                    stale_base.set(matches!(e, bc_ipc::BcError::Conflict(_)));
+                    stale_base.set(matches!(e, bc_api::BcError::Conflict(_)));
                     error.set(Some(friendly_save_error(&e)));
                 }
             }
@@ -1257,7 +1257,7 @@ pub fn TransactionDetail(
         provenance.set(None);
         let id = tx_id_open_delete.clone();
         leptos::task::spawn_local(async move {
-            let result = bc_ipc::client::transaction_provenance(&id)
+            let result = bc_api::client::transaction_provenance(&id)
                 .await
                 .map_err(|e| {
                     leptos::logging::error!("Couldn't read the import history of {id}: {e}");
@@ -1272,7 +1272,7 @@ pub fn TransactionDetail(
         reversal_check.set(None);
         let id = tx_id_open_reverse.clone();
         leptos::task::spawn_local(async move {
-            let result = bc_ipc::client::get_transaction_audit(&id)
+            let result = bc_api::client::get_transaction_audit(&id)
                 .await
                 .map(|entries| already_reversed(&entries))
                 .map_err(|e| {
@@ -1290,7 +1290,7 @@ pub fn TransactionDetail(
         acting.set(true);
         let id = tx_id_delete.clone();
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::delete_transaction(&id, forget).await {
+            match bc_api::client::delete_transaction(&id, forget).await {
                 Ok(outcome) => {
                     toasts.push(ToastKind::Success, delete_toast(&outcome, &id), None);
                     gate.try_set(Gate::Closed);
@@ -1315,7 +1315,7 @@ pub fn TransactionDetail(
         acting.set(true);
         let id = tx_id_reverse.clone();
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::reverse_transaction(&id).await {
+            match bc_api::client::reverse_transaction(&id).await {
                 Ok(_) => {
                     toasts.push(ToastKind::Success, "Reversal added.", None);
                     on_change_cb.try_run(());
@@ -1332,7 +1332,7 @@ pub fn TransactionDetail(
     let close_gate = Callback::new(move |()| gate.set(Gate::Closed));
 
     let is_reconciled = Signal::derive(move || {
-        original.with_value(|o| o.reconciliation) == bc_ipc::Reconciliation::Reconciled
+        original.with_value(|o| o.reconciliation) == bc_api::Reconciliation::Reconciled
     });
     let ctx_dirty = ctx.clone();
     let is_dirty = Signal::derive(move || ctx_dirty.dirty());
@@ -1430,7 +1430,7 @@ pub fn TransactionDetail(
             }}
 
             {move || {
-                let render = |amounts: &[bc_ipc::Amount]| {
+                let render = |amounts: &[bc_api::Amount]| {
                     crate::components::transaction_row::editable::render_amounts(
                         amounts,
                         &currencies.get(),
@@ -1485,9 +1485,9 @@ pub fn TransactionDetail(
                                 class=move || {
                                     let variant = working
                                         .with(|w| match w.reconciliation {
-                                            bc_ipc::Reconciliation::Flagged => style::status_flagged,
-                                            bc_ipc::Reconciliation::Reconciled => style::status_ok,
-                                            bc_ipc::Reconciliation::Unreconciled | _ => {
+                                            bc_api::Reconciliation::Flagged => style::status_flagged,
+                                            bc_api::Reconciliation::Reconciled => style::status_ok,
+                                            bc_api::Reconciliation::Unreconciled | _ => {
                                                 style::status_unrec
                                             }
                                         });
@@ -1517,7 +1517,7 @@ pub fn TransactionDetail(
                                 <TagPicker
                                     tags=Signal::derive(move || working.with(|w| w.tags.clone()))
                                     all_tags=Signal::derive(move || all_tags.get())
-                                    on_add=Callback::new(move |tag: bc_ipc::TagInfo| {
+                                    on_add=Callback::new(move |tag: bc_api::TagInfo| {
                                         working
                                             .update(|w| {
                                                 if !w.tags.iter().any(|t| t.id == tag.id) {
@@ -1525,10 +1525,10 @@ pub fn TransactionDetail(
                                                 }
                                             });
                                     })
-                                    on_remove=Callback::new(move |tag: bc_ipc::TagInfo| {
+                                    on_remove=Callback::new(move |tag: bc_api::TagInfo| {
                                         working.update(|w| w.tags.retain(|t| t.id != tag.id));
                                     })
-                                    on_created=Callback::new(move |info: bc_ipc::TagInfo| {
+                                    on_created=Callback::new(move |info: bc_api::TagInfo| {
                                         all_tags.update(|v| v.push(info));
                                     })
                                     compact=true
@@ -1770,7 +1770,7 @@ fn ReversalOf(
         let id = original.clone();
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
-            let reply = bc_ipc::client::get_transaction(&id)
+            let reply = bc_api::client::get_transaction(&id)
                 .await
                 .map(|tx| tx.postings.first().map(|p| p.account.id.clone()));
             match owner_target(reply) {
@@ -1802,7 +1802,7 @@ fn ReversalOf(
 #[component]
 fn DeleteGate(
     /// The import history lookup: `None` in flight, `Err(())` failed.
-    provenance: Signal<Option<Result<bc_ipc::TransactionProvenance, ()>>>,
+    provenance: Signal<Option<Result<bc_api::TransactionProvenance, ()>>>,
     /// Whether the saved transaction is reconciled.
     reconciled: Signal<bool>,
     /// Whether the detail holds unsaved edits.
@@ -1930,22 +1930,22 @@ fn ReverseGate(
 const CONFLICT_MESSAGE: &str = "This transaction changed since you opened it. \
      Your edits are still here. Copy what you need, then reload.";
 
-/// Maps a [`bc_ipc::BcError`] from a failed save to a friendly message.
+/// Maps a [`bc_api::BcError`] from a failed save to a friendly message.
 ///
 /// # Arguments
 ///
-/// * `error` - The error returned by the save IPC call.
+/// * `error` - The error returned by the save API call.
 ///
 /// # Returns
 ///
 /// A short, user-facing description of the failure.
 #[cfg(target_arch = "wasm32")]
-fn friendly_save_error(error: &bc_ipc::BcError) -> String {
+fn friendly_save_error(error: &bc_api::BcError) -> String {
     match error {
-        bc_ipc::BcError::Validation(message) => format!("Couldn't save: {message}"),
-        bc_ipc::BcError::SignedOut => format!("Couldn't save: {error}"),
-        bc_ipc::BcError::Conflict(_) => CONFLICT_MESSAGE.to_owned(),
-        bc_ipc::BcError::NotFound(_) | bc_ipc::BcError::Internal(_) | _ => {
+        bc_api::BcError::Validation(message) => format!("Couldn't save: {message}"),
+        bc_api::BcError::SignedOut => format!("Couldn't save: {error}"),
+        bc_api::BcError::Conflict(_) => CONFLICT_MESSAGE.to_owned(),
+        bc_api::BcError::NotFound(_) | bc_api::BcError::Internal(_) | _ => {
             format!("Couldn't save changes: {error}")
         }
     }
@@ -1957,13 +1957,13 @@ pub mod qa;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::AccountRef;
-    use bc_ipc::Amount;
-    use bc_ipc::Posting;
-    use bc_ipc::PostingAmount;
-    use bc_ipc::Quote;
-    use bc_ipc::Reconciliation;
-    use bc_ipc::Transaction;
+    use bc_api::AccountRef;
+    use bc_api::Amount;
+    use bc_api::Posting;
+    use bc_api::PostingAmount;
+    use bc_api::Quote;
+    use bc_api::Reconciliation;
+    use bc_api::Transaction;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

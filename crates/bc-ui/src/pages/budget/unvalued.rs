@@ -1,6 +1,6 @@
 //! Label for spend the engine could not value in the budget commodity.
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 
 /// Builds the pill label for `unvalued`, or `None` when it is empty.
 ///
@@ -22,7 +22,7 @@ pub(crate) fn unvalued_label(unvalued: &[Amount]) -> Option<String> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Amount;
+    use bc_api::Amount;
     use pretty_assertions::assert_eq;
     use rust_decimal::Decimal;
 

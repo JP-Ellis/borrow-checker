@@ -59,8 +59,8 @@ impl MarkerSource for Commodity {
     }
 }
 
-#[cfg(feature = "ipc")]
-impl MarkerSource for bc_ipc::CommodityInfo {
+#[cfg(feature = "api")]
+impl MarkerSource for bc_api::CommodityInfo {
     fn code(&self) -> &str {
         &self.code
     }

@@ -1,0 +1,94 @@
+---
+source: crates/bc-api/src/import.rs
+expression: round_trip(&dto)
+---
+{
+  "attached_postings": 3,
+  "balance_checks": [
+    {
+      "account": "Assets:Bank",
+      "commodity": "AUD",
+      "from": "2026-01-03",
+      "status": {
+        "kind": "agreed"
+      },
+      "to": "2026-01-31"
+    },
+    {
+      "account": "Assets:Bank",
+      "commodity": "AUD",
+      "from": "2026-01-03",
+      "status": {
+        "kind": "differs"
+      },
+      "to": "2026-01-31"
+    },
+    {
+      "account": "Assets:Bank",
+      "commodity": "AUD",
+      "from": "2026-01-03",
+      "status": {
+        "kind": "unchecked",
+        "reason": "missing_account"
+      },
+      "to": "2026-01-31"
+    }
+  ],
+  "batch_id": "import_batch_1",
+  "created_accounts": [
+    "Expenses:Snacks"
+  ],
+  "created_tags": [
+    "shop"
+  ],
+  "declared": [
+    {
+      "account": "Expenses:Snacks",
+      "date": "2026-01-01",
+      "kind": {
+        "kind": "open"
+      }
+    },
+    {
+      "account": "Assets:Bank:Savings",
+      "date": "2026-01-31",
+      "kind": {
+        "kind": "close"
+      }
+    }
+  ],
+  "kind": "imported",
+  "new_transactions": 42,
+  "skipped_postings": 7,
+  "skipped_rejected": 1,
+  "skips_by_cause": [
+    {
+      "cause": "unresolved account",
+      "postings": 7
+    }
+  ],
+  "snapshot": "/backups/ledger/20260103-090000.pre-import.sqlite",
+  "sources": [
+    {
+      "source": "statements/2025-06.csv",
+      "status": {
+        "directives": 3,
+        "kind": "parsed"
+      }
+    },
+    {
+      "source": "statements/2025-07.csv",
+      "status": {
+        "kind": "failed",
+        "reason": "bad value for field 'Date'"
+      }
+    }
+  ],
+  "unresolved_accounts": [
+    "Expenses:Dining"
+  ],
+  "unresolved_commodities": [],
+  "warnings": [
+    "Checking is archived"
+  ]
+}

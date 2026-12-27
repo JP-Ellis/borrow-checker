@@ -5,9 +5,9 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+pub(crate) mod api;
 pub mod commands;
 mod dispatch;
-pub(crate) mod ipc;
 mod restore;
 mod state;
 

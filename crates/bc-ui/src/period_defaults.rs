@@ -1,7 +1,7 @@
-//! Settings-derived defaults for building a [`bc_ipc::Period`] from a name,
+//! Settings-derived defaults for building a [`bc_api::Period`] from a name,
 //! and the app-level settings context the shell provides.
 
-use bc_ipc::SettingsInfo;
+use bc_api::SettingsInfo;
 use jiff::civil::Date;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;

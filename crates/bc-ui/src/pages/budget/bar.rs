@@ -1,8 +1,8 @@
 //! Pure layout for the budget bar: segment widths, tick positions, glyphs.
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetIntent;
-use bc_ipc::Figure;
+use bc_api::Amount;
+use bc_api::BudgetIntent;
+use bc_api::Figure;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 

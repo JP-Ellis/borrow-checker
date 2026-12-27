@@ -2,7 +2,7 @@
 // parameter field. Leptos-free so it runs under a native `cargo nextest`; see
 // `components_tests` in `main.rs`.
 
-use bc_ipc::Period;
+use bc_api::Period;
 use jiff::civil::Date;
 
 use crate::period_defaults::PeriodDefaults;
@@ -305,7 +305,7 @@ fn optional_whole(text: &str) -> Result<Option<u32>, String> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Period;
+    use bc_api::Period;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

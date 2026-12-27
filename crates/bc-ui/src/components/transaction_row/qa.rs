@@ -1,19 +1,19 @@
 //! QA showcase for [`super::TransactionRow`] — collapsed row plus the hybrid
 //! expanded detail view across all perspectives and states.
 
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::AuditEntry;
-use bc_ipc::CommodityInfo;
-use bc_ipc::Cost;
-use bc_ipc::Posting;
-use bc_ipc::PostingAmount;
-use bc_ipc::Quote;
-use bc_ipc::Reconciliation;
-use bc_ipc::TagInfo;
-use bc_ipc::Transaction;
-use bc_ipc::TransactionProvenance;
-use bc_ipc::WriteWarning;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::AuditEntry;
+use bc_api::CommodityInfo;
+use bc_api::Cost;
+use bc_api::Posting;
+use bc_api::PostingAmount;
+use bc_api::Quote;
+use bc_api::Reconciliation;
+use bc_api::TagInfo;
+use bc_api::Transaction;
+use bc_api::TransactionProvenance;
+use bc_api::WriteWarning;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -81,9 +81,9 @@ fn tx(
     let metadata = if payee.is_empty() {
         vec![]
     } else {
-        vec![bc_ipc::MetaEntryDto::new(
+        vec![bc_api::MetaEntryDto::new(
             "payee",
-            bc_ipc::MetaValueDto::Text(payee.to_owned()),
+            bc_api::MetaValueDto::Text(payee.to_owned()),
         )]
     };
     Transaction::new(
@@ -249,9 +249,9 @@ fn spread_same_tx() -> Transaction {
     let mut spread = leg("p-1", "insurance", "Expenses :: Insurance", 30_000);
     spread.spread_from = Some(jiff::civil::Date::constant(2026, 6, 1));
     spread.spread_until = Some(jiff::civil::Date::constant(2026, 6, 30));
-    spread.metadata = vec![bc_ipc::MetaEntryDto::new(
+    spread.metadata = vec![bc_api::MetaEntryDto::new(
         "note",
-        bc_ipc::MetaValueDto::Text("annual premium spread monthly".to_owned()),
+        bc_api::MetaValueDto::Text("annual premium spread monthly".to_owned()),
     )];
     tx(
         "tx-spread-same",
@@ -274,9 +274,9 @@ fn spread_diff_tx() -> Transaction {
     let mut spread = leg("p-1", "insurance", "Expenses :: Insurance", 30_000);
     spread.spread_from = Some(jiff::civil::Date::constant(2026, 7, 1));
     spread.spread_until = Some(jiff::civil::Date::constant(2026, 12, 31));
-    spread.metadata = vec![bc_ipc::MetaEntryDto::new(
+    spread.metadata = vec![bc_api::MetaEntryDto::new(
         "note",
-        bc_ipc::MetaValueDto::Text("deferred accrual from next month".to_owned()),
+        bc_api::MetaValueDto::Text("deferred accrual from next month".to_owned()),
     )];
     tx(
         "tx-spread-diff",
@@ -295,9 +295,9 @@ fn spread_diff_tx() -> Transaction {
 /// A transaction where the first posting has a plain note (no spread).
 fn note_tx() -> Transaction {
     let mut noted = leg("p-1", "groceries", "Expenses :: Groceries", 4_200);
-    noted.metadata = vec![bc_ipc::MetaEntryDto::new(
+    noted.metadata = vec![bc_api::MetaEntryDto::new(
         "note",
-        bc_ipc::MetaValueDto::Text("organic produce only".to_owned()),
+        bc_api::MetaValueDto::Text("organic produce only".to_owned()),
     )];
     tx(
         "tx-note",
@@ -405,9 +405,9 @@ pub fn PostingsListEditQa() -> impl IntoView {
         date: "2026-06-01".to_owned(),
         description: "Editor showcase".to_owned(),
         metadata: crate::components::meta_editor::model::rows_from_entries(&[
-            bc_ipc::MetaEntryDto::new(
+            bc_api::MetaEntryDto::new(
                 "payee",
-                bc_ipc::MetaValueDto::Text("QA Merchant".to_owned()),
+                bc_api::MetaValueDto::Text("QA Merchant".to_owned()),
             ),
         ]),
         reconciliation: Reconciliation::Unreconciled,

@@ -26,7 +26,7 @@ import_style!(style, "balance_cell.module.scss");
 #[derive(Clone, Debug, PartialEq)]
 pub struct BalanceCell {
     /// The balance.
-    pub amount: bc_ipc::Amount,
+    pub amount: bc_api::Amount,
     /// Shared per-commodity axis over the loaded rows.
     pub axis: (Decimal, Decimal),
 }

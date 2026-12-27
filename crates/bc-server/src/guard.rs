@@ -22,7 +22,7 @@ use axum::http::uri::Authority;
 use axum::middleware::Next;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
-use bc_ipc::BcError;
+use bc_api::BcError;
 
 use crate::Shared;
 

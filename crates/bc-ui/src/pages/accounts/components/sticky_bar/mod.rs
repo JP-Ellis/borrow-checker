@@ -1,6 +1,6 @@
 //! Account bar: one line pinned at the top of the accounts main column.
 
-use bc_ipc::AccountNode;
+use bc_api::AccountNode;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -27,7 +27,7 @@ pub fn StickyAccountBar(
     path: Signal<String>,
     /// Resolved account statistics; the balance mirrors the dashboard
     /// headline (filtered closing + muted real).
-    stats: Signal<Option<bc_ipc::AccountStats>>,
+    stats: Signal<Option<bc_api::AccountStats>>,
     /// Opens a new-transaction draft on the register.
     #[prop(optional)]
     on_add_tx: Option<Callback<()>>,
@@ -35,7 +35,7 @@ pub fn StickyAccountBar(
     let currencies = crate::currency_ctx::use_currency_store();
     let balance_view = move || {
         let cur = currencies.get();
-        let fmt = |a: &bc_ipc::Amount| {
+        let fmt = |a: &bc_api::Amount| {
             let meta = crate::components::num::meta::display_meta_for(&a.currency_code, &cur);
             crate::components::num::format_amount(&a.value, &meta)
         };

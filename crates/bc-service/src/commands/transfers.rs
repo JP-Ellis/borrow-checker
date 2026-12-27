@@ -1,7 +1,7 @@
 //! Command handlers for transfer resolution (merge/unmerge/suggest).
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 use core::str::FromStr as _;
@@ -12,21 +12,21 @@ use crate::AppState;
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if either id fails to parse,
-/// or [`bc_ipc::BcError`] if the pair is not mergeable or the database
+/// Returns [`bc_api::BcError::Validation`] if either id fails to parse,
+/// or [`bc_api::BcError`] if the pair is not mergeable or the database
 /// write fails.
 pub async fn merge_transactions(
     state: &AppState,
-    args: bc_ipc::commands::MergeTransactionsArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::MergeTransactionsArgs {
+    args: bc_api::commands::MergeTransactionsArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::MergeTransactionsArgs {
         survivor, absorbed, ..
     } = args;
     let survivor_id = bc_models::TransactionId::from_str(&survivor).map_err(|e| {
-        bc_ipc::BcError::Validation(format!("invalid transaction id '{survivor}': {e}"))
+        bc_api::BcError::Validation(format!("invalid transaction id '{survivor}': {e}"))
     })?;
     let absorbed_id = bc_models::TransactionId::from_str(&absorbed).map_err(|e| {
-        bc_ipc::BcError::Validation(format!("invalid transaction id '{absorbed}': {e}"))
+        bc_api::BcError::Validation(format!("invalid transaction id '{absorbed}': {e}"))
     })?;
     let warned = state.transfers.merge(&survivor_id, &absorbed_id).await?;
     for warning in &warned.warnings {
@@ -39,16 +39,16 @@ pub async fn merge_transactions(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the id fails to parse,
-/// or [`bc_ipc::BcError`] if no merge record exists or the database
+/// Returns [`bc_api::BcError::Validation`] if the id fails to parse,
+/// or [`bc_api::BcError`] if no merge record exists or the database
 /// write fails.
 pub async fn unmerge_transaction(
     state: &AppState,
-    args: bc_ipc::commands::UnmergeTransactionArgs,
-) -> Result<String, bc_ipc::BcError> {
-    let bc_ipc::commands::UnmergeTransactionArgs { transaction, .. } = args;
+    args: bc_api::commands::UnmergeTransactionArgs,
+) -> Result<String, bc_api::BcError> {
+    let bc_api::commands::UnmergeTransactionArgs { transaction, .. } = args;
     let tx_id = bc_models::TransactionId::from_str(&transaction).map_err(|e| {
-        bc_ipc::BcError::Validation(format!("invalid transaction id '{transaction}': {e}"))
+        bc_api::BcError::Validation(format!("invalid transaction id '{transaction}': {e}"))
     })?;
     let restored = state.transfers.unmerge(&tx_id).await?;
     Ok(restored.to_string())
@@ -58,13 +58,13 @@ pub async fn unmerge_transaction(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the database query fails.
+/// Returns [`bc_api::BcError::Internal`] if the database query fails.
 pub async fn suggest_transfers(
     state: &AppState,
-) -> Result<Vec<bc_ipc::TransferSuggestion>, bc_ipc::BcError> {
+) -> Result<Vec<bc_api::TransferSuggestion>, bc_api::BcError> {
     let suggestions = state.transfers.suggest_transfers().await?;
     Ok(suggestions
         .iter()
-        .map(bc_ipc::TransferSuggestion::from)
+        .map(bc_api::TransferSuggestion::from)
         .collect())
 }

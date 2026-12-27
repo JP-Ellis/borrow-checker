@@ -5,13 +5,13 @@
 //! value with no key, and a key the backend would reject. All data here is
 //! invented.
 
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::CommodityInfo;
-use bc_ipc::MetaEntryDto;
-use bc_ipc::MetaKeyDefDto;
-use bc_ipc::MetaTypeDto;
-use bc_ipc::MetaValueDto;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::CommodityInfo;
+use bc_api::MetaEntryDto;
+use bc_api::MetaKeyDefDto;
+use bc_api::MetaTypeDto;
+use bc_api::MetaValueDto;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

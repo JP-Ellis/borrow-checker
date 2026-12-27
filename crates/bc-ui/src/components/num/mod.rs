@@ -2,7 +2,7 @@
 
 use core::cmp::Ordering;
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use stylance::import_style;

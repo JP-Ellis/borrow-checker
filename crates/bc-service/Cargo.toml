@@ -13,12 +13,12 @@ license.workspace = true
 publish = false
 
 [dependencies]
-bc-config = { workspace = true, features = ["ipc"] }
-bc-core = { workspace = true, features = ["ipc"] }
+bc-api = { workspace = true, features = ["models"] }
+bc-config = { workspace = true, features = ["api"] }
+bc-core = { workspace = true, features = ["api"] }
 bc-expr = { workspace = true }
-bc-ipc = { workspace = true, features = ["models"] }
 bc-models = { workspace = true }
-bc-plugins = { workspace = true, features = ["ipc"] }
+bc-plugins = { workspace = true, features = ["api"] }
 jiff = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }

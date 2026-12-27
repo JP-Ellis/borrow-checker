@@ -4,9 +4,9 @@
 
 use std::str::FromStr as _;
 
-use bc_ipc::AcquisitionDto;
-use bc_ipc::DepreciationPolicyDto;
-use bc_ipc::TagInfo;
+use bc_api::AcquisitionDto;
+use bc_api::DepreciationPolicyDto;
+use bc_api::TagInfo;
 use jiff::civil::Date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;

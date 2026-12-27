@@ -2,7 +2,7 @@
 //! display (`Num`) and the transaction editor (marker parsing).
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::CommodityInfo;
+use bc_api::CommodityInfo;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 
@@ -24,7 +24,7 @@ pub fn provide_currency_store() -> CurrencyStore {
     let store = CurrencyStore(signal);
     provide_context(store);
     let _resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_ipc::client::list_currencies().await {
+        if let Ok(list) = bc_api::client::list_currencies().await {
             signal.set(list);
         }
     });

@@ -20,11 +20,11 @@ pub(crate) mod unvalued;
 pub(crate) mod verdict;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::BcError;
+use bc_api::BcError;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::BudgetOverview;
+use bc_api::BudgetOverview;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::Period;
+use bc_api::Period;
 #[cfg(target_arch = "wasm32")]
 use components::budget_tree::BudgetTree;
 #[cfg(target_arch = "wasm32")]
@@ -119,8 +119,8 @@ pub fn Budget() -> impl IntoView {
         let start = ctx.window_start.get();
         let eff = filter_store.filter.with(query::budget_effective_filter);
         async move {
-            let filter = (eff != bc_ipc::Filter::default()).then_some(eff);
-            bc_ipc::client::get_budget_overview(period, start, filter.as_ref()).await
+            let filter = (eff != bc_api::Filter::default()).then_some(eff);
+            bc_api::client::get_budget_overview(period, start, filter.as_ref()).await
         }
     });
 

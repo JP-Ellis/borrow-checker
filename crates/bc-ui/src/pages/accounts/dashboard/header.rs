@@ -1,9 +1,9 @@
 //! The dashboard header: title, management actions, metadata line and the
 //! inline lifecycle panels.
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountNode;
-use bc_ipc::BcError;
+use bc_api::AccountDetail;
+use bc_api::AccountNode;
+use bc_api::BcError;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::NavigateOptions;
@@ -115,8 +115,8 @@ pub fn AccountHeader(
         error.set(None);
         spawn_local(async move {
             let result = match action {
-                Restore::Reopen => bc_ipc::client::reopen_account(&account).await,
-                Restore::Unarchive => bc_ipc::client::unarchive_account(&account).await,
+                Restore::Reopen => bc_api::client::reopen_account(&account).await,
+                Restore::Unarchive => bc_api::client::unarchive_account(&account).await,
             };
             busy.try_set(false);
             match result {

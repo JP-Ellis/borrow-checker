@@ -11,17 +11,17 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-# Conversions from bc-core types into bc-ipc DTOs (native only).
-ipc = ["bc-ipc/models"]
+# Conversions from bc-core types into bc-api DTOs (native only).
+api = ["bc-api/models"]
 
 [[bench]]
 harness = false
 name = "balance"
 
 [dependencies]
+bc-api = { workspace = true, optional = true }
 bc-config = { workspace = true }
 bc-expr = { workspace = true }
-bc-ipc = { workspace = true, optional = true }
 bc-models = { workspace = true }
 bc-query = { workspace = true }
 bon = { workspace = true }
@@ -37,7 +37,7 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-bc-query = { workspace = true, features = ["ipc"] }
+bc-query = { workspace = true, features = ["api"] }
 criterion = { workspace = true }
 insta = { workspace = true }
 pretty_assertions = { workspace = true }

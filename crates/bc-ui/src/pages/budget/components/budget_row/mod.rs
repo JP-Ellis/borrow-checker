@@ -5,10 +5,10 @@ pub(crate) mod qa;
 /// Leptos-free label helpers, native-tested through `components_tests`.
 mod tag;
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetTreeNode;
-use bc_ipc::RowKind;
-use bc_ipc::Verdict;
+use bc_api::Amount;
+use bc_api::BudgetTreeNode;
+use bc_api::RowKind;
+use bc_api::Verdict;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use stylance::import_style;

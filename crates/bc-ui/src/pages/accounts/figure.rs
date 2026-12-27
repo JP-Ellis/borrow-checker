@@ -2,7 +2,7 @@
 //! balance or its subtree roll-up. Kept target-agnostic so it is
 //! native-testable.
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 use rust_decimal::Decimal;
 
 /// The balance a sidebar row displays.

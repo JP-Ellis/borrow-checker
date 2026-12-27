@@ -15,23 +15,23 @@ Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
 opens the database, applies the backup policy and checks migrations; under the
 debug profile that cost dominates a loop over a hundred accounts.
 
-## `bc-ipc` and the `models` feature
+## `bc-api` and the `models` feature
 
-`bc-ipc` is the serde contract between `bc-server` and `bc-ui` (WASM), and
+`bc-api` is the serde contract between `bc-server` and `bc-ui` (WASM), and
 holds the HTTP client `bc-ui` calls. Command bodies live in `bc-service`;
 `bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. DTO↔domain
-conversions live in the crate that owns the non-IPC side, as `From`/`TryFrom`
+conversions live in the crate that owns the non-API side, as `From`/`TryFrom`
 (the orphan rule forbids hosting them in `bc-service`).
-`bc-models`-facing impls sit behind the optional `bc-ipc/models` feature, and
-`bc-core`, `bc-config`, `bc-plugins` and `bc-query` each gain an `ipc` feature
+`bc-models`-facing impls sit behind the optional `bc-api/models` feature, and
+`bc-core`, `bc-config`, `bc-plugins` and `bc-query` each gain an `api` feature
 for theirs,
 so the WASM bundle never pulls in `bc-models`.
 
-Only scalar, enum and `Commodity` conversions belong in `bc-ipc`. Presentation
+Only scalar, enum and `Commodity` conversions belong in `bc-api`. Presentation
 logic that walks the domain (account paths, tag resolution, `Transaction` and
 `AccountNode` assembly) is a `bc-core` extension trait (`AccountNodeExt`,
 `TransactionExt`, `AuditEntryExt`), which keeps every dependency arrow pointing
-at `bc-ipc`.
+at `bc-api`.
 
 ## Code conventions
 

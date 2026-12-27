@@ -1,6 +1,6 @@
 //! Pure filter-shaping helpers for the budget page (native-testable).
 
-use bc_ipc::Filter;
+use bc_api::Filter;
 use bc_query::print;
 use bc_query::shape;
 
@@ -45,7 +45,7 @@ pub fn inert_hint(filter: &Filter) -> Option<String> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Filter;
+    use bc_api::Filter;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

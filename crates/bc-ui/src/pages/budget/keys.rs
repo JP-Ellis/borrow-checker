@@ -1,9 +1,9 @@
 //! Dropdown keys shared by the budget forms, and the intent a new budget
 //! defaults to.
 
-use bc_ipc::AccountType;
-use bc_ipc::BudgetIntent;
-use bc_ipc::RolloverPolicy;
+use bc_api::AccountType;
+use bc_api::BudgetIntent;
+use bc_api::RolloverPolicy;
 
 /// Maps a rollover dropdown key to its [`RolloverPolicy`].
 #[must_use = "returns the policy for `key`, resetting to zero when unknown"]
@@ -70,8 +70,8 @@ pub(crate) fn default_intent_for(account_type: AccountType) -> BudgetIntent {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::BudgetIntent;
-    use bc_ipc::RolloverPolicy;
+    use bc_api::BudgetIntent;
+    use bc_api::RolloverPolicy;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

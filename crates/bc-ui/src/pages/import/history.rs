@@ -1,6 +1,6 @@
 //! The History section: every import batch, newest first.
 
-use bc_ipc::ImportBatchInfo;
+use bc_api::ImportBatchInfo;
 use jiff::tz::TimeZone;
 use leptos::html::Tbody;
 use leptos::prelude::*;
@@ -30,7 +30,7 @@ pub fn HistorySection(
     let highlight = Memo::new(move |_| query.with(|q| q.get("batch")));
     let batches = LocalResource::new(move || {
         version.track();
-        bc_ipc::client::list_import_batches()
+        bc_api::client::list_import_batches()
     });
     let expanded = RwSignal::new(Option::<String>::None);
     // The batch last scrolled to; each refetch remounts the rows, and only a

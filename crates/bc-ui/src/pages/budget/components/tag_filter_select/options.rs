@@ -1,4 +1,4 @@
-use bc_ipc::TagInfo;
+use bc_api::TagInfo;
 
 /// Builds the options a tag-filter select offers.
 ///
@@ -47,7 +47,7 @@ pub fn resolve(options: &[TagInfo], id: &str) -> Option<TagInfo> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::TagInfo;
+    use bc_api::TagInfo;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

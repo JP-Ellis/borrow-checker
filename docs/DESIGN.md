@@ -63,7 +63,7 @@ borrow-checker/
 │   ├── bc-sdk-macros/          # proc-macro support for bc-sdk
 │   ├── bc-seed/                # seeded E2E fixture and synthetic benchmark ledgers
 │   ├── bc-cli/                 # CLI binary
-│   ├── bc-ipc/                 # serde wire contract between bc-server and bc-ui
+│   ├── bc-api/                 # serde wire contract between bc-server and bc-ui
 │   ├── bc-service/             # web UI command bodies, dispatched by name
 │   ├── bc-ui/                  # Leptos frontend (WASM)
 │   └── bc-server/              # web server: bc-ui and the RPC commands over HTTP
@@ -80,8 +80,8 @@ borrow-checker/
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
 - `bc-sdk` is standalone — plugin authors only need it, not the full workspace
-- `bc-ipc` is the serde wire contract between `bc-server` and `bc-ui` (WASM), and holds the `fetch` client that `bc-ui` calls. It stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-ipc` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `ipc` feature, not in `bc-ipc`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `ipc` feature.
-- `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `ipc` feature reads currency markers from `bc-ipc`'s `CommodityInfo`.
+- `bc-api` is the serde wire contract between `bc-server` and `bc-ui` (WASM), and holds the `fetch` client that `bc-ui` calls. It stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
+- `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `api` feature reads currency markers from `bc-api`'s `CommodityInfo`.
 
 ### 4.2 Core Engine (`bc-core`)
 
@@ -168,7 +168,7 @@ The primary hierarchy can only express one grouping at a time. Cross-cutting con
 
 Tags are first-class entities stored in a `tags` table with `id`, `name`, `parent_id` (self-referential for tag hierarchy), and `description`. `Account` holds `tag_ids: Vec<TagId>` — stable opaque references that survive renames. Human-readable paths are derived on demand via `TagForest::path_of(id) -> TagPath`: a `TagPath` is an ordered sequence of non-empty segments (`["institution", "commbank"]`) that serialises as a colon-joined string (`institution:commbank`).
 
-Across IPC every tag is a `TagInfo { id, path }`: reads fill `path` from the forest, and writes read only `id`, so a rename never invalidates what a client holds.
+Across the API every tag is a `TagInfo { id, path }`: reads fill `path` from the forest, and writes read only `id`, so a rename never invalidates what a client holds.
 
 The `account_tags` join table links accounts to their tags in the database.
 
@@ -218,7 +218,7 @@ That derivation extends to *account balances*, not only `balanced()`. An elided
 leg absorbs its transaction's residual — the negation of its sibling legs' sum —
 and it stays correct when a sibling changes. Database reads resolve it
 in-stream (`bc-core`'s `legs` module). Callers that hold whole transactions
-(search, report, ipc, import) use the same arithmetic in `residual`
+(search, report, api, import) use the same arithmetic in `residual`
 (`residual_of`, `residual_of_postings`). Nothing is stored.
 
 The residual is a **per-commodity vector**: with concrete legs in several
@@ -359,7 +359,7 @@ never finally compared in SQL anywhere, including the budget actuals path.
 
 A `status:balanced` or `status:unbalanced` term has no SQL form at all, since
 amounts are TEXT. A query using one hydrates every candidate and asks
-`Transaction::balanced()`, the same verdict the IPC DTO carries for the row's
+`Transaction::balanced()`, the same verdict the API DTO carries for the row's
 unbalanced pill.
 
 Consumers interpret the shared filter through their own lens:
@@ -890,6 +890,6 @@ proof-of-concept reproducing the accounts page. The DSL ergonomics and native
 startup and binary size were genuine wins, but its web target renders to a
 canvas rather than the DOM (weak accessibility, no browser devtools or CSS),
 it has no mature charting library for the sparkline and budget visuals,
-it offers no webview-plugin injection point equivalent to the `bc-ipc` seam,
+it offers no webview-plugin injection point equivalent to the `bc-api` seam,
 and it is single-vendor licensed. Revisit only if those change; the near-term
 alternative is better Leptos hot-reload, not a framework swap.

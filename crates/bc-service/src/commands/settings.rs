@@ -1,7 +1,7 @@
 //! Command handler for settings.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 // MARK: Command handlers
@@ -14,11 +14,11 @@
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the configuration cannot be
+/// Returns [`bc_api::BcError::Internal`] if the configuration cannot be
 /// loaded (e.g. malformed config file, out-of-range field values).
-pub fn get_settings() -> Result<bc_ipc::SettingsInfo, bc_ipc::BcError> {
+pub fn get_settings() -> Result<bc_api::SettingsInfo, bc_api::BcError> {
     let settings =
-        bc_config::Settings::load().map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    Ok(bc_ipc::SettingsInfo::from(&settings))
+    Ok(bc_api::SettingsInfo::from(&settings))
 }

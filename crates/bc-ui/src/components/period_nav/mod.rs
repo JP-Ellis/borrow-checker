@@ -10,7 +10,7 @@
     )
 )]
 
-use bc_ipc::Period;
+use bc_api::Period;
 use jiff::Span;
 use jiff::civil::Date;
 #[cfg(target_arch = "wasm32")]
@@ -84,7 +84,7 @@ fn months_between(from: Date, to: Date) -> i32 {
 /// # Example
 ///
 /// ```ignore
-/// use bc_ipc::Period;
+/// use bc_api::Period;
 /// use jiff::civil::Date;
 /// let d = Date::constant(2026, 6, 15);
 /// assert_eq!(window_containing(&Period::Monthly, d), Date::constant(2026, 6, 1));
@@ -141,7 +141,7 @@ pub fn is_outside_window(
 /// # Example
 ///
 /// ```ignore
-/// use bc_ipc::Period;
+/// use bc_api::Period;
 /// use jiff::civil::Date;
 /// let d = Date::constant(2026, 6, 1);
 /// assert_eq!(window_label(&Period::Monthly, d), "June 2026");
@@ -250,7 +250,7 @@ pub fn window_label(period: &Period, start: jiff::civil::Date) -> String {
 /// # Example
 ///
 /// ```ignore
-/// use bc_ipc::Period;
+/// use bc_api::Period;
 /// use jiff::civil::Date;
 /// let june = Date::constant(2026, 6, 1);
 /// assert_eq!(step_window(&Period::Monthly, june, true), Date::constant(2026, 7, 1));

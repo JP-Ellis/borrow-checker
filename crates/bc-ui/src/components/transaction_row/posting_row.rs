@@ -1,6 +1,6 @@
 //! Posting lines and list for the expanded transaction detail.
 
-use bc_ipc::AccountRef;
+use bc_api::AccountRef;
 use jiff::civil::Date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
@@ -476,7 +476,7 @@ pub fn PostingLine(
                                 })
                         })
                         all_tags=Signal::derive(move || all_tags.get())
-                        on_add=Callback::new(move |tag: bc_ipc::TagInfo| {
+                        on_add=Callback::new(move |tag: bc_api::TagInfo| {
                             working
                                 .update(|w| {
                                     if let Some(p) = w.postings.iter_mut().find(|p| p.uid == uid)
@@ -486,7 +486,7 @@ pub fn PostingLine(
                                     }
                                 });
                         })
-                        on_remove=Callback::new(move |tag: bc_ipc::TagInfo| {
+                        on_remove=Callback::new(move |tag: bc_api::TagInfo| {
                             working
                                 .update(|w| {
                                     if let Some(p) = w.postings.iter_mut().find(|p| p.uid == uid) {
@@ -494,7 +494,7 @@ pub fn PostingLine(
                                     }
                                 });
                         })
-                        on_created=Callback::new(move |info: bc_ipc::TagInfo| {
+                        on_created=Callback::new(move |info: bc_api::TagInfo| {
                             all_tags.update(|v| v.push(info));
                         })
                         compact=true

@@ -67,7 +67,7 @@ pub fn provide_query_catalog() -> QueryCatalogStore {
     let _resource = LocalResource::new(move || {
         store.version.track();
         async move {
-            match bc_ipc::client::query_catalog().await {
+            match bc_api::client::query_catalog().await {
                 Ok(catalog) => {
                     store.snapshot.set(Some(Snapshot::from(catalog)));
                     store.failed.set(false);

@@ -13,11 +13,11 @@ license.workspace = true
 publish = false
 
 [features]
-ipc = ["dep:bc-ipc"]
+api = ["dep:bc-api"]
 
 [dependencies]
+bc-api = { workspace = true, optional = true }
 bc-expr = { workspace = true }
-bc-ipc = { workspace = true, optional = true }
 jiff = { workspace = true }
 rust_decimal = { workspace = true }
 

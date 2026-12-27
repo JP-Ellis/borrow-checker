@@ -16,11 +16,11 @@ pub fn PeriodNavQa() -> impl IntoView {
         fortnightly_anchor: Some(jiff::civil::Date::constant(2026, 3, 2)),
         ..PeriodDefaults::FALLBACK
     });
-    let period = RwSignal::new(bc_ipc::Period::Monthly);
+    let period = RwSignal::new(bc_api::Period::Monthly);
     let start = RwSignal::new(jiff::civil::Date::constant(2026, 6, 1));
     let all_time = RwSignal::new(DisplayWindow::AllTime);
     let in_period = RwSignal::new(DisplayWindow::Period {
-        period: bc_ipc::Period::Monthly,
+        period: bc_api::Period::Monthly,
         start: jiff::civil::Date::constant(2026, 6, 1),
     });
     view! {

@@ -2,7 +2,7 @@
  * Import and discard paths the real csv plugin cannot reach: every row fate,
  * paging, a failed run that wrote, blocked and racing discards. Every import
  * command is answered by `page.route`; the database is never written. Bodies
- * follow the serde shapes pinned by bc-ipc's import snapshots.
+ * follow the serde shapes pinned by bc-api's import snapshots.
  */
 import type { Page } from '@playwright/test';
 

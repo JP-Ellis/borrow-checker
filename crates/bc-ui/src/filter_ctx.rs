@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use bc_ipc::Filter;
+use bc_api::Filter;
 use bc_query::Catalog;
 use bc_query::Diagnostic;
 use bc_query::Expr;
@@ -198,7 +198,7 @@ where
 /// * `query` - The query the server received.
 /// * `problems` - Its problems, with byte spans into `query`.
 #[must_use = "formats the problems as a sentence without displaying it"]
-pub fn query_failure(query: &str, problems: &[bc_ipc::QueryProblem]) -> String {
+pub fn query_failure(query: &str, problems: &[bc_api::QueryProblem]) -> String {
     let parts: Vec<String> = problems
         .iter()
         .map(
@@ -220,8 +220,8 @@ pub fn query_failure(query: &str, problems: &[bc_ipc::QueryProblem]) -> String {
 /// * `error` - The error.
 /// * `query` - The query the load sent.
 #[must_use = "formats the load error as a sentence without displaying it"]
-pub fn load_error_text(prefix: &str, error: &bc_ipc::BcError, query: &str) -> String {
-    if let bc_ipc::BcError::Query(problems) = error {
+pub fn load_error_text(prefix: &str, error: &bc_api::BcError, query: &str) -> String {
+    if let bc_api::BcError::Query(problems) = error {
         query_failure(query, problems)
     } else {
         format!("{prefix}: {error}")
@@ -389,7 +389,7 @@ mod wasm {
     )]
     pub struct FilterStore {
         /// The active filter: the URL's query, with no date bounds.
-        pub filter: Memo<bc_ipc::Filter>,
+        pub filter: Memo<bc_api::Filter>,
         /// The accounts page's display window.
         pub window: Memo<DisplayWindow>,
         /// The transaction the accounts register should open, if any.
@@ -412,7 +412,7 @@ mod wasm {
             let defaults = use_period_defaults();
             let state = Memo::new(move |_| search.with(|s| UrlState::from_search(s, defaults).0));
             let filter = Memo::new(move |_| {
-                state.with(|s| bc_ipc::Filter::new(s.query.clone(), None, None))
+                state.with(|s| bc_api::Filter::new(s.query.clone(), None, None))
             });
             let window = Memo::new(move |_| state.with(|s| s.window.clone()));
             let tx = Memo::new(move |_| state.with(|s| s.tx.clone()));
@@ -626,9 +626,9 @@ pub use wasm::use_palette_opener;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::BcError;
-    use bc_ipc::Filter;
-    use bc_ipc::QueryProblem;
+    use bc_api::BcError;
+    use bc_api::Filter;
+    use bc_api::QueryProblem;
     use bc_query::Severity;
     use bc_query::catalog::MetaKey;
     use bc_query::catalog::MetaType;

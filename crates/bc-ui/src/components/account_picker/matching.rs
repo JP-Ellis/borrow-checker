@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountRef;
+use bc_api::AccountNode;
+use bc_api::AccountRef;
 
 /// Filters `accounts` to those whose display name contains `query`.
 ///
@@ -281,10 +281,10 @@ pub fn split_leaf(name: &str) -> (String, String) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::AccountNode;
-    use bc_ipc::AccountRef;
-    use bc_ipc::AccountType;
-    use bc_ipc::Amount;
+    use bc_api::AccountNode;
+    use bc_api::AccountRef;
+    use bc_api::AccountType;
+    use bc_api::Amount;
     use pretty_assertions::assert_eq;
     use rust_decimal::Decimal;
 

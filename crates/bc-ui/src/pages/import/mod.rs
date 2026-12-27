@@ -93,7 +93,7 @@ pub(crate) struct ImportCtx {
 #[component]
 pub fn ImportPage() -> impl IntoView {
     let query = use_query_map();
-    let profiles = LocalResource::new(bc_ipc::client::list_import_profiles);
+    let profiles = LocalResource::new(bc_api::client::list_import_profiles);
     let active = RwSignal::new(Option::<String>::None);
     let run = RwSignal::new(RunState::Idle);
     let filter = RwSignal::new(FateFilter::default());
@@ -108,7 +108,7 @@ pub fn ImportPage() -> impl IntoView {
         active.set(Some(name.clone()));
         run.set(RunState::Previewing);
         leptos::task::spawn_local(async move {
-            let reply = bc_ipc::client::preview_import(&name).await;
+            let reply = bc_api::client::preview_import(&name).await;
             run.set(model::after_preview(reply));
         });
     });
@@ -127,7 +127,7 @@ pub fn ImportPage() -> impl IntoView {
         let fingerprint = open.fingerprint.clone();
         run.set(RunState::Committing { preview: open });
         leptos::task::spawn_local(async move {
-            let reply = bc_ipc::client::commit_import(&profile, &fingerprint).await;
+            let reply = bc_api::client::commit_import(&profile, &fingerprint).await;
             let next = model::after_commit(reply);
             let refresh = next.refresh_after_commit();
             run.set(next);
@@ -218,10 +218,10 @@ fn release_callback(run: RwSignal<RunState>, active: RwSignal<Option<String>>) -
             preview: open.clone(),
         });
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::release_rejected_sources(core::slice::from_ref(&target)).await {
+            match bc_api::client::release_rejected_sources(core::slice::from_ref(&target)).await {
                 Ok(_) => {
                     run.try_set(RunState::Previewing);
-                    let reply = bc_ipc::client::preview_import(&profile).await;
+                    let reply = bc_api::client::preview_import(&profile).await;
                     run.try_set(model::after_preview(reply));
                 }
                 Err(error) => {

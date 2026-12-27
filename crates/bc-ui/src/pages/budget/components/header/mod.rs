@@ -5,9 +5,9 @@ pub(crate) mod qa;
 /// Leptos-free verdict-line formatting — native-testable.
 pub(crate) mod text;
 
-use bc_ipc::BcError;
-use bc_ipc::BudgetOverview;
-use bc_ipc::BudgetSummary;
+use bc_api::BcError;
+use bc_api::BudgetOverview;
+use bc_api::BudgetSummary;
 use leptos::prelude::*;
 use stylance::import_style;
 

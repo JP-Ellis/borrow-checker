@@ -1,6 +1,6 @@
 //! Dashboard — net worth, cashflow, accounts summary, budget health.
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

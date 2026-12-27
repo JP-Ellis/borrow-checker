@@ -12,8 +12,8 @@ use bc_models::CommodityCode;
 use config::Source as _;
 use jiff::civil::Date;
 
-#[cfg(feature = "ipc")]
-mod ipc;
+#[cfg(feature = "api")]
+mod api;
 mod source;
 
 /// Returns the user-local plugin directory.

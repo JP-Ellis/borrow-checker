@@ -1,8 +1,8 @@
 //! The new-account draft row of the Settings accounts table.
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountType;
-use bc_ipc::TagInfo;
+use bc_api::AccountDetail;
+use bc_api::AccountType;
+use bc_api::TagInfo;
 use leptos::prelude::*;
 
 use super::editors::Target;

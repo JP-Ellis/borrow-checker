@@ -1,8 +1,8 @@
 //! QA page for [`super::StickyAccountBar`].
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountType;
-use bc_ipc::Amount;
+use bc_api::AccountNode;
+use bc_api::AccountType;
+use bc_api::Amount;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -24,8 +24,8 @@ fn sample_node() -> AccountNode {
 }
 
 /// Constructs sample account statistics (no active filter — no real balance).
-fn sample_stats() -> bc_ipc::AccountStats {
-    bc_ipc::AccountStats::new(
+fn sample_stats() -> bc_api::AccountStats {
+    bc_api::AccountStats::new(
         Amount::new(Decimal::new(120_000, 2), "AUD"),
         Amount::new(Decimal::new(43_500, 2), "AUD"),
         Amount::new(Decimal::new(25_000, 2), "AUD"),
@@ -37,7 +37,7 @@ fn sample_stats() -> bc_ipc::AccountStats {
 }
 
 /// Constructs sample account statistics with a muted real closing (filter active).
-fn sample_stats_filtered() -> bc_ipc::AccountStats {
+fn sample_stats_filtered() -> bc_api::AccountStats {
     sample_stats().with_real_balances(
         Amount::new(Decimal::new(345_342, 2), "AUD"),
         Amount::new(Decimal::new(421_842, 2), "AUD"),

@@ -1,10 +1,10 @@
 //! The collapsed row's header as data: everything it shows that depends
 //! only on the transaction and the perspective.
 
-use bc_ipc::Amount;
-use bc_ipc::Quote;
-use bc_ipc::Reconciliation;
-use bc_ipc::Transaction;
+use bc_api::Amount;
+use bc_api::Quote;
+use bc_api::Reconciliation;
+use bc_api::Transaction;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
@@ -121,12 +121,12 @@ impl RowView {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::AccountRef;
-    use bc_ipc::MetaEntryDto;
-    use bc_ipc::MetaValueDto;
-    use bc_ipc::Posting;
-    use bc_ipc::PostingAmount;
-    use bc_ipc::TagInfo;
+    use bc_api::AccountRef;
+    use bc_api::MetaEntryDto;
+    use bc_api::MetaValueDto;
+    use bc_api::Posting;
+    use bc_api::PostingAmount;
+    use bc_api::TagInfo;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

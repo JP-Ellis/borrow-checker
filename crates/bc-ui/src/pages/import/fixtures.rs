@@ -1,12 +1,12 @@
 //! DTOs built from JSON for the import page's native tests.
 //!
-//! The `bc_ipc` import DTOs are `#[non_exhaustive]`, so a crate outside
-//! `bc-ipc` builds them through serde, the path the wire takes.
+//! The `bc_api` import DTOs are `#[non_exhaustive]`, so a crate outside
+//! `bc-api` builds them through serde, the path the wire takes.
 
-use bc_ipc::CommitResult;
-use bc_ipc::ImportPreview;
-use bc_ipc::ImportProfiles;
-use bc_ipc::PreviewResult;
+use bc_api::CommitResult;
+use bc_api::ImportPreview;
+use bc_api::ImportProfiles;
+use bc_api::PreviewResult;
 use serde_json::Value;
 use serde_json::json;
 
@@ -67,7 +67,7 @@ pub(crate) fn failed(failure: Value) -> PreviewResult {
 }
 
 /// A row dated 2026-01-05 with the given fate JSON and no legs.
-pub(crate) fn row(fate: Value) -> bc_ipc::PreviewRow {
+pub(crate) fn row(fate: Value) -> bc_api::PreviewRow {
     let base = json!({
         "location": "statement.csv data row 1",
         "date": "2026-01-05",
@@ -83,12 +83,12 @@ pub(crate) fn row(fate: Value) -> bc_ipc::PreviewRow {
 }
 
 /// A declared open or close from its JSON.
-pub(crate) fn declared(value: Value) -> bc_ipc::DeclaredAccountInfo {
+pub(crate) fn declared(value: Value) -> bc_api::DeclaredAccountInfo {
     serde_json::from_value(value).expect("fixture matches DeclaredAccountInfo")
 }
 
 /// A leg fate from its JSON.
-pub(crate) fn leg_fate(value: Value) -> bc_ipc::LegFateInfo {
+pub(crate) fn leg_fate(value: Value) -> bc_api::LegFateInfo {
     serde_json::from_value(value).expect("fixture matches LegFateInfo")
 }
 
@@ -128,13 +128,13 @@ pub(crate) fn commit(kind: &str, patch: Value) -> CommitResult {
         .expect("fixture matches CommitResult")
 }
 
-/// An [`bc_ipc::ImportResult`] with `patch`'s fields replaced.
-pub(crate) fn import_result(patch: Value) -> bc_ipc::ImportResult {
+/// An [`bc_api::ImportResult`] with `patch`'s fields replaced.
+pub(crate) fn import_result(patch: Value) -> bc_api::ImportResult {
     serde_json::from_value(import_result_json(patch)).expect("fixture matches ImportResult")
 }
 
 /// A complete batch `batch-0001` of profile `everyday`, with `patch`'s fields replaced.
-pub(crate) fn batch(patch: Value) -> bc_ipc::ImportBatchInfo {
+pub(crate) fn batch(patch: Value) -> bc_api::ImportBatchInfo {
     serde_json::from_value(merge(
         json!({
             "id": "batch-0001",
@@ -167,13 +167,13 @@ fn counts_json(patch: Value) -> Value {
     )
 }
 
-/// [`bc_ipc::DiscardCounts`] with `patch`'s fields replaced.
-pub(crate) fn counts(patch: Value) -> bc_ipc::DiscardCounts {
+/// [`bc_api::DiscardCounts`] with `patch`'s fields replaced.
+pub(crate) fn counts(patch: Value) -> bc_api::DiscardCounts {
     serde_json::from_value(counts_json(patch)).expect("fixture matches DiscardCounts")
 }
 
 /// `DiscardPreview::Ready` with those counts.
-pub(crate) fn discard_ready(patch: Value, snapshot_planned: bool) -> bc_ipc::DiscardPreview {
+pub(crate) fn discard_ready(patch: Value, snapshot_planned: bool) -> bc_api::DiscardPreview {
     serde_json::from_value(json!({
         "kind": "ready",
         "counts": counts_json(patch),
@@ -183,7 +183,7 @@ pub(crate) fn discard_ready(patch: Value, snapshot_planned: bool) -> bc_ipc::Dis
 }
 
 /// `DiscardPreview::Blocked` with one dependant, batch `batch-0002`.
-pub(crate) fn discard_blocked() -> bc_ipc::DiscardPreview {
+pub(crate) fn discard_blocked() -> bc_api::DiscardPreview {
     serde_json::from_value(json!({
         "kind": "blocked",
         "dependants": [{

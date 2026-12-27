@@ -1,7 +1,7 @@
 //! The Profiles section: one row per import profile, its config and Preview.
 
-use bc_ipc::ImportProfileInfo;
-use bc_ipc::ImportProfiles;
+use bc_api::ImportProfileInfo;
+use bc_api::ImportProfiles;
 use leptos::prelude::*;
 
 use crate::pages::import::ImportCtx;

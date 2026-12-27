@@ -4,7 +4,7 @@
 //! host records the warnings here under the new id, and the existing-mode
 //! detail that next mounts for that id takes them as its band.
 
-use bc_ipc::WriteWarning;
+use bc_api::WriteWarning;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 
@@ -141,7 +141,7 @@ pub fn use_pending_warnings() -> PendingWarnings {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::WriteWarning;
+    use bc_api::WriteWarning;
     use pretty_assertions::assert_eq;
 
     use super::saved_with_warnings_message;
