@@ -9,6 +9,11 @@ export interface MetaKeyStore {
    * value of an unknown key as untyped.
    */
   readonly list: readonly MetaKeyDefDto[];
+  /**
+   * Lists a key the user just made. The server registers it with the first
+   * value saved under it, so the next load drops one that was never saved.
+   */
+  add(key: MetaKeyDefDto): void;
 }
 
 export const [useMetaKeys, provideMetaKeys] = createContext<MetaKeyStore>();
@@ -25,9 +30,15 @@ export function metaKeyStore(): MetaKeyStore {
     async (command) => (await call(command)).value,
   );
   $effect(() => on(window, 'focus', () => loaded.refetch()));
+  const stored = $derived(loaded.value ?? NONE);
+  // Each load starts the list afresh.
+  let list = $derived(stored);
   return {
     get list() {
-      return loaded.value ?? NONE;
+      return list;
+    },
+    add(key) {
+      list = [...list, key];
     },
   };
 }

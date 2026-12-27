@@ -18,6 +18,13 @@ const CARDS = [
     description: 'Removable chips, one per top-level term of the global filter query.',
   },
   {
+    title: 'MetaEditor',
+    path: '/__test/component/meta-editor',
+    description:
+      'Typed key-value metadata rows: all seven value types, plus mismatched, tombstoned, ' +
+      'unknown-account, untyped, keyless and rejected-key states.',
+  },
+  {
     title: 'StatCard',
     path: '/__test/component/stat-card',
     description: 'KPI tile: label, value, optional sub-line, tone variants.',
