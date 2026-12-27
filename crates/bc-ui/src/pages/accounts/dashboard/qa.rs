@@ -156,14 +156,14 @@ fn sample_stats_filtered() -> bc_api::AccountStats {
 pub fn AccountDashboardQa() -> impl IntoView {
     let monthly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
         period: bc_api::Period::Monthly,
-        start: crate::components::period_nav::window_containing(
+        start: bc_wasm::period::window_containing(
             &bc_api::Period::Monthly,
             jiff::ZonedDateTime::now().date(),
         ),
     });
     let yearly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
         period: bc_api::Period::CalendarYear,
-        start: crate::components::period_nav::window_containing(
+        start: bc_wasm::period::window_containing(
             &bc_api::Period::CalendarYear,
             jiff::ZonedDateTime::now().date(),
         ),

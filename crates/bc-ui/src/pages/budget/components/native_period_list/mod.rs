@@ -6,12 +6,12 @@ pub(crate) mod qa;
 use bc_api::BcError;
 use bc_api::NativePeriodRow;
 use bc_wasm::money::format_percent;
+use bc_wasm::period::step_window;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 use stylance::import_style;
 
-use crate::components::period_nav;
 use crate::components::status_pill::StatusPill;
 use crate::components::status_pill::Tone;
 use crate::pages::budget::BudgetPageCtx;
@@ -101,7 +101,7 @@ pub fn NativePeriodList(
             data_version.get();
             let p = period.get();
             let start = window_start.get();
-            let end = period_nav::step_window(&p, start, true);
+            let end = step_window(&p, start, true);
             let eff = filter_store
                 .filter
                 .with(crate::pages::budget::query::budget_effective_filter);
