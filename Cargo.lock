@@ -699,7 +699,6 @@ dependencies = [
  "bc-query",
  "bc-wasm",
  "console_error_panic_hook",
- "insta",
  "jiff",
  "js-sys",
  "leptos",
@@ -724,6 +723,8 @@ version = "0.1.0"
 dependencies = [
  "bc-api",
  "bc-query",
+ "insta",
+ "jiff",
  "js-sys",
  "pretty_assertions",
  "rstest",

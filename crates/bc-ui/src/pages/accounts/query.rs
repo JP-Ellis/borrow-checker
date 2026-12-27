@@ -6,10 +6,10 @@ use bc_api::Filter;
 use bc_api::Period;
 use bc_query::print;
 use bc_query::shape;
+use bc_wasm::period::window_containing;
 use jiff::civil::Date;
 
 use crate::components::period_nav::DisplayWindow;
-use crate::components::period_nav::window_containing;
 use crate::filter_ctx::query_expr;
 
 /// Whether the query has a `date` term anywhere, which takes over from the
@@ -287,6 +287,7 @@ pub fn sparkline_bucketing(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::Period;
+    use bc_wasm::period::window_containing;
     use jiff::Span;
     use jiff::civil::Date;
     use jiff::civil::date;
@@ -301,8 +302,6 @@ mod tests {
     use super::sparkline_span;
     use super::stats_window;
     use crate::components::period_nav::DisplayWindow;
-    use crate::components::period_nav::period_end;
-    use crate::components::period_nav::window_containing;
 
     /// Oldest calendar-snapped bucket start for `count` `bucket`-wide buckets whose
     /// newest contains `as_of` — mirrors `bc_core::balance::bucket_ranges`.
@@ -474,7 +473,7 @@ mod tests {
         let (start, end) =
             super::sparkline_span(&user, &monthly(date(2025, 6, 1)), None, date(2025, 6, 1));
         assert_eq!(start, date(2025, 2, 10));
-        assert_eq!(end, period_end(&bc_api::Period::Monthly, date(2025, 6, 1)));
+        assert_eq!(end, bc_api::Period::Monthly.advance(date(2025, 6, 1)));
     }
 
     #[test]

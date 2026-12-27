@@ -3,6 +3,7 @@
 //! `?q=<query>&period=<granularity>&start=<YYYY-MM-DD>&tx=<id>`.
 
 use bc_api::Period;
+use bc_wasm::period::window_containing;
 use jiff::civil::Date;
 use percent_encoding::AsciiSet;
 use percent_encoding::NON_ALPHANUMERIC;
@@ -12,7 +13,6 @@ use percent_encoding::utf8_percent_encode;
 use crate::components::period_nav::DisplayWindow;
 use crate::components::period_nav::period_from_str;
 use crate::components::period_nav::period_to_str;
-use crate::components::period_nav::window_containing;
 use crate::period_defaults::PeriodDefaults;
 
 // MARK: Codec
@@ -308,6 +308,7 @@ pub fn search_of(location: &str) -> &str {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::Period;
+    use bc_wasm::period::window_label;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -321,7 +322,6 @@ mod tests {
     use super::transaction_link_state;
     use crate::components::period_nav::DisplayWindow;
     use crate::components::period_nav::period_from_str;
-    use crate::components::period_nav::window_label;
     use crate::period_defaults::PeriodDefaults;
 
     fn monthly(y: i16, m: i8, d: i8) -> DisplayWindow {

@@ -34,7 +34,6 @@ serde_json = { workspace = true }
 stylance = "0.8"
 
 [dev-dependencies]
-insta = { workspace = true }
 pretty_assertions = { workspace = true }
 rstest = { workspace = true }
 rust_decimal_macros = { workspace = true }

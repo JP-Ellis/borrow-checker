@@ -15,10 +15,10 @@ use bc_api::BudgetRevisionView;
 use bc_api::BudgetRowTransaction;
 use bc_api::BudgetTreeNode;
 use bc_api::RowKind;
+use bc_wasm::period::step_window;
 use leptos::prelude::*;
 use stylance::import_style;
 
-use crate::components::period_nav;
 use crate::components::status_pill::StatusPill;
 use crate::components::status_pill::Tone;
 use crate::components::transaction_row::RowPerspective;
@@ -226,7 +226,7 @@ pub fn BudgetDetail(
             data_version.get();
             let p = period.get();
             let ws = window_start.get();
-            let end = period_nav::step_window(&p, ws, true);
+            let end = step_window(&p, ws, true);
             async move { crate::client::list_budget_revisions(&bid, ws, end).await }
         });
 
