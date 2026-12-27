@@ -104,7 +104,8 @@ async function attemptLoad<K, T>(load: (key: K) => Promise<T>, key: K): Promise<
   return load(key);
 }
 
-function asApiError(cause: unknown): ApiError {
+/** A rejection as an `ApiError`, which every rejection of `call` already is. */
+export function asApiError(cause: unknown): ApiError {
   if (cause instanceof ApiError) return cause;
   return new ApiError({ kind: 'internal', detail: String(cause) }, { cause });
 }
