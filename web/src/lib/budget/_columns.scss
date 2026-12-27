@@ -1,0 +1,13 @@
+@use 'tokens/breakpoints' as bp;
+
+/* The columns the tree's header, rows and native periods share: account,
+   progress, actual, target. A phone has no progress column. */
+@mixin columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 120px 140px;
+  column-gap: var(--bc-space-3);
+
+  @media (max-width: #{bp.$bp-md - 1px}) {
+    grid-template-columns: minmax(0, 1fr) 90px 90px;
+  }
+}
