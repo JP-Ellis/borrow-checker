@@ -13,5 +13,5 @@ export const SVELTE_WEB: readonly string[] = [
   'url-canonical.spec.ts',
 ];
 
-/** Files in `qa/`; `discover.spec.ts` must join with the first of them. */
-export const SVELTE_QA: readonly string[] = [];
+/** Files in `qa/`. */
+export const SVELTE_QA: readonly string[] = ['contrast.spec.ts', 'discover.spec.ts', 'layout.spec.ts'];

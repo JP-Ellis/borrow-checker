@@ -1,0 +1,48 @@
+<script lang="ts">
+import CardIndex from '../CardIndex.svelte';
+
+const CARDS = [
+  {
+    title: 'Chip',
+    path: '/__test/component/chip',
+    description: 'Removable chip atom and ChipRow wrapper.',
+  },
+  {
+    title: 'FilterChips',
+    path: '/__test/component/filter-chips',
+    description: 'Removable chips, one per top-level term of the global filter query.',
+  },
+  {
+    title: 'StatCard',
+    path: '/__test/component/stat-card',
+    description: 'KPI tile: label, value, optional sub-line, tone variants.',
+  },
+  {
+    title: 'Num',
+    path: '/__test/component/num',
+    description: 'Monetary amount display: positive, negative, zero, edge values.',
+  },
+  {
+    title: 'BalanceCell',
+    path: '/__test/component/balance-cell',
+    description: 'Running balance over an in-cell bar: straddling, one-sided, degenerate, mixed.',
+  },
+  {
+    title: 'StatusPill',
+    path: '/__test/component/status-pill',
+    description: 'Semantic status badge: Good, Warn, Bad, Muted tones.',
+  },
+  {
+    title: 'TagToken',
+    path: '/__test/component/tag-token',
+    description: 'Inline tag badge across all syntax-colour tones.',
+  },
+  {
+    title: 'Toast',
+    path: '/__test/component/toast',
+    description: 'Top-layer transient notifications with optional actions.',
+  },
+];
+</script>
+
+<CardIndex heading="components" cards={CARDS} />
