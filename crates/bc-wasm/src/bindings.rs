@@ -42,6 +42,7 @@ use crate::intl::Notation;
 use crate::legs;
 use crate::legs::Leg;
 use crate::legs::Settled;
+use crate::markers;
 use crate::meta;
 use crate::meta::MetaDraft;
 use crate::meta::SettledMeta;
@@ -233,6 +234,22 @@ pub fn parse_amount(
         Err(error) => ParsedAmount::Failed { error },
     };
     Ok(parsed.into_ts()?)
+}
+
+// MARK: Currencies
+
+/// The first marker (a code, symbol or alias) that `commodities` claim twice.
+///
+/// `null` when each marker names one commodity.
+#[wasm_bindgen(js_name = firstConflict, unchecked_return_type = "Conflict | null")]
+pub fn first_conflict(
+    #[wasm_bindgen(unchecked_param_type = "readonly CommodityInfo[]")] commodities: &JsValue,
+) -> Result<JsValue, JsError> {
+    let drafts = commodities.into_serde::<Vec<CommodityInfo>>()?;
+    match markers::first_conflict(&drafts) {
+        Some(conflict) => Ok(conflict.into_ts()?.into()),
+        None => Ok(JsValue::NULL),
+    }
 }
 
 // MARK: Transaction editor

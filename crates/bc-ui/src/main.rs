@@ -168,7 +168,7 @@ mod components_tests {
 ///
 /// Same rationale as [`components_tests`]: `pages::settings` is gated on
 /// `target_arch = "wasm32"` in `pages.rs`, so its pure, host-testable
-/// submodules (e.g. `first_conflict`) are unreachable from a native
+/// submodules (e.g. `format_size`) are unreachable from a native
 /// `cargo nextest` run through the normal module path. Re-mounted here under
 /// `cfg(test)` via `include!`; the file is authored once at its canonical
 /// path.
@@ -189,9 +189,6 @@ mod pages_tests {
         }
         pub mod backup {
             include!("pages/settings/backup/mod.rs");
-        }
-        pub mod currencies {
-            include!("pages/settings/currencies/mod.rs");
         }
         pub mod section {
             include!("pages/settings/section.rs");

@@ -20,6 +20,7 @@ import {
   defaultSpread,
   type EnterOutcome,
   enterPalette,
+  firstConflict,
   formatAmount,
   type LegDraft,
   legText,
@@ -285,4 +286,13 @@ test.each<[string, string, EnterOutcome]>([
   ['keeps a query with an error', '😀 (x|', { edit: { text: '😀 (x', cursor: 5 } }],
 ])('enterPalette %s', (_, text, expected) => {
   expect(enterPalette(typed(text), new CatalogHandle(CATALOG), 0)).toEqual(expected);
+});
+
+test('a marker conflict crosses with its codes, and none crosses as null', () => {
+  const usd = commodity('USD', '$');
+  expect(firstConflict([usd, commodity('AUD', '$')])).toEqual({
+    marker: '$',
+    codes: ['USD', 'AUD'],
+  });
+  expect(firstConflict([usd])).toBeNull();
 });
