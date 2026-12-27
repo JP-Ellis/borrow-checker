@@ -1552,6 +1552,8 @@ export type PluginInfo = {
    * `/` as a separator and would misparse Windows-style backslash paths).
    */
   file_name: string,
+  /** Path of the `.wasm` source file on the machine that loaded it. */
+  source_path: string,
   /**
    * Whether the plugin was compiled against a deprecated ABI version.
    *

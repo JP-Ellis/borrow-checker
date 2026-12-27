@@ -18,6 +18,8 @@ pub struct PluginInfo {
     /// WASM-side path manipulation is not needed (WASM `Path` only understands
     /// `/` as a separator and would misparse Windows-style backslash paths).
     pub file_name: String,
+    /// Path of the `.wasm` source file on the machine that loaded it.
+    pub source_path: String,
     /// Whether the plugin was compiled against a deprecated ABI version.
     ///
     /// `true` when the plugin's `sdk_abi` falls in the deprecated-but-still-loaded
@@ -34,6 +36,7 @@ impl PluginInfo {
     /// * `name` - The plugin name queried from the WASM component.
     /// * `sdk_abi` - The ABI version the plugin was compiled against.
     /// * `file_name` - The basename of the `.wasm` file (no directory component).
+    /// * `source_path` - The path of the `.wasm` file.
     /// * `is_deprecated` - Whether the plugin is in the deprecated ABI range.
     ///
     /// # Returns
@@ -41,11 +44,18 @@ impl PluginInfo {
     /// A new [`PluginInfo`] with the given metadata.
     #[inline]
     #[must_use = "constructs a `PluginInfo` record; loads no plugin"]
-    pub fn new(name: String, sdk_abi: u32, file_name: String, is_deprecated: bool) -> Self {
+    pub fn new(
+        name: String,
+        sdk_abi: u32,
+        file_name: String,
+        source_path: String,
+        is_deprecated: bool,
+    ) -> Self {
         Self {
             name,
             sdk_abi,
             file_name,
+            source_path,
             is_deprecated,
         }
     }
@@ -64,11 +74,13 @@ mod tests {
             "my-plugin".to_owned(),
             3,
             "my-plugin.wasm".to_owned(),
+            "/plugins/my-plugin.wasm".to_owned(),
             false,
         );
         assert_eq!(info.name, "my-plugin");
         assert_eq!(info.sdk_abi, 3);
         assert_eq!(info.file_name, "my-plugin.wasm");
+        assert_eq!(info.source_path, "/plugins/my-plugin.wasm");
         assert!(!info.is_deprecated);
     }
 
@@ -78,6 +90,7 @@ mod tests {
             "csv-importer".to_owned(),
             2,
             "csv-importer.wasm".to_owned(),
+            "/plugins/csv-importer.wasm".to_owned(),
             false,
         );
         let json = serde_json::to_string(&info).expect("serialises");
@@ -91,6 +104,7 @@ mod tests {
             "old-plugin".to_owned(),
             1,
             "old-plugin.wasm".to_owned(),
+            "/plugins/old-plugin.wasm".to_owned(),
             true,
         );
         let json = serde_json::to_string(&info).expect("serialises");
