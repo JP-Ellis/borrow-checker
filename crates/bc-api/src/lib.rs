@@ -79,6 +79,7 @@ pub use budget::RolloverPolicy;
 pub use budget::RowKind;
 pub use budget::Verdict;
 pub use budget::WindowOverlap;
+pub use commands::Command;
 pub use currency::CommodityInfo;
 pub use error::Error as BcError;
 pub use error::QueryProblem;
