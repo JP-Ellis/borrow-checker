@@ -10,12 +10,18 @@ use std::rc::Rc;
 
 use bc_api::Amount;
 use bc_api::CommodityInfo;
+use bc_api::Cost;
+use bc_api::MetaEntryDto;
+use bc_api::MetaKeyDefDto;
+use bc_api::MetaValueDto;
 use bc_api::Period;
 use bc_api::QueryCatalog;
 use bc_api::QueryProblem;
+use bc_api::Quote;
 use bc_query::catalog::Snapshot;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
+use serde::Deserialize;
 use serde::Serialize;
 use tsify::JsValueSerdeExt as _;
 use tsify::Ts;
@@ -24,8 +30,16 @@ use wasm_bindgen::JsError;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use crate::cost;
+use crate::cost::CostDraft;
 use crate::intl;
 use crate::intl::Notation;
+use crate::legs;
+use crate::legs::Leg;
+use crate::legs::Settled;
+use crate::meta;
+use crate::meta::MetaDraft;
+use crate::meta::SettledMeta;
 use crate::money;
 use crate::money::DisplayMeta;
 use crate::period;
@@ -35,17 +49,24 @@ use crate::query::Chip;
 use crate::query::EditTarget;
 use crate::query::QueryFacts;
 use crate::query::SparklineBuckets;
+use crate::spread::Spread;
 
 /// The contract types the signatures below name.
 #[wasm_bindgen(typescript_custom_section)]
 const CONTRACT_TYPES: &str = r#"import type {
   Amount,
   CommodityInfo,
+  Cost,
   DecimalString,
   IsoDate,
+  MetaEntryDto,
+  MetaKeyDefDto,
+  MetaTypeDto,
+  MetaValueDto,
   Period,
   QueryCatalog,
   QueryProblem,
+  Quote,
 } from "../api/generated/contract.ts";"#;
 
 /// What an amount field's text reads as.
@@ -74,6 +95,27 @@ pub struct DateRange {
     /// The day after the last.
     #[tsify(type = "IsoDate")]
     until: Date,
+}
+
+/// One leg of a draft, as the editor's inputs hold it.
+#[derive(Debug, Deserialize, Tsify)]
+pub struct LegDraft {
+    /// The amount box's text; blank leaves the amount to be inferred.
+    amount: String,
+    /// The currency of a number typed without a marker; blank requires one.
+    currency: String,
+    /// The cost editor's text, or `null` when the leg has none.
+    #[tsify(type = "CostDraft | null")]
+    cost: Option<CostDraft>,
+}
+
+/// Amount-box text parted from the cost block it held.
+#[derive(Debug, Serialize, Tsify)]
+pub struct LiftedCost {
+    /// The text left for the amount box.
+    amount: String,
+    /// The block, as the cost editor holds it.
+    cost: CostDraft,
 }
 
 // MARK: Conversions
@@ -178,6 +220,163 @@ pub fn parse_amount(
         Err(error) => ParsedAmount::Failed { error },
     };
     Ok(parsed.into_ts()?)
+}
+
+// MARK: Transaction editor
+
+/// Reads every leg of a draft and derives its balance.
+///
+/// One call feeds the hints under the typing and the saved transaction. A leg
+/// whose `state` is `invalid` must not be saved.
+#[wasm_bindgen(js_name = settleLegs)]
+pub fn settle_legs(
+    #[wasm_bindgen(unchecked_param_type = "readonly LegDraft[]")] legs: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly CommodityInfo[]")] currencies: &JsValue,
+) -> Result<Ts<Settled>, JsError> {
+    let drafts = legs.into_serde::<Vec<LegDraft>>()?;
+    let known = currencies.into_serde::<Vec<CommodityInfo>>()?;
+    let read: Vec<Leg<'_>> = drafts
+        .iter()
+        .map(|draft| Leg {
+            amount: &draft.amount,
+            currency: &draft.currency,
+            cost: draft
+                .cost
+                .as_ref()
+                .map_or(Ok(None), |text| text.parse(&known)),
+        })
+        .collect();
+    Ok(legs::settle(&read, &known).into_ts()?)
+}
+
+/// The amount-box text of a stored amount and price, which `settleLegs` reads
+/// back.
+#[wasm_bindgen(js_name = legText)]
+pub fn leg_text(
+    #[wasm_bindgen(unchecked_param_type = "Amount")] amount: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Quote | null")] price: &JsValue,
+) -> Result<String, JsError> {
+    let units = amount.into_serde::<Amount>()?;
+    let quote = price.into_serde::<Option<Quote>>()?;
+    Ok(legs::amount_text(&units, quote.as_ref()))
+}
+
+/// The cost editor's text for a stored cost.
+#[wasm_bindgen(js_name = costDraft)]
+pub fn cost_draft(
+    #[wasm_bindgen(unchecked_param_type = "Cost")] cost: &JsValue,
+) -> Result<Ts<CostDraft>, JsError> {
+    let stored = cost.into_serde::<Cost>()?;
+    Ok(CostDraft::from_cost(Some(&stored)).into_ts()?)
+}
+
+/// Parts a `{…}` cost block from amount-box text.
+///
+/// `null` when there is no block, or a malformed one. Leave a malformed block in
+/// the box, where `settleLegs` names its fault.
+#[wasm_bindgen(js_name = liftCostBlock, unchecked_return_type = "LiftedCost | null")]
+pub fn lift_cost_block(text: &str) -> Result<JsValue, JsError> {
+    match cost::lift_cost_block(text) {
+        Some(Ok((amount, block))) => Ok(LiftedCost {
+            amount,
+            cost: block,
+        }
+        .into_ts()?
+        .into()),
+        Some(Err(_)) | None => Ok(JsValue::NULL),
+    }
+}
+
+/// The label of a cost chip, such as `{ +A$105.00 · 2024-03-01 }`.
+///
+/// `meta` writes the basis, whose own code is not read.
+#[wasm_bindgen(js_name = costText)]
+pub fn cost_text(
+    #[wasm_bindgen(unchecked_param_type = "Cost")] cost: &JsValue,
+    meta: &Ts<DisplayMeta>,
+) -> Result<String, JsError> {
+    let display = meta.to_rust()?;
+    Ok(cost::chip_text(&cost.into_serde::<Cost>()?, |amount| {
+        intl::format_amount(&amount.value, &display)
+    }))
+}
+
+/// A price as `@ …` per unit, or `@@ …` in total.
+///
+/// `meta` writes the amount, whose own code is not read.
+#[wasm_bindgen(js_name = quoteText)]
+pub fn quote_text(
+    #[wasm_bindgen(unchecked_param_type = "Quote")] quote: &JsValue,
+    meta: &Ts<DisplayMeta>,
+) -> Result<String, JsError> {
+    let display = meta.to_rust()?;
+    Ok(cost::quote_text(&quote.into_serde::<Quote>()?, |amount| {
+        intl::format_amount(&amount.value, &display)
+    }))
+}
+
+/// The spread a leg starts with: from the transaction's date to three months
+/// later.
+///
+/// `date` is the date box's text. `null` when it is not a date.
+#[wasm_bindgen(js_name = defaultSpread, unchecked_return_type = "Spread | null")]
+pub fn default_spread(date: &str) -> Result<JsValue, JsError> {
+    match date.trim().parse::<Date>() {
+        Ok(day) => Ok(Spread::starting_on(day).into_ts()?.into()),
+        Err(_) => Ok(JsValue::NULL),
+    }
+}
+
+/// The text of a spread chip.
+///
+/// `date` is the transaction's date box. A spread that starts on it shows only
+/// its last day.
+#[wasm_bindgen(js_name = spreadLabel)]
+pub fn spread_label(
+    #[wasm_bindgen(unchecked_param_type = "IsoDate")] from: &str,
+    #[wasm_bindgen(unchecked_param_type = "IsoDate")] until: &str,
+    #[wasm_bindgen(js_name = date)] tx_date: &str,
+) -> Result<String, JsError> {
+    let spread = Spread {
+        from: date(from)?,
+        until: date(until)?,
+    };
+    Ok(spread.label(tx_date.trim().parse().ok()))
+}
+
+// MARK: Metadata
+
+/// The controls of a metadata row, seeded from the entry it loaded with.
+///
+/// A `null` entry gives a blank row, whose amount control takes
+/// `defaultCommodity`.
+#[wasm_bindgen(js_name = seedMeta)]
+pub fn seed_meta(
+    #[wasm_bindgen(unchecked_param_type = "MetaEntryDto | null")] entry: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly MetaKeyDefDto[]")] keys: &JsValue,
+    #[wasm_bindgen(js_name = defaultCommodity)] default_commodity: &str,
+) -> Result<Ts<MetaDraft>, JsError> {
+    let source = entry.into_serde::<Option<MetaEntryDto>>()?;
+    let known = keys.into_serde::<Vec<MetaKeyDefDto>>()?;
+    Ok(MetaDraft::seed(source.as_ref(), &known, default_commodity).into_ts()?)
+}
+
+/// Reads a metadata row's controls.
+///
+/// One call feeds the hints under the typing and the saved entry. `flagged` is
+/// the loaded entry's `mismatched`. A row the user has not touched saves the
+/// entry it loaded with.
+#[wasm_bindgen(js_name = settleMeta)]
+pub fn settle_meta(draft: &Ts<MetaDraft>, flagged: bool) -> Result<Ts<SettledMeta>, JsError> {
+    Ok(meta::settle(&draft.to_rust()?, flagged).into_ts()?)
+}
+
+/// A metadata value as text, such as `42.00 AUD`.
+#[wasm_bindgen(js_name = metaText)]
+pub fn meta_text(
+    #[wasm_bindgen(unchecked_param_type = "MetaValueDto")] value: &JsValue,
+) -> Result<String, JsError> {
+    Ok(meta::canonical_text(&value.into_serde::<MetaValueDto>()?))
 }
 
 // MARK: Periods
