@@ -121,8 +121,17 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    if args.db_path.exists() && args.force {
-        std::fs::remove_file(&args.db_path)?;
+    if args.force {
+        // While another process has the old database open, SQLite would trust
+        // its `-shm` and fail to open the new file.
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = args.db_path.clone().into_os_string();
+            file.push(suffix);
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
     }
 
     let pool = bc_core::open_db_at(&args.db_path).await?;
