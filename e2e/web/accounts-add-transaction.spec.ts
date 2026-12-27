@@ -266,3 +266,12 @@ test('the account bar offers a new transaction', async ({ page }) => {
   // The accessible name carries the visible label, so voice control finds it.
   await expect(page.getByTestId('add-tx')).toHaveAccessibleName(/^\+ tx/);
 });
+
+test('the dashboard offers no inert actions or placeholder status', async ({ page }) => {
+  await page.goto('/');
+  await openAccount(page, 'Checking');
+  await expect(page.getByTestId('add-tx')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^reconcile/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^import/ })).toHaveCount(0);
+  await expect(page.getByText('• reconciled')).toHaveCount(0);
+});
