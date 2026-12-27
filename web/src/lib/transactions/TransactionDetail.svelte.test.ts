@@ -350,3 +350,22 @@ test('a and Escape act on the panel, and not from inside a box', async () => {
   await userEvent.keyboard('{Escape}');
   await expect.element(description).toHaveValue('shop');
 });
+
+// MARK: Delete and reverse
+
+test('Escape closes a confirmation first, and leaves the panel its keys', async () => {
+  const { screen, description, sent } = await detail(stored(PAIR));
+  await description.fill('mine');
+  await screen.getByRole('button', { name: 'Reverse' }).click();
+  await expect
+    .element(screen.getByText('Add a reversing transaction dated 2026-04-30?'))
+    .toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(screen.getByRole('button', { name: 'Reverse' })).toHaveFocus();
+  await expect.element(description).toHaveValue('mine');
+  await userEvent.keyboard('{Control>}s{/Control}');
+  await expect
+    .element(screen.getByRole('button', { name: 'save transaction' }))
+    .not.toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+});

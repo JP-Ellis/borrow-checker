@@ -11,6 +11,7 @@ import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { useMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { useToasts } from '#lib/stores/toasts.svelte.ts';
 import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
+import { actionErrorText } from './actions.ts';
 import {
   baseOf,
   contentKey,
@@ -55,6 +56,7 @@ export class StoredEditor {
 
   #saving = $state(false);
   #reloading = false;
+  #acting = $state(false);
   #stale = $state(false);
   #error = $state<string>();
   #warnings = $state.raw<readonly SaveWarning[]>([]);
@@ -87,6 +89,11 @@ export class StoredEditor {
   /** Whether a save is under way. It owns the draft until the result has been read back. */
   get saving(): boolean {
     return this.#saving;
+  }
+
+  /** Whether a delete or reversal is under way. */
+  get acting(): boolean {
+    return this.#acting;
   }
 
   /** Whether the stored transaction is no longer the one the draft started from. */
@@ -139,7 +146,7 @@ export class StoredEditor {
   }
 
   async save(): Promise<void> {
-    if (this.#saving || this.#stale || !this.dirty || this.form.blocked) return;
+    if (this.#saving || this.#acting || this.#stale || !this.dirty || this.form.blocked) return;
     this.#error = undefined;
     const content = this.form.read();
     if (content === null) return;
@@ -192,6 +199,26 @@ export class StoredEditor {
     this.#saving = false;
     this.#announce();
     this.#onsaved({ id: this.#id, date: content.date, warnings: this.#warnings });
+  }
+
+  /**
+   * Runs a command on the stored transaction, which no save may overlap: it
+   * would change what a reversal negates. `command` returns what to say when it
+   * is done. Resolves to whether it went through.
+   */
+  async act(verb: 'delete' | 'reverse', command: () => Promise<string>): Promise<boolean> {
+    if (this.#saving || this.#acting) return false;
+    this.#acting = true;
+    try {
+      this.#toasts.push('success', await command());
+    } catch (cause) {
+      this.#toasts.push('error', actionErrorText(verb, asApiError(cause)));
+      return false;
+    } finally {
+      this.#acting = false;
+    }
+    this.#announce();
+    return true;
   }
 
   /** Takes the copy read back after the save of `submitted`, which sent `content`. */

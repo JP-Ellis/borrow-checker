@@ -2,6 +2,7 @@
 import { untrack } from 'svelte';
 import type { AccountNode, Transaction } from '#lib/api/generated/contract.ts';
 import AuditTrail from './AuditTrail.svelte';
+import DetailActions, { type Gate } from './DetailActions.svelte';
 import { type Saved, StoredEditor } from './editor.svelte.ts';
 import { isTyping } from './keys.ts';
 import ReversalNote from './ReversalNote.svelte';
@@ -19,8 +20,9 @@ interface Props {
 }
 
 /**
- * The editor of one stored transaction. Outside its boxes, Escape discards,
- * Ctrl+S saves and `a` shows the audit trail. Mount one per transaction.
+ * The editor of one stored transaction. Outside its boxes, Escape closes the
+ * open confirmation or else discards, Ctrl+S saves and `a` shows the audit
+ * trail. Mount one per transaction.
  */
 const { transaction, nodes, matched, onsaved }: Props = $props();
 
@@ -28,6 +30,7 @@ const editor = untrack(() => new StoredEditor(transaction, (saved) => onsaved?.(
 const reversed = $derived(editor.stored.reverses);
 const warned = $derived(new Set(editor.warnings.map(({ account }) => account)));
 let audit = $state(false);
+let gate = $state<Gate>(null);
 
 $effect(() => {
   const copy = transaction;
@@ -39,13 +42,16 @@ $effect(() => {
 function onkeydown(event: KeyboardEvent) {
   if (isTyping(event)) return;
   const command = event.ctrlKey || event.metaKey;
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && gate !== null) {
+    gate = null;
+    // The list would close the row on it.
+    event.stopPropagation();
+  } else if (event.key === 'Escape') {
     // The key goes on to the list, which closes the row.
     if (editor.stale) void editor.reload();
     else editor.discard();
     return;
-  }
-  if (command && event.key.toLowerCase() === 's') void editor.save();
+  } else if (command && event.key.toLowerCase() === 's') void editor.save();
   else if (event.key === 'a' && !command && !event.altKey) audit = !audit;
   else return;
   event.preventDefault();
@@ -69,6 +75,7 @@ function onkeydown(event: KeyboardEvent) {
   {#if audit}
     <AuditTrail id={transaction.id} />
   {/if}
+  <DetailActions {editor} bind:gate />
   {#if editor.warnings.length > 0}
     <div class="warnings" role="status" data-testid="tx-warnings">
       <!-- Two warnings can be equal, and a save replaces them all. -->
@@ -98,7 +105,7 @@ function onkeydown(event: KeyboardEvent) {
         <button
           type="button"
           aria-label="save transaction"
-          disabled={editor.form.blocked}
+          disabled={editor.form.blocked || editor.acting}
           onclick={() => editor.save()}
         >
           Save
