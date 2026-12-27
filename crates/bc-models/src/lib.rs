@@ -72,14 +72,11 @@ macro_rules! define_id {
             type Err = $crate::IdParseError;
             #[inline]
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                use ::mti::prelude::MagicTypeIdExt as _;
                 let id = <::mti::prelude::MagicTypeId as ::core::str::FromStr>::from_str(s)
                     .map_err(|e| {
                         $crate::IdParseError(format!("invalid {}: {e}", stringify!($name)))
                     })?;
-                let prefix = id.prefix_str().map_err(|e| {
-                    $crate::IdParseError(format!("invalid {} prefix: {e}", stringify!($name)))
-                })?;
+                let prefix = id.prefix();
                 if prefix != $prefix {
                     return Err($crate::IdParseError(format!(
                         "expected prefix '{}', got '{}'",
