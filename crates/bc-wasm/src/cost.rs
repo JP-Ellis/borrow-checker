@@ -326,6 +326,7 @@ mod tests {
     #[case::negative("A$-105", "", "negative cost not allowed")]
     #[case::bad_date("A$105", "2024-13-01", "cost date must be YYYY-MM-DD")]
     #[case::no_marker("105", "", "amount needs a currency (e.g. A$100)")]
+    #[case::decimal_comma("A$1,50", "", "amount needs a decimal point (e.g. 1.50)")]
     #[case::unknown_marker("X$105", "", "unknown currency 'X$'")]
     fn parse_errors(#[case] basis: &str, #[case] date: &str, #[case] message: &str) {
         assert_eq!(
