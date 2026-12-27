@@ -9,6 +9,11 @@ const CARDS = [
       'Shared UI components: sparkline, stat card, num, status pill, tag token, TOML view.',
   },
   {
+    title: 'pages',
+    path: '/__test/page',
+    description: 'Full page QA: accounts dashboard, register, and sidebar.',
+  },
+  {
     title: 'fundamentals',
     path: '/__test/fundamentals',
     description: 'Design tokens: type scale, colour system, spacing and geometry.',
