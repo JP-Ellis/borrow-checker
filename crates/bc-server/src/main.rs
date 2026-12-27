@@ -61,7 +61,14 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    tracing::info!(%bind, "serving");
+    // With port 0 the kernel picks the port, so log the address actually bound.
+    match listener.local_addr() {
+        Ok(addr) => tracing::info!(%addr, "serving"),
+        Err(e) => {
+            eprintln!("error: cannot read the address bound for {bind}: {e}");
+            std::process::exit(1);
+        }
+    }
 
     let served = axum::serve(listener, bc_server::router(Arc::clone(&shared)))
         .with_graceful_shutdown(shutdown(restart_rx))
