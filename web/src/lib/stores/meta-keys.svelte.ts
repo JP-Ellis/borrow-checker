@@ -14,6 +14,8 @@ export interface MetaKeyStore {
    * value saved under it, so the next load drops one that was never saved.
    */
   add(key: MetaKeyDefDto): void;
+  /** Loads the keys again. A failure keeps the last list. */
+  refresh(): void;
 }
 
 export const [useMetaKeys, provideMetaKeys] = createContext<MetaKeyStore>();
@@ -21,15 +23,16 @@ export const [useMetaKeys, provideMetaKeys] = createContext<MetaKeyStore>();
 const NONE: readonly MetaKeyDefDto[] = [];
 
 /**
- * Loads the keys now and whenever the window regains focus, when a key the CLI
- * or an import registered first matters. Call it while a component initialises.
+ * Loads the keys now, on `refresh` and whenever the window regains focus, when a
+ * key the CLI registered first matters. Call it while a component initialises.
  */
 export function metaKeyStore(): MetaKeyStore {
   const loaded = resource(
     () => 'list_metadata_keys' as const,
     async (command) => (await call(command)).value,
   );
-  $effect(() => on(window, 'focus', () => loaded.refetch()));
+  const refresh = () => loaded.refetch();
+  $effect(() => on(window, 'focus', refresh));
   const stored = $derived(loaded.value ?? NONE);
   // Each load starts the list afresh.
   let list = $derived(stored);
@@ -40,5 +43,6 @@ export function metaKeyStore(): MetaKeyStore {
     add(key) {
       list = [...list, key];
     },
+    refresh,
   };
 }

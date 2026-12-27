@@ -5,13 +5,15 @@ import { resource } from '#lib/resource.svelte.ts';
 export interface CurrencyStore {
   /** Empty until loaded, and when the load fails. */
   readonly list: readonly CommodityInfo[];
+  /** Loads the list again. A failure keeps the last one. */
+  refresh(): void;
 }
 
 export const [useCurrencies, provideCurrencies] = createContext<CurrencyStore>();
 
 const NONE: readonly CommodityInfo[] = [];
 
-/** Loads the currencies once. Call it while a component initialises. */
+/** Loads the currencies now and on `refresh`. Call it while a component initialises. */
 export function currencyStore(): CurrencyStore {
   const loaded = resource(
     () => 'list_currencies' as const,
@@ -21,5 +23,6 @@ export function currencyStore(): CurrencyStore {
     get list() {
       return loaded.value ?? NONE;
     },
+    refresh: () => loaded.refetch(),
   };
 }

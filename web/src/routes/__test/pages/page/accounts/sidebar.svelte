@@ -12,7 +12,7 @@ import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { page } from '$app/state';
 
-provideCurrencies({ list: [] });
+provideCurrencies({ list: [], refresh: () => {} });
 provideFilter(
   new FilterStore(
     () => page.url,

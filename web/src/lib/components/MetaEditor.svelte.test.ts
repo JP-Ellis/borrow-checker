@@ -49,7 +49,7 @@ async function editor(...entries: MetaEntryDto[]) {
   let keys = $state.raw(KEYS);
   const screen = await render(Harness, {
     provide: () => {
-      provideCurrencies({ list: [AUD] });
+      provideCurrencies({ list: [AUD], refresh: () => {} });
       provideMetaKeys({
         get list() {
           return keys;
@@ -57,6 +57,7 @@ async function editor(...entries: MetaEntryDto[]) {
         add: (key) => {
           keys = [...keys, key];
         },
+        refresh: () => {},
       });
     },
     component: MetaEditor,

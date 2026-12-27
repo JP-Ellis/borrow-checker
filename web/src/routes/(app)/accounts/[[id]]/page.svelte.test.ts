@@ -47,7 +47,7 @@ async function accountsPage(id?: string) {
   const writes = new WriteEpoch();
   const screen = await render(Harness, {
     provide: () => {
-      provideCurrencies({ list: [] });
+      provideCurrencies({ list: [], refresh: () => {} });
       provideWriteEpoch(writes);
       provideFilter(
         new FilterStore(

@@ -4,7 +4,7 @@ import Num from '#lib/components/Num.svelte';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 
 // Every code below takes the fallback metadata.
-provideCurrencies({ list: [] });
+provideCurrencies({ list: [], refresh: () => {} });
 
 type Row = readonly [label: string, value: string, code: string];
 
