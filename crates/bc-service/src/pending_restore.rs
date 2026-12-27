@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use bc_api::BcError;
 
+use crate::state::acquire_lock;
+
 /// Returns the path of the pending-restore marker for a given database file.
 ///
 /// The marker sits beside the database and holds the path of a validated backup
@@ -60,4 +62,41 @@ pub(crate) async fn apply(db_path: &Path) -> Result<(), BcError> {
             "the pending restore failed and was cancelled; the database is unchanged: {why}"
         ))
     })
+}
+
+/// Applies a pending restore before a process that keeps no lock opens the
+/// database.
+///
+/// Without this, a write made between a restore and the server's next start
+/// lands in the database which that start replaces.
+///
+/// While a server holds the lock this waits briefly, because a server exits
+/// once it has written the marker.
+///
+/// # Arguments
+///
+/// * `db_path` - Path of the database file.
+///
+/// # Errors
+///
+/// Returns [`BcError::Conflict`] if a restore is still pending and another
+/// process still holds the lock after the wait, or [`BcError::Internal`] if the
+/// restore fails. A failed restore is cancelled, so the next call succeeds.
+#[inline]
+pub async fn settle_pending_restore(db_path: &Path) -> Result<(), BcError> {
+    let marker = marker_path(db_path);
+    if !marker.exists() {
+        return Ok(());
+    }
+    match acquire_lock(db_path).await {
+        Ok(_lock) => apply(db_path).await,
+        // The process holding the lock applied the restore as it started.
+        Err(bc_core::BcError::DatabaseInUse(_)) if !marker.exists() => Ok(()),
+        Err(bc_core::BcError::DatabaseInUse(_)) => Err(BcError::Conflict(
+            "a restore is waiting for the server to exit and would discard this command's \
+             changes. Nothing was read or written; try again once the server has restarted"
+                .to_owned(),
+        )),
+        Err(e) => Err(BcError::Internal(e.to_string())),
+    }
 }
