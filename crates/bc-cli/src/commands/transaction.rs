@@ -1,12 +1,10 @@
 //! Transaction management sub-commands: list, add, edit, reverse, delete,
 //! apply.
 
-use core::str::FromStr as _;
 use std::collections::HashMap;
 
+use bc_api::PostingStep;
 use bc_api::commands;
-use bc_service::AppState;
-use bc_service::Tags;
 use bc_service::render_leg;
 use clap::Subcommand;
 use rust_decimal::Decimal;
@@ -19,8 +17,6 @@ use crate::output::emit;
 
 pub mod apply;
 mod changes;
-mod edit;
-mod resolve;
 mod scope;
 pub(crate) mod spec;
 
@@ -222,19 +218,6 @@ fn list_row(tx: &bc_api::Transaction, paths: &HashMap<String, String>) -> Vec<St
     ]
 }
 
-/// Resolves the tags every scope and the transaction name, in one call.
-async fn resolve_tags(state: &AppState, all: &[&changes::Changes]) -> CliResult<Tags> {
-    let tagged: Vec<&str> = all
-        .iter()
-        .flat_map(|c| c.tags.iter().map(String::as_str))
-        .collect();
-    let untagged: Vec<&str> = all
-        .iter()
-        .flat_map(|c| c.untags.iter().map(String::as_str))
-        .collect();
-    Ok(state.resolve_tags(&tagged, &untagged).await?)
-}
-
 /// Records a new double-entry transaction.
 ///
 /// Checks the flags' grammar only. The service looks up what they name.
@@ -255,16 +238,9 @@ async fn add(ctx: &AppContext, args: AddArgs) -> CliResult<()> {
     for scope in &plan.scopes {
         let typed = changes::Changes::from_written(&scope.modifiers, &scope.label)?;
         // `add` opens only new legs; `Opener` is shared with `edit`.
-        let scope::Opener::New { account, amount } = &scope.opener else {
-            continue;
-        };
-        let stated = written_amount(&scope.label, amount.as_ref())?;
-        postings.push(changes::draft(
-            account,
-            stated.as_ref(),
-            typed,
-            &scope.label,
-        )?);
+        if let scope::Opener::New { account, amount } = &scope.opener {
+            postings.push(new_leg(&scope.label, account, amount.as_ref(), typed)?);
+        }
     }
 
     let reply = ctx
@@ -285,383 +261,93 @@ async fn add(ctx: &AppContext, args: AddArgs) -> CliResult<()> {
     })
 }
 
-/// Reads the amount an opener states, `None` when the leg is elided.
+/// Builds the posting an opener and its modifiers describe.
+///
+/// # Arguments
+///
+/// * `label` - The opener as typed, for messages.
+/// * `account` - The account as typed.
+/// * `written` - The amount and commodity, `None` when the leg is elided.
+/// * `typed` - The leg's modifiers.
 ///
 /// # Errors
 ///
 /// Returns [`crate::error::CliError::Arg`], prefixed with `label`, when the
-/// amount is malformed.
-fn written_amount(
-    label: &str,
-    written: Option<&[String; 2]>,
-) -> CliResult<Option<bc_models::Amount>> {
-    written
-        .map(|[value, code]| changes::amount_of(value, code))
-        .transpose()
-        .map_err(|e| crate::error::CliError::Arg(format!("{label}: {e}")))
-}
-
-/// Checks the opener and cost flags of a leg `edit` adds, without creating any
-/// tag.
-///
-/// Returns the leg's account and its amount, `None` when elided.
-///
-/// # Errors
-///
-/// Returns [`crate::error::CliError::Arg`], prefixed with `label`, when the
-/// account is not found, the amount is malformed, or a lot date or label has
-/// no cost.
+/// amount is malformed or a lot date or label has no cost.
 fn new_leg(
     label: &str,
     account: &str,
     written: Option<&[String; 2]>,
-    typed: &changes::Changes,
-    lookup: &spec::Lookup<'_>,
-) -> CliResult<(bc_models::AccountId, Option<bc_models::Amount>)> {
-    let account_id = lookup(account)
-        .ok_or_else(|| crate::error::CliError::Arg(format!("{label}: no account '{account}'")))?;
-    let amount = written_amount(label, written)?;
-    changes::cost_of(None, typed, label)?;
-    Ok((account_id, amount))
+    typed: changes::Changes,
+) -> CliResult<bc_api::PostingDraft> {
+    let amount = written
+        .map(|[value, code]| changes::amount_of(value, code))
+        .transpose()
+        .map_err(|e| crate::error::CliError::Arg(format!("{label}: {e}")))?;
+    changes::draft(account, amount.as_ref(), typed, label)
 }
 
-/// Refuses a transaction left with `total` postings, `elided` of them
-/// elided, when the transaction service would, in the words it uses.
-///
-/// The service refuses the same, but only after tags are created; this check
-/// runs before.
-fn writable_postings(total: usize, elided: usize) -> CliResult<()> {
-    let refusal = if total == 0 {
-        "transaction has no postings"
-    } else if elided >= 2 {
-        "two or more elided postings"
-    } else if elided == 1 && total == 1 {
-        "a lone elided posting carries no amount"
-    } else {
-        return Ok(());
-    };
-    Err(crate::error::CliError::Arg(refusal.into()))
-}
-
-/// Renders a posting as `Account:Path 50.00 AUD` for messages.
-fn describe_posting(posting: &bc_models::Posting, resolver: &bc_core::AccountResolver) -> String {
-    let account = resolver
-        .path_of(posting.account_id())
-        .map_or_else(|| posting.account_id().to_string(), ToOwned::to_owned);
-    let Some(amount) = posting.amount() else {
-        return account;
-    };
-    let cost = posting.cost().map(bc_api::Cost::from);
-    let price = posting.price().map(bc_api::Quote::from);
-    let rendered = render_leg(&amount.into(), cost.as_ref(), price.as_ref());
-    format!("{account} {rendered}")
-}
-
-/// Finds the transaction `plan` names, by ID or by `--find`.
+/// Builds the change one posting scope of `edit` asks for.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError::Arg`] when `--find` matches no
-/// transaction or several, listing the candidates in the second case.
-async fn find_target(
-    ctx: &AppContext,
-    plan: &scope::Plan,
-    lookup: &spec::Lookup<'_>,
-    describe: &dyn Fn(&bc_models::Posting) -> String,
-) -> CliResult<bc_models::Transaction> {
-    if let Some(id) = &plan.id {
-        let tx_id = bc_models::TransactionId::from_str(id).map_err(|e| {
-            crate::error::CliError::Arg(format!("invalid transaction ID '{id}': {e}"))
-        })?;
-        return Ok(ctx.transactions.find_by_id(&tx_id).await?);
-    }
-    let Some([account, date, rest @ ..]) = plan.find.as_deref() else {
-        return Err(crate::error::CliError::Arg(
-            "give a transaction ID, or --find ACCOUNT DATE [AMOUNT]".into(),
-        ));
-    };
-    let account_id = lookup(account)
-        .ok_or_else(|| crate::error::CliError::Arg(format!("--find: no account '{account}'")))?;
-    let day = jiff::civil::Date::from_str(date)
-        .map_err(|e| crate::error::CliError::Arg(format!("--find: invalid date '{date}': {e}")))?;
-    let next = day
-        .tomorrow()
-        .map_err(|e| crate::error::CliError::Arg(format!("--find: invalid date '{date}': {e}")))?;
-    let amount = rest
-        .first()
-        .map(|raw| {
-            rust_decimal::Decimal::from_str(raw).map_err(|e| {
-                crate::error::CliError::Arg(format!("--find: invalid amount '{raw}': {e}"))
-            })
-        })
-        .transpose()?;
-
-    let mut found: Vec<bc_models::Transaction> = ctx
-        .transactions
-        .list_for_account_in_range(&account_id, day, next)
-        .await?
-        .filter(|tx| edit::touches(tx, &account_id, amount))
-        .collect();
-    let wanted = amount.map_or_default(|a| format!(" for {a}"));
-    if found.len() > 1 {
-        let candidates: Vec<String> = found
-            .iter()
-            .map(|tx| {
-                let legs: Vec<String> = tx.postings().iter().map(describe).collect();
-                format!(
-                    "  {}  {}  {}: {}",
-                    tx.id(),
-                    tx.date(),
-                    tx.description(),
-                    legs.join(", ")
-                )
-            })
-            .collect();
-        return Err(crate::error::CliError::Arg(format!(
-            "{} transactions on {account} dated {date}{wanted}; add the amount to \
-             --find, or pass one of these transaction IDs:\n{}",
-            found.len(),
-            candidates.join("\n")
-        )));
-    }
-    found.pop().ok_or_else(|| {
-        crate::error::CliError::Arg(format!(
-            "--find: no transaction on {account} dated {date}{wanted}"
-        ))
-    })
-}
-
-/// What one posting scope of `edit` does, once checked.
-enum Step {
-    /// Append a new leg on this account, with this amount unless elided.
-    Add(bc_models::AccountId, Option<bc_models::Amount>),
-    /// Change this stored posting.
-    Set(bc_models::PostingId),
-    /// Drop this stored posting.
-    Remove(bc_models::PostingId),
-}
-
-/// Checks one posting scope of `edit` against `current`, without creating
-/// any tag.
-///
-/// # Errors
-///
-/// Returns [`crate::error::CliError::Arg`], prefixed with the scope label,
-/// when an account or posting is not found, an amount is malformed, or a lot
+/// Returns [`crate::error::CliError::Arg`], prefixed with the scope label, for
+/// a malformed value, a `--set` that changes nothing, or a new leg whose lot
 /// date or label has no cost.
-fn check_scope(
-    current: &bc_models::Transaction,
-    scope: &scope::Scope,
-    typed: &changes::Changes,
-    lookup: &spec::Lookup<'_>,
-    describe: &dyn Fn(&bc_models::Posting) -> String,
-) -> CliResult<Step> {
+fn posting_step(scope: &scope::Scope) -> CliResult<PostingStep> {
     let label = &scope.label;
-    let in_scope = |e: crate::error::CliError| crate::error::CliError::Arg(format!("{label}: {e}"));
-    let select = |tokens: &[String]| -> CliResult<bc_models::PostingId> {
-        let selector = edit::parse_selector(tokens, lookup).map_err(in_scope)?;
-        edit::select_posting(current, &selector, label, describe).cloned()
-    };
-    match &scope.opener {
-        scope::Opener::New {
-            account,
-            amount: written,
-        } => {
-            let (account_id, amount) = new_leg(label, account, written.as_ref(), typed, lookup)?;
-            Ok(Step::Add(account_id, amount))
+    let typed = changes::Changes::from_written(&scope.modifiers, label)?;
+    Ok(match &scope.opener {
+        scope::Opener::New { account, amount } => PostingStep::Add {
+            posting: new_leg(label, account, amount.as_ref(), typed)?,
+        },
+        scope::Opener::Set(_) if typed.is_empty() => {
+            return Err(crate::error::CliError::Arg(format!(
+                "{label}: nothing to change; name what changes after it"
+            )));
         }
-        scope::Opener::Set(tokens) => {
-            let id = select(tokens)?;
-            if let Some(text) = &typed.account
-                && lookup(text).is_none()
-            {
-                return Err(crate::error::CliError::Arg(format!(
-                    "{label}: no account '{text}'"
-                )));
-            }
-            let stored = current.postings().iter().find(|p| p.id() == &id);
-            changes::cost_of(stored.and_then(bc_models::Posting::cost), typed, label)?;
-            Ok(Step::Set(id))
-        }
-        scope::Opener::Remove(tokens) => Ok(Step::Remove(select(tokens)?)),
-    }
-}
-
-/// How many postings `current` holds once `steps` apply, and how many of
-/// those are elided.
-///
-/// A removed posting no longer counts, a `--set` with `--amount` gives its
-/// posting an amount, and a new leg adds one, elided when it has no amount.
-fn postings_after(
-    current: &bc_models::Transaction,
-    steps: &[(&scope::Scope, changes::Changes, Step)],
-) -> (usize, usize) {
-    let kept: Vec<&bc_models::Posting> = current
-        .postings()
-        .iter()
-        .filter(|p| {
-            !steps
-                .iter()
-                .any(|(_, _, step)| matches!(step, Step::Remove(id) if id == p.id()))
-        })
-        .collect();
-    let kept_elided = kept
-        .iter()
-        .filter(|p| p.amount().is_none())
-        .filter(|p| {
-            !steps.iter().any(|(_, typed, step)| {
-                matches!(step, Step::Set(id) if id == p.id()) && typed.amount.is_some()
-            })
-        })
-        .count();
-    let added = steps
-        .iter()
-        .filter(|(_, _, step)| matches!(step, Step::Add(..)))
-        .count();
-    let added_elided = steps
-        .iter()
-        .filter(|(_, _, step)| matches!(step, Step::Add(_, None)))
-        .count();
-    (
-        kept.len().saturating_add(added),
-        kept_elided.saturating_add(added_elided),
-    )
-}
-
-/// Builds the edit `steps` describe, writes it, and returns its warnings.
-///
-/// # Errors
-///
-/// Returns [`bc_core::BcError::Conflict`] if the stored transaction no longer
-/// matches `current`, or [`crate::error::CliError`] from the key registry, the
-/// posting builders, or the transaction service.
-async fn write_edit(
-    ctx: &AppContext,
-    current: &bc_models::Transaction,
-    tx_changes: changes::Changes,
-    steps: Vec<(&scope::Scope, changes::Changes, Step)>,
-    lookup: &spec::Lookup<'_>,
-    tags: &Tags,
-    describe: &dyn Fn(&bc_models::Posting) -> String,
-) -> CliResult<Vec<String>> {
-    let state = ctx.backend.local("transaction edit")?;
-    let mut ops = edit::Ops::default();
-    if !tx_changes.is_empty() {
-        ops.transaction = Some(resolve::resolved(state, tx_changes, lookup, tags).await?);
-    }
-    for (scope, typed, step) in steps {
-        match step {
-            Step::Add(account_id, amount) => {
-                let looked_up = resolve::resolved(state, typed, lookup, tags).await?;
-                ops.add.push(changes::new_posting(
-                    account_id,
-                    amount,
-                    &looked_up,
-                    &scope.label,
-                )?);
-            }
-            Step::Set(id) => {
-                let looked_up = resolve::resolved(state, typed, lookup, tags).await?;
-                ops.set.push((id, scope.label.clone(), looked_up));
-            }
-            Step::Remove(id) => ops.remove.push(id),
-        }
-    }
-    let updated = edit::apply(current, &ops, describe)?;
-
-    let imported: std::collections::HashSet<String> = ctx
-        .sources
-        .provenance_by_posting(current.id())
-        .await?
-        .into_keys()
-        .collect();
-    let mut warnings: Vec<String> = edit::imported_removals(current, &ops, &imported)
-        .into_iter()
-        .map(|p| {
-            format!(
-                "removed posting {} came from an import and no longer matches its statement row",
-                describe(p)
-            )
-        })
-        .collect();
-    let warned = ctx.transactions.edit_if_unchanged(current, updated).await?;
-    warnings.extend(warned.warnings.iter().map(ToString::to_string));
-    Ok(warnings)
+        scope::Opener::Set(tokens) => PostingStep::Set {
+            posting: changes::selector(tokens, label)?,
+            changes: typed.into_posting(),
+        },
+        scope::Opener::Remove(tokens) => PostingStep::Remove {
+            posting: changes::selector(tokens, label)?,
+        },
+    })
 }
 
 /// Changes the date, description, metadata, tags or postings of an existing
 /// transaction.
 ///
-/// Every check that needs no tag runs before any tag is created. A failure
-/// after that point still reports the tags it created.
+/// Checks the flags' grammar only. The service finds the transaction and looks
+/// up what the flags name.
 async fn edit(ctx: &AppContext, args: EditArgs) -> CliResult<()> {
     let plan = scope::fold(&args.flags.written, scope::Command::Edit)?;
-    let tx_changes = changes::Changes::from_written(&plan.transaction, "the transaction")?;
-    if plan.scopes.is_empty() && tx_changes.is_empty() {
+    let changes = changes::Changes::from_written(&plan.transaction, "the transaction")?;
+    if plan.scopes.is_empty() && changes.is_empty() {
         return Err(crate::error::CliError::Arg(
             "nothing to edit: give --add, --set, --remove, or a transaction flag".into(),
         ));
     }
-    let mut scoped = Vec::with_capacity(plan.scopes.len());
-    for scope in &plan.scopes {
-        let typed = changes::Changes::from_written(&scope.modifiers, &scope.label)?;
-        if matches!(scope.opener, scope::Opener::Set(_)) && typed.is_empty() {
-            return Err(crate::error::CliError::Arg(format!(
-                "{}: nothing to change; name what changes after it",
-                scope.label
-            )));
-        }
-        scoped.push((scope, typed));
-    }
-
-    let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
-    let lookup = spec::account_lookup(&resolver);
-    let describe = |posting: &bc_models::Posting| describe_posting(posting, &resolver);
-    let current = find_target(ctx, &plan, &lookup, &describe).await?;
-
-    let mut steps = Vec::with_capacity(scoped.len());
-    for (scope, typed) in scoped {
-        let step = check_scope(&current, scope, &typed, &lookup, &describe)?;
-        steps.push((scope, typed, step));
-    }
-    edit::named_once(
-        &current,
-        steps.iter().filter_map(|(_, _, step)| match step {
-            Step::Set(id) | Step::Remove(id) => Some(id),
-            Step::Add(..) => None,
-        }),
-        &describe,
-    )?;
-    let (total, elided) = postings_after(&current, &steps);
-    writable_postings(total, elided)?;
-
-    let all: Vec<&changes::Changes> = core::iter::once(&tx_changes)
-        .chain(steps.iter().map(|(_, typed, _)| typed))
-        .collect();
-    let tags = resolve_tags(ctx.backend.local("transaction edit")?, &all).await?;
-    let mut warnings: Vec<String> = tags
-        .created()
+    let postings = plan
+        .scopes
         .iter()
-        .map(|path| format!("created tag '{path}'"))
-        .collect();
-
-    let outcome = write_edit(ctx, &current, tx_changes, steps, &lookup, &tags, &describe).await;
-    warnings.extend(outcome.inspect_err(|_| crate::output::warn_all(&warnings))?);
-    crate::output::warn_all(&warnings);
-
-    if ctx.json {
-        let reloaded = ctx.transactions.find_by_id(current.id()).await?;
-        return crate::output::print_json(&crate::output::with_warnings(
-            &reloaded,
-            warnings.as_slice(),
-        )?);
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Edited transaction: {}", current.id());
-    }
-    Ok(())
+        .map(posting_step)
+        .collect::<CliResult<Vec<_>>>()?;
+    let reply = ctx
+        .backend
+        .call::<commands::AmendTransaction>(commands::AmendTransactionArgs {
+            target: changes::target(plan.id, plan.find.as_deref())?,
+            changes: changes.into_transaction(),
+            postings,
+        })
+        .await?;
+    emit(ctx, &reply, |amended| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Edited transaction: {}", amended.transaction.id);
+        }
+    })
 }
 
 /// Reverses a transaction by ID, creating a new transaction with negated postings.
@@ -713,107 +399,4 @@ async fn delete(ctx: &AppContext, id: String, forget_provenance: bool) -> CliRes
             }
         }
     })
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use bc_models::AccountType;
-    use bc_models::Amount;
-    use bc_models::CommodityCode;
-    use bc_models::Posting;
-    use bc_models::Transaction;
-    use jiff::Timestamp;
-    use jiff::civil::date;
-    use pretty_assertions::assert_eq;
-    use rust_decimal::Decimal;
-    use rust_decimal_macros::dec;
-
-    use crate::commands::transaction::changes::Changes;
-    use crate::commands::transaction::resolve_tags;
-    use crate::commands::transaction::write_edit;
-    use crate::context::AppContext;
-    use crate::error::CliError;
-
-    /// Creates an account named `name`.
-    async fn account(ctx: &AppContext, name: &str, kind: AccountType) -> bc_models::AccountId {
-        ctx.accounts
-            .create()
-            .name(name)
-            .account_type(kind)
-            .call()
-            .await
-            .expect("create account")
-    }
-
-    /// A posting of `value` AUD on `account_id`.
-    fn leg(account_id: bc_models::AccountId, value: Decimal) -> Posting {
-        Posting::builder()
-            .id(bc_models::PostingId::new())
-            .account_id(account_id)
-            .amount(Amount::new(value, CommodityCode::new("AUD")))
-            .build()
-    }
-
-    #[tokio::test]
-    async fn an_edit_refuses_a_transaction_changed_since_it_was_loaded() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut settings = bc_config::Settings::default();
-        settings.set_db_path(dir.path().join("ledger.db"));
-        settings.set_backup_dir(dir.path().join("backups"));
-        let ctx = AppContext::open(&settings, false).await.expect("open");
-        let cash = account(&ctx, "Cash", AccountType::Asset).await;
-        let food = account(&ctx, "Food", AccountType::Expense).await;
-        let id = ctx
-            .transactions
-            .create(
-                Transaction::builder()
-                    .id(bc_models::TransactionId::new())
-                    .date(date(2026, 1, 3))
-                    .description("Supermarket")
-                    .postings(vec![leg(cash, dec!(-42.00)), leg(food, dec!(42.00))])
-                    .reconciliation(bc_models::Reconciliation::Unreconciled)
-                    .created_at(Timestamp::now())
-                    .build(),
-            )
-            .await
-            .expect("create")
-            .value;
-        let loaded = ctx.transactions.find_by_id(&id).await.expect("load");
-        // A web edit lands between the command's read and its write.
-        ctx.transactions
-            .edit(
-                Transaction::builder()
-                    .id(id.clone())
-                    .date(date(2026, 1, 4))
-                    .description("Supermarket")
-                    .postings(loaded.postings().to_vec())
-                    .reconciliation(loaded.reconciliation())
-                    .created_at(*loaded.created_at())
-                    .build(),
-            )
-            .await
-            .expect("other edit");
-
-        let typed = Changes {
-            description: Some("Bakery".to_owned()),
-            ..Changes::default()
-        };
-        let state = ctx.backend.local("transaction edit").expect("local");
-        let tags = resolve_tags(state, &[&typed]).await.expect("tags");
-        let outcome = write_edit(&ctx, &loaded, typed, Vec::new(), &|_| None, &tags, &|_| {
-            String::new()
-        })
-        .await;
-
-        let stored = ctx.transactions.find_by_id(&id).await.expect("reload");
-        assert_eq!(
-            (stored.date(), stored.description()),
-            (date(2026, 1, 4), "Supermarket")
-        );
-        assert!(
-            matches!(outcome, Err(CliError::Core(bc_core::BcError::Conflict(_)))),
-            "{outcome:?}"
-        );
-    }
 }

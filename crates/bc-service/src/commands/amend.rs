@@ -572,6 +572,14 @@ mod tests {
         }
     }
 
+    /// Selects the posting of `value` AUD on `account`.
+    fn on_amount(account: &str, value: Decimal) -> PostingSelector {
+        PostingSelector::AccountAmount {
+            account: account.to_owned(),
+            amount: Amount::new(value, "AUD"),
+        }
+    }
+
     /// A step that changes the posting on `account`.
     fn set(account: &str, changes: PostingChanges) -> PostingStep {
         PostingStep::Set {
@@ -918,27 +926,45 @@ mod tests {
         assert_eq!(ledger.tags().await, tags);
     }
 
+    #[rstest]
+    #[case::two_match(on("Food"))]
+    #[case::none_match(on_amount("Food", dec!(-20)))]
     #[tokio::test]
-    async fn an_ambiguous_account_lists_the_postings_and_an_amount_settles_it() {
+    async fn a_selector_without_one_match_lists_the_postings(#[case] posting: PostingSelector) {
         let ledger = Ledger::open().await;
-        let remove = |posting| vec![PostingStep::Remove { posting }];
         let refused = ledger
-            .amend(TransactionChanges::default(), remove(on("Food")))
+            .amend(
+                TransactionChanges::default(),
+                vec![PostingStep::Remove { posting }],
+            )
             .await
-            .expect_err("two postings on Food")
+            .expect_err("no single posting")
             .to_string();
-        for posting in ledger.recorded.postings() {
-            assert!(refused.contains(&posting.id().to_string()), "{refused}");
+        for held in ledger.recorded.postings() {
+            assert!(refused.contains(&held.id().to_string()), "{refused}");
         }
+    }
 
-        let second = PostingSelector::AccountAmount {
-            account: "Food".to_owned(),
-            amount: Amount::new(dec!(20), "AUD"),
-        };
-        ledger
-            .amend(TransactionChanges::default(), remove(second))
+    #[tokio::test]
+    async fn an_amount_picks_one_of_two_postings_on_an_account() {
+        let ledger = Ledger::open().await;
+        let reply = ledger
+            .amend(
+                TransactionChanges::default(),
+                vec![PostingStep::Remove {
+                    posting: on_amount("Food", dec!(20)),
+                }],
+            )
             .await
             .expect("one posting of 20");
+        assert!(
+            reply
+                .warnings
+                .iter()
+                .all(|w| w.kind != WarningKind::ImportedPostingRemoved),
+            "no source holds the posting: {:?}",
+            reply.warnings
+        );
         let left: Vec<_> = ledger
             .stored()
             .await

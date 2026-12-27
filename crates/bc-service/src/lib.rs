@@ -27,4 +27,3 @@ pub use leg::render_leg;
 pub use local::Rekeyed;
 pub use restore::confine_to_dir;
 pub use state::AppState;
-pub use typed::Tags;

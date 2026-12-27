@@ -1,9 +1,14 @@
-//! Typed changes one scope asks for, and the postings they build.
+//! Typed changes one scope asks for, in the form the service takes.
 
 use core::str::FromStr as _;
 
+use bc_api::Cost;
+use bc_api::PostingChanges;
 use bc_api::PostingDraft;
+use bc_api::PostingSelector;
 use bc_api::Spread;
+use bc_api::TransactionChanges;
+use bc_api::TransactionTarget;
 use bc_api::TypedMeta;
 use bc_models::MetaKey;
 use jiff::civil::Date;
@@ -197,84 +202,102 @@ impl Changes {
     pub(super) fn is_empty(&self) -> bool {
         *self == Self::default()
     }
-}
 
-/// A scope's changes with accounts, metadata and tags looked up.
-#[derive(Debug, Clone)]
-pub(super) struct Resolved {
-    /// The typed changes.
-    pub changes: Changes,
-    /// `--account`, resolved.
-    pub account: Option<bc_models::AccountId>,
-    /// Each `--meta`, typed by the key registry, in order.
-    pub entries: Vec<bc_models::MetaEntry>,
-    /// Each `--tag`, resolved.
-    pub tags: Vec<bc_models::TagId>,
-    /// Each `--untag` that names an existing tag.
-    pub untags: Vec<bc_models::TagId>,
-}
-
-/// `stored` with `add` appended where absent and `remove` dropped, order kept.
-pub(super) fn retag(
-    stored: &[bc_models::TagId],
-    add: &[bc_models::TagId],
-    remove: &[bc_models::TagId],
-) -> Vec<bc_models::TagId> {
-    let mut out: Vec<bc_models::TagId> = stored
-        .iter()
-        .filter(|t| !remove.contains(t))
-        .cloned()
-        .collect();
-    for tag in add {
-        if !out.contains(tag) {
-            out.push(tag.clone());
-        }
+    /// Converts the modifiers of the transaction scope to the form the service
+    /// takes.
+    pub(super) fn into_transaction(self) -> TransactionChanges {
+        TransactionChanges::builder()
+            .maybe_date(self.date)
+            .maybe_description(self.description)
+            .set_metadata(typed_meta(self.meta))
+            .clear_metadata(key_names(&self.clear_meta))
+            .add_tags(self.tags)
+            .remove_tags(self.untags)
+            .build()
     }
-    out
+
+    /// Converts the modifiers of a `--set` scope to the form the service takes,
+    /// where a `--no-*` flag clears its field.
+    pub(super) fn into_posting(self) -> PostingChanges {
+        let mut out = PostingChanges::builder()
+            .maybe_account(self.account)
+            .maybe_amount(self.amount.as_ref().map(Into::into))
+            .maybe_lot_date(self.lot_date)
+            .maybe_lot_label(self.lot_label)
+            .set_metadata(typed_meta(self.meta))
+            .clear_metadata(key_names(&self.clear_meta))
+            .add_tags(self.tags)
+            .remove_tags(self.untags)
+            .build();
+        if self.no_price || self.price.is_some() {
+            out.price = Some(self.price.as_ref().map(Into::into));
+        }
+        if self.no_cost || self.cost.is_some() {
+            out.cost = Some(self.cost.as_ref().map(Into::into));
+        }
+        if self.no_spread || self.spread.is_some() {
+            out.spread = Some(self.spread.map(|(from, until)| Spread::new(from, until)));
+        }
+        out
+    }
 }
 
-/// The cost `changes` leave on a leg that held `stored`.
-///
-/// A lot date or label the changes do not name comes from `stored`.
+/// Reads the transaction `edit` names, by `id` or by the values of `--find`.
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] when a lot date or label has no cost.
-pub(super) fn cost_of(
-    stored: Option<&bc_models::Cost>,
-    changes: &Changes,
-    context: &str,
-) -> CliResult<Option<bc_models::Cost>> {
-    if changes.no_cost {
-        return Ok(None);
+/// Returns [`CliError::Arg`] when neither is given, or for a malformed date or
+/// amount.
+pub(super) fn target(id: Option<String>, find: Option<&[String]>) -> CliResult<TransactionTarget> {
+    if let Some(given) = id {
+        return Ok(TransactionTarget::Id { id: given });
     }
-    let restated = changes.lot_date.is_some() || changes.lot_label.is_some();
-    let basis = match (&changes.cost, stored) {
-        (Some(basis), _) => basis.clone(),
-        (None, held) if !restated => return Ok(held.cloned()),
-        (None, Some(held)) => held.basis().clone(),
-        (None, None) => {
-            return Err(CliError::Arg(format!(
-                "{context}: --lot-date and --lot-label need a cost; selecting a lot by \
-                 date or label is not supported yet (#518)"
-            )));
-        }
+    let Some([account, day, rest @ ..]) = find else {
+        return Err(CliError::Arg(
+            "give a transaction ID, or --find ACCOUNT DATE [AMOUNT]".into(),
+        ));
     };
-    let date = changes
-        .lot_date
-        .or_else(|| stored.and_then(bc_models::Cost::date));
-    let label = changes.lot_label.clone().or_else(|| {
-        stored
-            .and_then(bc_models::Cost::label)
-            .map(ToOwned::to_owned)
-    });
-    Ok(Some(
-        bc_models::Cost::builder()
-            .basis(basis)
-            .maybe_date(date)
-            .maybe_label(label)
-            .build(),
-    ))
+    let date = date_of(day).map_err(|e| CliError::Arg(format!("--find: {e}")))?;
+    let amount = rest
+        .first()
+        .map(|raw| {
+            rust_decimal::Decimal::from_str(raw)
+                .map_err(|e| CliError::Arg(format!("--find: invalid amount '{raw}': {e}")))
+        })
+        .transpose()?;
+    Ok(TransactionTarget::Find {
+        account: account.clone(),
+        date,
+        amount,
+    })
+}
+
+/// Reads `POSTING`: a posting ID, an account, or an account with an amount.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`], prefixed with `context`, for a malformed amount
+/// or another number of tokens.
+pub(super) fn selector(tokens: &[String], context: &str) -> CliResult<PostingSelector> {
+    match tokens {
+        [name] => Ok(PostingSelector::Named { name: name.clone() }),
+        [account, value, code] => {
+            let amount =
+                amount_of(value, code).map_err(|e| CliError::Arg(format!("{context}: {e}")))?;
+            Ok(PostingSelector::AccountAmount {
+                account: account.clone(),
+                amount: (&amount).into(),
+            })
+        }
+        _ => Err(CliError::Arg(format!(
+            "{context}: a posting is an ID, an account, or ACCOUNT AMOUNT COMMODITY"
+        ))),
+    }
+}
+
+/// Names each key of `--clear-meta`.
+fn key_names(keys: &[MetaKey]) -> Vec<String> {
+    keys.iter().map(|key| key.as_str().to_owned()).collect()
 }
 
 /// Converts typed `--meta` entries to the form the service takes.
@@ -302,11 +325,21 @@ pub(super) fn draft(
     changes: Changes,
     context: &str,
 ) -> CliResult<PostingDraft> {
-    let cost = cost_of(None, &changes, context)?;
+    if changes.cost.is_none() && (changes.lot_date.is_some() || changes.lot_label.is_some()) {
+        return Err(CliError::Arg(format!(
+            "{context}: --lot-date and --lot-label need a cost; selecting a lot by date or label \
+             is not supported yet (#518)"
+        )));
+    }
     Ok(PostingDraft::builder()
         .account(account)
         .maybe_amount(amount.map(Into::into))
-        .maybe_cost(cost.as_ref().map(Into::into))
+        .maybe_cost(
+            changes
+                .cost
+                .as_ref()
+                .map(|basis| Cost::new(basis.into(), changes.lot_date, changes.lot_label)),
+        )
         .maybe_price(changes.price.as_ref().map(Into::into))
         .maybe_spread(changes.spread.map(|(from, until)| Spread::new(from, until)))
         .metadata(typed_meta(changes.meta))
@@ -314,80 +347,13 @@ pub(super) fn draft(
         .build())
 }
 
-/// Builds a new leg on `account` from `resolved`.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] when a lot date or label has no cost.
-pub(super) fn new_posting(
-    account: bc_models::AccountId,
-    amount: Option<bc_models::Amount>,
-    resolved: &Resolved,
-    context: &str,
-) -> CliResult<bc_models::Posting> {
-    let changes = &resolved.changes;
-    Ok(bc_models::Posting::builder()
-        .id(bc_models::PostingId::new())
-        .account_id(account)
-        .maybe_amount(amount)
-        .maybe_cost(cost_of(None, changes, context)?)
-        .maybe_price(changes.price.clone())
-        .metadata(bc_models::Metadata::new(resolved.entries.clone()))
-        .tag_ids(retag(&[], &resolved.tags, &[]))
-        .maybe_spread_from(changes.spread.map(|(from, _)| from))
-        .maybe_spread_until(changes.spread.map(|(_, until)| until))
-        .build())
-}
-
-/// Applies `resolved` to `stored`, keeping everything it does not name.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] when a lot date or label has no cost to attach to.
-pub(super) fn set_posting(
-    stored: &bc_models::Posting,
-    resolved: &Resolved,
-    context: &str,
-) -> CliResult<bc_models::Posting> {
-    let changes = &resolved.changes;
-    // Each stored half is kept on its own, so a half-open spread survives.
-    let (spread_from, spread_until) = if changes.no_spread {
-        (None, None)
-    } else if let Some((from, until)) = changes.spread {
-        (Some(from), Some(until))
-    } else {
-        (stored.spread_from(), stored.spread_until())
-    };
-    let price = if changes.no_price {
-        None
-    } else {
-        changes.price.clone().or_else(|| stored.price().cloned())
-    };
-    Ok(bc_models::Posting::builder()
-        .id(stored.id().clone())
-        .account_id(
-            resolved
-                .account
-                .clone()
-                .unwrap_or_else(|| stored.account_id().clone()),
-        )
-        .maybe_amount(changes.amount.clone().or_else(|| stored.amount().cloned()))
-        .maybe_cost(cost_of(stored.cost(), changes, context)?)
-        .maybe_price(price)
-        .metadata(meta::apply_changes(
-            stored.metadata(),
-            &resolved.entries,
-            &changes.clear_meta,
-        ))
-        .tag_ids(retag(stored.tag_ids(), &resolved.tags, &resolved.untags))
-        .maybe_spread_from(spread_from)
-        .maybe_spread_until(spread_until)
-        .build())
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::Amount;
+    use bc_api::PostingChanges;
+    use bc_api::Quote;
+    use bc_api::Spread;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -396,10 +362,7 @@ mod tests {
     use super::super::scope::Flag;
     use super::super::scope::Written;
     use super::Changes;
-    use super::Resolved;
-    use super::new_posting;
-    use super::retag;
-    use super::set_posting;
+    use super::selector;
 
     fn w(flag: Flag, values: &[&str]) -> Written {
         Written {
@@ -410,16 +373,6 @@ mod tests {
 
     fn aud(value: rust_decimal::Decimal) -> bc_models::Amount {
         bc_models::Amount::new(value, bc_models::CommodityCode::new("AUD"))
-    }
-
-    fn resolved(changes: Changes) -> Resolved {
-        Resolved {
-            changes,
-            account: None,
-            entries: Vec::new(),
-            tags: Vec::new(),
-            untags: Vec::new(),
-        }
     }
 
     #[rstest]
@@ -511,136 +464,42 @@ mod tests {
         assert!(!switch.is_empty());
     }
 
-    fn stored() -> bc_models::Posting {
-        bc_models::Posting::builder()
-            .id(bc_models::PostingId::new())
-            .account_id(bc_models::AccountId::new())
-            .amount(aud(dec!(50)))
-            .cost(
-                bc_models::Cost::builder()
-                    .basis(bc_models::Quote::PerUnit(aud(dec!(1))))
-                    .date(date(2026, 1, 1))
-                    .label("lot-a")
-                    .build(),
-            )
-            .price(bc_models::Quote::PerUnit(aud(dec!(2))))
-            .metadata(bc_models::Metadata::new(vec![bc_models::MetaEntry::new(
-                bc_models::MetaKey::new("note").expect("valid key"),
-                bc_models::MetaValue::Text("a".to_owned()),
-            )]))
-            .tag_ids(vec![bc_models::TagId::new()])
-            .spread_from(date(2026, 1, 1))
-            .spread_until(date(2026, 1, 31))
+    #[rstest]
+    #[case::nothing(&[], PostingChanges::default())]
+    #[case::cleared(
+        &[w(Flag::NoPrice, &[]), w(Flag::NoCost, &[]), w(Flag::NoSpread, &[])],
+        PostingChanges::builder().price(None).cost(None).spread(None).build()
+    )]
+    #[case::replaced(
+        &[
+            w(Flag::TotalPrice, &["6.370", "AUD"]),
+            w(Flag::Cost, &["105", "AUD"]),
+            w(Flag::LotLabel, &["lot-a"]),
+            w(Flag::Spread, &["2026-01-01", "2026-12-31"]),
+        ],
+        PostingChanges::builder()
+            .price(Some(Quote::Total(Amount::new(dec!(6.370), "AUD"))))
+            .cost(Some(Quote::PerUnit(Amount::new(dec!(105), "AUD"))))
+            .lot_label("lot-a")
+            .spread(Some(Spread::new(date(2026, 1, 1), date(2026, 12, 31))))
             .build()
+    )]
+    fn a_set_scope_sends_only_what_its_flags_name(
+        #[case] modifiers: &[Written],
+        #[case] expected: PostingChanges,
+    ) {
+        let changes = Changes::from_written(modifiers, "--set X").expect("types");
+        assert_eq!(changes.into_posting(), expected);
     }
 
-    #[test]
-    fn set_keeps_what_it_does_not_name() {
-        let before = stored();
-        let changes = Changes {
-            amount: Some(aud(dec!(45))),
-            ..Changes::default()
-        };
-        let after = set_posting(&before, &resolved(changes), "--set X").expect("sets");
-        assert_eq!(after.id(), before.id());
-        assert_eq!(after.account_id(), before.account_id());
-        assert_eq!(after.amount(), Some(&aud(dec!(45))));
-        assert_eq!(after.cost(), before.cost());
-        assert_eq!(after.price(), before.price());
-        assert_eq!(after.tag_ids(), before.tag_ids());
-        assert_eq!(after.spread_from(), before.spread_from());
-        assert_eq!(after.spread_until(), before.spread_until());
-        assert_eq!(after.metadata(), before.metadata());
-    }
-
-    #[test]
-    fn set_keeps_a_half_open_spread() {
-        let before = bc_models::Posting::builder()
-            .id(bc_models::PostingId::new())
-            .account_id(bc_models::AccountId::new())
-            .amount(aud(dec!(50)))
-            .spread_from(date(2026, 1, 1))
-            .build();
-        let changes = Changes {
-            amount: Some(aud(dec!(45))),
-            ..Changes::default()
-        };
-        let after = set_posting(&before, &resolved(changes), "--set X").expect("sets");
-        assert_eq!(after.spread_from(), Some(date(2026, 1, 1)));
-        assert_eq!(after.spread_until(), None);
-    }
-
-    #[test]
-    fn a_new_basis_keeps_the_stored_lot_date_and_label() {
-        let before = stored();
-        let changes = Changes {
-            cost: Some(bc_models::Quote::PerUnit(aud(dec!(2)))),
-            ..Changes::default()
-        };
-        let after = set_posting(&before, &resolved(changes), "--set X").expect("sets");
-        let cost = after.cost().expect("cost kept");
-        assert_eq!(cost.basis(), &bc_models::Quote::PerUnit(aud(dec!(2))));
-        assert_eq!(cost.date(), Some(date(2026, 1, 1)));
-        assert_eq!(cost.label(), Some("lot-a"));
-    }
-
-    #[test]
-    fn set_clears_what_no_flags_name() {
-        let before = stored();
-        let changes = Changes {
-            no_cost: true,
-            no_price: true,
-            no_spread: true,
-            ..Changes::default()
-        };
-        let after = set_posting(&before, &resolved(changes), "--set X").expect("sets");
-        assert_eq!(after.cost(), None);
-        assert_eq!(after.price(), None);
-        assert_eq!(after.spread_from(), None);
-        assert_eq!(after.spread_until(), None);
-    }
-
-    #[test]
-    fn a_lot_date_alone_rewrites_the_stored_cost() {
-        let before = stored();
-        let changes = Changes {
-            lot_date: Some(date(2026, 2, 2)),
-            ..Changes::default()
-        };
-        let after = set_posting(&before, &resolved(changes), "--set X").expect("sets");
-        let cost = after.cost().expect("cost kept");
-        assert_eq!(cost.basis(), before.cost().expect("stored").basis());
-        assert_eq!(cost.date(), Some(date(2026, 2, 2)));
-    }
-
-    #[test]
-    fn a_lot_date_without_any_cost_is_refused() {
-        let changes = Changes {
-            lot_date: Some(date(2026, 2, 2)),
-            ..Changes::default()
-        };
-        let err = new_posting(
-            bc_models::AccountId::new(),
-            Some(aud(dec!(5))),
-            &resolved(changes),
-            "--add X",
-        )
-        .expect_err("refuses")
-        .to_string();
-        assert!(
-            err.contains("--add X: --lot-date and --lot-label need a cost"),
-            "got: {err}"
-        );
-    }
-
-    #[test]
-    fn retag_adds_once_and_removes_only_what_it_names() {
-        let a = bc_models::TagId::new();
-        let b = bc_models::TagId::new();
-        let c = bc_models::TagId::new();
-        assert_eq!(
-            retag(&[a.clone(), b.clone()], &[a.clone(), c.clone()], &[b]),
-            vec![a, c]
-        );
+    #[rstest]
+    #[case::bad_amount(&["Expenses:Groceries", "abc", "AUD"], "--set X: invalid amount 'abc'")]
+    #[case::two_tokens(&["Expenses:Groceries", "20"], "ACCOUNT AMOUNT COMMODITY")]
+    fn selector_rejects(#[case] texts: &[&str], #[case] expected: &str) {
+        let tokens: Vec<String> = texts.iter().map(|t| (*t).to_owned()).collect();
+        let err = selector(&tokens, "--set X")
+            .expect_err("rejects")
+            .to_string();
+        assert!(err.contains(expected), "got: {err}");
     }
 }

@@ -16,8 +16,7 @@ use crate::AppState;
 
 /// Tag IDs for every tag a command names.
 #[derive(Debug, Default)]
-#[non_exhaustive]
-pub struct Tags {
+pub(crate) struct Tags {
     /// ID per text as typed; an untagged path naming nothing is absent.
     ids: HashMap<String, bc_models::TagId>,
     /// Paths this command created, sorted.
@@ -36,7 +35,7 @@ impl Tags {
     ///
     /// The tag IDs.
     #[must_use = "returns the tag IDs and changes nothing"]
-    pub fn ids(&self, texts: &[String]) -> Vec<bc_models::TagId> {
+    pub(crate) fn ids(&self, texts: &[String]) -> Vec<bc_models::TagId> {
         let mut out = Vec::with_capacity(texts.len());
         for id in texts.iter().filter_map(|text| self.ids.get(text)) {
             if !out.contains(id) {
@@ -58,7 +57,7 @@ impl Tags {
 
     /// Returns the paths this command created, sorted.
     #[must_use = "returns the created paths and changes nothing"]
-    pub fn created(&self) -> &[String] {
+    pub(crate) fn created(&self) -> &[String] {
         &self.created
     }
 }
@@ -85,7 +84,11 @@ impl AppState {
     /// Returns [`BcError::NotFound`] for an ID naming no tag,
     /// [`BcError::Validation`] for a malformed path, or [`BcError::Internal`]
     /// if a lookup or the write fails.
-    pub async fn resolve_tags(&self, tagged: &[&str], untagged: &[&str]) -> Result<Tags, BcError> {
+    pub(crate) async fn resolve_tags(
+        &self,
+        tagged: &[&str],
+        untagged: &[&str],
+    ) -> Result<Tags, BcError> {
         let (mut out, to_create) = self.known_tags(tagged, untagged).await?;
         let paths: Vec<bc_models::TagPath> = to_create.iter().map(|(_, p)| p.clone()).collect();
         let created = self.tags.create_paths(&paths).await?;
@@ -188,7 +191,7 @@ impl AppState {
     ///
     /// Returns [`BcError::Internal`] if the registry or the accounts cannot be
     /// read.
-    pub async fn typed_entry(
+    pub(crate) async fn typed_entry(
         &self,
         key: MetaKey,
         raw: &str,

@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: several postings match '--remove Expenses:Groceries 10.00 AUD'; pass one of the posting IDs below to pick one: [POSTING_ID] Expenses:Groceries 10.00 AUD, [POSTING_ID] Expenses:Groceries 10.00 AUD, [POSTING_ID] Assets:Checking -20.00 AUD
+error: change 1 (remove Expenses:Groceries 10.00 AUD): several postings match; pass one of these posting IDs to pick one: [POSTING_ID] Expenses:Groceries 10.00 AUD, [POSTING_ID] Expenses:Groceries 10.00 AUD, [POSTING_ID] Assets:Checking -20.00 AUD
