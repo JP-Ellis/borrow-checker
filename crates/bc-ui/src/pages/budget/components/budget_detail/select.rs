@@ -1,4 +1,4 @@
-use bc_ipc::BudgetRevisionView;
+use bc_api::BudgetRevisionView;
 
 /// `true` when the open editor is amending the revision with `id`.
 ///
@@ -50,7 +50,7 @@ pub(crate) fn amend_title(effective_from: jiff::civil::Date) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::BudgetRevisionView;
+    use bc_api::BudgetRevisionView;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
@@ -61,10 +61,10 @@ mod tests {
         let rev = BudgetRevisionView::builder()
             .id("budget_rev_2")
             .effective_from(jiff::civil::Date::constant(2026, 7, 1))
-            .period(bc_ipc::Period::Monthly)
+            .period(bc_api::Period::Monthly)
             .period_label("monthly")
-            .rollover(bc_ipc::RolloverPolicy::ResetToZero)
-            .intent(bc_ipc::BudgetIntent::Limit)
+            .rollover(bc_api::RolloverPolicy::ResetToZero)
+            .intent(bc_api::BudgetIntent::Limit)
             .build();
         let editing = Some(Some(rev));
         assert!(revision_selected(&editing, "budget_rev_2"));
@@ -77,10 +77,10 @@ mod tests {
         BudgetRevisionView::builder()
             .id(id)
             .effective_from(effective_from)
-            .period(bc_ipc::Period::Monthly)
+            .period(bc_api::Period::Monthly)
             .period_label("monthly")
-            .rollover(bc_ipc::RolloverPolicy::ResetToZero)
-            .intent(bc_ipc::BudgetIntent::Limit)
+            .rollover(bc_api::RolloverPolicy::ResetToZero)
+            .intent(bc_api::BudgetIntent::Limit)
             .build()
     }
 

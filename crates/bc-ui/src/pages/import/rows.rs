@@ -1,7 +1,7 @@
 //! The rows table: every parsed row with its fate, filtered and paged.
 
-use bc_ipc::PreviewLeg;
-use bc_ipc::PreviewRow;
+use bc_api::PreviewLeg;
+use bc_api::PreviewRow;
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::use_navigate;
@@ -214,7 +214,7 @@ fn OwnerLink(
         let id = owner.clone();
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
-            let reply = bc_ipc::client::get_transaction(&id)
+            let reply = bc_api::client::get_transaction(&id)
                 .await
                 .map(|tx| tx.postings.first().map(|p| p.account.id.clone()));
             match model::owner_target(reply) {

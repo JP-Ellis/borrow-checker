@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use bc_ipc::BcError;
+use bc_api::BcError;
 
 /// Returns `candidate` canonicalised, if it lies inside `dir`.
 ///
@@ -53,7 +53,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
-    use bc_ipc::BcError;
+    use bc_api::BcError;
 
     use super::confine_to_dir;
 

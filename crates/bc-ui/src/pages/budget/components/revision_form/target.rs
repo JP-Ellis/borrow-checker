@@ -3,7 +3,7 @@
 // (`mod.rs` sits under a wasm-only module tree and never runs there); see
 // `components_tests` in `main.rs`.
 
-use bc_ipc::BudgetRevisionView;
+use bc_api::BudgetRevisionView;
 use rust_decimal::Decimal;
 
 /// Text the target field starts with: the expression if any, else the stored value.
@@ -44,11 +44,11 @@ mod tests {
         BudgetRevisionView::builder()
             .id("r")
             .effective_from(jiff::civil::Date::constant(2026, 1, 1))
-            .period(bc_ipc::Period::Monthly)
+            .period(bc_api::Period::Monthly)
             .period_label("monthly")
-            .rollover(bc_ipc::RolloverPolicy::ResetToZero)
-            .intent(bc_ipc::BudgetIntent::Goal)
-            .target(bc_ipc::Amount::new(dec!(-500), "AUD"))
+            .rollover(bc_api::RolloverPolicy::ResetToZero)
+            .intent(bc_api::BudgetIntent::Goal)
+            .target(bc_api::Amount::new(dec!(-500), "AUD"))
             .maybe_target_expr(target_expr.map(str::to_owned))
             .build()
     }

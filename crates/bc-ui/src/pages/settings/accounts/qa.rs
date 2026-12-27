@@ -1,13 +1,13 @@
-//! QA showcase for [`super::AccountsTable`] — mock accounts, no IPC.
+//! QA showcase for [`super::AccountsTable`] — mock accounts, no API calls.
 //!
 //! The set includes an asset with an acquisition record, so the acquisition
 //! editor renders with values.
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountType;
-use bc_ipc::AcquisitionDto;
-use bc_ipc::DepreciationPolicyDto;
-use bc_ipc::TagInfo;
+use bc_api::AccountDetail;
+use bc_api::AccountType;
+use bc_api::AcquisitionDto;
+use bc_api::DepreciationPolicyDto;
+use bc_api::TagInfo;
 use jiff::civil::date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;

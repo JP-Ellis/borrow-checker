@@ -1,7 +1,7 @@
 //! Command handlers for backup & restore.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 use std::path::Path;
@@ -24,13 +24,13 @@ pub(crate) fn restore_marker_path(db_path: &Path) -> PathBuf {
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the snapshot fails.
-pub async fn backup_database(state: &AppState) -> Result<bc_ipc::BackupInfo, bc_ipc::BcError> {
+/// Returns [`bc_api::BcError::Internal`] if the snapshot fails.
+pub async fn backup_database(state: &AppState) -> Result<bc_api::BackupInfo, bc_api::BcError> {
     let rec = state
         .backup
         .backup(bc_core::BackupKind::Manual, None)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     Ok(record_to_info(&rec))
 }
 
@@ -38,12 +38,12 @@ pub async fn backup_database(state: &AppState) -> Result<bc_ipc::BackupInfo, bc_
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the directory cannot be read.
-pub fn list_backups(state: &AppState) -> Result<Vec<bc_ipc::BackupInfo>, bc_ipc::BcError> {
+/// Returns [`bc_api::BcError::Internal`] if the directory cannot be read.
+pub fn list_backups(state: &AppState) -> Result<Vec<bc_api::BackupInfo>, bc_api::BcError> {
     let list = state
         .backup
         .list()
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     Ok(list.iter().map(record_to_info).collect())
 }
 
@@ -54,25 +54,25 @@ pub fn list_backups(state: &AppState) -> Result<Vec<bc_ipc::BackupInfo>, bc_ipc:
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the file is not a valid backup, or
-/// [`bc_ipc::BcError::Internal`] on any other failure.
+/// Returns [`bc_api::BcError::Validation`] if the file is not a valid backup, or
+/// [`bc_api::BcError::Internal`] on any other failure.
 pub async fn restore_database(
     state: &AppState,
-    args: bc_ipc::commands::RestoreDatabaseArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::RestoreDatabaseArgs { path, .. } = args;
+    args: bc_api::commands::RestoreDatabaseArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::RestoreDatabaseArgs { path, .. } = args;
     let candidate = PathBuf::from(&path);
     bc_core::BackupService::validate(&candidate)
         .await
-        .map_err(|e| bc_ipc::BcError::Validation(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Validation(e.to_string()))?;
     state
         .backup
         .pre_restore_snapshot()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let marker = restore_marker_path(&state.db_path);
     std::fs::write(&marker, path.as_bytes())
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     Ok(())
 }
 
@@ -80,12 +80,12 @@ pub async fn restore_database(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the config cannot be loaded.
-pub fn get_backup_settings() -> Result<bc_ipc::BackupSettings, bc_ipc::BcError> {
+/// Returns [`bc_api::BcError::Internal`] if the config cannot be loaded.
+pub fn get_backup_settings() -> Result<bc_api::BackupSettings, bc_api::BcError> {
     let settings =
-        bc_config::Settings::load().map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let b = settings.backup();
-    Ok(bc_ipc::BackupSettings::new(
+    Ok(bc_api::BackupSettings::new(
         b.dir().map(|p| p.display().to_string()),
         b.retain_count(),
         b.retain_days(),
@@ -99,26 +99,26 @@ pub fn get_backup_settings() -> Result<bc_ipc::BackupSettings, bc_ipc::BcError> 
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the config cannot be written or
+/// Returns [`bc_api::BcError::Internal`] if the config cannot be written or
 /// reloaded.
 pub fn update_backup_settings(
     state: &AppState,
-    args: bc_ipc::commands::UpdateBackupSettingsArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::UpdateBackupSettingsArgs { settings, .. } = args;
+    args: bc_api::commands::UpdateBackupSettingsArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::UpdateBackupSettingsArgs { settings, .. } = args;
     bc_config::persist_backup_section(
         settings.dir.as_deref(),
         settings.retain_count,
         settings.retain_days,
         settings.auto_pre_migration,
     )
-    .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+    .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     // Rebuild the runtime policy from the just-saved settings and swap it into
     // the live service, so `backup_database`/rotation stop using the stale
     // startup policy.
     let reloaded =
-        bc_config::Settings::load().map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let b = reloaded.backup();
     let policy = bc_core::BackupPolicy::new(
         b.resolved_dir(),
@@ -134,28 +134,28 @@ pub fn update_backup_settings(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the name is not a backup in the
-/// pool, or [`bc_ipc::BcError::Internal`] if the file cannot be removed.
+/// Returns [`bc_api::BcError::Validation`] if the name is not a backup in the
+/// pool, or [`bc_api::BcError::Internal`] if the file cannot be removed.
 pub fn delete_backup(
     state: &AppState,
-    args: bc_ipc::commands::DeleteBackupArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::DeleteBackupArgs { file_name, .. } = args;
+    args: bc_api::commands::DeleteBackupArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::DeleteBackupArgs { file_name, .. } = args;
     state.backup.delete(&file_name).map_err(|e| {
         if matches!(
             e,
             bc_core::BcError::InvalidInput(_) | bc_core::BcError::NotFound(_)
         ) {
-            bc_ipc::BcError::Validation(e.to_string())
+            bc_api::BcError::Validation(e.to_string())
         } else {
-            bc_ipc::BcError::Internal(e.to_string())
+            bc_api::BcError::Internal(e.to_string())
         }
     })
 }
 
-/// Converts a core [`bc_core::BackupRecord`] into the IPC [`bc_ipc::BackupInfo`].
-fn record_to_info(rec: &bc_core::BackupRecord) -> bc_ipc::BackupInfo {
-    bc_ipc::BackupInfo::new(
+/// Converts a core [`bc_core::BackupRecord`] into the API [`bc_api::BackupInfo`].
+fn record_to_info(rec: &bc_core::BackupRecord) -> bc_api::BackupInfo {
+    bc_api::BackupInfo::new(
         rec.path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned()),

@@ -11,10 +11,10 @@ pub mod qa;
 /// Ordering, display text and the edit draft for the account rows.
 pub(crate) mod rows;
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountType;
-use bc_ipc::BcError;
-use bc_ipc::TagInfo;
+use bc_api::AccountDetail;
+use bc_api::AccountType;
+use bc_api::BcError;
+use bc_api::TagInfo;
 use draft_row::draft_row;
 use editors::Target;
 use editors::acquisition_editor;
@@ -68,11 +68,11 @@ pub fn AccountsPanel() -> impl IntoView {
         });
     }
     let resource =
-        LocalResource::new(move || async move { bc_ipc::client::list_account_details().await });
+        LocalResource::new(move || async move { bc_api::client::list_account_details().await });
     let all_tags = RwSignal::new(Vec::<TagInfo>::new());
     let tags_failed = RwSignal::new(None::<BcError>);
     let tags = LocalResource::new(move || async move {
-        match bc_ipc::client::list_tags().await {
+        match bc_api::client::list_tags().await {
             Ok(list) => {
                 all_tags.set(list);
                 tags_failed.set(None);
@@ -124,7 +124,7 @@ pub fn AccountsPanel() -> impl IntoView {
 
 /// The editable account table over an already-loaded list.
 ///
-/// Separate from [`AccountsPanel`] so the QA harness renders it without IPC.
+/// Separate from [`AccountsPanel`] so the QA harness renders it without API calls.
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -215,7 +215,7 @@ pub fn AccountsTable(
         leptos::task::spawn_local(async move {
             let mut any_saved = false;
             for (key, sent, args) in creates {
-                let result = bc_ipc::client::create_account(&args).await;
+                let result = bc_api::client::create_account(&args).await;
                 any_saved |= result.is_ok();
                 match result {
                     Ok(fresh) => {
@@ -242,7 +242,7 @@ pub fn AccountsTable(
                 }
             }
             for (id, expected_events, sent, patch) in pending {
-                let result = bc_ipc::client::update_account(&id, expected_events, &patch).await;
+                let result = bc_api::client::update_account(&id, expected_events, &patch).await;
                 any_saved |= result.is_ok();
                 rows.update(|rs| {
                     let Some(r) = rs.iter_mut().find(|r| r.base.id == id) else {
@@ -399,7 +399,7 @@ pub fn AccountsTable(
 /// * `rows` - The table's rows, merged in place.
 /// * `failed` - The last read's error, or `None` after a success.
 async fn refresh(rows: RwSignal<Vec<Row>>, failed: RwSignal<Option<BcError>>) {
-    match bc_ipc::client::list_account_details().await {
+    match bc_api::client::list_account_details().await {
         Ok(fresh) => {
             rows.update(|rs| rows::merge_fresh(rs, fresh));
             failed.set(None);
@@ -648,8 +648,8 @@ fn account_row(
         busy.set(true);
         leptos::task::spawn_local(async move {
             let result = match action {
-                Restore::Reopen => bc_ipc::client::reopen_account(&id).await,
-                Restore::Unarchive => bc_ipc::client::unarchive_account(&id).await,
+                Restore::Reopen => bc_api::client::reopen_account(&id).await,
+                Restore::Unarchive => bc_api::client::unarchive_account(&id).await,
             };
             busy.try_set(false);
             match result {
@@ -728,7 +728,7 @@ fn account_row(
     let reload = move |_| {
         let id = key.get_value();
         leptos::task::spawn_local(async move {
-            let result = bc_ipc::client::get_account_detail(&id).await;
+            let result = bc_api::client::get_account_detail(&id).await;
             rows.update(|rs| {
                 if let Some(r) = rs.iter_mut().find(|r| r.base.id == id) {
                     match result {

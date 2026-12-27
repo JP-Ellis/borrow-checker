@@ -3,7 +3,7 @@
 #[cfg(debug_assertions)]
 pub mod qa;
 
-use bc_ipc::TransferSuggestion;
+use bc_api::TransferSuggestion;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use stylance::import_style;
@@ -29,7 +29,7 @@ fn key(s: &TransferSuggestion) -> (String, String) {
 #[expect(clippy::too_many_lines, reason = "large view! block")]
 pub fn TransfersPanel() -> impl IntoView {
     let resource =
-        LocalResource::new(move || async move { bc_ipc::client::suggest_transfers().await });
+        LocalResource::new(move || async move { bc_api::client::suggest_transfers().await });
 
     // The working list the UI mutates. `None` until the first load resolves.
     let working = RwSignal::new(None::<Vec<TransferSuggestion>>);
@@ -55,7 +55,7 @@ pub fn TransfersPanel() -> impl IntoView {
         let survivor = s.debit.clone();
         let absorbed = s.credit.clone();
         spawn_local(async move {
-            match bc_ipc::client::merge_transactions(&survivor, &absorbed).await {
+            match bc_api::client::merge_transactions(&survivor, &absorbed).await {
                 Ok(()) => {
                     working.update(|opt| {
                         if let Some(list) = opt.as_mut() {
@@ -73,7 +73,7 @@ pub fn TransfersPanel() -> impl IntoView {
                                 let restore = restore.clone();
                                 let undo_survivor = undo_survivor.clone();
                                 spawn_local(async move {
-                                    match bc_ipc::client::unmerge_transaction(&undo_survivor).await
+                                    match bc_api::client::unmerge_transaction(&undo_survivor).await
                                     {
                                         Ok(_) => {
                                             working.update(|opt| {

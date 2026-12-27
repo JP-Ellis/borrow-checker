@@ -26,7 +26,7 @@ pub(crate) mod tree;
 use core::time::Duration;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::BcError;
+use bc_api::BcError;
 #[cfg(target_arch = "wasm32")]
 use components::sidebar::AccountSidebar;
 #[cfg(target_arch = "wasm32")]
@@ -132,7 +132,7 @@ pub fn Accounts() -> impl IntoView {
     // A save from the shell's new-transaction overlay lands here too.
     crate::write_epoch::use_write_epoch().forward_to(data_version);
 
-    // LocalResource is required because bc_ipc::client futures are not Send
+    // LocalResource is required because bc_api::client futures are not Send
     // (they use js_sys::futures::JsFuture internally).
     // The list also refetches on window focus, which is when an account
     // created in another window first reaches this one's pickers.
@@ -140,7 +140,7 @@ pub fn Accounts() -> impl IntoView {
     let accounts_resource = LocalResource::new(move || {
         data_version.get(); // re-fetch whenever any mutation lands
         focused.track();
-        bc_ipc::client::list_accounts()
+        bc_api::client::list_accounts()
     });
     // The sidebar re-renders only when the list changes, so a focus refetch
     // that finds nothing new leaves the tree in place.
@@ -247,9 +247,9 @@ pub fn Accounts() -> impl IntoView {
             return Some(id);
         };
         let sent_query = filter.query.clone();
-        let request = bc_ipc::RegisterRequest::new(filter, id.clone(), rollup, None, limit);
+        let request = bc_api::RegisterRequest::new(filter, id.clone(), rollup, None, limit);
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::register_page(&request).await {
+            match bc_api::client::register_page(&request).await {
                 Ok(page) => {
                     if register.try_update(|r| r.apply_reset(generation, page)) == Some(true) {
                         let anchor =
@@ -289,7 +289,7 @@ pub fn Accounts() -> impl IntoView {
             return;
         };
         let sent_query = filter.query.clone();
-        let request = bc_ipc::RegisterRequest::new(
+        let request = bc_api::RegisterRequest::new(
             filter,
             id,
             rollup,
@@ -297,7 +297,7 @@ pub fn Accounts() -> impl IntoView {
             crate::pages::accounts::register_pages::PAGE_SIZE,
         );
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::register_page(&request).await {
+            match bc_api::client::register_page(&request).await {
                 Ok(page) => {
                     register.try_update(|r| r.apply_extend(generation, page));
                 }
@@ -326,10 +326,10 @@ pub fn Accounts() -> impl IntoView {
             crate::pages::accounts::query::effective_filter(f, &DisplayWindow::AllTime)
         });
         let sent_query = filter.query.clone();
-        let request = bc_ipc::RegisterRequest::new(filter, id, rollup, None, 1);
+        let request = bc_api::RegisterRequest::new(filter, id, rollup, None, 1);
         latest_busy.set(true);
         leptos::task::spawn_local(async move {
-            let result = bc_ipc::client::register_page(&request).await;
+            let result = bc_api::client::register_page(&request).await;
             latest_busy.try_set(false);
             match result {
                 Ok(page) => match page.rows.first() {
@@ -386,7 +386,7 @@ pub fn Accounts() -> impl IntoView {
         let win = window.get();
         let rollup_on = include_descendants.get();
         let Some(id) = selected_id.get() else {
-            return Ok::<_, bc_ipc::BcError>((win, None));
+            return Ok::<_, bc_api::BcError>((win, None));
         };
         let (from, until, filter) = filter_store.filter.with_untracked(|f| {
             let (from, until) = crate::pages::accounts::query::stats_window(f, &win);
@@ -412,7 +412,7 @@ pub fn Accounts() -> impl IntoView {
                     n.balance.map(|b| b.currency_code)
                 }
             });
-        let stats = bc_ipc::client::get_account_stats(
+        let stats = bc_api::client::get_account_stats(
             &id,
             commodity.as_deref(),
             rollup_on,
@@ -531,7 +531,7 @@ pub fn Accounts() -> impl IntoView {
         };
         let seed = account_refs
             .with_untracked(|refs| refs.iter().find(|r| r.id == node.id).cloned())
-            .unwrap_or_else(|| bc_ipc::AccountRef::new(node.id.clone(), node.name.clone()));
+            .unwrap_or_else(|| bc_api::AccountRef::new(node.id.clone(), node.name.clone()));
         let currency_code = crate::components::account_picker::balance_currency(&node);
         draft.set(Some(EditableTransaction::new_draft(
             Some(&seed),

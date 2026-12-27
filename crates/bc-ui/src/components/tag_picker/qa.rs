@@ -1,6 +1,6 @@
 //! QA showcase for [`TagPicker`].
 
-use bc_ipc::TagInfo;
+use bc_api::TagInfo;
 use leptos::prelude::*;
 
 use super::TagPicker;

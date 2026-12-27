@@ -10,7 +10,7 @@ use crate::AppState;
 ///
 /// # Arguments
 ///
-/// * `key` - The raw key as it arrived over IPC.
+/// * `key` - The raw key as it arrived over the API.
 ///
 /// # Returns
 ///
@@ -18,11 +18,11 @@ use crate::AppState;
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] when the key breaks the charset,
+/// Returns [`bc_api::BcError::Validation`] when the key breaks the charset,
 /// leading-character or length rules.
-fn parse_key(key: &str) -> Result<bc_models::MetaKey, bc_ipc::BcError> {
+fn parse_key(key: &str) -> Result<bc_models::MetaKey, bc_api::BcError> {
     bc_models::MetaKey::new(key)
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid metadata key '{key}': {e}")))
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid metadata key '{key}': {e}")))
 }
 
 /// Lists every registered metadata key with its type, ordered by key.
@@ -33,16 +33,16 @@ fn parse_key(key: &str) -> Result<bc_models::MetaKey, bc_ipc::BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] on a service failure.
+/// Returns [`bc_api::BcError::Internal`] on a service failure.
 pub async fn list_metadata_keys(
     state: &AppState,
-) -> Result<Vec<bc_ipc::MetaKeyDefDto>, bc_ipc::BcError> {
+) -> Result<Vec<bc_api::MetaKeyDefDto>, bc_api::BcError> {
     let defs = state
         .metadata
         .list()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
-    Ok(defs.iter().map(bc_ipc::MetaKeyDefDto::from).collect())
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+    Ok(defs.iter().map(bc_api::MetaKeyDefDto::from).collect())
 }
 
 /// Changes a key's registered type, returning the type it had before.
@@ -53,41 +53,41 @@ pub async fn list_metadata_keys(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for a key that breaks the charset,
-/// leading-character or length rules, [`bc_ipc::BcError::NotFound`] for a key
-/// that is not registered, or [`bc_ipc::BcError::Internal`] on a service
+/// Returns [`bc_api::BcError::Validation`] for a key that breaks the charset,
+/// leading-character or length rules, [`bc_api::BcError::NotFound`] for a key
+/// that is not registered, or [`bc_api::BcError::Internal`] on a service
 /// failure.
 pub async fn retype_metadata_key(
     state: &AppState,
-    args: bc_ipc::commands::RetypeMetadataKeyArgs,
-) -> Result<bc_ipc::MetaTypeDto, bc_ipc::BcError> {
-    let bc_ipc::commands::RetypeMetadataKeyArgs { key, ty, .. } = args;
+    args: bc_api::commands::RetypeMetadataKeyArgs,
+) -> Result<bc_api::MetaTypeDto, bc_api::BcError> {
+    let bc_api::commands::RetypeMetadataKeyArgs { key, ty, .. } = args;
     let parsed = parse_key(&key)?;
     let report = state
         .metadata
         .retype(&parsed, bc_models::MetaType::from(ty))
         .await?;
-    // The refitted and mismatched counts are not part of the IPC contract, so
+    // The refitted and mismatched counts are not part of the API contract, so
     // they are dropped here rather than widening the command's return type.
-    Ok(bc_ipc::MetaTypeDto::from(report.from))
+    Ok(bc_api::MetaTypeDto::from(report.from))
 }
 
 /// Renames a key, carrying its entries with it.
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] for a malformed name or a target
-/// that is already registered, [`bc_ipc::BcError::NotFound`] when the source
-/// key is not registered, or [`bc_ipc::BcError::Internal`] on a service
+/// Returns [`bc_api::BcError::Validation`] for a malformed name or a target
+/// that is already registered, [`bc_api::BcError::NotFound`] when the source
+/// key is not registered, or [`bc_api::BcError::Internal`] on a service
 /// failure.
 pub async fn rename_metadata_key(
     state: &AppState,
-    args: bc_ipc::commands::RenameMetadataKeyArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::RenameMetadataKeyArgs { from, to, .. } = args;
+    args: bc_api::commands::RenameMetadataKeyArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::RenameMetadataKeyArgs { from, to, .. } = args;
     let parsed_from = parse_key(&from)?;
     let parsed_to = parse_key(&to)?;
-    // The count of entries carried is not part of the IPC contract, so it is
+    // The count of entries carried is not part of the API contract, so it is
     // dropped here rather than widening the command's return type.
     state.metadata.rename(&parsed_from, &parsed_to).await?;
     Ok(())

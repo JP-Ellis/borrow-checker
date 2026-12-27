@@ -56,9 +56,9 @@ pub(crate) fn verdict_line(red: u32, warn: u32, green: u32) -> String {
 /// together, so each root's currencies gather under one label.
 #[must_use = "returns the entries grouped by root; the input `Vec` is consumed"]
 pub(crate) fn unbudgeted_by_root(
-    entries: Vec<(String, bc_ipc::Amount)>,
-) -> Vec<(String, Vec<bc_ipc::Amount>)> {
-    let mut out: Vec<(String, Vec<bc_ipc::Amount>)> = Vec::new();
+    entries: Vec<(String, bc_api::Amount)>,
+) -> Vec<(String, Vec<bc_api::Amount>)> {
+    let mut out: Vec<(String, Vec<bc_api::Amount>)> = Vec::new();
     for (root, amount) in entries {
         match out.last_mut() {
             Some((last, amounts)) if *last == root => amounts.push(amount),
@@ -71,7 +71,7 @@ pub(crate) fn unbudgeted_by_root(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Amount;
+    use bc_api::Amount;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
     use rust_decimal::Decimal;

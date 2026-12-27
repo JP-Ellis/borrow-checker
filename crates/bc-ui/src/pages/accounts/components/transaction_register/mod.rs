@@ -2,9 +2,9 @@
 
 use core::time::Duration;
 
-use bc_ipc::AccountRef;
-use bc_ipc::RegisterRow;
-use bc_ipc::WriteWarning;
+use bc_api::AccountRef;
+use bc_api::RegisterRow;
+use bc_api::WriteWarning;
 use leptos::prelude::*;
 use leptos::web_sys;
 use stylance::import_style;

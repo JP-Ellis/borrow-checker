@@ -2,12 +2,12 @@
 //!
 //! Shows a live component state plus a static fixture preview of all status
 //! colours (good / warn / bad / mute) and the unvalued-spend row. The live
-//! component performs a real IPC call which fails in the QA harness, showing
+//! component performs a real API call which fails in the QA harness, showing
 //! the error state after loading.
 
-use bc_ipc::Amount;
-use bc_ipc::NativePeriodRow;
-use bc_ipc::Verdict;
+use bc_api::Amount;
+use bc_api::NativePeriodRow;
+use bc_api::Verdict;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -85,7 +85,7 @@ fn row_with_unvalued(
 ///
 /// States shown:
 /// 1. Component wired into a real [`BudgetPageCtx`] — will show the loading
-///    fallback while the (always-failing in QA) IPC call is in flight, then
+///    fallback while the (always-failing in QA) API call is in flight, then
 ///    fall through to the error state.
 /// 2. Inline static rows illustrating the three status colours (good / warn /
 ///    bad), the tracking/no-target (mute) variant, and a row with spend the
@@ -143,7 +143,7 @@ pub fn NativePeriodListQa() -> impl IntoView {
             </h2>
 
             <p style="font-size: var(--bc-text-caption); color: var(--bc-ink-mute); margin-bottom: var(--bc-space-3)">
-                "live component (IPC will fail in QA → shows error state after loading)"
+                "live component (API will fail in QA → shows error state after loading)"
             </p>
             <NativePeriodList budget_id="groceries" depth=0 />
 
@@ -164,12 +164,12 @@ pub fn NativePeriodListQa() -> impl IntoView {
                 "static loading / error state appearance"
             </p>
             <div class=style::loading>"Loading periods…"</div>
-            <div class=style::error>"Error: IPC command not available in QA"</div>
+            <div class=style::error>"Error: API command not available in QA"</div>
         </div>
     }
 }
 
-/// Renders a static list of [`NativePeriodRow`] fixture data without IPC,
+/// Renders a static list of [`NativePeriodRow`] fixture data without API calls,
 /// reusing the same CSS as [`NativePeriodList`].
 #[component]
 fn NativePeriodRowPreview(

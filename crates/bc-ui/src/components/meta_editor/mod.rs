@@ -28,19 +28,19 @@ use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::AccountRef;
+use bc_api::AccountRef;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::META_KEY_MAX_BYTES;
+use bc_api::META_KEY_MAX_BYTES;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::MetaKeyDefDto;
+use bc_api::MetaKeyDefDto;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::MetaTypeDto;
+use bc_api::MetaTypeDto;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::MetaValueDto;
+use bc_api::MetaValueDto;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::normalise_meta_key;
+use bc_api::normalise_meta_key;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::validate_meta_key;
+use bc_api::validate_meta_key;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]

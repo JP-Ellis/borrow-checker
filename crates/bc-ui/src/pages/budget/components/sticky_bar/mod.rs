@@ -3,8 +3,8 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-use bc_ipc::BcError;
-use bc_ipc::BudgetOverview;
+use bc_api::BcError;
+use bc_api::BudgetOverview;
 use leptos::prelude::*;
 use stylance::import_style;
 

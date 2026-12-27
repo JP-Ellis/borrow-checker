@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountType;
-use bc_ipc::Amount;
-use bc_ipc::TagInfo;
+use bc_api::AccountNode;
+use bc_api::AccountType;
+use bc_api::Amount;
+use bc_api::TagInfo;
 use jiff::civil::date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;

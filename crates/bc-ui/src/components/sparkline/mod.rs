@@ -178,10 +178,10 @@ fn fill_points_attr(pts: &[(f32, f32)], chart_bot: f32) -> String {
 
 // MARK: Data Types
 
-/// Re-exported from `bc_ipc` so callers can `use crate::components::sparkline::SparkPoint`
-/// without adding a direct `bc_ipc` import.
+/// Re-exported from `bc_api` so callers can `use crate::components::sparkline::SparkPoint`
+/// without adding a direct `bc_api` import.
 #[cfg(target_arch = "wasm32")]
-pub use bc_ipc::SparkPoint;
+pub use bc_api::SparkPoint;
 
 // MARK: Component
 
@@ -238,7 +238,7 @@ pub fn Sparkline(
         crate::components::num::meta::display_meta_for(&currency_code, &currencies.get_untracked());
 
     // Gather series values.
-    let to_plot = |amt: &bc_ipc::Amount| -> i64 {
+    let to_plot = |amt: &bc_api::Amount| -> i64 {
         let mut scaled = amt.value;
         scaled.rescale(u32::from(meta.decimals));
         scaled.mantissa().to_i64().unwrap_or(0)

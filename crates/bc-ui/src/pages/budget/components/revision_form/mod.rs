@@ -6,11 +6,11 @@ pub(crate) mod qa;
 /// Pure target-field logic (initial text, live preview), Leptos-free for host tests.
 pub(crate) mod target;
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetIntent;
-use bc_ipc::BudgetRevisionView;
-use bc_ipc::Period;
-use bc_ipc::RolloverPolicy;
+use bc_api::Amount;
+use bc_api::BudgetIntent;
+use bc_api::BudgetRevisionView;
+use bc_api::Period;
+use bc_api::RolloverPolicy;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -103,7 +103,7 @@ pub fn RevisionForm(
         let bid = budget_id_hint.get_value();
         let exclude = rev_id_hint.get_value();
         leptos::task::spawn_local(async move {
-            match bc_ipc::client::resolve_effective_date(&bid, d, exclude.as_deref()).await {
+            match bc_api::client::resolve_effective_date(&bid, d, exclude.as_deref()).await {
                 Ok(resolved) => resolved_hint.set(Some(format!("stores {resolved}"))),
                 Err(e) => resolved_hint.set(Some(format!("snap error: {e}"))),
             }
@@ -156,7 +156,7 @@ pub fn RevisionForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             let effective_from = if use_snap {
-                match bc_ipc::client::resolve_effective_date(&bid, typed_date, rid.as_deref()).await
+                match bc_api::client::resolve_effective_date(&bid, typed_date, rid.as_deref()).await
                 {
                     Ok(d) => d,
                     Err(e) => {
@@ -168,7 +168,7 @@ pub fn RevisionForm(
             } else {
                 typed_date
             };
-            let result = bc_ipc::client::revise_budget(
+            let result = bc_api::client::revise_budget(
                 &bid,
                 rid.as_deref(),
                 effective_from,

@@ -4,8 +4,8 @@
 #[cfg(debug_assertions)]
 pub mod qa;
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountRef;
+use bc_api::AccountNode;
+use bc_api::AccountRef;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast as _;
 use leptos::web_sys;
@@ -107,7 +107,7 @@ pub fn NewTransactionOverlay(
             let nodes = LocalResource::new(move || {
                 focused.track();
                 async {
-                    bc_ipc::client::list_accounts()
+                    bc_api::client::list_accounts()
                         .await
                         .map_err(|e| e.to_string())
                 }

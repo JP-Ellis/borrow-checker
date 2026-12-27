@@ -19,7 +19,7 @@ mod matching;
 use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::AccountRef;
+use bc_api::AccountRef;
 #[cfg(target_arch = "wasm32")]
 pub use label::AccountPathLabel;
 #[cfg(target_arch = "wasm32")]

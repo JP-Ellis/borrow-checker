@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bc_ipc::AccountNode;
+use bc_api::AccountNode;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use stylance::import_style;

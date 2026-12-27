@@ -1,9 +1,9 @@
 //! Shared edit context for the editable transaction detail view.
 
-use bc_ipc::AccountRef;
-use bc_ipc::CommodityInfo;
-use bc_ipc::TagInfo;
-use bc_ipc::WriteWarning;
+use bc_api::AccountRef;
+use bc_api::CommodityInfo;
+use bc_api::TagInfo;
+use bc_api::WriteWarning;
 use leptos::prelude::*;
 
 use crate::components::transaction_row::editable::EditableTransaction;

@@ -1,10 +1,10 @@
 //! QA showcase for the new-transaction modal, one framed state per heading.
 
-use bc_ipc::AccountNode;
-use bc_ipc::AccountRef;
-use bc_ipc::AccountType;
-use bc_ipc::Amount;
-use bc_ipc::CommodityInfo;
+use bc_api::AccountNode;
+use bc_api::AccountRef;
+use bc_api::AccountType;
+use bc_api::Amount;
+use bc_api::CommodityInfo;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

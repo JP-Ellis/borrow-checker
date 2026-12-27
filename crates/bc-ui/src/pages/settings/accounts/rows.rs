@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::str::FromStr as _;
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountPatchDto;
-use bc_ipc::AccountType;
-use bc_ipc::AcquisitionDto;
-use bc_ipc::BcError;
-use bc_ipc::TagInfo;
-use bc_ipc::commands::CreateAccountArgs;
+use bc_api::AccountDetail;
+use bc_api::AccountPatchDto;
+use bc_api::AccountType;
+use bc_api::AcquisitionDto;
+use bc_api::BcError;
+use bc_api::TagInfo;
+use bc_api::commands::CreateAccountArgs;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
@@ -602,7 +602,7 @@ pub(crate) fn merge_fresh(rows: &mut Vec<Row>, fresh: Vec<AccountDetail>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::DepreciationPolicyDto;
+    use bc_api::DepreciationPolicyDto;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;

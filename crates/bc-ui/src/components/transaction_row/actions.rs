@@ -1,10 +1,10 @@
 // Pure text and decisions for the register detail's delete and reverse gates.
 // No Leptos here; this is host-tested via the `include!` shim in `main.rs`.
 
-use bc_ipc::AuditEntry;
-use bc_ipc::BcError;
-use bc_ipc::DeleteOutcome;
-use bc_ipc::TransactionProvenance;
+use bc_api::AuditEntry;
+use bc_api::BcError;
+use bc_api::DeleteOutcome;
+use bc_api::TransactionProvenance;
 
 /// Which inline confirmation the register detail shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -27,7 +27,7 @@ fn Case(
 /// Renders every axis shape the register can produce.
 #[component]
 pub fn BalanceCellQa() -> impl IntoView {
-    let aud = |cents: i64| bc_ipc::Amount::new(Decimal::new(cents, 2), "AUD");
+    let aud = |cents: i64| bc_api::Amount::new(Decimal::new(cents, 2), "AUD");
     let straddle = (Decimal::new(-15_000, 2), Decimal::new(10_000, 2));
     let positive = (Decimal::ZERO, Decimal::new(20_000, 2));
     let negative = (Decimal::new(-20_000, 2), Decimal::ZERO);

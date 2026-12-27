@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
-use bc_ipc::BcError;
-use bc_ipc::commands;
+use bc_api::BcError;
+use bc_api::commands;
 use bc_service::AppState;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
@@ -149,7 +149,7 @@ async fn a_settings_update_does_not_move_the_restore_root() {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = open_state(&dir).await;
     let moved = dir.path().join("elsewhere").display().to_string();
-    let settings = bc_ipc::BackupSettings::new(Some(moved), Some(3), None, true);
+    let settings = bc_api::BackupSettings::new(Some(moved), Some(3), None, true);
 
     let result = bc_service::dispatch(
         &state,

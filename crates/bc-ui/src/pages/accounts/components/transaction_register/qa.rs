@@ -1,16 +1,16 @@
 //! QA page for [`super::TransactionRegister`].
 
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::AuditEntry;
-use bc_ipc::FilteredTransaction;
-use bc_ipc::Posting;
-use bc_ipc::PostingAmount;
-use bc_ipc::Reconciliation;
-use bc_ipc::RegisterCursor;
-use bc_ipc::RegisterRow;
-use bc_ipc::TagInfo;
-use bc_ipc::Transaction;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::AuditEntry;
+use bc_api::FilteredTransaction;
+use bc_api::Posting;
+use bc_api::PostingAmount;
+use bc_api::Reconciliation;
+use bc_api::RegisterCursor;
+use bc_api::RegisterRow;
+use bc_api::TagInfo;
+use bc_api::Transaction;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -45,9 +45,9 @@ fn coles_transaction() -> Transaction {
         "tx-coles-2026-04-30",
         jiff::civil::Date::constant(2026, 4, 30),
         "",
-        vec![bc_ipc::MetaEntryDto::new(
+        vec![bc_api::MetaEntryDto::new(
             "payee",
-            bc_ipc::MetaValueDto::Text("Generic Grocer".to_owned()),
+            bc_api::MetaValueDto::Text("Generic Grocer".to_owned()),
         )],
         Reconciliation::Reconciled,
         vec![TagInfo::new("t-shared", "shared")],
@@ -88,9 +88,9 @@ fn salary_transaction() -> Transaction {
         "tx-salary-2026-04-30",
         jiff::civil::Date::constant(2026, 4, 30),
         "",
-        vec![bc_ipc::MetaEntryDto::new(
+        vec![bc_api::MetaEntryDto::new(
             "payee",
-            bc_ipc::MetaValueDto::Text("Generic Employer".to_owned()),
+            bc_api::MetaValueDto::Text("Generic Employer".to_owned()),
         )],
         Reconciliation::Reconciled,
         vec![TagInfo::new("t-work", "work")],
@@ -99,9 +99,9 @@ fn salary_transaction() -> Transaction {
                 "posting-salary-income",
                 AccountRef::new("income-salary", "Income :: Salary"),
                 PostingAmount::Stored(Amount::new(Decimal::new(-846_154, 2), "AUD")),
-                vec![bc_ipc::MetaEntryDto::new(
+                vec![bc_api::MetaEntryDto::new(
                     "note",
-                    bc_ipc::MetaValueDto::Text("gross pay".to_owned()),
+                    bc_api::MetaValueDto::Text("gross pay".to_owned()),
                 )],
                 vec![],
                 None,
@@ -111,9 +111,9 @@ fn salary_transaction() -> Transaction {
                 "posting-salary-takehome",
                 AccountRef::new("cb-smart-access", "Assets :: Smart Access"),
                 PostingAmount::Stored(Amount::new(Decimal::new(428_055, 2), "AUD")),
-                vec![bc_ipc::MetaEntryDto::new(
+                vec![bc_api::MetaEntryDto::new(
                     "note",
-                    bc_ipc::MetaValueDto::Text("take-home".to_owned()),
+                    bc_api::MetaValueDto::Text("take-home".to_owned()),
                 )],
                 vec![],
                 None,
@@ -132,9 +132,9 @@ fn partially_matched_transaction() -> FilteredTransaction {
         "tx-dinner-split-2026-05-02",
         jiff::civil::Date::constant(2026, 5, 2),
         "",
-        vec![bc_ipc::MetaEntryDto::new(
+        vec![bc_api::MetaEntryDto::new(
             "payee",
-            bc_ipc::MetaValueDto::Text("Generic Diner".to_owned()),
+            bc_api::MetaValueDto::Text("Generic Diner".to_owned()),
         )],
         Reconciliation::Reconciled,
         vec![TagInfo::new("t-shared", "shared")],

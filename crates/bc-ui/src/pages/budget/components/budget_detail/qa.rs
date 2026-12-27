@@ -1,10 +1,10 @@
 //! QA page for [`super::BudgetDetail`].
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetIntent;
-use bc_ipc::BudgetTreeNode;
-use bc_ipc::RowKind;
-use bc_ipc::TagInfo;
+use bc_api::Amount;
+use bc_api::BudgetIntent;
+use bc_api::BudgetTreeNode;
+use bc_api::RowKind;
+use bc_api::TagInfo;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
@@ -23,7 +23,7 @@ fn sample_node() -> BudgetTreeNode {
         .actual(Amount::new(Decimal::new(52_300, 2), "AUD"))
         .native_period_label("monthly")
         .has_mixed_period(false)
-        .rollover(bc_ipc::RolloverPolicy::ResetToZero)
+        .rollover(bc_api::RolloverPolicy::ResetToZero)
         .build()
 }
 
@@ -53,7 +53,7 @@ fn tagged_node() -> BudgetTreeNode {
         .actual(Amount::new(Decimal::new(38_500, 2), "AUD"))
         .native_period_label("monthly")
         .has_mixed_period(false)
-        .rollover(bc_ipc::RolloverPolicy::CarryForward)
+        .rollover(bc_api::RolloverPolicy::CarryForward)
         .tag_filter(TagInfo::new("t-me", "person:me"))
         .build()
 }

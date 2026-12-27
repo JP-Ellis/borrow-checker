@@ -1,7 +1,7 @@
 //! The app-wide stores a commit or discard can make stale.
 
-use bc_ipc::CommodityInfo;
-use bc_ipc::MetaKeyDefDto;
+use bc_api::CommodityInfo;
+use bc_api::MetaKeyDefDto;
 use leptos::prelude::*;
 
 use crate::query_catalog_ctx::QueryCatalogStore;
@@ -32,10 +32,10 @@ impl SharedStores {
     pub(crate) fn refresh(self) {
         self.catalog.refresh();
         leptos::task::spawn_local(async move {
-            if let Ok(list) = bc_ipc::client::list_currencies().await {
+            if let Ok(list) = bc_api::client::list_currencies().await {
                 self.currencies.set(list);
             }
-            if let Ok(list) = bc_ipc::client::list_metadata_keys().await {
+            if let Ok(list) = bc_api::client::list_metadata_keys().await {
                 self.meta_keys.set(list);
             }
         });

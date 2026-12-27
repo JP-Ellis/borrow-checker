@@ -1,13 +1,13 @@
 //! Command handlers for budget operations.
 #![expect(
     clippy::module_name_repetitions,
-    reason = "command names are the IPC contract"
+    reason = "command names are the API contract"
 )]
 
 use std::collections::HashMap;
 
-use bc_core::ipc::NativePeriodRowExt as _;
-use bc_core::ipc::TransactionExt as _;
+use bc_core::api::NativePeriodRowExt as _;
+use bc_core::api::TransactionExt as _;
 
 use crate::AppState;
 
@@ -25,12 +25,12 @@ use crate::AppState;
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the period is invalid or if a service call fails.
+/// Returns [`bc_api::BcError`] if the period is invalid or if a service call fails.
 pub async fn get_budget_overview(
     state: &AppState,
-    args: bc_ipc::commands::GetBudgetOverviewArgs,
-) -> Result<bc_ipc::BudgetOverview, bc_ipc::BcError> {
-    let bc_ipc::commands::GetBudgetOverviewArgs {
+    args: bc_api::commands::GetBudgetOverviewArgs,
+) -> Result<bc_api::BudgetOverview, bc_api::BcError> {
+    let bc_api::commands::GetBudgetOverviewArgs {
         period_type: period,
         period_start,
         filter,
@@ -47,9 +47,9 @@ pub async fn get_budget_overview(
             jiff::ZonedDateTime::now().date(),
         )
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
-    Ok(bc_ipc::BudgetOverview::from(&overview))
+    Ok(bc_api::BudgetOverview::from(&overview))
 }
 
 // MARK: Native periods
@@ -67,12 +67,12 @@ pub async fn get_budget_overview(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the budget ID is invalid, or if a service call fails.
+/// Returns [`bc_api::BcError`] if the budget ID is invalid, or if a service call fails.
 pub async fn get_native_periods(
     state: &AppState,
-    args: bc_ipc::commands::GetNativePeriodsArgs,
-) -> Result<Vec<bc_ipc::NativePeriodRow>, bc_ipc::BcError> {
-    let bc_ipc::commands::GetNativePeriodsArgs {
+    args: bc_api::commands::GetNativePeriodsArgs,
+) -> Result<Vec<bc_api::NativePeriodRow>, bc_api::BcError> {
+    let bc_api::commands::GetNativePeriodsArgs {
         budget_id,
         display_start,
         display_end,
@@ -81,14 +81,14 @@ pub async fn get_native_periods(
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
     let query = budget_query(state, filter).await?;
 
     let budget = state
         .budgets
         .get(&bid)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     let native = state
         .budget_tree
@@ -100,11 +100,11 @@ pub async fn get_native_periods(
             jiff::ZonedDateTime::now().date(),
         )
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     Ok(native
         .iter()
-        .map(|n| bc_ipc::NativePeriodRow::from_native(n, format_native_period_label(n)))
+        .map(|n| bc_api::NativePeriodRow::from_native(n, format_native_period_label(n)))
         .collect())
 }
 
@@ -150,7 +150,7 @@ struct Counted {
 
 /// Sums `values` when they share one commodity; `None` when there are none,
 /// they span commodities or the sum overflows.
-fn contribution(values: &[&bc_models::Amount]) -> Option<bc_ipc::Amount> {
+fn contribution(values: &[&bc_models::Amount]) -> Option<bc_api::Amount> {
     let first = values.first()?;
     let mut total = rust_decimal::Decimal::ZERO;
     for amount in values {
@@ -159,7 +159,7 @@ fn contribution(values: &[&bc_models::Amount]) -> Option<bc_ipc::Amount> {
         }
         total = total.checked_add(amount.value())?;
     }
-    Some(bc_ipc::Amount::new(total, first.commodity().as_str()))
+    Some(bc_api::Amount::new(total, first.commodity().as_str()))
 }
 
 /// Returns the transactions behind one budget tree row, newest first.
@@ -181,13 +181,13 @@ fn contribution(values: &[&bc_models::Amount]) -> Option<bc_ipc::Amount> {
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::NotFound`] when no row has `row_id`, or
-/// [`bc_ipc::BcError`] if a service call fails.
+/// Returns [`bc_api::BcError::NotFound`] when no row has `row_id`, or
+/// [`bc_api::BcError`] if a service call fails.
 pub async fn get_budget_row_transactions(
     state: &AppState,
-    args: bc_ipc::commands::GetBudgetRowTransactionsArgs,
-) -> Result<Vec<bc_ipc::BudgetRowTransaction>, bc_ipc::BcError> {
-    let bc_ipc::commands::GetBudgetRowTransactionsArgs {
+    args: bc_api::commands::GetBudgetRowTransactionsArgs,
+) -> Result<Vec<bc_api::BudgetRowTransaction>, bc_api::BcError> {
+    let bc_api::commands::GetBudgetRowTransactionsArgs {
         row_id,
         period_type: period,
         period_start,
@@ -225,7 +225,7 @@ pub async fn get_budget_row_transactions(
         .transactions
         .ids_for_postings(&posting_ids)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let mut txns = Vec::with_capacity(tx_ids.len());
     for id in &tx_ids {
         txns.push(
@@ -233,7 +233,7 @@ pub async fn get_budget_row_transactions(
                 .transactions
                 .find_by_id(id)
                 .await
-                .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?,
+                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?,
         );
     }
     newest_first(&mut txns);
@@ -242,7 +242,7 @@ pub async fn get_budget_row_transactions(
         .accounts
         .list_active()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let account_map: HashMap<String, &bc_models::Account> =
         accounts.iter().map(|a| (a.id().to_string(), a)).collect();
 
@@ -250,7 +250,7 @@ pub async fn get_budget_row_transactions(
         .tags
         .forest()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     Ok(txns
         .iter()
@@ -273,15 +273,15 @@ pub async fn get_budget_row_transactions(
                     tracing::warn!("unvalued total overflowed; amount left out of the row");
                 }
             }
-            bc_ipc::BudgetRowTransaction::new(
-                bc_ipc::Transaction::from_model_with_accounts(t, &account_map, &forest),
+            bc_api::BudgetRowTransaction::new(
+                bc_api::Transaction::from_model_with_accounts(t, &account_map, &forest),
                 bucket,
                 double_counted,
                 ids,
                 contribution(&values),
                 unvalued
                     .iter()
-                    .map(|(code, value)| bc_ipc::Amount::new(value, code))
+                    .map(|(code, value)| bc_api::Amount::new(value, code))
                     .collect(),
             )
         })
@@ -301,12 +301,12 @@ pub async fn get_budget_row_transactions(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the budget ID is invalid or a service call fails.
+/// Returns [`bc_api::BcError`] if the budget ID is invalid or a service call fails.
 pub async fn list_budget_revisions(
     state: &AppState,
-    args: bc_ipc::commands::ListBudgetRevisionsArgs,
-) -> Result<Vec<bc_ipc::BudgetRevisionView>, bc_ipc::BcError> {
-    let bc_ipc::commands::ListBudgetRevisionsArgs {
+    args: bc_api::commands::ListBudgetRevisionsArgs,
+) -> Result<Vec<bc_api::BudgetRevisionView>, bc_api::BcError> {
+    let bc_api::commands::ListBudgetRevisionsArgs {
         budget_id,
         display_start,
         display_end,
@@ -314,19 +314,19 @@ pub async fn list_budget_revisions(
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
 
     let revs = state
         .budgets
         .revisions(&bid)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let flips = bc_core::sign_flips(&revs);
     let forest = state
         .tags
         .forest()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     revs.iter()
         .enumerate()
@@ -335,8 +335,8 @@ pub async fn list_budget_revisions(
                 .get(i.saturating_add(1))
                 .map(bc_models::BudgetRevision::effective_from);
             let period = r.period().clone();
-            let target = r.target().map(bc_ipc::Amount::from);
-            Ok(bc_ipc::BudgetRevisionView::builder()
+            let target = r.target().map(bc_api::Amount::from);
+            Ok(bc_api::BudgetRevisionView::builder()
                 .id(r.id().to_string())
                 .effective_from(r.effective_from())
                 .maybe_reign_end(reign_end)
@@ -347,14 +347,14 @@ pub async fn list_budget_revisions(
                 .sign_flip(flips.iter().any(|(id, _)| id == r.id()))
                 .period(period.clone())
                 .period_label(period.label())
-                .rollover(bc_ipc::RolloverPolicy::from(r.rollover()))
+                .rollover(bc_api::RolloverPolicy::from(r.rollover()))
                 .maybe_tag_filter(r.tag_filter().map(|id| {
                     let path = forest
                         .path_of(id)
                         .map_or_else(|| id.to_string(), |p| p.to_string());
-                    bc_ipc::TagInfo::new(id.to_string(), path)
+                    bc_api::TagInfo::new(id.to_string(), path)
                 }))
-                .maybe_window_overlap(crate::ipc::window_overlap(
+                .maybe_window_overlap(crate::api::window_overlap(
                     r.effective_from(),
                     reign_end,
                     display_start,
@@ -376,12 +376,12 @@ pub async fn list_budget_revisions(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if an ID is invalid or a service call fails.
+/// Returns [`bc_api::BcError`] if an ID is invalid or a service call fails.
 pub async fn resolve_effective_date(
     state: &AppState,
-    args: bc_ipc::commands::ResolveEffectiveDateArgs,
-) -> Result<jiff::civil::Date, bc_ipc::BcError> {
-    let bc_ipc::commands::ResolveEffectiveDateArgs {
+    args: bc_api::commands::ResolveEffectiveDateArgs,
+) -> Result<jiff::civil::Date, bc_api::BcError> {
+    let bc_api::commands::ResolveEffectiveDateArgs {
         budget_id,
         date,
         exclude_revision_id,
@@ -389,18 +389,18 @@ pub async fn resolve_effective_date(
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
     let exclude = exclude_revision_id
         .as_deref()
         .map(str::parse::<bc_models::BudgetRevisionId>)
         .transpose()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid revision_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid revision_id: {e}")))?;
 
     let revs = state
         .budgets
         .revisions(&bid)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
 
     Ok(bc_models::snap_to_grid_boundary(
         &revs,
@@ -423,13 +423,13 @@ pub async fn resolve_effective_date(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if an ID is invalid, the target fields are
+/// Returns [`bc_api::BcError`] if an ID is invalid, the target fields are
 /// inconsistent, or the service call fails (including effective-date conflicts).
 pub async fn revise_budget(
     state: &AppState,
-    args: bc_ipc::commands::ReviseBudgetArgs,
-) -> Result<Vec<String>, bc_ipc::BcError> {
-    let bc_ipc::commands::ReviseBudgetArgs {
+    args: bc_api::commands::ReviseBudgetArgs,
+) -> Result<Vec<String>, bc_api::BcError> {
+    let bc_api::commands::ReviseBudgetArgs {
         budget_id,
         revision_id,
         effective_from,
@@ -444,13 +444,13 @@ pub async fn revise_budget(
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
 
     let amended = revision_id
         .as_deref()
         .map(str::parse::<bc_models::BudgetRevisionId>)
         .transpose()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid revision_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid revision_id: {e}")))?;
 
     let (target_amount, target_expr) = split_target(target, target_currency)?;
 
@@ -458,7 +458,7 @@ pub async fn revise_budget(
         .as_ref()
         .map(|t| {
             t.id.parse::<bc_models::TagId>()
-                .map_err(|e| bc_ipc::BcError::Validation(format!("invalid tag_filter: {e}")))
+                .map_err(|e| bc_api::BcError::Validation(format!("invalid tag_filter: {e}")))
         })
         .transpose()?;
 
@@ -504,13 +504,13 @@ pub async fn revise_budget(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::NotFound`] if the budget or its account is
-/// missing, or another [`bc_ipc::BcError`] if a service call fails.
+/// Returns [`bc_api::BcError::NotFound`] if the budget or its account is
+/// missing, or another [`bc_api::BcError`] if a service call fails.
 async fn stored_or_default_intent(
     state: &AppState,
     budget_id: &bc_models::BudgetId,
     amended: Option<&bc_models::BudgetRevisionId>,
-) -> Result<bc_models::BudgetIntent, bc_ipc::BcError> {
+) -> Result<bc_models::BudgetIntent, bc_api::BcError> {
     if let Some(rid) = amended
         && let Some(stored) = state
             .budgets
@@ -541,17 +541,17 @@ async fn stored_or_default_intent(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if exactly one of `raw` and
+/// Returns [`bc_api::BcError::Validation`] if exactly one of `raw` and
 /// `currency` is set, or if `raw` does not evaluate.
 fn split_target(
     raw: Option<String>,
     currency: Option<String>,
-) -> Result<(Option<bc_models::Amount>, Option<String>), bc_ipc::BcError> {
+) -> Result<(Option<bc_models::Amount>, Option<String>), bc_api::BcError> {
     match (raw, currency) {
         (None, None) => Ok((None, None)),
         (Some(text), Some(cur)) => {
             let (value, expr) = bc_expr::split(&text)
-                .map_err(|e| bc_ipc::BcError::Validation(format!("target: {e}")))?;
+                .map_err(|e| bc_api::BcError::Validation(format!("target: {e}")))?;
             Ok((
                 Some(bc_models::Amount::new(
                     value,
@@ -560,23 +560,23 @@ fn split_target(
                 expr,
             ))
         }
-        _ => Err(bc_ipc::BcError::Validation(
+        _ => Err(bc_api::BcError::Validation(
             "target and target_currency must both be set or both null".to_owned(),
         )),
     }
 }
 
-/// Maps a budget write's core error to its IPC form.
+/// Maps a budget write's core error to its API form.
 ///
 /// `InvalidInput` keeps its bare message; every other variant goes through
 /// the shared [`From`] mapping, so a missing budget stays `NotFound`.
-fn write_error(e: bc_core::BcError) -> bc_ipc::BcError {
+fn write_error(e: bc_core::BcError) -> bc_api::BcError {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "bc_core::BcError is #[non_exhaustive]; only InvalidInput is special-cased"
     )]
     match e {
-        bc_core::BcError::InvalidInput(m) => bc_ipc::BcError::Validation(m),
+        bc_core::BcError::InvalidInput(m) => bc_api::BcError::Validation(m),
         other => other.into(),
     }
 }
@@ -585,23 +585,23 @@ fn write_error(e: bc_core::BcError) -> bc_ipc::BcError {
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if an ID is invalid, the revision is the last one,
+/// Returns [`bc_api::BcError`] if an ID is invalid, the revision is the last one,
 /// or the service call fails.
 pub async fn remove_budget_revision(
     state: &AppState,
-    args: bc_ipc::commands::RemoveBudgetRevisionArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::RemoveBudgetRevisionArgs {
+    args: bc_api::commands::RemoveBudgetRevisionArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::RemoveBudgetRevisionArgs {
         budget_id,
         revision_id,
         ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
     let rid = revision_id
         .parse::<bc_models::BudgetRevisionId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid revision_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid revision_id: {e}")))?;
 
     state
         .budgets
@@ -613,8 +613,8 @@ pub async fn remove_budget_revision(
                 reason = "bc_core::BcError is #[non_exhaustive]; all non-validation errors map to Internal"
             )]
             match e {
-                bc_core::BcError::InvalidInput(m) => bc_ipc::BcError::Validation(m),
-                other => bc_ipc::BcError::Internal(other.to_string()),
+                bc_core::BcError::InvalidInput(m) => bc_api::BcError::Validation(m),
+                other => bc_api::BcError::Internal(other.to_string()),
             }
         })
 }
@@ -623,21 +623,21 @@ pub async fn remove_budget_revision(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the budget ID is invalid or the service call fails.
+/// Returns [`bc_api::BcError`] if the budget ID is invalid or the service call fails.
 pub async fn archive_budget(
     state: &AppState,
-    args: bc_ipc::commands::ArchiveBudgetArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::ArchiveBudgetArgs { budget_id, .. } = args;
+    args: bc_api::commands::ArchiveBudgetArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::ArchiveBudgetArgs { budget_id, .. } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid budget_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
 
     state
         .budgets
         .archive(&bid)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))
 }
 
 /// Creates a new budget on an account.
@@ -652,13 +652,13 @@ pub async fn archive_budget(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if any ID is invalid, the target fields are inconsistent,
+/// Returns [`bc_api::BcError`] if any ID is invalid, the target fields are inconsistent,
 /// or the service call fails.
 pub async fn create_budget(
     state: &AppState,
-    args: bc_ipc::commands::CreateBudgetArgs,
-) -> Result<Vec<String>, bc_ipc::BcError> {
-    let bc_ipc::commands::CreateBudgetArgs {
+    args: bc_api::commands::CreateBudgetArgs,
+) -> Result<Vec<String>, bc_api::BcError> {
+    let bc_api::commands::CreateBudgetArgs {
         account_id,
         effective_from,
         name,
@@ -672,7 +672,7 @@ pub async fn create_budget(
     } = args;
     let aid = account_id
         .parse::<bc_models::AccountId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid account_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
 
     let (target_amount, target_expr) = split_target(target, target_currency)?;
 
@@ -680,7 +680,7 @@ pub async fn create_budget(
         .as_ref()
         .map(|t| {
             t.id.parse::<bc_models::TagId>()
-                .map_err(|e| bc_ipc::BcError::Validation(format!("invalid tag_filter: {e}")))
+                .map_err(|e| bc_api::BcError::Validation(format!("invalid tag_filter: {e}")))
         })
         .transpose()?;
 
@@ -722,12 +722,12 @@ pub async fn create_budget(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the posting ID is invalid, or the service call fails.
+/// Returns [`bc_api::BcError`] if the posting ID is invalid, or the service call fails.
 pub async fn set_posting_spread(
     state: &AppState,
-    args: bc_ipc::commands::SetPostingSpreadArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::SetPostingSpreadArgs {
+    args: bc_api::commands::SetPostingSpreadArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::SetPostingSpreadArgs {
         posting_id,
         spread_from,
         spread_until,
@@ -735,13 +735,13 @@ pub async fn set_posting_spread(
     } = args;
     let pid = posting_id
         .parse::<bc_models::PostingId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid posting_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid posting_id: {e}")))?;
 
     state
         .transactions
         .set_posting_spread(&pid, spread_from, spread_until)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))
 }
 
 /// Clears the accrual spread from a posting.
@@ -753,21 +753,21 @@ pub async fn set_posting_spread(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError`] if the posting ID is invalid or the service call fails.
+/// Returns [`bc_api::BcError`] if the posting ID is invalid or the service call fails.
 pub async fn clear_posting_spread(
     state: &AppState,
-    args: bc_ipc::commands::ClearPostingSpreadArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::ClearPostingSpreadArgs { posting_id, .. } = args;
+    args: bc_api::commands::ClearPostingSpreadArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::ClearPostingSpreadArgs { posting_id, .. } = args;
     let pid = posting_id
         .parse::<bc_models::PostingId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid posting_id: {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid posting_id: {e}")))?;
 
     state
         .transactions
         .clear_posting_spread(&pid)
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))
 }
 
 /// Sorts `txns` by date, newest first, breaking same-date ties by id
@@ -779,7 +779,7 @@ fn newest_first(txns: &mut [bc_models::Transaction]) {
 
 // MARK: Filter conversion
 
-/// Resolves an optional UI [`bc_ipc::Filter`] into the query a budget
+/// Resolves an optional UI [`bc_api::Filter`] into the query a budget
 /// evaluates: [`bc_core::search::TransactionQuery::for_budget`] drops the dates
 /// and the top-level date and balance-status terms. Returns `None` for an
 /// absent filter, or one with nothing left once they are dropped, so the
@@ -787,11 +787,11 @@ fn newest_first(txns: &mut [bc_models::Transaction]) {
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Query`] for text that does not parse or resolve.
+/// Returns [`bc_api::BcError::Query`] for text that does not parse or resolve.
 async fn budget_query(
     state: &AppState,
-    filter: Option<bc_ipc::Filter>,
-) -> Result<Option<bc_core::search::TransactionQuery>, bc_ipc::BcError> {
+    filter: Option<bc_api::Filter>,
+) -> Result<Option<bc_core::search::TransactionQuery>, bc_api::BcError> {
     let Some(given) = filter else {
         return Ok(None);
     };
@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn split_target_reports_bad_expression() {
         let err = split_target(Some("1 / 0".into()), Some("AUD".into())).expect_err("bad");
-        assert!(matches!(err, bc_ipc::BcError::Validation(_)));
+        assert!(matches!(err, bc_api::BcError::Validation(_)));
     }
 
     // MARK: Row transaction fixtures
@@ -969,7 +969,7 @@ mod tests {
             .expect("tx");
     }
 
-    async fn rows(state: &AppState, row_id: String) -> Vec<bc_ipc::BudgetRowTransaction> {
+    async fn rows(state: &AppState, row_id: String) -> Vec<bc_api::BudgetRowTransaction> {
         let args = serde_json::from_value(serde_json::json!({
             "row_id": row_id,
             "period_type": { "type": "monthly" },
@@ -1009,8 +1009,8 @@ mod tests {
         let list = rows(&state, budget.id().to_string()).await;
         let row = list.first().expect("one transaction");
         assert_eq!(row.counted, vec![grocery_leg.to_string()]);
-        assert_eq!(row.contribution, Some(bc_ipc::Amount::new(dec!(40), "AUD")));
-        assert_eq!(row.unvalued, Vec::<bc_ipc::Amount>::new());
+        assert_eq!(row.contribution, Some(bc_api::Amount::new(dec!(40), "AUD")));
+        assert_eq!(row.unvalued, Vec::<bc_api::Amount>::new());
     }
 
     #[tokio::test]
@@ -1041,15 +1041,15 @@ mod tests {
         let list = rows(&state, budget.id().to_string()).await;
         let row = list.first().expect("one transaction");
         assert_eq!(row.counted, vec![food_leg.to_string()]);
-        assert_eq!(row.contribution, Some(bc_ipc::Amount::new(dec!(40), "AUD")));
-        assert_eq!(row.unvalued, vec![bc_ipc::Amount::new(dec!(10), "USD")]);
+        assert_eq!(row.contribution, Some(bc_api::Amount::new(dec!(40), "AUD")));
+        assert_eq!(row.unvalued, vec![bc_api::Amount::new(dec!(10), "USD")]);
     }
 
     /// Finds the node with `id` anywhere in `nodes`.
     fn find_node<'a>(
-        nodes: &'a [bc_ipc::BudgetTreeNode],
+        nodes: &'a [bc_api::BudgetTreeNode],
         id: &str,
-    ) -> Option<&'a bc_ipc::BudgetTreeNode> {
+    ) -> Option<&'a bc_api::BudgetTreeNode> {
         nodes.iter().find_map(|n| {
             if n.id == id {
                 Some(n)
@@ -1108,7 +1108,7 @@ mod tests {
         let node = find_node(&overview.nodes, &budget.id().to_string()).expect("budget row");
         let figure = node.actual.clone().expect("actual");
         let actual = figure.single().expect("one currency");
-        assert_eq!(actual, &bc_ipc::Amount::new(dec!(75), "AUD"));
+        assert_eq!(actual, &bc_api::Amount::new(dec!(75), "AUD"));
 
         let list = rows(&state, budget.id().to_string()).await;
         let total: Decimal = list
@@ -1117,9 +1117,9 @@ mod tests {
             .map(|c| c.value)
             .sum();
         assert_eq!(total, actual.value);
-        let panel_unvalued: Vec<bc_ipc::Amount> =
+        let panel_unvalued: Vec<bc_api::Amount> =
             list.iter().flat_map(|r| r.unvalued.clone()).collect();
-        assert_eq!(panel_unvalued, vec![bc_ipc::Amount::new(dec!(10), "USD")]);
+        assert_eq!(panel_unvalued, vec![bc_api::Amount::new(dec!(10), "USD")]);
         assert_eq!(node.unvalued, panel_unvalued);
     }
 
@@ -1152,7 +1152,7 @@ mod tests {
         let list = rows(&state, format!("unalloc:{}", envelope.id())).await;
         let row = list.first().expect("one transaction");
         assert_eq!(row.counted, vec![food_leg.to_string()]);
-        assert_eq!(row.contribution, Some(bc_ipc::Amount::new(dec!(15), "AUD")));
+        assert_eq!(row.contribution, Some(bc_api::Amount::new(dec!(15), "AUD")));
     }
 
     // MARK: Period round trip
@@ -1221,7 +1221,7 @@ mod tests {
         clippy::use_debug,
         reason = "enum Debug names are the stable text the snapshot pins"
     )]
-    fn render_overview(nodes: &[bc_ipc::BudgetTreeNode], depth: usize, out: &mut String) {
+    fn render_overview(nodes: &[bc_api::BudgetTreeNode], depth: usize, out: &mut String) {
         for n in nodes {
             writeln!(
                 out,
@@ -1249,7 +1249,7 @@ mod tests {
     }
 
     /// An amount as `120 AUD`, or `-` when absent.
-    fn show(amount: Option<&bc_ipc::Amount>) -> String {
+    fn show(amount: Option<&bc_api::Amount>) -> String {
         amount.map_or_else(
             || "-".to_owned(),
             |a| format!("{} {}", a.value.normalize(), a.currency_code),

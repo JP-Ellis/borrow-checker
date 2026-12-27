@@ -1,6 +1,6 @@
 //! QA page for [`super::Num`] and [`super::format_amount`].
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

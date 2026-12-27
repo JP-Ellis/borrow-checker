@@ -8,8 +8,8 @@
 | Crate | Compile target | Role |
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
-| `bc-ipc` | native + WASM | Shared serde types and the WASM HTTP client. Zero native-only deps. Defines `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend. Depends only on `bc-ipc`, `bc-expr` and `bc-query`. |
+| `bc-api` | native + WASM | Shared serde types and the WASM HTTP client. Zero native-only deps. Defines `BcError`. |
+| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend. Depends only on `bc-api`, `bc-expr` and `bc-query`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |
@@ -17,27 +17,27 @@
 
 `bc-ui` targets `wasm32-unknown-unknown` (the browser), so any crate with
 native-only dependencies — including `bc-core` and `bc-models` — will fail to compile into it.
-`bc-ipc` is the WASM-safe data layer that carries types between the browser and the server.
+`bc-api` is the WASM-safe data layer that carries types between the browser and the server.
 
 The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin system
 (Wasmtime runtime), a different deployment environment.
 
-## IPC Boundary Rules
+## API Boundary Rules
 
-1. `bc-ipc` compiles to `wasm32-unknown-unknown`. The `wasm-purity` CI job (to be added)
+1. `bc-api` compiles to `wasm32-unknown-unknown`. The `wasm-purity` CI job (to be added)
    will enforce this.
 1. `bc-ui` never imports `bc-core`, `bc-models`, or any native-only crate. Enforced by the
    WASM compilation target; these crates must not appear in `bc-ui`'s `Cargo.toml` outside
    native-only dev-dependencies.
 1. `bc-service` and `bc-cli` are the only crates that import both `bc-core`
-   and `bc-ipc`; `bc-core`, `bc-config` and `bc-plugins` each import `bc-ipc`
-   under an optional `ipc` feature for their own DTO conversion, never for
+   and `bc-api`; `bc-core`, `bc-config` and `bc-plugins` each import `bc-api`
+   under an optional `api` feature for their own DTO conversion, never for
    command logic.
-1. All commands return `Result<T, BcError>` where `T` is a `bc-ipc` type.
+1. All commands return `Result<T, BcError>` where `T` is a `bc-api` type.
 1. Monetary amounts: `rust_decimal::Decimal`, never `f64`.
 1. IDs: `String` (mti newtype IDs serialise to their string form).
 1. Enum variants carry `#[non_exhaustive]` for forward compatibility.
-1. All `bc-ipc` types implement `Send + Sync`, `Serialize`, `Deserialize`,
+1. All `bc-api` types implement `Send + Sync`, `Serialize`, `Deserialize`,
    `Clone`, `Debug`.
 
 ## Build Pipeline
@@ -71,7 +71,7 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
 
 - Names: `snake_case` verb-noun — `list_accounts`, `get_dashboard_summary`
 - Handlers live in `crates/bc-service/src/commands/<domain>.rs`
-- A new command needs a name in `bc_ipc::commands` (and in `ALL`), an `Args`
+- A new command needs a name in `bc_api::commands` (and in `ALL`), an `Args`
   struct if it takes arguments, a dispatch arm in `bc_service::dispatch`, and
   a client wrapper
 - `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`

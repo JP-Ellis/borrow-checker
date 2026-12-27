@@ -14,7 +14,7 @@ pub mod qa;
 /// Pure tag-filtering logic with no framework dependencies.
 mod matching;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::TagInfo;
+use bc_api::TagInfo;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
@@ -38,7 +38,7 @@ import_style!(style, "tag_picker.module.scss");
 ///
 /// Renders the current selection as removable chips plus a text input.
 /// Typing filters known tags; if the typed text matches nothing, a
-/// "create new" row appears and creates the tag via IPC before adding it.
+/// "create new" row appears and creates the tag via the API before adding it.
 ///
 /// # Arguments
 ///
@@ -182,7 +182,7 @@ pub fn TagPicker(
                                                             error.set(None);
                                                             let path = create_query.trim().to_owned();
                                                             spawn_local(async move {
-                                                                match bc_ipc::client::create_tag(&path).await {
+                                                                match bc_api::client::create_tag(&path).await {
                                                                     Ok(id) => {
                                                                         let info = TagInfo::new(id, path);
                                                                         on_created.run(info.clone());

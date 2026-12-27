@@ -1,7 +1,7 @@
 //! Routes a command name and JSON arguments to its implementation.
 
-use bc_ipc::BcError;
-use bc_ipc::commands;
+use bc_api::BcError;
+use bc_api::commands;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -30,7 +30,7 @@ use crate::commands::transfers;
 /// # Arguments
 ///
 /// * `state` - Shared services.
-/// * `cmd` - A name from [`bc_ipc::commands`].
+/// * `cmd` - A name from [`bc_api::commands`].
 /// * `args` - The command's argument object.
 ///
 /// # Returns
@@ -43,7 +43,7 @@ use crate::commands::transfers;
 /// [`BcError::Validation`] for arguments that do not deserialise, or the
 /// command's own error.
 #[inline]
-#[expect(clippy::too_many_lines, reason = "one match arm per IPC command")]
+#[expect(clippy::too_many_lines, reason = "one match arm per API command")]
 pub async fn dispatch(state: &AppState, cmd: &str, args: Value) -> Result<Value, BcError> {
     match cmd {
         commands::LIST_ACCOUNTS => respond(accounts::list_accounts(state).await),
@@ -218,10 +218,10 @@ where
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::TagInfo;
     use bc_core::AccountPath;
     use bc_core::Cascade;
     use bc_core::PathSpec;
-    use bc_ipc::TagInfo;
     use bc_models::AccountType;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -294,24 +294,24 @@ mod tests {
             .into_iter()
             .find(|t| t.path == "person")
             .expect("create_tag made the parent");
-        let new_tx = bc_ipc::NewTransaction::new(
+        let new_tx = bc_api::NewTransaction::new(
             jiff::civil::date(2026, 1, 3),
             "Supermarket",
             Vec::new(),
-            bc_ipc::Reconciliation::Unreconciled,
+            bc_api::Reconciliation::Unreconciled,
             vec![shop.clone()],
             vec![
-                bc_ipc::NewPosting::new(
+                bc_api::NewPosting::new(
                     checking,
-                    Some(bc_ipc::Amount::new(dec!(-42.00), "AUD")),
+                    Some(bc_api::Amount::new(dec!(-42.00), "AUD")),
                     Vec::new(),
                     Vec::new(),
                     None,
                     None,
                 ),
-                bc_ipc::NewPosting::new(
+                bc_api::NewPosting::new(
                     groceries,
-                    Some(bc_ipc::Amount::new(dec!(42.00), "AUD")),
+                    Some(bc_api::Amount::new(dec!(42.00), "AUD")),
                     Vec::new(),
                     vec![shop.clone(), alice.clone()],
                     None,
@@ -319,7 +319,7 @@ mod tests {
                 ),
             ],
         );
-        let created: bc_ipc::CreatedTransaction =
+        let created: bc_api::CreatedTransaction =
             call(state, commands::CREATE_TRANSACTION, json!({ "tx": new_tx })).await;
         Seeded {
             tx_id: created.id,
@@ -331,14 +331,14 @@ mod tests {
     }
 
     /// Loads a transaction through `GET_TRANSACTION`.
-    async fn load(state: &AppState, tx_id: &str) -> bc_ipc::Transaction {
+    async fn load(state: &AppState, tx_id: &str) -> bc_api::Transaction {
         call(state, commands::GET_TRANSACTION, json!({ "id": tx_id })).await
     }
 
     /// Builds an edit from a loaded transaction the way the editor does: every
     /// field, posting tags included, copied from the read DTO.
-    fn edit_from(loaded: &bc_ipc::Transaction) -> bc_ipc::EditTransaction {
-        bc_ipc::EditTransaction::new(
+    fn edit_from(loaded: &bc_api::Transaction) -> bc_api::EditTransaction {
+        bc_api::EditTransaction::new(
             loaded.id.clone(),
             loaded.date,
             loaded.description.clone(),
@@ -350,7 +350,7 @@ mod tests {
                 .iter()
                 .map(|p| {
                     let amount = p.amount.stored().cloned();
-                    bc_ipc::EditPosting::new(
+                    bc_api::EditPosting::new(
                         Some(p.id.clone()),
                         p.account.id.clone(),
                         amount,
@@ -402,25 +402,25 @@ mod tests {
         date: jiff::civil::Date,
         cash: &bc_models::AccountId,
         food: &bc_models::AccountId,
-    ) -> bc_ipc::NewTransaction {
-        bc_ipc::NewTransaction::new(
+    ) -> bc_api::NewTransaction {
+        bc_api::NewTransaction::new(
             date,
             "Lunch",
             Vec::new(),
-            bc_ipc::Reconciliation::Unreconciled,
+            bc_api::Reconciliation::Unreconciled,
             Vec::new(),
             vec![
-                bc_ipc::NewPosting::new(
+                bc_api::NewPosting::new(
                     cash.to_string(),
-                    Some(bc_ipc::Amount::new(dec!(-12.50), "AUD")),
+                    Some(bc_api::Amount::new(dec!(-12.50), "AUD")),
                     Vec::new(),
                     Vec::new(),
                     None,
                     None,
                 ),
-                bc_ipc::NewPosting::new(
+                bc_api::NewPosting::new(
                     food.to_string(),
-                    Some(bc_ipc::Amount::new(dec!(12.50), "AUD")),
+                    Some(bc_api::Amount::new(dec!(12.50), "AUD")),
                     Vec::new(),
                     Vec::new(),
                     None,
@@ -431,7 +431,7 @@ mod tests {
     }
 
     /// Creates `tx` through `CREATE_TRANSACTION`.
-    async fn create(state: &AppState, tx: &bc_ipc::NewTransaction) -> bc_ipc::CreatedTransaction {
+    async fn create(state: &AppState, tx: &bc_api::NewTransaction) -> bc_api::CreatedTransaction {
         call(state, commands::CREATE_TRANSACTION, json!({ "tx": tx })).await
     }
 
@@ -522,11 +522,11 @@ mod tests {
         let mut tx = base.clone();
         for p in &mut tx.postings {
             if p.account_id == cash.to_string() {
-                p.amount = Some(bc_ipc::Amount::new(dec!(5), "USD"));
+                p.amount = Some(bc_api::Amount::new(dec!(5), "USD"));
             }
         }
 
-        let warnings: Vec<bc_ipc::WriteWarning> = call(
+        let warnings: Vec<bc_api::WriteWarning> = call(
             &state,
             commands::EDIT_TRANSACTION,
             json!({ "tx": tx, "base": base }),
@@ -545,7 +545,7 @@ mod tests {
         state: &AppState,
         tx_id: &str,
         date: jiff::civil::Date,
-    ) -> Vec<bc_ipc::WriteWarning> {
+    ) -> Vec<bc_api::WriteWarning> {
         let base = edit_from(&load(state, tx_id).await);
         let mut tx = base.clone();
         tx.date = date;
@@ -559,7 +559,7 @@ mod tests {
 
     /// Asserts exactly one warning, anchored to `account` and naming `path`.
     fn assert_one_warning_on(
-        warnings: &[bc_ipc::WriteWarning],
+        warnings: &[bc_api::WriteWarning],
         account: &bc_models::AccountId,
         path: &str,
     ) {
@@ -675,8 +675,8 @@ mod tests {
     /// Saves `tx` against `base` and returns the dispatch result.
     async fn save(
         state: &AppState,
-        tx: &bc_ipc::EditTransaction,
-        base: &bc_ipc::EditTransaction,
+        tx: &bc_api::EditTransaction,
+        base: &bc_api::EditTransaction,
     ) -> Result<Value, BcError> {
         dispatch(
             state,
@@ -891,7 +891,7 @@ mod tests {
             "display_start": "2026-01-01",
             "display_end": "2026-12-31",
         });
-        let views: Vec<bc_ipc::BudgetRevisionView> =
+        let views: Vec<bc_api::BudgetRevisionView> =
             call(&state, commands::LIST_BUDGET_REVISIONS, list_args.clone()).await;
         let view = views.first().expect("one revision");
         assert_eq!(
@@ -917,7 +917,7 @@ mod tests {
         )
         .await;
 
-        let after: Vec<bc_ipc::BudgetRevisionView> =
+        let after: Vec<bc_api::BudgetRevisionView> =
             call(&state, commands::LIST_BUDGET_REVISIONS, list_args).await;
         assert_eq!(after.len(), 1);
         assert_eq!(
@@ -932,7 +932,7 @@ mod tests {
         let state = open_state(&dir).await;
         let _seeded = seed(&state).await;
 
-        let catalog: bc_ipc::QueryCatalog = call(&state, commands::QUERY_CATALOG, json!({})).await;
+        let catalog: bc_api::QueryCatalog = call(&state, commands::QUERY_CATALOG, json!({})).await;
 
         let mut accounts: Vec<String> = catalog.accounts.iter().map(|a| a.path.join(":")).collect();
         accounts.sort();
@@ -952,27 +952,27 @@ mod tests {
         let checking = account(&state, "Checking", AccountType::Asset).await;
         let groceries = account(&state, "Groceries", AccountType::Expense).await;
         for payee in ["Example Cafe", "Example Cafe", "Corner Cafe"] {
-            let new_tx = bc_ipc::NewTransaction::new(
+            let new_tx = bc_api::NewTransaction::new(
                 jiff::civil::date(2026, 1, 3),
                 "Coffee",
-                vec![bc_ipc::MetaEntryDto::new(
+                vec![bc_api::MetaEntryDto::new(
                     "payee",
-                    bc_ipc::MetaValueDto::Text(payee.to_owned()),
+                    bc_api::MetaValueDto::Text(payee.to_owned()),
                 )],
-                bc_ipc::Reconciliation::Unreconciled,
+                bc_api::Reconciliation::Unreconciled,
                 Vec::new(),
                 vec![
-                    bc_ipc::NewPosting::new(
+                    bc_api::NewPosting::new(
                         checking.clone(),
-                        Some(bc_ipc::Amount::new(dec!(-4.00), "AUD")),
+                        Some(bc_api::Amount::new(dec!(-4.00), "AUD")),
                         Vec::new(),
                         Vec::new(),
                         None,
                         None,
                     ),
-                    bc_ipc::NewPosting::new(
+                    bc_api::NewPosting::new(
                         groceries.clone(),
-                        Some(bc_ipc::Amount::new(dec!(4.00), "AUD")),
+                        Some(bc_api::Amount::new(dec!(4.00), "AUD")),
                         Vec::new(),
                         Vec::new(),
                         None,
@@ -980,7 +980,7 @@ mod tests {
                     ),
                 ],
             );
-            let _id: bc_ipc::CreatedTransaction = call(
+            let _id: bc_api::CreatedTransaction = call(
                 &state,
                 commands::CREATE_TRANSACTION,
                 json!({ "tx": new_tx }),
@@ -988,7 +988,7 @@ mod tests {
             .await;
         }
 
-        let values: Vec<bc_ipc::MetaValueCount> = call(
+        let values: Vec<bc_api::MetaValueCount> = call(
             &state,
             commands::METADATA_VALUES,
             json!({ "key": "payee", "needle": "CAFE", "limit": 10_u32 }),
@@ -998,8 +998,8 @@ mod tests {
         assert_eq!(
             values,
             vec![
-                bc_ipc::MetaValueCount::new("Example Cafe", 2),
-                bc_ipc::MetaValueCount::new("Corner Cafe", 1),
+                bc_api::MetaValueCount::new("Example Cafe", 2),
+                bc_api::MetaValueCount::new("Corner Cafe", 1),
             ]
         );
     }
@@ -1051,7 +1051,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let state = open_state(&dir).await;
         let tx_id = seed(&state).await.tx_id;
-        let outcome: bc_ipc::DeleteOutcome = call(
+        let outcome: bc_api::DeleteOutcome = call(
             &state,
             commands::DELETE_TRANSACTION,
             json!({ "id": tx_id, "forget_provenance": false }),
@@ -1072,7 +1072,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let state = open_state(&dir).await;
         let tx_id = seed(&state).await.tx_id;
-        let p: bc_ipc::TransactionProvenance = call(
+        let p: bc_api::TransactionProvenance = call(
             &state,
             commands::TRANSACTION_PROVENANCE,
             json!({ "id": tx_id }),
@@ -1085,9 +1085,9 @@ mod tests {
     async fn no_rejected_sources_lists_empty() {
         let dir = tempfile::tempdir().expect("dir");
         let state = open_state(&dir).await;
-        let rows: Vec<bc_ipc::RejectedRow> =
+        let rows: Vec<bc_api::RejectedRow> =
             call(&state, commands::LIST_REJECTED_SOURCES, json!({})).await;
-        assert_eq!(rows, Vec::<bc_ipc::RejectedRow>::new());
+        assert_eq!(rows, Vec::<bc_api::RejectedRow>::new());
     }
 
     #[tokio::test]

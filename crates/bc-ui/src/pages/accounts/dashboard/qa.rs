@@ -1,11 +1,11 @@
 //! QA page for [`super::AccountDashboard`].
 
-use bc_ipc::AccountDetail;
-use bc_ipc::AccountNode;
-use bc_ipc::AccountType;
-use bc_ipc::Amount;
-use bc_ipc::BcError;
-use bc_ipc::TagInfo;
+use bc_api::AccountDetail;
+use bc_api::AccountNode;
+use bc_api::AccountType;
+use bc_api::Amount;
+use bc_api::BcError;
+use bc_api::TagInfo;
 use jiff::civil::date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
@@ -119,8 +119,8 @@ fn HeaderStates() -> impl IntoView {
 }
 
 /// Constructs sample account statistics (no active filter — no real balance).
-fn sample_stats() -> bc_ipc::AccountStats {
-    bc_ipc::AccountStats::new(
+fn sample_stats() -> bc_api::AccountStats {
+    bc_api::AccountStats::new(
         Amount::new(Decimal::new(120_000, 2), "AUD"),
         Amount::new(Decimal::new(43_500, 2), "AUD"),
         Amount::new(Decimal::new(25_000, 2), "AUD"),
@@ -132,7 +132,7 @@ fn sample_stats() -> bc_ipc::AccountStats {
 }
 
 /// Constructs sample account statistics with a muted real closing (filter active).
-fn sample_stats_filtered() -> bc_ipc::AccountStats {
+fn sample_stats_filtered() -> bc_api::AccountStats {
     sample_stats().with_real_balances(
         Amount::new(Decimal::new(345_342, 2), "AUD"),
         Amount::new(Decimal::new(421_842, 2), "AUD"),
@@ -148,23 +148,23 @@ fn sample_stats_filtered() -> bc_ipc::AccountStats {
 /// renders Calendar year to exercise the "Last 12 Months" title path.
 ///
 /// Note: the sparkline resource always resolves to an error in this QA harness
-/// because there is no real IPC connection, so the trend chart renders empty.
+/// because there is no real API connection, so the trend chart renders empty.
 /// `stats` is supplied directly (no resource) so the balance headline and stat
 /// cards render sample data; the second section also exercises the muted
 /// real-balance path.
 #[component]
 pub fn AccountDashboardQa() -> impl IntoView {
     let monthly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
-        period: bc_ipc::Period::Monthly,
+        period: bc_api::Period::Monthly,
         start: crate::components::period_nav::window_containing(
-            &bc_ipc::Period::Monthly,
+            &bc_api::Period::Monthly,
             jiff::ZonedDateTime::now().date(),
         ),
     });
     let yearly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
-        period: bc_ipc::Period::CalendarYear,
+        period: bc_api::Period::CalendarYear,
         start: crate::components::period_nav::window_containing(
-            &bc_ipc::Period::CalendarYear,
+            &bc_api::Period::CalendarYear,
             jiff::ZonedDateTime::now().date(),
         ),
     });

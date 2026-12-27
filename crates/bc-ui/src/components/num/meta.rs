@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 
-use bc_ipc::CommodityInfo;
+use bc_api::CommodityInfo;
 use rust_decimal::Decimal;
 use rust_decimal::RoundingStrategy;
 

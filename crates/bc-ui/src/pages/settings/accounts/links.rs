@@ -4,7 +4,7 @@
 // Leptos-free and also mounted natively via `include!` in `main.rs`'s
 // `pages_tests` shim, which is why this header uses `//` rather than `//!`.
 
-use bc_ipc::AccountType;
+use bc_api::AccountType;
 
 use crate::pages::import::links::encode_component;
 
@@ -97,7 +97,7 @@ fn parse_account_type(label: &str) -> Option<AccountType> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::AccountType;
+    use bc_api::AccountType;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 

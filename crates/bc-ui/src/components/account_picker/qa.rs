@@ -1,6 +1,6 @@
 //! QA showcase for [`AccountPicker`].
 
-use bc_ipc::AccountRef;
+use bc_api::AccountRef;
 use leptos::prelude::*;
 
 use super::AccountPicker;

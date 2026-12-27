@@ -3,7 +3,7 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-use bc_ipc::BudgetTreeNode;
+use bc_api::BudgetTreeNode;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -14,7 +14,7 @@ import_style!(style, "tree.module.scss");
 /// Renders the complete hierarchy of budget allocation rows.
 #[component]
 pub fn BudgetTree(
-    /// Type root rows returned by the overview IPC call.
+    /// Type root rows returned by the overview API call.
     nodes: Vec<BudgetTreeNode>,
 ) -> impl IntoView {
     view! {

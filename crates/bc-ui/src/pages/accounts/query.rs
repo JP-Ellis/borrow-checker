@@ -2,8 +2,8 @@
 //! filter (date range resolved) for the register backend, the stats and the
 //! sparkline. Kept target-agnostic so it is native-testable.
 
-use bc_ipc::Filter;
-use bc_ipc::Period;
+use bc_api::Filter;
+use bc_api::Period;
 use bc_query::print;
 use bc_query::shape;
 use jiff::civil::Date;
@@ -231,7 +231,7 @@ fn coverage_count(bucket: &Period, span_start: Date, as_of: Date) -> u32 {
 /// Resolves the sparkline `(bucket, count, span_end)` for the active filter.
 ///
 /// Composes stage 1 ([`sparkline_span`]) and stage 2
-/// ([`bc_ipc::sparkline_bucketing_for`]). For an **unaligned** span (either
+/// ([`bc_api::sparkline_bucketing_for`]). For an **unaligned** span (either
 /// top-level `date` bound set, or the all-time window) the nominal count is
 /// bumped via [`coverage_count`] so the oldest calendar-snapped bucket reaches
 /// the resolved span start (the lower bound, the nav-length lookback from the
@@ -270,7 +270,7 @@ pub fn sparkline_bucketing(
     if span_start >= span_end {
         return (Period::Daily, 0, span_end);
     }
-    let (bucket, nominal) = bc_ipc::sparkline_bucketing_for(span_start, span_end);
+    let (bucket, nominal) = bc_api::sparkline_bucketing_for(span_start, span_end);
     let unaligned = query_dates(user) != (None, None)
         || query_sets_dates(user)
         || matches!(window, DisplayWindow::AllTime);
@@ -286,7 +286,7 @@ pub fn sparkline_bucketing(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Period;
+    use bc_api::Period;
     use jiff::Span;
     use jiff::civil::Date;
     use jiff::civil::date;
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn keeps_accounts_and_injects_window_when_no_date_bound() {
-        let user = bc_ipc::Filter::new("account:Assets:BankA coles", None, None);
+        let user = bc_api::Filter::new("account:Assets:BankA coles", None, None);
 
         let eff = effective_filter(&user, &monthly(Date::constant(2026, 6, 1)));
 
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn all_time_injects_no_dates() {
-        let user = bc_ipc::Filter::new("coles", None, None);
+        let user = bc_api::Filter::new("coles", None, None);
         let eff = effective_filter(&user, &DisplayWindow::AllTime);
         assert_eq!(eff.date_from, None);
         assert_eq!(eff.date_until, None);
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn keeps_filter_dates_and_ignores_window() {
-        let user = bc_ipc::Filter::new("date:>=2026-03-10", None, None);
+        let user = bc_api::Filter::new("date:>=2026-03-10", None, None);
 
         let eff = effective_filter(&user, &monthly(Date::constant(2026, 6, 1)));
 
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn a_nested_date_term_suppresses_the_window() {
-        let user = bc_ipc::Filter::new("coffee or date:2026", None, None);
+        let user = bc_api::Filter::new("coffee or date:2026", None, None);
         let window = DisplayWindow::Period {
             period: Period::Monthly,
             start: Date::constant(2026, 6, 1),
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_nested_date_term_makes_the_sparkline_all_time() {
-        let user = bc_ipc::Filter::new("coffee or date:2025", None, None);
+        let user = bc_api::Filter::new("coffee or date:2025", None, None);
         let window = DisplayWindow::Period {
             period: Period::Monthly,
             start: Date::constant(2026, 6, 1),
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn top_level_date_terms_set_the_stats_window() {
-        let user = bc_ipc::Filter::new("date:>=2026-03-10 coles", None, None);
+        let user = bc_api::Filter::new("date:>=2026-03-10 coles", None, None);
         let window = DisplayWindow::Period {
             period: Period::Monthly,
             start: Date::constant(2026, 6, 1),
@@ -420,49 +420,49 @@ mod tests {
             Some("coles".to_owned())
         );
         assert_eq!(
-            membership_filter(&bc_ipc::Filter::new("date:2026", None, None)),
+            membership_filter(&bc_api::Filter::new("date:2026", None, None)),
             None
         );
     }
 
     #[test]
     fn non_date_dim_detection() {
-        let empty = bc_ipc::Filter::default();
+        let empty = bc_api::Filter::default();
         assert!(!filter_has_non_date_dim(&empty));
 
-        let date_only = bc_ipc::Filter::new("date:>=2026-01-01", None, None);
+        let date_only = bc_api::Filter::new("date:>=2026-01-01", None, None);
         assert!(!filter_has_non_date_dim(&date_only));
 
-        let tagged = bc_ipc::Filter::new("tag:recurring", None, None);
+        let tagged = bc_api::Filter::new("tag:recurring", None, None);
         assert!(filter_has_non_date_dim(&tagged));
 
-        let texted = bc_ipc::Filter::new("coles", None, None);
+        let texted = bc_api::Filter::new("coles", None, None);
         assert!(filter_has_non_date_dim(&texted));
 
-        let unbalanced = bc_ipc::Filter::new("status:unbalanced", None, None);
+        let unbalanced = bc_api::Filter::new("status:unbalanced", None, None);
         assert!(filter_has_non_date_dim(&unbalanced));
     }
 
     #[test]
     fn sparkline_span_nav_source_reproduces_year_density() {
-        let user = bc_ipc::Filter::default();
+        let user = bc_api::Filter::default();
         /* CalendarYear window starting 2025-01-01. */
         let window = DisplayWindow::Period {
-            period: bc_ipc::Period::CalendarYear,
+            period: bc_api::Period::CalendarYear,
             start: date(2025, 1, 1),
         };
         let (start, end) = super::sparkline_span(&user, &window, None, date(2025, 1, 1));
         assert_eq!(end, date(2026, 1, 1));
         /* 12-month span → Monthly × 12 via stage 2. */
         assert_eq!(
-            bc_ipc::sparkline_bucketing_for(start, end),
-            (bc_ipc::Period::Monthly, 12)
+            bc_api::sparkline_bucketing_for(start, end),
+            (bc_api::Period::Monthly, 12)
         );
     }
 
     #[test]
     fn sparkline_span_both_bounds_is_exact_filter_range() {
-        let user = bc_ipc::Filter::new("date:>=2025-03-01 date:<2025-04-15", None, None);
+        let user = bc_api::Filter::new("date:>=2025-03-01 date:<2025-04-15", None, None);
         let (start, end) =
             super::sparkline_span(&user, &monthly(date(2025, 1, 1)), None, date(2025, 1, 1));
         assert_eq!((start, end), (date(2025, 3, 1), date(2025, 4, 15)));
@@ -470,18 +470,18 @@ mod tests {
 
     #[test]
     fn sparkline_span_after_only_ends_at_nav_end() {
-        let user = bc_ipc::Filter::new("date:>=2025-02-10", None, None);
+        let user = bc_api::Filter::new("date:>=2025-02-10", None, None);
         let (start, end) =
             super::sparkline_span(&user, &monthly(date(2025, 6, 1)), None, date(2025, 6, 1));
         assert_eq!(start, date(2025, 2, 10));
-        assert_eq!(end, period_end(&bc_ipc::Period::Monthly, date(2025, 6, 1)));
+        assert_eq!(end, period_end(&bc_api::Period::Monthly, date(2025, 6, 1)));
     }
 
     #[test]
     fn sparkline_span_before_only_uses_nav_length_ending_at_until() {
-        let user = bc_ipc::Filter::new("date:<2025-06-01", None, None);
+        let user = bc_api::Filter::new("date:<2025-06-01", None, None);
         let window = DisplayWindow::Period {
-            period: bc_ipc::Period::CalendarYear,
+            period: bc_api::Period::CalendarYear,
             start: date(2025, 1, 1),
         };
         let (start, end) = super::sparkline_span(&user, &window, None, date(2025, 1, 1));
@@ -494,7 +494,7 @@ mod tests {
     fn all_time_span_is_first_activity_to_tomorrow() {
         let today = Date::constant(2026, 9, 20);
         let span = super::sparkline_span(
-            &bc_ipc::Filter::default(),
+            &bc_api::Filter::default(),
             &DisplayWindow::AllTime,
             Some(Date::constant(2015, 3, 10)),
             today,
@@ -509,7 +509,7 @@ mod tests {
     fn all_time_span_without_activity_falls_back_to_thirteen_weeks() {
         let today = Date::constant(2026, 9, 20);
         let span = super::sparkline_span(
-            &bc_ipc::Filter::default(),
+            &bc_api::Filter::default(),
             &DisplayWindow::AllTime,
             None,
             today,
@@ -528,7 +528,7 @@ mod tests {
         let today = Date::constant(2026, 9, 20);
         let first = Date::constant(2015, 3, 10);
         let (bucket, count, end) = sparkline_bucketing(
-            &bc_ipc::Filter::default(),
+            &bc_api::Filter::default(),
             &DisplayWindow::AllTime,
             Some(first),
             today,
@@ -543,12 +543,12 @@ mod tests {
         /* Weekly case from the bug report: [2025-01-01, 2025-02-11) is 41 days →
          * stage 2 picks (Weekly, 6), but calendar snapping drops the oldest days.
          * The corrected count bumps to 7 so the oldest bucket reaches Jan 1. */
-        let user = bc_ipc::Filter::new("date:>=2025-01-01 date:<2025-02-11", None, None);
+        let user = bc_api::Filter::new("date:>=2025-01-01 date:<2025-02-11", None, None);
 
         let (bucket, count, span_end) =
             sparkline_bucketing(&user, &monthly(date(2025, 1, 1)), None, date(2025, 1, 1));
 
-        assert_eq!(bucket, bc_ipc::Period::Weekly);
+        assert_eq!(bucket, bc_api::Period::Weekly);
         /* Nominal ceil(41/7) = 6 would undershoot; coverage bumps to 7. */
         assert_eq!(count, 7);
         let as_of = span_end.saturating_sub(Span::new().days(1_i64));
@@ -562,12 +562,12 @@ mod tests {
         /* Monthly analogue: [2025-01-15, 2025-08-20) is 217 days → (Monthly, 7),
          * whose oldest bucket snaps to Feb 1 and drops the Jan 15–31 window. The
          * corrected count bumps to 8 so the oldest bucket reaches Jan 1 ≤ Jan 15. */
-        let user = bc_ipc::Filter::new("date:>=2025-01-15 date:<2025-08-20", None, None);
+        let user = bc_api::Filter::new("date:>=2025-01-15 date:<2025-08-20", None, None);
 
         let (bucket, count, span_end) =
             sparkline_bucketing(&user, &monthly(date(2025, 1, 1)), None, date(2025, 1, 1));
 
-        assert_eq!(bucket, bc_ipc::Period::Monthly);
+        assert_eq!(bucket, bc_api::Period::Monthly);
         assert_eq!(count, 8);
         let as_of = span_end.saturating_sub(Span::new().days(1_i64));
         assert!(oldest_bucket_start(&bucket, count, as_of) <= date(2025, 1, 15));
@@ -578,17 +578,17 @@ mod tests {
     fn nav_span_keeps_nominal_count() {
         /* No explicit date bound → nav path keeps the stage-2 nominal count
          * unchanged (calendar-aligned span already covers exactly). */
-        let user = bc_ipc::Filter::default();
+        let user = bc_api::Filter::default();
         let window = DisplayWindow::Period {
-            period: bc_ipc::Period::CalendarYear,
+            period: bc_api::Period::CalendarYear,
             start: date(2025, 1, 1),
         };
         let (bucket, count, _) = sparkline_bucketing(&user, &window, None, date(2025, 1, 1));
-        assert_eq!((bucket, count), (bc_ipc::Period::Monthly, 12));
+        assert_eq!((bucket, count), (bc_api::Period::Monthly, 12));
     }
 
     /// The `PeriodNav` densities are emergent from two independent constants —
-    /// [`super::nav_span_len`] and the `bc_ipc` threshold ladder — so they are
+    /// [`super::nav_span_len`] and the `bc_api` threshold ladder — so they are
     /// pinned here for every [`Period`] variant.
     #[rstest]
     #[case(Period::Daily, Period::Daily, 14)]
@@ -612,7 +612,7 @@ mod tests {
         #[case] expected_bucket: Period,
         #[case] expected_count: u32,
     ) {
-        let user = bc_ipc::Filter::default();
+        let user = bc_api::Filter::default();
         let today = date(2025, 6, 15);
         let window = DisplayWindow::Period {
             start: window_containing(&period, today),
@@ -628,7 +628,7 @@ mod tests {
     fn inverted_filter_range_yields_empty_bucketing() {
         /* `date:>=2025-06-01 date:<2025-01-01` matches nothing, so the sparkline
          * must render explicitly empty rather than collapsing to a single bar. */
-        let user = bc_ipc::Filter::new("date:>=2025-06-01 date:<2025-01-01", None, None);
+        let user = bc_api::Filter::new("date:>=2025-06-01 date:<2025-01-01", None, None);
 
         let (bucket, count, span_end) =
             sparkline_bucketing(&user, &monthly(date(2025, 1, 1)), None, date(2025, 1, 1));
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn equal_filter_bounds_yield_empty_bucketing() {
         /* A half-open span of zero length is equally empty. */
-        let user = bc_ipc::Filter::new("date:>=2025-03-01 date:<2025-03-01", None, None);
+        let user = bc_api::Filter::new("date:>=2025-03-01 date:<2025-03-01", None, None);
 
         let (_, count, _) =
             sparkline_bucketing(&user, &monthly(date(2025, 1, 1)), None, date(2025, 1, 1));

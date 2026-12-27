@@ -3,8 +3,8 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-use bc_ipc::BcError;
-use bc_ipc::NativePeriodRow;
+use bc_api::BcError;
+use bc_api::NativePeriodRow;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -53,7 +53,7 @@ fn fill_percent(row: &NativePeriodRow) -> u32 {
 fn actual_str(
     row: &NativePeriodRow,
     pct_mode: bool,
-    currencies: &[bc_ipc::CommodityInfo],
+    currencies: &[bc_api::CommodityInfo],
 ) -> String {
     if pct_mode && row.effective_target.is_some() {
         pct_label(row.ratio)
@@ -69,7 +69,7 @@ fn actual_str(
 ///
 /// The target resolves its own `currency_code`, which may differ from the
 /// spend's.
-fn target_str(row: &NativePeriodRow, currencies: &[bc_ipc::CommodityInfo]) -> String {
+fn target_str(row: &NativePeriodRow, currencies: &[bc_api::CommodityInfo]) -> String {
     row.effective_target.as_ref().map_or_else(String::new, |t| {
         crate::pages::budget::money::fmt(t, currencies)
     })
@@ -78,7 +78,7 @@ fn target_str(row: &NativePeriodRow, currencies: &[bc_ipc::CommodityInfo]) -> St
 /// Inline expandable list showing native period breakdown for a mixed-period budget.
 ///
 /// Reads [`BudgetPageCtx`] from context for the current display period and window
-/// start, then fetches sub-period rows via IPC.
+/// start, then fetches sub-period rows via the API.
 #[component]
 pub fn NativePeriodList(
     /// ID of the budget whose native periods are being displayed.
@@ -106,8 +106,8 @@ pub fn NativePeriodList(
                 .filter
                 .with(crate::pages::budget::query::budget_effective_filter);
             async move {
-                let filter = (eff != bc_ipc::Filter::default()).then_some(eff);
-                bc_ipc::client::get_native_periods(&bid, start, end, filter.as_ref()).await
+                let filter = (eff != bc_api::Filter::default()).then_some(eff);
+                bc_api::client::get_native_periods(&bid, start, end, filter.as_ref()).await
             }
         });
 

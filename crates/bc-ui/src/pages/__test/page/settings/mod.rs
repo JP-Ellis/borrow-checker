@@ -6,7 +6,7 @@
 //! - A snapshot where `config_file_path` is `None` (fallback hint text).
 //! - The editable currencies panel, seeded with a mock currency set.
 
-use bc_ipc::SettingsInfo;
+use bc_api::SettingsInfo;
 use leptos::prelude::*;
 use leptos_router::any_nested_route::IntoAnyNestedRoute as _;
 use leptos_router::components::Outlet;

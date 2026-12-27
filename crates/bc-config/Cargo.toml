@@ -11,11 +11,11 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-# Conversion from bc-config::Settings into bc-ipc::SettingsInfo (native only).
-ipc = ["dep:bc-ipc"]
+# Conversion from bc-config::Settings into bc-api::SettingsInfo (native only).
+api = ["dep:bc-api"]
 
 [dependencies]
-bc-ipc = { workspace = true, optional = true }
+bc-api = { workspace = true, optional = true }
 bc-models = { workspace = true }
 config = { workspace = true }
 directories = { workspace = true }

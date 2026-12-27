@@ -1,12 +1,12 @@
 //! QA page for [`super::BudgetTree`].
 
-use bc_ipc::Amount;
-use bc_ipc::BudgetIntent;
-use bc_ipc::BudgetTreeNode;
-use bc_ipc::Figure;
-use bc_ipc::RolloverPolicy;
-use bc_ipc::RowKind;
-use bc_ipc::Verdict;
+use bc_api::Amount;
+use bc_api::BudgetIntent;
+use bc_api::BudgetTreeNode;
+use bc_api::Figure;
+use bc_api::RolloverPolicy;
+use bc_api::RowKind;
+use bc_api::Verdict;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 

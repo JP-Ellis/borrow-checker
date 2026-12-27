@@ -11,6 +11,8 @@
 
 pub(crate) mod account;
 pub(crate) mod accrual;
+#[cfg(feature = "api")]
+pub mod api;
 pub(crate) mod asset;
 pub mod backup;
 pub(crate) mod balance;
@@ -27,8 +29,6 @@ pub(crate) mod fx;
 pub(crate) mod import;
 pub(crate) mod import_drift;
 pub(crate) mod import_exec;
-#[cfg(feature = "ipc")]
-pub mod ipc;
 pub(crate) mod ledger;
 pub(crate) mod legs;
 pub(crate) mod loan;

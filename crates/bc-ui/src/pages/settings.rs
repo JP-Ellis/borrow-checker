@@ -15,7 +15,7 @@ pub(crate) mod transfers;
 
 use accounts::AccountsPanel;
 use backup::BackupPanel;
-use bc_ipc::SettingsInfo;
+use bc_api::SettingsInfo;
 use currencies::CurrenciesPanel;
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;

@@ -1,10 +1,10 @@
 //! How an open editor answers a new server copy of its transaction.
 //!
-//! The IPC transaction has no version, so the editor recognises its own
+//! The API transaction has no version, so the editor recognises its own
 //! echoes by content: every copy it has based itself on stays known while
 //! it is open.
 
-use bc_ipc::Transaction;
+use bc_api::Transaction;
 
 /// What the editor does with a server copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl KnownBases {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::Reconciliation;
+    use bc_api::Reconciliation;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;

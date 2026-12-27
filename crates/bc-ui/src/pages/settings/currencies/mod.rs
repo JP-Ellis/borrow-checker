@@ -6,7 +6,7 @@
 // valid as the first item when the file is compiled as a standalone module).
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::CommodityInfo;
+use bc_api::CommodityInfo;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
@@ -236,7 +236,7 @@ pub fn CurrenciesPanel() -> impl IntoView {
                 let removed = still.is_none_or(|s| s.deleted);
                 if removed && !r.info.id.is_empty() {
                     changed = true;
-                    if let Err(e) = bc_ipc::client::delete_currency(&r.info.id).await {
+                    if let Err(e) = bc_api::client::delete_currency(&r.info.id).await {
                         err.get_or_insert(e.to_string());
                     }
                 }
@@ -248,14 +248,14 @@ pub fn CurrenciesPanel() -> impl IntoView {
                     // `create_currency` returns the authoritative CommodityInfo
                     // (with its real id); we reconcile from `list_currencies`
                     // below, so the returned value is only inspected for errors.
-                    bc_ipc::client::create_currency(&r.info).await.map(|_| ())
+                    bc_api::client::create_currency(&r.info).await.map(|_| ())
                 } else {
                     let prev = pristine_snapshot.iter().find(|p| p.key == r.key);
                     if prev.is_some_and(|p| p.info == r.info) {
                         Ok(())
                     } else {
                         changed = true;
-                        bc_ipc::client::update_currency(&r.info).await
+                        bc_api::client::update_currency(&r.info).await
                     }
                 };
                 if let Err(e) = res {
@@ -268,7 +268,7 @@ pub fn CurrenciesPanel() -> impl IntoView {
                 // Reconcile from server truth on both success and failure so
                 // applied ops clear (is_new/deleted flags reset, the save bar
                 // retracts) and are never retried.
-                match bc_ipc::client::list_currencies().await {
+                match bc_api::client::list_currencies().await {
                     Ok(list) => {
                         store.set(list.clone());
                         let fresh: Vec<Row> = list

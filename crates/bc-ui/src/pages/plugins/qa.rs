@@ -1,9 +1,9 @@
 //! QA showcase pages for the Plugins page (`/__test/page/plugins/*`).
 //!
 //! Renders each distinct visual state of the Plugins page using static mock data,
-//! without calling real IPC commands.
+//! without calling real API commands.
 
-use bc_ipc::PluginInfo;
+use bc_api::PluginInfo;
 use leptos::prelude::*;
 
 use super::PluginsTable;
@@ -54,7 +54,7 @@ pub fn PluginsFullQa() -> impl IntoView {
     }
 }
 
-/// QA fixture: renders the plugins page error state (IPC failure).
+/// QA fixture: renders the plugins page error state (API failure).
 #[component]
 pub fn PluginsErrorQa() -> impl IntoView {
     view! {

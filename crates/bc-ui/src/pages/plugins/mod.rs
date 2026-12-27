@@ -3,7 +3,7 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-use bc_ipc::PluginInfo;
+use bc_api::PluginInfo;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -18,7 +18,7 @@ import_style!(pub(crate) style, "plugins.module.scss");
 #[component]
 pub fn Plugins() -> impl IntoView {
     // Plugins are a startup snapshot — not wired to data_version (no hot-reload).
-    let plugins_resource = LocalResource::new(bc_ipc::client::list_plugins);
+    let plugins_resource = LocalResource::new(bc_api::client::list_plugins);
 
     view! {
         <div class=format!("page {}", style::page_plugins)>
@@ -98,7 +98,7 @@ pub fn PluginsTable(
 }
 
 /// Loading skeleton for the plugins table — prevents layout shift while the
-/// IPC response is in flight.
+/// API response is in flight.
 #[component]
 fn PluginsSkeleton() -> impl IntoView {
     view! {

@@ -1,6 +1,6 @@
 //! The cost chip on a posting row and its inline editor.
 
-use bc_ipc::Amount;
+use bc_api::Amount;
 use leptos::prelude::*;
 use leptos::web_sys;
 

@@ -62,7 +62,7 @@ pub(crate) fn all_of(mut items: Vec<ResolvedExpr>) -> Option<ResolvedExpr> {
     items.pop()
 }
 
-/// Single terms only tests build: the IPC filter carries query text, so the
+/// Single terms only tests build: the API filter carries query text, so the
 /// engine never assembles these itself.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]

@@ -1,8 +1,8 @@
 //! Command bodies, one sub-module per domain; [`crate::dispatch`] routes names
 //! to them.
 //!
-//! All commands return `Result<T, bc_ipc::BcError>` where `T` is a type from
-//! `bc_ipc`; `bc-ui` never sees `bc-core` types.
+//! All commands return `Result<T, bc_api::BcError>` where `T` is a type from
+//! `bc_api`; `bc-ui` never sees `bc-core` types.
 
 pub mod accounts;
 pub mod backup;

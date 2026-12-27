@@ -1,0 +1,142 @@
+//! Shared API types for the BorrowChecker web UI.
+//!
+//! This crate is the only channel between the native backend (`bc-server`)
+//! and the WASM frontend (`bc-ui`). It must compile to both
+//! `wasm32-unknown-unknown` and native targets — zero native-only dependencies.
+//!
+//! # Type conventions
+//!
+//! - Monetary amounts use [`Amount`] — a currency-aware minor-unit value
+//! - IDs use `String` — newtype IDs serialise to their string representation
+//! - All public enums carry `#[non_exhaustive]` for forward compatibility
+//! - All types implement `Send + Sync`, `Serialize`, `Deserialize`, `Clone`,
+//!   `Debug`
+
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
+mod accounts;
+mod backup;
+mod balances;
+mod budget;
+#[cfg(target_arch = "wasm32")]
+pub mod client;
+pub mod commands;
+mod currency;
+mod error;
+mod import;
+mod metadata;
+mod money;
+mod plugins;
+mod query;
+mod quote;
+mod settings;
+mod sources;
+/// Tag API types.
+mod tags;
+mod transfers;
+pub mod transport;
+
+pub use accounts::AccountDetail;
+pub use accounts::AccountNode;
+pub use accounts::AccountPatchDto;
+pub use accounts::AccountRef;
+pub use accounts::AccountStats;
+pub use accounts::AccountType;
+pub use accounts::AcquisitionDto;
+pub use accounts::ArchivePreviewDto;
+pub use accounts::AuditEntry;
+pub use accounts::ClosePreviewDto;
+pub use accounts::CreatedTransaction;
+pub use accounts::DepreciationPolicyDto;
+pub use accounts::EditPosting;
+pub use accounts::EditTransaction;
+pub use accounts::Filter;
+pub use accounts::FilteredTransaction;
+pub use accounts::NewPosting;
+pub use accounts::NewTransaction;
+pub use accounts::Posting;
+pub use accounts::PostingAmount;
+pub use accounts::Reconciliation;
+pub use accounts::RegisterCursor;
+pub use accounts::RegisterPage;
+pub use accounts::RegisterRequest;
+pub use accounts::RegisterRow;
+pub use accounts::SparkPoint;
+pub use accounts::Transaction;
+pub use accounts::WriteWarning;
+pub use accounts::sparkline_bucketing_for;
+pub use backup::BackupInfo;
+pub use backup::BackupSettings;
+pub use balances::Balances;
+pub use bc_period::Period;
+pub use budget::BudgetIntent;
+pub use budget::BudgetOverview;
+pub use budget::BudgetRevisionView;
+pub use budget::BudgetRowTransaction;
+pub use budget::BudgetSummary;
+pub use budget::BudgetTreeNode;
+pub use budget::Figure;
+pub use budget::FigureError;
+pub use budget::NativePeriodRow;
+pub use budget::RolloverPolicy;
+pub use budget::RowKind;
+pub use budget::Verdict;
+pub use budget::WindowOverlap;
+pub use currency::CommodityInfo;
+pub use error::Error as BcError;
+pub use error::QueryProblem;
+pub use import::AccountTotal;
+pub use import::BalanceCheckInfo;
+pub use import::BalanceCheckStatusInfo;
+pub use import::BatchCounts;
+pub use import::BatchState;
+pub use import::CauseCount;
+pub use import::CommitResult;
+pub use import::DeclarationKindInfo;
+pub use import::DeclaredAccountInfo;
+pub use import::DiagnosticInfo;
+pub use import::DiscardCounts;
+pub use import::DiscardDependant;
+pub use import::DiscardInfo;
+pub use import::DiscardPreview;
+pub use import::FailureStageInfo;
+pub use import::ImportBatchInfo;
+pub use import::ImportFailure;
+pub use import::ImportPreview;
+pub use import::ImportProfileInfo;
+pub use import::ImportProfiles;
+pub use import::ImportResult;
+pub use import::LegFateInfo;
+pub use import::PreviewLeg;
+pub use import::PreviewResult;
+pub use import::PreviewRow;
+pub use import::RowFateInfo;
+pub use import::SourceOutcomeInfo;
+pub use import::SourceStatusInfo;
+pub use import::UncheckedReasonInfo;
+pub use import::UnresolvedItem;
+pub use metadata::META_KEY_MAX_BYTES;
+pub use metadata::MetaEntryDto;
+pub use metadata::MetaKeyDefDto;
+pub use metadata::MetaKeyProblem;
+pub use metadata::MetaTypeDto;
+pub use metadata::MetaValueDto;
+pub use metadata::normalise_meta_key;
+pub use metadata::validate_meta_key;
+pub use money::Amount;
+pub use money::AmountError;
+pub use plugins::PluginInfo;
+pub use query::CatalogCommodity;
+pub use query::CatalogKey;
+pub use query::CatalogPath;
+pub use query::MetaValueCount;
+pub use query::QueryCatalog;
+pub use quote::Cost;
+pub use quote::Quote;
+pub use settings::SettingsInfo;
+pub use sources::DeleteOutcome;
+pub use sources::RejectedLeg;
+pub use sources::RejectedRow;
+pub use sources::TransactionProvenance;
+pub use tags::TagInfo;
+pub use transfers::TransferSuggestion;

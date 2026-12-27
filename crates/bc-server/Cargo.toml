@@ -18,8 +18,8 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
+bc-api = { workspace = true }
 bc-config = { workspace = true }
-bc-ipc = { workspace = true }
 bc-otel = { workspace = true }
 bc-service = { workspace = true }
 clap = { workspace = true }

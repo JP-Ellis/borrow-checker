@@ -1,4 +1,4 @@
-use bc_ipc::TagInfo;
+use bc_api::TagInfo;
 
 /// Filters `all` to tags whose path contains `query` and whose ID is not in `selected`.
 ///
@@ -45,7 +45,7 @@ pub fn exact_path_exists(all: &[TagInfo], query: &str) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_ipc::TagInfo;
+    use bc_api::TagInfo;
     use pretty_assertions::assert_eq;
 
     use super::exact_path_exists;

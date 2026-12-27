@@ -6,35 +6,35 @@ use crate::AppState;
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Internal`] if the database query fails.
+/// Returns [`bc_api::BcError::Internal`] if the database query fails.
 pub async fn list_currencies(
     state: &AppState,
-) -> Result<Vec<bc_ipc::CommodityInfo>, bc_ipc::BcError> {
+) -> Result<Vec<bc_api::CommodityInfo>, bc_api::BcError> {
     let list = state
         .commodities
         .list_all()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
-    Ok(list.iter().map(bc_ipc::CommodityInfo::from).collect())
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+    Ok(list.iter().map(bc_api::CommodityInfo::from).collect())
 }
 
 /// Creates a new commodity/currency.
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the id or a marker is invalid,
-/// or [`bc_ipc::BcError::Internal`] if the database write fails.
+/// Returns [`bc_api::BcError::Validation`] if the id or a marker is invalid,
+/// or [`bc_api::BcError::Internal`] if the database write fails.
 pub async fn create_currency(
     state: &AppState,
-    args: bc_ipc::commands::CreateCurrencyArgs,
-) -> Result<bc_ipc::CommodityInfo, bc_ipc::BcError> {
-    let bc_ipc::commands::CreateCurrencyArgs { info, .. } = args;
+    args: bc_api::commands::CreateCurrencyArgs,
+) -> Result<bc_api::CommodityInfo, bc_api::BcError> {
+    let bc_api::commands::CreateCurrencyArgs { info, .. } = args;
     let c = bc_models::Commodity::try_from(info)?;
     let stored = state.commodities.create(&c).await?;
-    Ok(bc_ipc::CommodityInfo::from(&stored))
+    Ok(bc_api::CommodityInfo::from(&stored))
 }
 
-/// Carries forward fields that [`bc_ipc::CommodityInfo`] cannot express.
+/// Carries forward fields that [`bc_api::CommodityInfo`] cannot express.
 ///
 /// `CommodityInfo` has no `name`, `exchange`, `description`, `active_from`, or
 /// `active_until`, so a DTO-derived [`bc_models::Commodity`] always has those
@@ -73,32 +73,32 @@ fn carry_forward_unmapped_fields(
 
 /// Updates an existing commodity/currency (its code is immutable).
 ///
-/// Since [`bc_ipc::CommodityInfo`] cannot express `name`, `exchange`,
+/// Since [`bc_api::CommodityInfo`] cannot express `name`, `exchange`,
 /// `description`, `active_from`, or `active_until`, the stored commodity is
 /// looked up and those five fields are carried forward so this GUI-driven
 /// update cannot null them out.
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the id or a marker is invalid,
+/// Returns [`bc_api::BcError::Validation`] if the id or a marker is invalid,
 /// or if the id does not match any stored commodity, or
-/// [`bc_ipc::BcError::Internal`] if the database write fails.
+/// [`bc_api::BcError::Internal`] if the database write fails.
 pub async fn update_currency(
     state: &AppState,
-    args: bc_ipc::commands::UpdateCurrencyArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::UpdateCurrencyArgs { info, .. } = args;
+    args: bc_api::commands::UpdateCurrencyArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::UpdateCurrencyArgs { info, .. } = args;
     let incoming = bc_models::Commodity::try_from(info)?;
     let all = state
         .commodities
         .list_all()
         .await
-        .map_err(|e| bc_ipc::BcError::Internal(e.to_string()))?;
+        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
     let stored = all
         .iter()
         .find(|c| c.id() == incoming.id())
         .ok_or_else(|| {
-            bc_ipc::BcError::Validation(format!(
+            bc_api::BcError::Validation(format!(
                 "no commodity with id '{}' to update",
                 incoming.id()
             ))
@@ -111,17 +111,17 @@ pub async fn update_currency(
 ///
 /// # Errors
 ///
-/// Returns [`bc_ipc::BcError::Validation`] if the id is invalid or the
-/// commodity is still referenced, or [`bc_ipc::BcError::Internal`] if the
+/// Returns [`bc_api::BcError::Validation`] if the id is invalid or the
+/// commodity is still referenced, or [`bc_api::BcError::Internal`] if the
 /// database write fails.
 pub async fn delete_currency(
     state: &AppState,
-    args: bc_ipc::commands::DeleteCurrencyArgs,
-) -> Result<(), bc_ipc::BcError> {
-    let bc_ipc::commands::DeleteCurrencyArgs { id, .. } = args;
+    args: bc_api::commands::DeleteCurrencyArgs,
+) -> Result<(), bc_api::BcError> {
+    let bc_api::commands::DeleteCurrencyArgs { id, .. } = args;
     let cid = id
         .parse::<bc_models::CommodityId>()
-        .map_err(|e| bc_ipc::BcError::Validation(format!("invalid commodity id '{id}': {e}")))?;
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}")))?;
     Ok(state.commodities.delete(&cid).await?)
 }
 

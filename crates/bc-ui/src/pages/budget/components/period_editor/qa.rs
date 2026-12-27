@@ -1,6 +1,6 @@
 //! QA showcase for [`PeriodEditor`].
 
-use bc_ipc::Period;
+use bc_api::Period;
 use jiff::civil::Date;
 use leptos::prelude::*;
 

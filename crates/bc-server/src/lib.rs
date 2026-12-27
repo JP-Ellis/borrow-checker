@@ -16,8 +16,8 @@ use axum::middleware;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum::routing::post;
-use bc_ipc::BcError;
-use bc_ipc::commands;
+use bc_api::BcError;
+use bc_api::commands;
 use tokio::sync::watch;
 
 /// State shared by every request.

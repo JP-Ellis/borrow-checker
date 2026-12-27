@@ -56,7 +56,7 @@ pub fn PluginsIndex() -> impl IntoView {
                 <QaCard
                     title="Plugins (error)"
                     path="/__test/page/plugins/error"
-                    description="Error state — IPC command returned an error."
+                    description="Error state — API command returned an error."
                 />
             </div>
         </div>

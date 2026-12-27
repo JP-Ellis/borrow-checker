@@ -11,9 +11,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::AccountRef;
+use bc_api::AccountRef;
 #[cfg(target_arch = "wasm32")]
-use bc_ipc::SettingsInfo;
+use bc_api::SettingsInfo;
 #[cfg(target_arch = "wasm32")]
 use leptos::ev;
 #[cfg(target_arch = "wasm32")]
@@ -68,7 +68,7 @@ static REPLAY_CONSIDERED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_arch = "wasm32")]
 #[component]
 pub fn ConsoleShell() -> impl IntoView {
-    let settings = LocalResource::new(bc_ipc::client::get_settings);
+    let settings = LocalResource::new(bc_api::client::get_settings);
     move || {
         settings.get().map(|result| match result {
             Ok(info) => view! { <ConsoleShellInner settings=info /> }.into_any(),

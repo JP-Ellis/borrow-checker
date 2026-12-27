@@ -1,8 +1,8 @@
 // Editor-friendly working-buffer model for the editable transaction view.
 //
-// Mirrors the [`bc_ipc::Transaction`] shape but uses parse-in-progress string
+// Mirrors the [`bc_api::Transaction`] shape but uses parse-in-progress string
 // fields so an in-flight edit (a half-typed amount, a malformed date) is always
-// representable. Conversion back to a [`bc_ipc::EditTransaction`] (with real
+// representable. Conversion back to a [`bc_api::EditTransaction`] (with real
 // parsing and validation) lives in [`Self::to_edit_transaction`].
 //
 // Public items are used by the UI layer and tested extensively. When compiling
@@ -11,20 +11,20 @@
 
 use core::fmt;
 
-use bc_ipc::AccountRef;
-use bc_ipc::Amount;
-use bc_ipc::CommodityInfo;
-use bc_ipc::Cost;
-use bc_ipc::EditPosting;
-use bc_ipc::EditTransaction;
-use bc_ipc::NewPosting;
-use bc_ipc::NewTransaction;
-use bc_ipc::Posting;
-use bc_ipc::Quote;
-use bc_ipc::Reconciliation;
-use bc_ipc::TagInfo;
-use bc_ipc::Transaction;
-use bc_ipc::WriteWarning;
+use bc_api::AccountRef;
+use bc_api::Amount;
+use bc_api::CommodityInfo;
+use bc_api::Cost;
+use bc_api::EditPosting;
+use bc_api::EditTransaction;
+use bc_api::NewPosting;
+use bc_api::NewTransaction;
+use bc_api::Posting;
+use bc_api::Quote;
+use bc_api::Reconciliation;
+use bc_api::TagInfo;
+use bc_api::Transaction;
+use bc_api::WriteWarning;
 use bc_query::currency::MarkerError;
 use bc_query::currency::resolve_marker;
 use bc_query::currency::split_marked_amount;
@@ -130,13 +130,13 @@ impl EditablePosting {
                 .stored()
                 .map_or_else(String::new, |a| a.currency_code.clone()),
             derived_residual: match &p.amount {
-                bc_ipc::PostingAmount::Derived(amounts) => amounts.clone(),
+                bc_api::PostingAmount::Derived(amounts) => amounts.clone(),
                 // `Stored` carries no residual; `Ambiguous` has none
                 // attributable to this single leg; any future variant is
                 // treated the same way until it is handled explicitly. The
                 // named variants are listed alongside the wildcard because
                 // `clippy::wildcard_enum_match_arm` requires it.
-                bc_ipc::PostingAmount::Stored(_) | bc_ipc::PostingAmount::Ambiguous | _ => {
+                bc_api::PostingAmount::Stored(_) | bc_api::PostingAmount::Ambiguous | _ => {
                     Vec::new()
                 }
             },
@@ -947,16 +947,16 @@ pub fn ghost_amounts(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub mod tests {
-    use bc_ipc::AccountRef;
-    use bc_ipc::Amount;
-    use bc_ipc::CommodityInfo;
-    use bc_ipc::Cost;
-    use bc_ipc::Posting;
-    use bc_ipc::PostingAmount;
-    use bc_ipc::Quote;
-    use bc_ipc::Reconciliation;
-    use bc_ipc::TagInfo;
-    use bc_ipc::Transaction;
+    use bc_api::AccountRef;
+    use bc_api::Amount;
+    use bc_api::CommodityInfo;
+    use bc_api::Cost;
+    use bc_api::Posting;
+    use bc_api::PostingAmount;
+    use bc_api::Quote;
+    use bc_api::Reconciliation;
+    use bc_api::TagInfo;
+    use bc_api::Transaction;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;
@@ -984,9 +984,9 @@ pub mod tests {
     /// A metadata list holding one entry of each of the seven types, one entry
     /// the store flagged, one under a key no registry snapshot would know, and a
     /// repeated key. Nothing here is real data.
-    fn exotic_metadata() -> Vec<bc_ipc::MetaEntryDto> {
-        use bc_ipc::MetaEntryDto;
-        use bc_ipc::MetaValueDto;
+    fn exotic_metadata() -> Vec<bc_api::MetaEntryDto> {
+        use bc_api::MetaEntryDto;
+        use bc_api::MetaValueDto;
         vec![
             MetaEntryDto::new("payee", MetaValueDto::Text("Generic Grocer".to_owned())),
             MetaEntryDto::new("invoice", MetaValueDto::Number(Decimal::new(150_250, 2))),
@@ -1931,9 +1931,9 @@ pub mod tests {
         let edit = e.to_edit_transaction(&registry()).expect("valid");
         let mut expected = exotic_metadata();
         if let Some(first) = expected.first_mut() {
-            *first = bc_ipc::MetaEntryDto::new(
+            *first = bc_api::MetaEntryDto::new(
                 "payee",
-                bc_ipc::MetaValueDto::Text("Other Merchant".to_owned()),
+                bc_api::MetaValueDto::Text("Other Merchant".to_owned()),
             );
         }
         assert_eq!(edit.metadata, expected);
@@ -1954,14 +1954,14 @@ pub mod tests {
         // Metadata adds nothing to `EditError`. A value that will not parse goes
         // out as text for the backend to flag, exactly as a repair does.
         let mut e = et(vec![ep("AUD -1.00", "AUD"), ep("AUD 1.00", "AUD")]);
-        e.metadata = rows_from_entries(&[bc_ipc::MetaEntryDto::new(
+        e.metadata = rows_from_entries(&[bc_api::MetaEntryDto::new(
             "cleared",
-            bc_ipc::MetaValueDto::Date(Date::constant(2026, 5, 2)),
+            bc_api::MetaValueDto::Date(Date::constant(2026, 5, 2)),
         )]);
         let row = e.metadata.first_mut().expect("one row");
         row.draft = Some(MetaDraft {
             key: "cleared".to_owned(),
-            ty: bc_ipc::MetaTypeDto::Date,
+            ty: bc_api::MetaTypeDto::Date,
             text: "not-a-date".to_owned(),
             boolean: false,
             commodity: String::new(),
@@ -1972,9 +1972,9 @@ pub mod tests {
             .expect("metadata can never block a save");
         assert_eq!(
             edit.metadata,
-            vec![bc_ipc::MetaEntryDto::new(
+            vec![bc_api::MetaEntryDto::new(
                 "cleared",
-                bc_ipc::MetaValueDto::Text("not-a-date".to_owned())
+                bc_api::MetaValueDto::Text("not-a-date".to_owned())
             )]
         );
     }
