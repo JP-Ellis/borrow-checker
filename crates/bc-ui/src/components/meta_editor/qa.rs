@@ -12,11 +12,11 @@ use bc_api::MetaEntryDto;
 use bc_api::MetaKeyDefDto;
 use bc_api::MetaTypeDto;
 use bc_api::MetaValueDto;
+use bc_wasm::meta::MetaDraft;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 
 use super::MetaEditor;
-use super::model::MetaDraft;
 use super::model::MetaRow;
 use super::model::emit_rows;
 use super::model::rows_from_entries;

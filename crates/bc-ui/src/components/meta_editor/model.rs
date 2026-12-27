@@ -12,11 +12,12 @@
 
 use bc_api::MetaEntryDto;
 use bc_api::MetaKeyDefDto;
-use bc_api::MetaKeyProblem;
 use bc_api::MetaTypeDto;
 use bc_api::MetaValueDto;
-use bc_api::validate_meta_key;
-use rust_decimal::Decimal;
+use bc_wasm::meta::MetaDraft;
+use bc_wasm::meta::SettledMeta;
+use bc_wasm::meta::registered_type;
+use bc_wasm::meta::settle;
 
 /// One editable row of an owner's metadata.
 ///
@@ -32,28 +33,6 @@ pub struct MetaRow {
     pub source: Option<MetaEntryDto>,
     /// Present only once the user has touched this row.
     pub draft: Option<MetaDraft>,
-}
-
-/// A row's in-flight edit: the key, the type it is being edited as, and the raw
-/// text of every control the row owns.
-///
-/// One draft carries all six controls rather than an enum per type so switching
-/// the type on a create row never discards what the user already typed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MetaDraft {
-    /// The key this row files its value under.
-    pub key: String,
-    /// The type the row is being edited as.
-    pub ty: MetaTypeDto,
-    /// Raw text for the text, number, date and timestamp controls, the numeric
-    /// half of an amount, and any value being repaired as text.
-    pub text: String,
-    /// State of the boolean checkbox.
-    pub boolean: bool,
-    /// Commodity code paired with `text` for an amount.
-    pub commodity: String,
-    /// Account id chosen in the picker.
-    pub account_id: String,
 }
 
 /// How a row should be presented, derived from the registry snapshot and the
@@ -84,37 +63,20 @@ impl MetaRow {
     ///
     /// A row with no draft re-emits its source verbatim, flag and all — which is
     /// what makes the round-trip guarantee independent of whether the editor has
-    /// a control for the value's type. A drafted row is rebuilt and emits
-    /// `mismatched: false`; the backend derives the flag afresh either way and
-    /// discards what the entry claims.
-    ///
-    /// A row with a blank value, or a value under a key the backend would
-    /// reject, is pruned. Pruning is what keeps metadata unable to block a save:
-    /// the editor refuses an unusable key at the input, and a row that holds one
-    /// anyway is dropped rather than sent for the backend to fail the whole
-    /// transaction over.
+    /// a control for the value's type. A drafted row emits what
+    /// [`bc_wasm::meta::settle`] reads.
     #[must_use = "returns the entry to save, or `None` if the row is pruned"]
     pub fn emitted(&self) -> Option<MetaEntryDto> {
-        let Some(ref draft) = self.draft else {
-            return self.source.clone();
-        };
-        let Ok(key) = validate_meta_key(draft.key.trim()) else {
-            return None;
-        };
-        if self.is_blank() {
-            return None;
-        }
-        let flagged = self.was_flagged();
-        // A row the store flagged sends back exactly what the user typed,
-        // whatever it now parses as. The write path's rescue case is what
-        // repairs it; the editor constructs no typed variant to repair anything,
-        // and adds nothing to the text either.
-        let value = if flagged {
-            MetaValueDto::Text(draft.text.clone())
-        } else {
-            draft_value(draft.ty, draft)
-        };
-        Some(MetaEntryDto::new(key, value))
+        self.settled()
+            .map_or_else(|| self.source.clone(), |settled| settled.entry)
+    }
+
+    /// Reads the draft, or returns `None` for a row the user has not touched.
+    #[must_use = "returns what the draft reads as and changes nothing"]
+    pub fn settled(&self) -> Option<SettledMeta> {
+        self.draft
+            .as_ref()
+            .map(|draft| settle(draft, self.was_flagged()))
     }
 
     /// Returns the key this row currently carries, preferring the draft's.
@@ -136,21 +98,10 @@ impl MetaRow {
     }
 
     /// Returns whether this row's value control holds nothing.
-    ///
-    /// A flagged row is one text box whatever its key's type, so its whole value
-    /// lives in `text` and its blankness is that box being empty.
     #[must_use = "returns whether the value control is empty"]
     pub fn is_blank(&self) -> bool {
-        match self.draft {
-            Some(ref draft) => {
-                if self.was_flagged() {
-                    draft.text.trim().is_empty()
-                } else {
-                    is_blank(draft.ty, draft)
-                }
-            }
-            None => self.source.is_none(),
-        }
+        self.settled()
+            .map_or(self.source.is_none(), |settled| settled.blank)
     }
 
     /// Returns whether this row carries neither a key nor a value.
@@ -162,92 +113,6 @@ impl MetaRow {
             Some(ref draft) => draft.key.trim().is_empty() && self.is_blank(),
             None => self.source.is_none(),
         }
-    }
-}
-
-impl MetaDraft {
-    /// Seeds a draft from a loaded entry, or a blank one when `source` is `None`.
-    ///
-    /// # Arguments
-    ///
-    /// * `source` - The entry as loaded, if this row has one.
-    /// * `keys` - The registry snapshot, which decides the type when it knows the key.
-    /// * `default_commodity` - Commodity to seed a fresh amount row with.
-    #[must_use = "returns the seeded `MetaDraft` without attaching it to a row"]
-    pub fn seed(
-        source: Option<&MetaEntryDto>,
-        keys: &[MetaKeyDefDto],
-        default_commodity: &str,
-    ) -> Self {
-        let key = source.map_or_default(|entry| entry.key.clone());
-        let ty = registered_type(keys, &key)
-            .or_else(|| source.map(|entry| entry.value.ty()))
-            .unwrap_or(MetaTypeDto::Text);
-        let mut draft = Self {
-            key,
-            ty,
-            text: String::new(),
-            boolean: false,
-            commodity: default_commodity.to_owned(),
-            account_id: String::new(),
-        };
-        if let Some(entry) = source {
-            match entry.value {
-                MetaValueDto::Boolean(flag) => draft.boolean = flag,
-                MetaValueDto::Amount(ref amount) => {
-                    draft.text = amount.value.to_string();
-                    draft.commodity.clone_from(&amount.currency_code);
-                }
-                MetaValueDto::Account(ref id) => draft.account_id.clone_from(id),
-                MetaValueDto::Text(_)
-                | MetaValueDto::Number(_)
-                | MetaValueDto::Date(_)
-                | MetaValueDto::Timestamp(_) => draft.text = canonical_text(&entry.value),
-            }
-        }
-        draft
-    }
-}
-
-/// Returns the type the registry snapshot holds for `key`.
-///
-/// The backend normalises a key to ASCII lowercase, so the lookup ignores case:
-/// a key typed `Payee` is the registered `payee` and must not read as an
-/// unregistered key needing creation.
-///
-/// # Arguments
-///
-/// * `keys` - The registry snapshot.
-/// * `key` - The key to look up.
-#[must_use = "returns the registered type of `key`, if the registry has it"]
-pub fn registered_type(keys: &[MetaKeyDefDto], key: &str) -> Option<MetaTypeDto> {
-    keys.iter()
-        .find(|def| def.key.eq_ignore_ascii_case(key))
-        .map(|def| def.ty)
-}
-
-/// Renders a value in the canonical string form the backend parses back.
-///
-/// Mirrors `bc_models::MetaValue::canonical`, which is unreachable here: the
-/// WASM bundle must never pull in `bc-models`. The forms must stay identical
-/// because what the editor emits is parsed by `MetaType::parse_value`, that
-/// method's inverse.
-///
-/// # Arguments
-///
-/// * `value` - The value to render.
-#[must_use = "returns the canonical string form of `value`"]
-pub fn canonical_text(value: &MetaValueDto) -> String {
-    match *value {
-        MetaValueDto::Text(ref text) => text.clone(),
-        MetaValueDto::Number(number) => number.to_string(),
-        MetaValueDto::Boolean(flag) => flag.to_string(),
-        MetaValueDto::Date(day) => day.to_string(),
-        MetaValueDto::Timestamp(stamp) => stamp.to_string(),
-        MetaValueDto::Amount(ref amount) => {
-            format!("{} {}", amount.value, amount.currency_code)
-        }
-        MetaValueDto::Account(ref id) => id.clone(),
     }
 }
 
@@ -290,150 +155,6 @@ pub fn classify(row: &MetaRow, keys: &[MetaKeyDefDto]) -> RowKind {
         RowKind::Tombstone
     } else {
         RowKind::Typed(ty)
-    }
-}
-
-/// Returns whether a draft's value currently parses as `ty`.
-///
-/// Drives the live badge on a row being repaired. `text` accepts anything and
-/// `boolean` is a checkbox, so both always parse.
-///
-/// # Arguments
-///
-/// * `ty` - The type to parse against.
-/// * `draft` - The draft holding the raw controls.
-#[must_use = "returns whether the draft parses as `ty`; nothing is converted"]
-pub fn parses_as(ty: MetaTypeDto, draft: &MetaDraft) -> bool {
-    match ty {
-        MetaTypeDto::Text | MetaTypeDto::Boolean => true,
-        MetaTypeDto::Number => draft.text.trim().parse::<Decimal>().is_ok(),
-        MetaTypeDto::Date => draft.text.trim().parse::<jiff::civil::Date>().is_ok(),
-        MetaTypeDto::Timestamp => draft.text.trim().parse::<jiff::Timestamp>().is_ok(),
-        MetaTypeDto::Amount => {
-            !draft.commodity.trim().is_empty() && draft.text.trim().parse::<Decimal>().is_ok()
-        }
-        MetaTypeDto::Account => !draft.account_id.trim().is_empty(),
-    }
-}
-
-/// Returns why this row's key is unusable, for the hint shown beside its value.
-///
-/// Answers `None` for an untouched row, which carries a key the backend already
-/// accepted, and for a row the user has only just appended: a blank key on a
-/// blank row is a row not yet filled in, not a row that is wrong.
-///
-/// [`MetaKeyProblem`] renders itself as a complete sentence, so the caller shows
-/// the reason without knowing the rules.
-///
-/// # Arguments
-///
-/// * `row` - The row to check.
-#[must_use = "returns the problem with the row's key for the caller to show"]
-pub fn key_problem(row: &MetaRow) -> Option<MetaKeyProblem> {
-    let draft = row.draft.as_ref()?;
-    let problem = validate_meta_key(draft.key.trim()).err()?;
-    if matches!(problem, MetaKeyProblem::Empty) && row.is_blank() {
-        return None;
-    }
-    Some(problem)
-}
-
-/// Returns whether `text` parses as `ty` the way the write path will parse it.
-///
-/// Drives the badge on a flagged row, whose whole value is one text box.
-/// Mirrors `bc_models::MetaType::parse_value`, which is unreachable here: the
-/// WASM bundle must never pull in `bc-models`. It trims nothing, because that
-/// method trims nothing either.
-///
-/// `account` is the one type this cannot answer, because an account id is a
-/// typed id whose parser lives in `bc-models`. A flagged account row therefore
-/// reads as unparsed, which is what an account path — the text such an entry
-/// actually holds — is.
-///
-/// # Arguments
-///
-/// * `ty` - The key's registered type.
-/// * `text` - The raw text the row would send.
-#[must_use = "returns whether the write path would accept `text` as `ty`"]
-pub fn text_parses_as(ty: MetaTypeDto, text: &str) -> bool {
-    match ty {
-        MetaTypeDto::Text => true,
-        MetaTypeDto::Number => text.parse::<Decimal>().is_ok(),
-        MetaTypeDto::Boolean => text == "true" || text == "false",
-        MetaTypeDto::Date => text.parse::<jiff::civil::Date>().is_ok(),
-        MetaTypeDto::Timestamp => text.parse::<jiff::Timestamp>().is_ok(),
-        MetaTypeDto::Amount => text.split_once(' ').is_some_and(|(value, commodity)| {
-            !commodity.is_empty() && value.parse::<Decimal>().is_ok()
-        }),
-        MetaTypeDto::Account => false,
-    }
-}
-
-/// Returns whether a draft holds no value at all.
-///
-/// A blank row is pruned on save, as a blank extra-date row already was. A
-/// checkbox always holds a value, so a boolean row is never blank.
-fn is_blank(ty: MetaTypeDto, draft: &MetaDraft) -> bool {
-    match ty {
-        MetaTypeDto::Boolean => false,
-        MetaTypeDto::Account => draft.account_id.trim().is_empty() && draft.text.trim().is_empty(),
-        MetaTypeDto::Text
-        | MetaTypeDto::Number
-        | MetaTypeDto::Date
-        | MetaTypeDto::Timestamp
-        | MetaTypeDto::Amount => draft.text.trim().is_empty(),
-    }
-}
-
-/// Renders a draft's value as the raw text the write path will re-parse.
-fn raw_text(ty: MetaTypeDto, draft: &MetaDraft) -> String {
-    match ty {
-        MetaTypeDto::Amount => format!("{} {}", draft.text.trim(), draft.commodity.trim())
-            .trim()
-            .to_owned(),
-        MetaTypeDto::Account => {
-            if draft.account_id.trim().is_empty() {
-                draft.text.clone()
-            } else {
-                draft.account_id.trim().to_owned()
-            }
-        }
-        MetaTypeDto::Boolean => draft.boolean.to_string(),
-        MetaTypeDto::Text | MetaTypeDto::Number | MetaTypeDto::Date | MetaTypeDto::Timestamp => {
-            draft.text.clone()
-        }
-    }
-}
-
-/// Builds the value a drafted row emits.
-///
-/// A value that does not parse as its type goes out as [`MetaValueDto::Text`],
-/// for the write path's rescue case to parse and flag. That is the same path a
-/// repair takes, so there is one behaviour rather than two.
-fn draft_value(ty: MetaTypeDto, draft: &MetaDraft) -> MetaValueDto {
-    if !parses_as(ty, draft) {
-        return MetaValueDto::Text(raw_text(ty, draft));
-    }
-    match ty {
-        MetaTypeDto::Text => MetaValueDto::Text(draft.text.clone()),
-        MetaTypeDto::Boolean => MetaValueDto::Boolean(draft.boolean),
-        MetaTypeDto::Number => draft.text.trim().parse::<Decimal>().map_or_else(
-            |_err| MetaValueDto::Text(raw_text(ty, draft)),
-            MetaValueDto::Number,
-        ),
-        MetaTypeDto::Date => draft.text.trim().parse::<jiff::civil::Date>().map_or_else(
-            |_err| MetaValueDto::Text(raw_text(ty, draft)),
-            MetaValueDto::Date,
-        ),
-        MetaTypeDto::Timestamp => draft.text.trim().parse::<jiff::Timestamp>().map_or_else(
-            |_err| MetaValueDto::Text(raw_text(ty, draft)),
-            MetaValueDto::Timestamp,
-        ),
-        MetaTypeDto::Amount => draft.text.trim().parse::<Decimal>().map_or_else(
-            |_err| MetaValueDto::Text(raw_text(ty, draft)),
-            |number| MetaValueDto::Amount(bc_api::Amount::new(number, draft.commodity.trim())),
-        ),
-        MetaTypeDto::Account => MetaValueDto::Account(draft.account_id.trim().to_owned()),
     }
 }
 
@@ -593,28 +314,22 @@ mod tests {
     use bc_api::Amount;
     use bc_api::MetaEntryDto;
     use bc_api::MetaKeyDefDto;
-    use bc_api::MetaKeyProblem;
     use bc_api::MetaTypeDto;
     use bc_api::MetaValueDto;
+    use bc_wasm::meta::MetaDraft;
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
     use rust_decimal::Decimal;
 
-    use super::MetaDraft;
     use super::MetaRow;
     use super::RowKind;
-    use super::canonical_text;
     use super::classify;
     use super::emit_rows;
     use super::first_text_by_key;
     use super::insert_row_below;
-    use super::key_problem;
     use super::move_row;
-    use super::parses_as;
     use super::push_blank_row;
     use super::remove_row;
     use super::rows_from_entries;
-    use super::text_parses_as;
 
     /// A fake account id in the backend's shape; not a real account.
     const ACCOUNT_ID: &str = "account_00000000000000000000000000";
@@ -748,40 +463,13 @@ mod tests {
         );
     }
 
-    #[rstest]
-    #[case("due date", Some(MetaKeyProblem::InvalidChar { found: ' ' }))]
-    #[case("1nvoice", Some(MetaKeyProblem::LeadingChar { found: '1' }))]
-    #[case("due-date", None)]
-    #[case("Due-Date", None)]
-    fn the_hint_names_the_rule_the_key_broke(
-        #[case] key: &str,
-        #[case] expected: Option<MetaKeyProblem>,
-    ) {
-        let row = MetaRow {
-            uid: 0,
-            source: None,
-            draft: Some(draft(MetaTypeDto::Text, key, "a value")),
-        };
-        assert_eq!(key_problem(&row), expected);
-    }
-
-    #[test]
-    fn a_valued_row_with_no_key_is_hinted() {
-        let row = MetaRow {
-            uid: 0,
-            source: None,
-            draft: Some(draft(MetaTypeDto::Text, "  ", "orphaned")),
-        };
-        assert_eq!(key_problem(&row), Some(MetaKeyProblem::Empty));
-    }
-
     #[test]
     fn a_row_only_just_appended_is_not_yet_wrong() {
         let mut rows = Vec::new();
         push_blank_row(&mut rows, "AUD");
         let row = rows.first().expect("pushed row");
         assert_eq!(
-            key_problem(row),
+            row.settled().and_then(|s| s.key_error),
             None,
             "a blank key on a blank row is a row not filled in, not a row in error"
         );
@@ -791,7 +479,7 @@ mod tests {
     fn an_untouched_row_is_never_hinted() {
         let rows = rows_from_entries(&seven_entries());
         for row in &rows {
-            assert_eq!(key_problem(row), None);
+            assert_eq!(row.settled().and_then(|s| s.key_error), None);
         }
     }
 
@@ -846,73 +534,6 @@ mod tests {
         assert!(!move_row(&mut rows, 0, true));
         assert!(!move_row(&mut rows, 6, false));
         assert!(!move_row(&mut rows, 99, true), "an absent row never moves");
-    }
-
-    #[rstest]
-    #[case(MetaTypeDto::Text, "anything at all", true)]
-    #[case(MetaTypeDto::Number, "1502.50", true)]
-    #[case(MetaTypeDto::Number, "not-a-number", false)]
-    #[case(MetaTypeDto::Date, "2026-05-02", true)]
-    #[case(MetaTypeDto::Date, "2026-13-99", false)]
-    #[case(MetaTypeDto::Timestamp, "2023-11-14T22:13:20Z", true)]
-    #[case(MetaTypeDto::Timestamp, "yesterday", false)]
-    fn the_live_parse_predicate_reads_the_text_controls(
-        #[case] ty: MetaTypeDto,
-        #[case] text: &str,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(parses_as(ty, &draft(ty, "k", text)), expected);
-    }
-
-    #[test]
-    fn a_boolean_always_parses() {
-        assert!(parses_as(
-            MetaTypeDto::Boolean,
-            &draft(MetaTypeDto::Boolean, "k", "")
-        ));
-    }
-
-    #[test]
-    fn an_amount_needs_a_number_and_a_commodity() {
-        let mut d = draft(MetaTypeDto::Amount, "budgeted", "42.00");
-        assert!(!parses_as(MetaTypeDto::Amount, &d), "no commodity");
-        d.commodity = "AUD".to_owned();
-        assert!(parses_as(MetaTypeDto::Amount, &d));
-        d.text = "lots".to_owned();
-        assert!(!parses_as(MetaTypeDto::Amount, &d), "no number");
-    }
-
-    #[test]
-    fn an_account_needs_a_picked_id() {
-        let mut d = draft(MetaTypeDto::Account, "offset", "Assets:Bank");
-        assert!(
-            !parses_as(MetaTypeDto::Account, &d),
-            "typed text is not a picked account"
-        );
-        d.account_id = ACCOUNT_ID.to_owned();
-        assert!(parses_as(MetaTypeDto::Account, &d));
-    }
-
-    #[test]
-    fn canonical_text_renders_each_type_in_the_form_the_backend_parses() {
-        let rendered: Vec<String> = seven_entries()
-            .iter()
-            .map(|entry| canonical_text(&entry.value))
-            .collect();
-        assert_eq!(
-            rendered,
-            vec![
-                "Generic Grocer".to_owned(),
-                "1502.50".to_owned(),
-                "true".to_owned(),
-                "2026-05-02".to_owned(),
-                "2023-11-14T22:13:20Z".to_owned(),
-                "42.00 AUD".to_owned(),
-                ACCOUNT_ID.to_owned(),
-            ],
-            "these are MetaType::parse_value's accepted forms; drifting from them \
-             turns a round trip into a mismatch"
-        );
     }
 
     #[test]
@@ -1092,30 +713,6 @@ mod tests {
         cleared.text = String::new();
         row.draft = Some(cleared);
         assert_eq!(emit_rows(&rows), Vec::new());
-    }
-
-    #[rstest]
-    #[case(MetaTypeDto::Text, "anything", true)]
-    #[case(MetaTypeDto::Number, "1502.50", true)]
-    #[case(MetaTypeDto::Number, "1502.50 ", false)]
-    #[case(MetaTypeDto::Boolean, "true", true)]
-    #[case(MetaTypeDto::Boolean, "yes", false)]
-    #[case(MetaTypeDto::Date, "2026-05-02", true)]
-    #[case(MetaTypeDto::Timestamp, "2023-11-14T22:13:20Z", true)]
-    #[case(MetaTypeDto::Amount, "42.00 AUD", true)]
-    #[case(MetaTypeDto::Amount, "42.00", false)]
-    #[case(MetaTypeDto::Amount, "42.00 ", false)]
-    #[case(MetaTypeDto::Account, ACCOUNT_ID, false)]
-    fn the_badge_reads_the_text_the_way_the_write_path_will(
-        #[case] ty: MetaTypeDto,
-        #[case] text: &str,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(
-            text_parses_as(ty, text),
-            expected,
-            "these are MetaType::parse_value's accepted forms, untrimmed"
-        );
     }
 
     #[test]

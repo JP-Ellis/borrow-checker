@@ -882,6 +882,7 @@ pub mod tests {
     use bc_api::Reconciliation;
     use bc_api::TagInfo;
     use bc_api::Transaction;
+    use bc_wasm::meta::MetaDraft;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;
@@ -898,7 +899,6 @@ pub mod tests {
     use super::parse_leg;
     use super::parse_tags;
     use super::unbalanced_warning;
-    use crate::components::meta_editor::model::MetaDraft;
     use crate::components::meta_editor::model::emit_rows;
     use crate::components::meta_editor::model::push_blank_row;
     use crate::components::meta_editor::model::rows_from_entries;
