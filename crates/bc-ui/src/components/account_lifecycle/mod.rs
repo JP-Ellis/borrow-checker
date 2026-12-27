@@ -71,7 +71,7 @@ pub fn CloseAccount(
         };
         let account = id.get_value();
         spawn_local(async move {
-            let result = bc_api::client::preview_close_account(&account, date).await;
+            let result = crate::client::preview_close_account(&account, date).await;
             if latest.try_get_value() != Some(request) {
                 return;
             }
@@ -103,7 +103,7 @@ pub fn CloseAccount(
         set_busy(busy, on_busy, true);
         error.set(None);
         spawn_local(async move {
-            let result = bc_api::client::close_account(&account, date, cascade).await;
+            let result = crate::client::close_account(&account, date, cascade).await;
             set_busy(busy, on_busy, false);
             match result {
                 Ok(()) => on_done.run(()),
@@ -215,7 +215,7 @@ pub fn ArchiveAccount(
     let id = StoredValue::new(id);
     let preview = LocalResource::new(move || {
         let account = id.get_value();
-        async move { bc_api::client::preview_archive_account(&account).await }
+        async move { crate::client::preview_archive_account(&account).await }
     });
     let ticked = RwSignal::new(false);
     let busy = RwSignal::new(false);
@@ -234,7 +234,7 @@ pub fn ArchiveAccount(
         set_busy(busy, on_busy, true);
         error.set(None);
         spawn_local(async move {
-            let result = bc_api::client::archive_account(&account, cascade).await;
+            let result = crate::client::archive_account(&account, cascade).await;
             set_busy(busy, on_busy, false);
             match result {
                 Ok(()) => on_done.run(()),

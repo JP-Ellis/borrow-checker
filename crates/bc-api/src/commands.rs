@@ -2,6 +2,10 @@
 //!
 //! Both sides reference the same constant strings so a rename on either end
 //! produces a compile error rather than a silent runtime mismatch.
+#![expect(
+    clippy::exhaustive_structs,
+    reason = "a caller builds arguments by literal, so a new field breaks every caller"
+)]
 
 /// Command: list all active accounts.
 pub const LIST_ACCOUNTS: &str = "list_accounts";
@@ -279,7 +283,6 @@ pub const ALL: &[&str] = &[
 
 /// Arguments for the `get_account_detail` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetAccountDetailArgs {
     /// Account ID.
     pub id: String,
@@ -287,7 +290,6 @@ pub struct GetAccountDetailArgs {
 
 /// Arguments for the `create_account` command.
 #[derive(bon::Builder, Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CreateAccountArgs {
     /// Display name.
     pub name: String,
@@ -309,7 +311,6 @@ pub struct CreateAccountArgs {
 
 /// Arguments for the `update_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct UpdateAccountArgs {
     /// Account ID.
     pub id: String,
@@ -321,7 +322,6 @@ pub struct UpdateAccountArgs {
 
 /// Arguments for the `close_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CloseAccountArgs {
     /// Account ID.
     pub id: String,
@@ -333,7 +333,6 @@ pub struct CloseAccountArgs {
 
 /// Arguments for the `reopen_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ReopenAccountArgs {
     /// Account ID.
     pub id: String,
@@ -341,7 +340,6 @@ pub struct ReopenAccountArgs {
 
 /// Arguments for the `archive_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ArchiveAccountArgs {
     /// Account ID.
     pub id: String,
@@ -351,7 +349,6 @@ pub struct ArchiveAccountArgs {
 
 /// Arguments for the `unarchive_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct UnarchiveAccountArgs {
     /// Account ID.
     pub id: String,
@@ -359,7 +356,6 @@ pub struct UnarchiveAccountArgs {
 
 /// Arguments for the `preview_close_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct PreviewCloseAccountArgs {
     /// Account ID.
     pub id: String,
@@ -369,7 +365,6 @@ pub struct PreviewCloseAccountArgs {
 
 /// Arguments for the `preview_archive_account` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct PreviewArchiveAccountArgs {
     /// Account ID.
     pub id: String,
@@ -377,7 +372,6 @@ pub struct PreviewArchiveAccountArgs {
 
 /// Arguments for the `list_transactions` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ListTransactionsArgs {
     /// Account whose transactions to list.
     pub account_id: String,
@@ -389,7 +383,6 @@ pub struct ListTransactionsArgs {
 
 /// Arguments for the `create_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CreateTransactionArgs {
     /// The transaction to create.
     pub tx: crate::NewTransaction,
@@ -397,7 +390,6 @@ pub struct CreateTransactionArgs {
 
 /// Arguments for the `edit_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct EditTransactionArgs {
     /// The desired state.
     pub tx: crate::EditTransaction,
@@ -407,7 +399,6 @@ pub struct EditTransactionArgs {
 
 /// Arguments for the `set_reconciliation` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct SetReconciliationArgs {
     /// Transaction ID.
     pub id: String,
@@ -417,7 +408,6 @@ pub struct SetReconciliationArgs {
 
 /// Arguments for the `reverse_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ReverseTransactionArgs {
     /// Transaction ID.
     pub id: String,
@@ -425,7 +415,6 @@ pub struct ReverseTransactionArgs {
 
 /// Arguments for the `delete_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct DeleteTransactionArgs {
     /// Transaction ID.
     pub id: String,
@@ -435,7 +424,6 @@ pub struct DeleteTransactionArgs {
 
 /// Arguments for the `transaction_provenance` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct TransactionProvenanceArgs {
     /// Transaction ID.
     pub id: String,
@@ -443,7 +431,6 @@ pub struct TransactionProvenanceArgs {
 
 /// Arguments for the `list_rejected_sources` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ListRejectedSourcesArgs {
     /// Restrict to one account ID; `None` lists every account.
     #[serde(default)]
@@ -452,7 +439,6 @@ pub struct ListRejectedSourcesArgs {
 
 /// Arguments for the `release_rejected_sources` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ReleaseRejectedSourcesArgs {
     /// `source_ref_…` or `transaction_…` IDs to release.
     pub targets: Vec<String>,
@@ -460,7 +446,6 @@ pub struct ReleaseRejectedSourcesArgs {
 
 /// Arguments for the `get_account_stats` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetAccountStatsArgs {
     /// Account ID.
     pub account_id: String,
@@ -478,7 +463,6 @@ pub struct GetAccountStatsArgs {
 
 /// Arguments for the `search_transactions` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct SearchTransactionsArgs {
     /// The query text and window to search.
     pub filter: crate::Filter,
@@ -486,7 +470,6 @@ pub struct SearchTransactionsArgs {
 
 /// Arguments for the `register_page` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RegisterPageArgs {
     /// The page request.
     pub request: crate::RegisterRequest,
@@ -494,7 +477,6 @@ pub struct RegisterPageArgs {
 
 /// Arguments for the `get_transaction_audit` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetTransactionAuditArgs {
     /// Transaction ID.
     pub id: String,
@@ -502,7 +484,6 @@ pub struct GetTransactionAuditArgs {
 
 /// Arguments for the `get_account_sparkline` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetAccountSparklineArgs {
     /// Account ID.
     pub account_id: String,
@@ -522,7 +503,6 @@ pub struct GetAccountSparklineArgs {
 
 /// Arguments for the `get_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetTransactionArgs {
     /// Transaction ID.
     pub id: String,
@@ -530,7 +510,6 @@ pub struct GetTransactionArgs {
 
 /// Arguments for the `restore_database` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RestoreDatabaseArgs {
     /// Path of the backup to restore.
     pub path: String,
@@ -538,7 +517,6 @@ pub struct RestoreDatabaseArgs {
 
 /// Arguments for the `delete_backup` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct DeleteBackupArgs {
     /// The backup's file name, as `list_backups` reports it.
     pub file_name: String,
@@ -546,7 +524,6 @@ pub struct DeleteBackupArgs {
 
 /// Arguments for the `update_backup_settings` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct UpdateBackupSettingsArgs {
     /// The settings to persist.
     pub settings: crate::BackupSettings,
@@ -554,7 +531,6 @@ pub struct UpdateBackupSettingsArgs {
 
 /// Arguments for the `get_budget_overview` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetBudgetOverviewArgs {
     /// Display period.
     pub period_type: crate::Period,
@@ -566,7 +542,6 @@ pub struct GetBudgetOverviewArgs {
 
 /// Arguments for the `get_native_periods` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetNativePeriodsArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -580,7 +555,6 @@ pub struct GetNativePeriodsArgs {
 
 /// Arguments for the `get_budget_row_transactions` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GetBudgetRowTransactionsArgs {
     /// Budget tree row ID.
     pub row_id: String,
@@ -594,7 +568,6 @@ pub struct GetBudgetRowTransactionsArgs {
 
 /// Arguments for the `list_budget_revisions` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ListBudgetRevisionsArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -606,7 +579,6 @@ pub struct ListBudgetRevisionsArgs {
 
 /// Arguments for the `resolve_effective_date` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ResolveEffectiveDateArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -618,7 +590,6 @@ pub struct ResolveEffectiveDateArgs {
 
 /// Arguments for the `revise_budget` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ReviseBudgetArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -644,7 +615,6 @@ pub struct ReviseBudgetArgs {
 
 /// Arguments for the `remove_budget_revision` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RemoveBudgetRevisionArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -654,7 +624,6 @@ pub struct RemoveBudgetRevisionArgs {
 
 /// Arguments for the `archive_budget` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ArchiveBudgetArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -662,7 +631,6 @@ pub struct ArchiveBudgetArgs {
 
 /// Arguments for the `create_budget` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CreateBudgetArgs {
     /// Account the budget covers.
     pub account_id: String,
@@ -686,7 +654,6 @@ pub struct CreateBudgetArgs {
 
 /// Arguments for the `set_posting_spread` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct SetPostingSpreadArgs {
     /// Posting ID.
     pub posting_id: String,
@@ -698,7 +665,6 @@ pub struct SetPostingSpreadArgs {
 
 /// Arguments for the `clear_posting_spread` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct ClearPostingSpreadArgs {
     /// Posting ID.
     pub posting_id: String,
@@ -706,7 +672,6 @@ pub struct ClearPostingSpreadArgs {
 
 /// Arguments for the `create_currency` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CreateCurrencyArgs {
     /// The commodity to create.
     pub info: crate::CommodityInfo,
@@ -714,7 +679,6 @@ pub struct CreateCurrencyArgs {
 
 /// Arguments for the `update_currency` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct UpdateCurrencyArgs {
     /// The commodity's new state.
     pub info: crate::CommodityInfo,
@@ -722,7 +686,6 @@ pub struct UpdateCurrencyArgs {
 
 /// Arguments for the `delete_currency` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct DeleteCurrencyArgs {
     /// Commodity ID.
     pub id: String,
@@ -730,7 +693,6 @@ pub struct DeleteCurrencyArgs {
 
 /// Arguments for the `retype_metadata_key` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RetypeMetadataKeyArgs {
     /// The key to retype.
     pub key: String,
@@ -740,7 +702,6 @@ pub struct RetypeMetadataKeyArgs {
 
 /// Arguments for the `rename_metadata_key` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RenameMetadataKeyArgs {
     /// The key's current name.
     pub from: String,
@@ -750,7 +711,6 @@ pub struct RenameMetadataKeyArgs {
 
 /// Arguments for the `metadata_values` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct MetadataValuesArgs {
     /// The text key.
     pub key: String,
@@ -762,7 +722,6 @@ pub struct MetadataValuesArgs {
 
 /// Arguments for the `create_tag` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CreateTagArgs {
     /// Colon-separated tag path.
     pub path: String,
@@ -770,7 +729,6 @@ pub struct CreateTagArgs {
 
 /// Arguments for the `rename_tag` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct RenameTagArgs {
     /// Tag ID.
     pub id: String,
@@ -780,7 +738,6 @@ pub struct RenameTagArgs {
 
 /// Arguments for the `delete_tag` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct DeleteTagArgs {
     /// Tag ID.
     pub id: String,
@@ -788,7 +745,6 @@ pub struct DeleteTagArgs {
 
 /// Arguments for the `merge_transactions` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct MergeTransactionsArgs {
     /// Transaction that keeps both legs.
     pub survivor: String,
@@ -798,7 +754,6 @@ pub struct MergeTransactionsArgs {
 
 /// Arguments for the `unmerge_transaction` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct UnmergeTransactionArgs {
     /// The merged transaction.
     pub transaction: String,
@@ -806,7 +761,6 @@ pub struct UnmergeTransactionArgs {
 
 /// Arguments for the `preview_import` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct PreviewImportArgs {
     /// The profile's unique name.
     pub profile: String,
@@ -814,7 +768,6 @@ pub struct PreviewImportArgs {
 
 /// Arguments for the `commit_import` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct CommitImportArgs {
     /// The profile's unique name.
     pub profile: String,
@@ -825,7 +778,6 @@ pub struct CommitImportArgs {
 
 /// Arguments for the `preview_discard` and `discard_batch` commands.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct BatchArgs {
     /// The batch's id.
     pub batch: String,

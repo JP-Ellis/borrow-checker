@@ -353,9 +353,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.24",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
@@ -709,6 +706,7 @@ dependencies = [
  "rstest",
  "rust_decimal",
  "rust_decimal_macros",
+ "serde",
  "serde_json",
  "stylance",
  "wasm-bindgen",

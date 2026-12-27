@@ -18,8 +18,6 @@ mod accounts;
 mod backup;
 mod balances;
 mod budget;
-#[cfg(target_arch = "wasm32")]
-pub mod client;
 pub mod commands;
 mod currency;
 mod error;
@@ -34,7 +32,6 @@ mod sources;
 /// Tag API types.
 mod tags;
 mod transfers;
-pub mod transport;
 
 pub use accounts::AccountDetail;
 pub use accounts::AccountNode;

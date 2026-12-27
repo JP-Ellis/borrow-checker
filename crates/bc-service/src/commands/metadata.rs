@@ -61,7 +61,7 @@ pub async fn retype_metadata_key(
     state: &AppState,
     args: bc_api::commands::RetypeMetadataKeyArgs,
 ) -> Result<bc_api::MetaTypeDto, bc_api::BcError> {
-    let bc_api::commands::RetypeMetadataKeyArgs { key, ty, .. } = args;
+    let bc_api::commands::RetypeMetadataKeyArgs { key, ty } = args;
     let parsed = parse_key(&key)?;
     let report = state
         .metadata
@@ -84,7 +84,7 @@ pub async fn rename_metadata_key(
     state: &AppState,
     args: bc_api::commands::RenameMetadataKeyArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::RenameMetadataKeyArgs { from, to, .. } = args;
+    let bc_api::commands::RenameMetadataKeyArgs { from, to } = args;
     let parsed_from = parse_key(&from)?;
     let parsed_to = parse_key(&to)?;
     // The count of entries carried is not part of the API contract, so it is

@@ -214,7 +214,7 @@ fn OwnerLink(
         let id = owner.clone();
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
-            let reply = bc_api::client::get_transaction(&id)
+            let reply = crate::client::get_transaction(&id)
                 .await
                 .map(|tx| tx.postings.first().map(|p| p.account.id.clone()));
             match model::owner_target(reply) {

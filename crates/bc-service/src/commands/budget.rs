@@ -34,7 +34,6 @@ pub async fn get_budget_overview(
         period_type: period,
         period_start,
         filter,
-        ..
     } = args;
     let query = budget_query(state, filter).await?;
 
@@ -77,7 +76,6 @@ pub async fn get_native_periods(
         display_start,
         display_end,
         filter,
-        ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
@@ -192,7 +190,6 @@ pub async fn get_budget_row_transactions(
         period_type: period,
         period_start,
         filter,
-        ..
     } = args;
     let query = budget_query(state, filter).await?;
 
@@ -310,7 +307,6 @@ pub async fn list_budget_revisions(
         budget_id,
         display_start,
         display_end,
-        ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
@@ -385,7 +381,6 @@ pub async fn resolve_effective_date(
         budget_id,
         date,
         exclude_revision_id,
-        ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
@@ -440,7 +435,6 @@ pub async fn revise_budget(
         rollover,
         period,
         tag_filter,
-        ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
@@ -594,7 +588,6 @@ pub async fn remove_budget_revision(
     let bc_api::commands::RemoveBudgetRevisionArgs {
         budget_id,
         revision_id,
-        ..
     } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
@@ -628,7 +621,7 @@ pub async fn archive_budget(
     state: &AppState,
     args: bc_api::commands::ArchiveBudgetArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::ArchiveBudgetArgs { budget_id, .. } = args;
+    let bc_api::commands::ArchiveBudgetArgs { budget_id } = args;
     let bid = budget_id
         .parse::<bc_models::BudgetId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
@@ -668,7 +661,6 @@ pub async fn create_budget(
         period,
         rollover,
         tag_filter,
-        ..
     } = args;
     let aid = account_id
         .parse::<bc_models::AccountId>()
@@ -731,7 +723,6 @@ pub async fn set_posting_spread(
         posting_id,
         spread_from,
         spread_until,
-        ..
     } = args;
     let pid = posting_id
         .parse::<bc_models::PostingId>()
@@ -758,7 +749,7 @@ pub async fn clear_posting_spread(
     state: &AppState,
     args: bc_api::commands::ClearPostingSpreadArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::ClearPostingSpreadArgs { posting_id, .. } = args;
+    let bc_api::commands::ClearPostingSpreadArgs { posting_id } = args;
     let pid = posting_id
         .parse::<bc_models::PostingId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid posting_id: {e}")))?;

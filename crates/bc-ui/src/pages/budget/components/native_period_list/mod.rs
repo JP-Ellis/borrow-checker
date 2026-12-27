@@ -107,7 +107,7 @@ pub fn NativePeriodList(
                 .with(crate::pages::budget::query::budget_effective_filter);
             async move {
                 let filter = (eff != bc_api::Filter::default()).then_some(eff);
-                bc_api::client::get_native_periods(&bid, start, end, filter.as_ref()).await
+                crate::client::get_native_periods(&bid, start, end, filter.as_ref()).await
             }
         });
 

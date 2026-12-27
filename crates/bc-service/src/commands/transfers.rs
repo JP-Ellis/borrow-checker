@@ -19,9 +19,7 @@ pub async fn merge_transactions(
     state: &AppState,
     args: bc_api::commands::MergeTransactionsArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::MergeTransactionsArgs {
-        survivor, absorbed, ..
-    } = args;
+    let bc_api::commands::MergeTransactionsArgs { survivor, absorbed } = args;
     let survivor_id = bc_models::TransactionId::from_str(&survivor).map_err(|e| {
         bc_api::BcError::Validation(format!("invalid transaction id '{survivor}': {e}"))
     })?;
@@ -46,7 +44,7 @@ pub async fn unmerge_transaction(
     state: &AppState,
     args: bc_api::commands::UnmergeTransactionArgs,
 ) -> Result<String, bc_api::BcError> {
-    let bc_api::commands::UnmergeTransactionArgs { transaction, .. } = args;
+    let bc_api::commands::UnmergeTransactionArgs { transaction } = args;
     let tx_id = bc_models::TransactionId::from_str(&transaction).map_err(|e| {
         bc_api::BcError::Validation(format!("invalid transaction id '{transaction}': {e}"))
     })?;

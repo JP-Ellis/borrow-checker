@@ -250,14 +250,14 @@ pub fn BackupPanel() -> impl IntoView {
             return;
         }
         leptos::task::spawn_local(async move {
-            match bc_api::client::get_backup_settings().await {
+            match crate::client::get_backup_settings().await {
                 Ok(s) => {
                     pristine.set(Some(s.clone()));
                     draft.set(Some(s));
                 }
                 Err(e) => banner.set(Some(e.to_string())),
             }
-            if let Ok(list) = bc_api::client::list_backups().await {
+            if let Ok(list) = crate::client::list_backups().await {
                 backups.set(list);
                 listed.set(true);
             }
@@ -284,7 +284,7 @@ pub fn BackupPanel() -> impl IntoView {
         }
         saving.set(true);
         leptos::task::spawn_local(async move {
-            match bc_api::client::update_backup_settings(&d).await {
+            match crate::client::update_backup_settings(&d).await {
                 Ok(()) => {
                     pristine.set(Some(d));
                     banner.set(None);
@@ -297,9 +297,9 @@ pub fn BackupPanel() -> impl IntoView {
 
     let create_backup = move |_| {
         leptos::task::spawn_local(async move {
-            match bc_api::client::backup_database().await {
+            match crate::client::backup_database().await {
                 Ok(_) => {
-                    if let Ok(list) = bc_api::client::list_backups().await {
+                    if let Ok(list) = crate::client::list_backups().await {
                         backups.set(list);
                     }
                 }
@@ -517,7 +517,7 @@ fn backup_row(
                         let path = path.clone();
                         armed.set(false);
                         leptos::task::spawn_local(async move {
-                            match bc_api::client::restore_database(&path).await {
+                            match crate::client::restore_database(&path).await {
                                 Ok(()) => {
                                     banner
                                         .set(Some("Restoring… the page will reload".to_owned()));
@@ -582,8 +582,8 @@ fn delete_gate(
                 let file_name = file_name.clone();
                 deleting.set(false);
                 leptos::task::spawn_local(async move {
-                    match bc_api::client::delete_backup(&file_name).await {
-                        Ok(()) => match bc_api::client::list_backups().await {
+                    match crate::client::delete_backup(&file_name).await {
+                        Ok(()) => match crate::client::list_backups().await {
                             Ok(list) => backups.set(list),
                             Err(e) => {
                                 leptos::logging::error!("list_backups failed: {e}");
@@ -655,7 +655,7 @@ fn reload_when_back(banner: RwSignal<Option<String>>, attempts: u32) {
     set_timeout(
         move || {
             leptos::task::spawn_local(async move {
-                if bc_api::client::get_settings().await.is_ok() {
+                if crate::client::get_settings().await.is_ok() {
                     if let Some(w) = web_sys::window()
                         && let Err(e) = w.location().reload()
                     {

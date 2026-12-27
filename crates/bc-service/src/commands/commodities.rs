@@ -28,7 +28,7 @@ pub async fn create_currency(
     state: &AppState,
     args: bc_api::commands::CreateCurrencyArgs,
 ) -> Result<bc_api::CommodityInfo, bc_api::BcError> {
-    let bc_api::commands::CreateCurrencyArgs { info, .. } = args;
+    let bc_api::commands::CreateCurrencyArgs { info } = args;
     let c = bc_models::Commodity::try_from(info)?;
     let stored = state.commodities.create(&c).await?;
     Ok(bc_api::CommodityInfo::from(&stored))
@@ -87,7 +87,7 @@ pub async fn update_currency(
     state: &AppState,
     args: bc_api::commands::UpdateCurrencyArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::UpdateCurrencyArgs { info, .. } = args;
+    let bc_api::commands::UpdateCurrencyArgs { info } = args;
     let incoming = bc_models::Commodity::try_from(info)?;
     let all = state
         .commodities
@@ -118,7 +118,7 @@ pub async fn delete_currency(
     state: &AppState,
     args: bc_api::commands::DeleteCurrencyArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::DeleteCurrencyArgs { id, .. } = args;
+    let bc_api::commands::DeleteCurrencyArgs { id } = args;
     let cid = id
         .parse::<bc_models::CommodityId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}")))?;

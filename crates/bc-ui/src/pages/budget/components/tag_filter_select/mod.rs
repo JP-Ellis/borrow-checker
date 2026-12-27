@@ -33,7 +33,7 @@ pub fn TagFilterSelect(
 ) -> impl IntoView {
     let catalogue: RwSignal<Vec<TagInfo>> = RwSignal::new(Vec::new());
     let _tags_resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_api::client::list_tags().await {
+        if let Ok(list) = crate::client::list_tags().await {
             catalogue.set(list);
         }
     });

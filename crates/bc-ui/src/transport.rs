@@ -1,8 +1,7 @@
 //! Decoding of an HTTP RPC response, shared by the WASM client and tests.
 
+use bc_api::BcError;
 use serde::de::DeserializeOwned;
-
-use crate::BcError;
 
 /// Decodes an RPC response: `2xx` carries `T`, anything else a [`BcError`].
 ///
@@ -42,11 +41,11 @@ where
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::BcError;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
     use super::decode;
-    use crate::BcError;
 
     #[test]
     fn success_decodes_the_value() {

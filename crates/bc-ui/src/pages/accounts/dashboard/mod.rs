@@ -124,7 +124,7 @@ pub fn AccountDashboard(
             if count == 0 {
                 return Ok(vec![]);
             }
-            bc_api::client::get_account_sparkline(
+            crate::client::get_account_sparkline(
                 &id,
                 commodity.as_deref(),
                 rollup_on,
@@ -177,7 +177,7 @@ pub fn AccountDashboard(
             v.get();
         }
         let account = detail_id.get_value();
-        async move { bc_api::client::get_account_detail(&account).await }
+        async move { crate::client::get_account_detail(&account).await }
     });
     let changed = Callback::new(move |()| match on_change {
         Some(callback) => callback.run(()),

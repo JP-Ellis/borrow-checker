@@ -18,7 +18,7 @@ import_style!(pub(crate) style, "plugins.module.scss");
 #[component]
 pub fn Plugins() -> impl IntoView {
     // Plugins are a startup snapshot — not wired to data_version (no hot-reload).
-    let plugins_resource = LocalResource::new(bc_api::client::list_plugins);
+    let plugins_resource = LocalResource::new(crate::client::list_plugins);
 
     view! {
         <div class=format!("page {}", style::page_plugins)>

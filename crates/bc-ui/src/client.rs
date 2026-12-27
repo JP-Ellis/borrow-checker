@@ -1,109 +1,103 @@
 //! WASM-only typed wrappers for the commands `bc-server` serves.
 //!
 //! Each function corresponds to a command `bc_service::dispatch` routes. The command
-//! name strings come from [`crate::commands`] so a rename on either side is a
+//! name strings come from [`bc_api::commands`] so a rename on either side is a
 //! compile error, not a silent runtime mismatch. Every wrapper builds an
 //! owned argument struct and routes through [`call`].
 //!
 //! # Usage
 //!
 //! ```ignore
-//! let accounts = bc_api::client::list_accounts().await?;
+//! let accounts = crate::client::list_accounts().await?;
 //! ```
 
+use bc_api::AccountDetail;
+use bc_api::AccountNode;
+use bc_api::AccountPatchDto;
+use bc_api::ArchivePreviewDto;
+use bc_api::AuditEntry;
+use bc_api::BackupInfo;
+use bc_api::BackupSettings;
+use bc_api::BcError;
+use bc_api::BudgetIntent;
+use bc_api::BudgetOverview;
+use bc_api::BudgetRevisionView;
+use bc_api::BudgetRowTransaction;
+use bc_api::ClosePreviewDto;
+use bc_api::CommitResult;
+use bc_api::CommodityInfo;
+use bc_api::CreatedTransaction;
+use bc_api::DiscardInfo;
+use bc_api::DiscardPreview;
+use bc_api::EditTransaction;
+use bc_api::Filter;
+use bc_api::ImportBatchInfo;
+use bc_api::ImportProfiles;
+use bc_api::MetaKeyDefDto;
+use bc_api::MetaValueCount;
+use bc_api::NativePeriodRow;
+use bc_api::NewTransaction;
+use bc_api::PluginInfo;
+use bc_api::PreviewResult;
+use bc_api::QueryCatalog;
+use bc_api::Reconciliation;
+use bc_api::RegisterPage;
+use bc_api::RegisterRequest;
+use bc_api::RolloverPolicy;
+use bc_api::SettingsInfo;
+use bc_api::TagInfo;
+use bc_api::Transaction;
+use bc_api::TransferSuggestion;
+use bc_api::WriteWarning;
+use bc_api::commands;
+use bc_api::commands::ArchiveAccountArgs;
+use bc_api::commands::ArchiveBudgetArgs;
+use bc_api::commands::BatchArgs;
+use bc_api::commands::ClearPostingSpreadArgs;
+use bc_api::commands::CloseAccountArgs;
+use bc_api::commands::CommitImportArgs;
+use bc_api::commands::CreateAccountArgs;
+use bc_api::commands::CreateBudgetArgs;
+use bc_api::commands::CreateCurrencyArgs;
+use bc_api::commands::CreateTagArgs;
+use bc_api::commands::CreateTransactionArgs;
+use bc_api::commands::DeleteBackupArgs;
+use bc_api::commands::DeleteCurrencyArgs;
+use bc_api::commands::DeleteTransactionArgs;
+use bc_api::commands::EditTransactionArgs;
+use bc_api::commands::GetAccountDetailArgs;
+use bc_api::commands::GetAccountSparklineArgs;
+use bc_api::commands::GetAccountStatsArgs;
+use bc_api::commands::GetBudgetOverviewArgs;
+use bc_api::commands::GetBudgetRowTransactionsArgs;
+use bc_api::commands::GetNativePeriodsArgs;
+use bc_api::commands::GetTransactionArgs;
+use bc_api::commands::GetTransactionAuditArgs;
+use bc_api::commands::ListBudgetRevisionsArgs;
+use bc_api::commands::MergeTransactionsArgs;
+use bc_api::commands::PreviewArchiveAccountArgs;
+use bc_api::commands::PreviewCloseAccountArgs;
+use bc_api::commands::PreviewImportArgs;
+use bc_api::commands::RegisterPageArgs;
+use bc_api::commands::ReleaseRejectedSourcesArgs;
+use bc_api::commands::RemoveBudgetRevisionArgs;
+use bc_api::commands::ReopenAccountArgs;
+use bc_api::commands::ResolveEffectiveDateArgs;
+use bc_api::commands::RestoreDatabaseArgs;
+use bc_api::commands::ReverseTransactionArgs;
+use bc_api::commands::ReviseBudgetArgs;
+use bc_api::commands::SetPostingSpreadArgs;
+use bc_api::commands::SetReconciliationArgs;
+use bc_api::commands::TransactionProvenanceArgs;
+use bc_api::commands::UnarchiveAccountArgs;
+use bc_api::commands::UnmergeTransactionArgs;
+use bc_api::commands::UpdateAccountArgs;
+use bc_api::commands::UpdateBackupSettingsArgs;
+use bc_api::commands::UpdateCurrencyArgs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen_futures::JsFuture;
-
-use crate::AccountDetail;
-use crate::AccountNode;
-use crate::AccountPatchDto;
-use crate::ArchivePreviewDto;
-use crate::AuditEntry;
-use crate::BackupInfo;
-use crate::BackupSettings;
-use crate::BcError;
-use crate::BudgetIntent;
-use crate::BudgetOverview;
-use crate::BudgetRevisionView;
-use crate::BudgetRowTransaction;
-use crate::ClosePreviewDto;
-use crate::CommitResult;
-use crate::CommodityInfo;
-use crate::CreatedTransaction;
-use crate::DiscardInfo;
-use crate::DiscardPreview;
-use crate::EditTransaction;
-use crate::Filter;
-use crate::FilteredTransaction;
-use crate::ImportBatchInfo;
-use crate::ImportProfiles;
-use crate::MetaKeyDefDto;
-use crate::MetaTypeDto;
-use crate::MetaValueCount;
-use crate::NativePeriodRow;
-use crate::NewTransaction;
-use crate::PluginInfo;
-use crate::PreviewResult;
-use crate::QueryCatalog;
-use crate::Reconciliation;
-use crate::RegisterPage;
-use crate::RegisterRequest;
-use crate::RolloverPolicy;
-use crate::SettingsInfo;
-use crate::TagInfo;
-use crate::Transaction;
-use crate::TransferSuggestion;
-use crate::WriteWarning;
-use crate::commands;
-use crate::commands::ArchiveAccountArgs;
-use crate::commands::ArchiveBudgetArgs;
-use crate::commands::BatchArgs;
-use crate::commands::ClearPostingSpreadArgs;
-use crate::commands::CloseAccountArgs;
-use crate::commands::CommitImportArgs;
-use crate::commands::CreateAccountArgs;
-use crate::commands::CreateBudgetArgs;
-use crate::commands::CreateCurrencyArgs;
-use crate::commands::CreateTagArgs;
-use crate::commands::CreateTransactionArgs;
-use crate::commands::DeleteBackupArgs;
-use crate::commands::DeleteCurrencyArgs;
-use crate::commands::DeleteTransactionArgs;
-use crate::commands::EditTransactionArgs;
-use crate::commands::GetAccountDetailArgs;
-use crate::commands::GetAccountSparklineArgs;
-use crate::commands::GetAccountStatsArgs;
-use crate::commands::GetBudgetOverviewArgs;
-use crate::commands::GetBudgetRowTransactionsArgs;
-use crate::commands::GetNativePeriodsArgs;
-use crate::commands::GetTransactionArgs;
-use crate::commands::GetTransactionAuditArgs;
-use crate::commands::ListBudgetRevisionsArgs;
-use crate::commands::ListRejectedSourcesArgs;
-use crate::commands::ListTransactionsArgs;
-use crate::commands::MergeTransactionsArgs;
-use crate::commands::PreviewArchiveAccountArgs;
-use crate::commands::PreviewCloseAccountArgs;
-use crate::commands::PreviewImportArgs;
-use crate::commands::RegisterPageArgs;
-use crate::commands::ReleaseRejectedSourcesArgs;
-use crate::commands::RemoveBudgetRevisionArgs;
-use crate::commands::ReopenAccountArgs;
-use crate::commands::ResolveEffectiveDateArgs;
-use crate::commands::RestoreDatabaseArgs;
-use crate::commands::ReverseTransactionArgs;
-use crate::commands::ReviseBudgetArgs;
-use crate::commands::SearchTransactionsArgs;
-use crate::commands::SetPostingSpreadArgs;
-use crate::commands::SetReconciliationArgs;
-use crate::commands::TransactionProvenanceArgs;
-use crate::commands::UnarchiveAccountArgs;
-use crate::commands::UnmergeTransactionArgs;
-use crate::commands::UpdateAccountArgs;
-use crate::commands::UpdateBackupSettingsArgs;
-use crate::commands::UpdateCurrencyArgs;
 
 /// Empty args struct for commands that take no parameters.
 ///
@@ -339,28 +333,6 @@ pub async fn preview_archive_account(id: &str) -> Result<ArchivePreviewDto, BcEr
     .await
 }
 
-/// Lists transactions for `account_id` within `[date_from, date_until)` from the backend.
-///
-/// # Errors
-///
-/// Returns [`BcError::Internal`] if the request fails.
-#[inline]
-pub async fn list_transactions(
-    account_id: &str,
-    date_from: jiff::civil::Date,
-    date_until: jiff::civil::Date,
-) -> Result<Vec<Transaction>, BcError> {
-    call(
-        commands::LIST_TRANSACTIONS,
-        &ListTransactionsArgs {
-            account_id: account_id.to_owned(),
-            date_from,
-            date_until,
-        },
-    )
-    .await
-}
-
 /// Creates a new transaction.
 ///
 /// # Returns
@@ -403,48 +375,6 @@ pub async fn list_tags() -> Result<Vec<TagInfo>, BcError> {
 #[inline]
 pub async fn list_metadata_keys() -> Result<Vec<MetaKeyDefDto>, BcError> {
     call(commands::LIST_METADATA_KEYS, &NoArgs {}).await
-}
-
-/// Changes a metadata key's registered type, returning the type it had before.
-///
-/// Every stored value under the key is re-asserted against the new type:
-/// widening to `text` is a relabel, and narrowing flags whatever will not
-/// parse.
-///
-/// # Errors
-///
-/// Returns [`BcError::Validation`] for a key that breaks the charset, leading
-/// character or length rules, [`BcError::NotFound`] for a key that is not
-/// registered, or [`BcError::Internal`] if the request fails.
-#[inline]
-pub async fn retype_metadata_key(key: &str, ty: MetaTypeDto) -> Result<MetaTypeDto, BcError> {
-    call(
-        commands::RETYPE_METADATA_KEY,
-        &commands::RetypeMetadataKeyArgs {
-            key: key.to_owned(),
-            ty,
-        },
-    )
-    .await
-}
-
-/// Renames a metadata key, carrying its entries with it.
-///
-/// # Errors
-///
-/// Returns [`BcError::Validation`] for a malformed name or a target that is
-/// already registered, [`BcError::NotFound`] when the source key is not
-/// registered, or [`BcError::Internal`] if the request fails.
-#[inline]
-pub async fn rename_metadata_key(from: &str, to: &str) -> Result<(), BcError> {
-    call(
-        commands::RENAME_METADATA_KEY,
-        &commands::RenameMetadataKeyArgs {
-            from: from.to_owned(),
-            to: to.to_owned(),
-        },
-    )
-    .await
 }
 
 /// Fetches every fact query text resolves against, so the palette resolves
@@ -581,8 +511,8 @@ pub async fn get_account_stats(
     include_descendants: bool,
     date_from: jiff::civil::Date,
     date_until: jiff::civil::Date,
-    filter: Option<&crate::Filter>,
-) -> Result<crate::AccountStats, BcError> {
+    filter: Option<&bc_api::Filter>,
+) -> Result<bc_api::AccountStats, BcError> {
     call(
         commands::GET_ACCOUNT_STATS,
         &GetAccountStatsArgs {
@@ -617,11 +547,11 @@ pub async fn get_account_sparkline(
     account_id: &str,
     commodity: Option<&str>,
     include_descendants: bool,
-    period: crate::Period,
+    period: bc_api::Period,
     count: u32,
     as_of: jiff::civil::Date,
-    filter: Option<&crate::Filter>,
-) -> Result<Vec<crate::SparkPoint>, BcError> {
+    filter: Option<&bc_api::Filter>,
+) -> Result<Vec<bc_api::SparkPoint>, BcError> {
     call(
         commands::GET_ACCOUNT_SPARKLINE,
         &GetAccountSparklineArgs {
@@ -665,7 +595,7 @@ pub async fn get_settings() -> Result<SettingsInfo, BcError> {
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn get_budget_overview(
-    period_type: crate::Period,
+    period_type: bc_api::Period,
     period_start: jiff::civil::Date,
     filter: Option<&Filter>,
 ) -> Result<BudgetOverview, BcError> {
@@ -713,7 +643,7 @@ pub async fn get_native_periods(
 #[inline]
 pub async fn get_budget_row_transactions(
     row_id: &str,
-    period_type: crate::Period,
+    period_type: bc_api::Period,
     period_start: jiff::civil::Date,
     filter: Option<&Filter>,
 ) -> Result<Vec<BudgetRowTransaction>, BcError> {
@@ -769,7 +699,7 @@ pub async fn create_budget(
     target: Option<&str>,
     target_currency: Option<&str>,
     intent: Option<BudgetIntent>,
-    period: crate::Period,
+    period: bc_api::Period,
     rollover: RolloverPolicy,
     tag_filter: Option<&TagInfo>,
 ) -> Result<Vec<String>, BcError> {
@@ -899,7 +829,7 @@ pub async fn revise_budget(
     target_currency: Option<&str>,
     intent: Option<BudgetIntent>,
     rollover: RolloverPolicy,
-    period: crate::Period,
+    period: bc_api::Period,
     tag_filter: Option<&TagInfo>,
 ) -> Result<Vec<String>, BcError> {
     call(
@@ -960,7 +890,7 @@ pub async fn reverse_transaction(id: &str) -> Result<String, BcError> {
 pub async fn delete_transaction(
     id: &str,
     forget_provenance: bool,
-) -> Result<crate::DeleteOutcome, BcError> {
+) -> Result<bc_api::DeleteOutcome, BcError> {
     call(
         commands::DELETE_TRANSACTION,
         &DeleteTransactionArgs {
@@ -977,28 +907,10 @@ pub async fn delete_transaction(
 ///
 /// Returns [`BcError`] if the id is invalid or the transaction does not exist.
 #[inline]
-pub async fn transaction_provenance(id: &str) -> Result<crate::TransactionProvenance, BcError> {
+pub async fn transaction_provenance(id: &str) -> Result<bc_api::TransactionProvenance, BcError> {
     call(
         commands::TRANSACTION_PROVENANCE,
         &TransactionProvenanceArgs { id: id.to_owned() },
-    )
-    .await
-}
-
-/// Lists rejected statement rows, optionally for one account id.
-///
-/// # Errors
-///
-/// Returns [`BcError`] if the account id is invalid or the request fails.
-#[inline]
-pub async fn list_rejected_sources(
-    account: Option<&str>,
-) -> Result<Vec<crate::RejectedRow>, BcError> {
-    call(
-        commands::LIST_REJECTED_SOURCES,
-        &ListRejectedSourcesArgs {
-            account: account.map(str::to_owned),
-        },
     )
     .await
 }
@@ -1227,22 +1139,6 @@ pub async fn unmerge_transaction(transaction: &str) -> Result<String, BcError> {
         commands::UNMERGE_TRANSACTION,
         &UnmergeTransactionArgs {
             transaction: transaction.to_owned(),
-        },
-    )
-    .await
-}
-
-/// Runs a structured transaction search on the backend.
-///
-/// # Errors
-///
-/// Returns [`BcError::Internal`] if the request fails.
-#[inline]
-pub async fn search_transactions(filter: &Filter) -> Result<Vec<FilteredTransaction>, BcError> {
-    call(
-        commands::SEARCH_TRANSACTIONS,
-        &SearchTransactionsArgs {
-            filter: filter.clone(),
         },
     )
     .await

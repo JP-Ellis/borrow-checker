@@ -434,7 +434,7 @@ pub async fn get_account_detail(
     state: &AppState,
     args: bc_api::commands::GetAccountDetailArgs,
 ) -> Result<bc_api::AccountDetail, bc_api::BcError> {
-    let bc_api::commands::GetAccountDetailArgs { id, .. } = args;
+    let bc_api::commands::GetAccountDetailArgs { id } = args;
     detail_of(state, &parse_account_id(&id)?).await
 }
 
@@ -459,7 +459,6 @@ pub async fn create_account(
         tag_ids: raw_tag_ids,
         opened_on,
         acquisition: raw_acquisition,
-        ..
     } = args;
     let parent = parent_id.as_deref().map(parse_account_id).transpose()?;
     let commodity_ids = resolve_commodity_codes(state, &commodity_codes).await?;
@@ -506,7 +505,6 @@ pub async fn update_account(
         id: raw_id,
         expected_events,
         patch,
-        ..
     } = args;
     let id = parse_account_id(&raw_id)?;
     let parent = patch
@@ -555,7 +553,6 @@ pub async fn close_account(
         id: raw_id,
         on,
         cascade,
-        ..
     } = args;
     let id = parse_account_id(&raw_id)?;
     state.accounts.close(&id, on, cascade_of(cascade)).await?;
@@ -594,7 +591,6 @@ pub async fn archive_account(
     let bc_api::commands::ArchiveAccountArgs {
         id: raw_id,
         cascade,
-        ..
     } = args;
     let id = parse_account_id(&raw_id)?;
     state.accounts.archive(&id, cascade_of(cascade)).await?;
@@ -639,7 +635,7 @@ pub async fn preview_close_account(
     state: &AppState,
     args: bc_api::commands::PreviewCloseAccountArgs,
 ) -> Result<bc_api::ClosePreviewDto, bc_api::BcError> {
-    let bc_api::commands::PreviewCloseAccountArgs { id: raw_id, on, .. } = args;
+    let bc_api::commands::PreviewCloseAccountArgs { id: raw_id, on } = args;
     let id = parse_account_id(&raw_id)?;
     let preview = state.accounts.preview_close(&id, on).await?;
     let accounts = state.accounts.list_all().await?;
@@ -752,7 +748,6 @@ pub async fn list_transactions(
         account_id,
         date_from,
         date_until,
-        ..
     } = args;
     let id = account_id
         .parse::<bc_models::AccountId>()
@@ -781,7 +776,7 @@ pub async fn get_transaction(
     state: &AppState,
     args: bc_api::commands::GetTransactionArgs,
 ) -> Result<bc_api::Transaction, bc_api::BcError> {
-    let bc_api::commands::GetTransactionArgs { id, .. } = args;
+    let bc_api::commands::GetTransactionArgs { id } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
@@ -806,7 +801,7 @@ pub async fn create_transaction(
     state: &AppState,
     args: bc_api::commands::CreateTransactionArgs,
 ) -> Result<bc_api::CreatedTransaction, bc_api::BcError> {
-    let bc_api::commands::CreateTransactionArgs { tx, .. } = args;
+    let bc_api::commands::CreateTransactionArgs { tx } = args;
     let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
 
     let mut postings = Vec::with_capacity(tx.postings.len());
@@ -941,7 +936,7 @@ pub async fn edit_transaction(
     state: &AppState,
     args: bc_api::commands::EditTransactionArgs,
 ) -> Result<Vec<bc_api::WriteWarning>, bc_api::BcError> {
-    let bc_api::commands::EditTransactionArgs { tx, base, .. } = args;
+    let bc_api::commands::EditTransactionArgs { tx, base } = args;
     let base_model = model_from_edit(&base)?;
     let updated = model_from_edit(&tx)?;
     // A base tag that no longer exists is not on the stored transaction (FK),
@@ -984,9 +979,7 @@ pub async fn set_reconciliation(
     state: &AppState,
     args: bc_api::commands::SetReconciliationArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::SetReconciliationArgs {
-        id, reconciliation, ..
-    } = args;
+    let bc_api::commands::SetReconciliationArgs { id, reconciliation } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
@@ -1010,7 +1003,7 @@ pub async fn reverse_transaction(
     state: &AppState,
     args: bc_api::commands::ReverseTransactionArgs,
 ) -> Result<String, bc_api::BcError> {
-    let bc_api::commands::ReverseTransactionArgs { id, .. } = args;
+    let bc_api::commands::ReverseTransactionArgs { id } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
@@ -1059,7 +1052,6 @@ pub async fn get_account_stats(
         date_from,
         date_until,
         filter,
-        ..
     } = args;
     let id = account_id
         .parse::<bc_models::AccountId>()
@@ -1140,7 +1132,7 @@ pub async fn search_transactions(
     state: &AppState,
     args: bc_api::commands::SearchTransactionsArgs,
 ) -> Result<Vec<bc_api::FilteredTransaction>, bc_api::BcError> {
-    let bc_api::commands::SearchTransactionsArgs { filter, .. } = args;
+    let bc_api::commands::SearchTransactionsArgs { filter } = args;
     let query = state.transactions.query_from_filter(filter).await?;
 
     let ctx = DisplayContext::load(state).await?;
@@ -1177,7 +1169,7 @@ pub async fn register_page(
     state: &AppState,
     args: bc_api::commands::RegisterPageArgs,
 ) -> Result<bc_api::RegisterPage, bc_api::BcError> {
-    let bc_api::commands::RegisterPageArgs { request, .. } = args;
+    let bc_api::commands::RegisterPageArgs { request } = args;
     let id = request
         .account_id
         .parse::<bc_models::AccountId>()
@@ -1402,7 +1394,7 @@ pub async fn get_transaction_audit(
     state: &AppState,
     args: bc_api::commands::GetTransactionAuditArgs,
 ) -> Result<Vec<bc_api::AuditEntry>, bc_api::BcError> {
-    let bc_api::commands::GetTransactionAuditArgs { id, .. } = args;
+    let bc_api::commands::GetTransactionAuditArgs { id } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
@@ -1484,7 +1476,6 @@ pub async fn get_account_sparkline(
         period,
         as_of,
         filter,
-        ..
     } = args;
     let id = account_id
         .parse::<bc_models::AccountId>()

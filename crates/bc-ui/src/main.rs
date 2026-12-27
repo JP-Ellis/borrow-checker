@@ -50,6 +50,8 @@ mod label;
 
 #[cfg(target_arch = "wasm32")]
 mod app;
+#[cfg(target_arch = "wasm32")]
+mod client;
 #[cfg(any(target_arch = "wasm32", test))]
 mod components;
 #[cfg(target_arch = "wasm32")]
@@ -72,6 +74,8 @@ mod shell;
 mod storage;
 #[cfg(target_arch = "wasm32")]
 mod transaction_link;
+#[cfg(any(target_arch = "wasm32", test))]
+mod transport;
 #[cfg(any(target_arch = "wasm32", test))]
 mod url_state;
 #[cfg(target_arch = "wasm32")]

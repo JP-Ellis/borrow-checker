@@ -26,9 +26,7 @@ pub async fn metadata_values(
     state: &AppState,
     args: bc_api::commands::MetadataValuesArgs,
 ) -> Result<Vec<bc_api::MetaValueCount>, bc_api::BcError> {
-    let bc_api::commands::MetadataValuesArgs {
-        key, needle, limit, ..
-    } = args;
+    let bc_api::commands::MetadataValuesArgs { key, needle, limit } = args;
     let values = state
         .transactions
         .metadata_values(&key, &needle, limit)

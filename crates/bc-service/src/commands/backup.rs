@@ -60,7 +60,7 @@ pub async fn restore_database(
     state: &AppState,
     args: bc_api::commands::RestoreDatabaseArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::RestoreDatabaseArgs { path, .. } = args;
+    let bc_api::commands::RestoreDatabaseArgs { path } = args;
     let candidate = PathBuf::from(&path);
     bc_core::BackupService::validate(&candidate)
         .await
@@ -105,7 +105,7 @@ pub fn update_backup_settings(
     state: &AppState,
     args: bc_api::commands::UpdateBackupSettingsArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::UpdateBackupSettingsArgs { settings, .. } = args;
+    let bc_api::commands::UpdateBackupSettingsArgs { settings } = args;
     bc_config::persist_backup_section(
         settings.dir.as_deref(),
         settings.retain_count,
@@ -140,7 +140,7 @@ pub fn delete_backup(
     state: &AppState,
     args: bc_api::commands::DeleteBackupArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::DeleteBackupArgs { file_name, .. } = args;
+    let bc_api::commands::DeleteBackupArgs { file_name } = args;
     state.backup.delete(&file_name).map_err(|e| {
         if matches!(
             e,
