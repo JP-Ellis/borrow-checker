@@ -2660,6 +2660,9 @@ async fn refresh_owner(
 /// so only the description is the user's to change. Reconciliation is outside
 /// an edit and stays settable.
 ///
+/// Every edit runs this check. It is public for a caller that must know an
+/// edit will be accepted before it creates what the edit refers to.
+///
 /// # Arguments
 ///
 /// * `current` - The transaction as stored, which says whether it is a
@@ -2670,7 +2673,7 @@ async fn refresh_owner(
 ///
 /// Returns [`BcError::InvalidInput`] naming the original when `current` is a
 /// reversal and `updated` differs from it in anything but the description.
-fn refuse_reversal_edit(current: &Transaction, updated: &Transaction) -> BcResult<()> {
+pub fn refuse_reversal_edit(current: &Transaction, updated: &Transaction) -> BcResult<()> {
     let Some(original) = current.reverses() else {
         return Ok(());
     };

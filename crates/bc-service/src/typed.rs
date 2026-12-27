@@ -46,6 +46,16 @@ impl Tags {
         out
     }
 
+    /// Adds the ID of each path in `texts`, and the paths `made` lists as new.
+    fn include(&mut self, texts: Vec<(String, bc_models::TagPath)>, made: bc_core::CreatedTags) {
+        for (text, path) in texts {
+            if let Some(id) = made.ids.get(&path.to_string()) {
+                self.ids.insert(text, id.clone());
+            }
+        }
+        self.created = made.created;
+    }
+
     /// Returns the paths this command created, sorted.
     #[must_use = "returns the created paths and changes nothing"]
     pub fn created(&self) -> &[String] {
@@ -76,6 +86,56 @@ impl AppState {
     /// [`BcError::Validation`] for a malformed path, or [`BcError::Internal`]
     /// if a lookup or the write fails.
     pub async fn resolve_tags(&self, tagged: &[&str], untagged: &[&str]) -> Result<Tags, BcError> {
+        let (mut out, to_create) = self.known_tags(tagged, untagged).await?;
+        let paths: Vec<bc_models::TagPath> = to_create.iter().map(|(_, p)| p.clone()).collect();
+        let created = self.tags.create_paths(&paths).await?;
+        out.include(to_create, created);
+        Ok(out)
+    }
+
+    /// Looks up the same tags as [`Self::resolve_tags`] and creates none.
+    ///
+    /// A path that does not exist yet gets an ID no tag has, so a command can
+    /// check what it would write before it creates a tag.
+    ///
+    /// # Arguments
+    ///
+    /// * `tagged` - The tags to add, as typed.
+    /// * `untagged` - The tags to remove, as typed.
+    ///
+    /// # Returns
+    ///
+    /// The ID each text names, for checking only.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::resolve_tags`].
+    pub(crate) async fn preview_tags(
+        &self,
+        tagged: &[&str],
+        untagged: &[&str],
+    ) -> Result<Tags, BcError> {
+        let (mut out, to_create) = self.known_tags(tagged, untagged).await?;
+        let paths: Vec<bc_models::TagPath> = to_create.iter().map(|(_, p)| p.clone()).collect();
+        let minted = self.tags.resolve_paths(&paths).await?;
+        out.include(to_create, minted);
+        Ok(out)
+    }
+
+    /// Looks up the IDs and the removed paths among `tagged` and `untagged`.
+    ///
+    /// # Returns
+    ///
+    /// The tags found, and each added path with its text.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::resolve_tags`].
+    async fn known_tags(
+        &self,
+        tagged: &[&str],
+        untagged: &[&str],
+    ) -> Result<(Tags, Vec<(String, bc_models::TagPath)>), BcError> {
         let known: HashSet<String> = self
             .tags
             .list()
@@ -108,15 +168,7 @@ impl AppState {
                 out.ids.insert(text.to_owned(), id);
             }
         }
-        let paths: Vec<bc_models::TagPath> = to_create.iter().map(|(_, p)| p.clone()).collect();
-        let created = self.tags.create_paths(&paths).await?;
-        for (text, path) in to_create {
-            if let Some(id) = created.ids.get(&path.to_string()) {
-                out.ids.insert(text, id.clone());
-            }
-        }
-        out.created = created.created;
-        Ok(out)
+        Ok((out, to_create))
     }
 
     /// Builds one metadata entry, taking its type from the registry, or from

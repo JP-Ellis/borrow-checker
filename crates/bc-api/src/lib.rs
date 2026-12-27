@@ -15,6 +15,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod accounts;
+mod amend;
 mod assets;
 mod backup;
 mod balances;
@@ -67,6 +68,12 @@ pub use accounts::RegisterRow;
 pub use accounts::SparkPoint;
 pub use accounts::Transaction;
 pub use accounts::sparkline_bucketing_for;
+pub use amend::AmendedTransaction;
+pub use amend::PostingChanges;
+pub use amend::PostingSelector;
+pub use amend::PostingStep;
+pub use amend::TransactionChanges;
+pub use amend::TransactionTarget;
 pub use assets::AmortizationPayment;
 pub use assets::AmortizationSchedule;
 pub use assets::CompoundingFrequency;

@@ -2,6 +2,7 @@
 
 import type {
   AccountPatchDto,
+  AmendTransactionArgs,
   AmortizationSchedule,
   BalanceCheckStatusInfo,
   BatchState,
@@ -235,6 +236,129 @@ import type { Wire } from './wire.js';
     }
   ]
 }) satisfies Wire<RecordTransactionArgs>;
+({
+  "target": {
+    "kind": "id",
+    "id": "transaction_1"
+  },
+  "changes": {},
+  "postings": [
+    {
+      "kind": "set",
+      "posting": {
+        "kind": "named",
+        "name": "Expenses:Food"
+      },
+      "changes": {}
+    },
+    {
+      "kind": "remove",
+      "posting": {
+        "kind": "named",
+        "name": "Expenses:Food"
+      }
+    }
+  ]
+}) satisfies Wire<AmendTransactionArgs>;
+({
+  "target": {
+    "kind": "find",
+    "account": "Assets:Cash",
+    "date": "2026-01-31"
+  },
+  "changes": {
+    "date": "2026-01-31",
+    "description": "Supermarket",
+    "set_metadata": [
+      {
+        "key": "payee",
+        "value": "Supermarket"
+      }
+    ],
+    "clear_metadata": [
+      "note"
+    ],
+    "add_tags": [
+      "trip:example"
+    ],
+    "remove_tags": [
+      "trip:other"
+    ]
+  },
+  "postings": [
+    {
+      "kind": "set",
+      "posting": {
+        "kind": "account_amount",
+        "account": "Expenses:Food",
+        "amount": {
+          "value": "10.50",
+          "currency_code": "AUD"
+        }
+      },
+      "changes": {
+        "price": null,
+        "cost": null,
+        "spread": null
+      }
+    }
+  ]
+}) satisfies Wire<AmendTransactionArgs>;
+({
+  "target": {
+    "kind": "find",
+    "account": "Assets:Cash",
+    "date": "2026-01-31",
+    "amount": "10.50"
+  },
+  "changes": {},
+  "postings": [
+    {
+      "kind": "add",
+      "posting": {
+        "account": "Assets:Cash",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "spread": null,
+        "metadata": [],
+        "tags": []
+      }
+    },
+    {
+      "kind": "set",
+      "posting": {
+        "kind": "named",
+        "name": "Expenses:Food"
+      },
+      "changes": {
+        "account": "Expenses:Household",
+        "amount": {
+          "value": "10.50",
+          "currency_code": "AUD"
+        },
+        "price": {
+          "per_unit": {
+            "value": "10.50",
+            "currency_code": "AUD"
+          }
+        },
+        "cost": {
+          "total": {
+            "value": "10.50",
+            "currency_code": "AUD"
+          }
+        },
+        "lot_date": "2026-01-31",
+        "lot_label": "lot-a",
+        "spread": {
+          "from": "2026-01-31",
+          "until": "2026-01-31"
+        }
+      }
+    }
+  ]
+}) satisfies Wire<AmendTransactionArgs>;
 ({
   "kind": "leg",
   "transaction_id": "transaction_1",

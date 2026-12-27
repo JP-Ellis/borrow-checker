@@ -124,7 +124,7 @@ impl Warning {
 
 /// What a [`Warning`] is about.
 ///
-/// All but the last two mirror `bc_core::Warning`'s variants.
+/// All but the last three mirror `bc_core::Warning`'s variants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -161,6 +161,8 @@ pub enum WarningKind {
     TagCreated,
     /// A metadata value does not fit its key's type.
     MetadataMismatch,
+    /// A removed posting came from an import.
+    ImportedPostingRemoved,
 }
 
 #[cfg(test)]

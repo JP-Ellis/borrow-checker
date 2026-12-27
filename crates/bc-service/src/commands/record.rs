@@ -50,17 +50,11 @@ impl Handle<commands::RecordTransaction> for AppState {
         }
         let untagged: Vec<bc_models::Posting> =
             legs.iter().map(|leg| leg.build(&Tags::default())).collect();
-        bc_core::validate_postings(&untagged).map_err(|e| {
-            if let bc_core::BcError::BadData(detail) = e {
-                BcError::Validation(detail)
-            } else {
-                e.into()
-            }
-        })?;
+        writable(&untagged)?;
 
         let wanted: Vec<&str> = tag_texts
             .iter()
-            .chain(legs.iter().flat_map(|leg| &leg.draft.tags))
+            .chain(legs.iter().flat_map(NewLeg::tag_texts))
             .map(String::as_str)
             .collect();
         let tags = self.resolve_tags(&wanted, &[]).await?;
@@ -81,28 +75,8 @@ impl Handle<commands::RecordTransaction> for AppState {
             .await
             .map_err(|e| naming_created(e.into(), &tags))?;
 
-        let stored = self
-            .call::<commands::GetTransaction>(commands::GetTransactionArgs {
-                id: warned.value.to_string(),
-            })
-            .await
-            .map_err(|e| {
-                BcError::Internal(format!(
-                    "transaction {} was recorded, but reading it back failed: {e}",
-                    warned.value
-                ))
-            })?
-            .value;
-        let warnings: Vec<Warning> = tags
-            .created()
-            .iter()
-            .map(|path| {
-                Warning::new(
-                    WarningKind::TagCreated,
-                    None,
-                    format!("created tag '{path}'"),
-                )
-            })
+        let stored = read_back(self, &warned.value, "recorded").await?;
+        let warnings: Vec<Warning> = tag_warnings(&tags)
             .chain(flagged)
             .chain(warned.warnings.iter().map(Warning::from))
             .collect();
@@ -113,8 +87,102 @@ impl Handle<commands::RecordTransaction> for AppState {
     }
 }
 
+/// Reads the transaction a command wrote.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+/// * `id` - The transaction.
+/// * `done` - What the command did to it, for the error.
+///
+/// # Errors
+///
+/// Returns [`BcError::Internal`] saying the write stands if the transaction
+/// cannot be read.
+pub(super) async fn read_back(
+    state: &AppState,
+    id: &bc_models::TransactionId,
+    done: &str,
+) -> Result<bc_api::Transaction, BcError> {
+    let args = commands::GetTransactionArgs { id: id.to_string() };
+    let reply = state
+        .call::<commands::GetTransaction>(args)
+        .await
+        .map_err(|e| {
+            BcError::Internal(format!(
+                "transaction {id} was {done}, but reading it back failed: {e}"
+            ))
+        })?;
+    Ok(reply.value)
+}
+
+/// Returns one warning per tag a command created.
+pub(super) fn tag_warnings(tags: &Tags) -> impl Iterator<Item = Warning> {
+    tags.created().iter().map(|path| {
+        Warning::new(
+            WarningKind::TagCreated,
+            None,
+            format!("created tag '{path}'"),
+        )
+    })
+}
+
+/// Refuses a set of postings the ledger would refuse, before anything is
+/// written.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] naming the rule the set breaks.
+pub(super) fn writable(postings: &[bc_models::Posting]) -> Result<(), BcError> {
+    bc_core::validate_postings(postings).map_err(|e| {
+        if let bc_core::BcError::BadData(detail) = e {
+            BcError::Validation(detail)
+        } else {
+            e.into()
+        }
+    })
+}
+
+/// Refuses a figure without a commodity, and a negative price or cost.
+///
+/// # Arguments
+///
+/// * `label` - How errors name the posting.
+/// * `amount`, `price`, `cost` - The figures the client states.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] naming the figure.
+pub(super) fn check_figures(
+    label: &str,
+    amount: Option<&bc_api::Amount>,
+    price: Option<&bc_api::Quote>,
+    cost: Option<&bc_api::Quote>,
+) -> Result<(), BcError> {
+    for (what, stated) in [
+        ("amount", amount),
+        ("price", price.map(bc_api::Quote::amount)),
+        ("cost", cost.map(bc_api::Quote::amount)),
+    ] {
+        let Some(figure) = stated else { continue };
+        // Nothing downstream refuses an empty code, so it would be stored.
+        if figure.currency_code.trim().is_empty() {
+            return Err(BcError::Validation(format!(
+                "{label}: {what} '{}' has no commodity",
+                figure.value
+            )));
+        }
+        if what != "amount" && figure.value.is_sign_negative() {
+            return Err(BcError::Validation(format!(
+                "{label}: negative {what} not allowed"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A posting to add, checked and looked up except for its tags.
-struct NewLeg {
+pub(super) struct NewLeg {
     /// The posting as the client sent it.
     draft: PostingDraft,
     /// The account it names.
@@ -139,7 +207,7 @@ impl NewLeg {
     /// Returns [`BcError::NotFound`] for an unknown account,
     /// [`BcError::Validation`] for a figure the ledger refuses or malformed
     /// text, or [`BcError::Internal`] if a lookup fails.
-    async fn check(
+    pub(super) async fn check(
         state: &AppState,
         draft: PostingDraft,
         label: &str,
@@ -152,27 +220,12 @@ impl NewLeg {
                 map_detail(e, |detail| format!("{label}: {detail}"))
             }
         })?;
-        let price = draft.price.as_ref().map(bc_api::Quote::amount);
-        let cost = draft.cost.as_ref().map(|c| c.basis.amount());
-        for (what, stated) in [
-            ("amount", draft.amount.as_ref()),
-            ("price", price),
-            ("cost", cost),
-        ] {
-            let Some(figure) = stated else { continue };
-            // Nothing downstream refuses an empty code, so it would be stored.
-            if figure.currency_code.trim().is_empty() {
-                return Err(BcError::Validation(format!(
-                    "{label}: {what} '{}' has no commodity",
-                    figure.value
-                )));
-            }
-            if what != "amount" && figure.value.is_sign_negative() {
-                return Err(BcError::Validation(format!(
-                    "{label}: negative {what} not allowed"
-                )));
-            }
-        }
+        check_figures(
+            label,
+            draft.amount.as_ref(),
+            draft.price.as_ref(),
+            draft.cost.as_ref().map(|cost| &cost.basis),
+        )?;
         let entries = typed_entries(state, &draft.metadata, label, flagged).await?;
         Ok(Self {
             draft,
@@ -181,8 +234,13 @@ impl NewLeg {
         })
     }
 
+    /// Returns the posting's tags, as typed.
+    pub(super) fn tag_texts(&self) -> &[String] {
+        &self.draft.tags
+    }
+
     /// Builds the posting under a fresh ID, tagged with what `tags` holds.
-    fn build(&self, tags: &Tags) -> bc_models::Posting {
+    pub(super) fn build(&self, tags: &Tags) -> bc_models::Posting {
         let draft = &self.draft;
         bc_models::Posting::builder()
             .id(bc_models::PostingId::new())
@@ -211,7 +269,7 @@ impl NewLeg {
 ///
 /// Returns [`BcError::Validation`] for a malformed key, or
 /// [`BcError::Internal`] if a lookup fails.
-async fn typed_entries(
+pub(super) async fn typed_entries(
     state: &AppState,
     metadata: &[TypedMeta],
     label: &str,
@@ -235,7 +293,7 @@ async fn typed_entries(
 /// Adds the tags a failed write leaves behind to its error.
 ///
 /// An error carries no warnings, so its text is the only place to say so.
-fn naming_created(error: BcError, tags: &Tags) -> BcError {
+pub(super) fn naming_created(error: BcError, tags: &Tags) -> BcError {
     if tags.created().is_empty() {
         return error;
     }
@@ -246,8 +304,10 @@ fn naming_created(error: BcError, tags: &Tags) -> BcError {
 }
 
 /// Rewrites the detail of an error that carries free text.
-fn map_detail(error: BcError, rewrite: impl FnOnce(String) -> String) -> BcError {
-    if let BcError::Validation(detail) = error {
+pub(super) fn map_detail(error: BcError, rewrite: impl FnOnce(String) -> String) -> BcError {
+    if let BcError::NotFound(detail) = error {
+        BcError::NotFound(rewrite(detail))
+    } else if let BcError::Validation(detail) = error {
         BcError::Validation(rewrite(detail))
     } else if let BcError::Conflict(detail) = error {
         BcError::Conflict(rewrite(detail))

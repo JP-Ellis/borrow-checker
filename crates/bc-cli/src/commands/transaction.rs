@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use bc_api::commands;
 use bc_service::AppState;
 use bc_service::Tags;
+use bc_service::render_leg;
 use clap::Subcommand;
 use rust_decimal::Decimal;
 
@@ -19,7 +20,6 @@ use crate::output::emit;
 pub mod apply;
 mod changes;
 mod edit;
-mod leg;
 mod resolve;
 mod scope;
 pub(crate) mod spec;
@@ -193,7 +193,7 @@ fn list_row(tx: &bc_api::Transaction, paths: &HashMap<String, String>) -> Vec<St
             let amount = p.amount.stored()?;
             let annotated = p.cost.is_some() || p.price.is_some();
             (annotated || amount.value > Decimal::ZERO)
-                .then(|| leg::render_leg(amount, p.cost.as_ref(), p.price.as_ref()))
+                .then(|| render_leg(amount, p.cost.as_ref(), p.price.as_ref()))
         })
         .collect();
     let description = tx
@@ -353,7 +353,7 @@ fn describe_posting(posting: &bc_models::Posting, resolver: &bc_core::AccountRes
     };
     let cost = posting.cost().map(bc_api::Cost::from);
     let price = posting.price().map(bc_api::Quote::from);
-    let rendered = leg::render_leg(&amount.into(), cost.as_ref(), price.as_ref());
+    let rendered = render_leg(&amount.into(), cost.as_ref(), price.as_ref());
     format!("{account} {rendered}")
 }
 
