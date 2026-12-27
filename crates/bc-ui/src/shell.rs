@@ -134,10 +134,9 @@ fn ConsoleShellInner(
 
     // MARK: Cold start
 
-    // A restart or a new tab opens bare `/`; replay the last mirrored
-    // location. The saved value is read now, before the mirror's first run
-    // overwrites it. The per-tab mark keeps a reload from replaying another
-    // tab's location.
+    // A new tab opens bare `/`; replay the last mirrored location. The saved
+    // value is read now, before the mirror's first run overwrites it. The
+    // per-tab mark keeps a reload from replaying another tab's location.
     let location = use_location();
     let replay = if REPLAY_CONSIDERED.swap(true, Ordering::Relaxed) {
         None

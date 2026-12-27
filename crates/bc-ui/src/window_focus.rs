@@ -1,6 +1,6 @@
 //! A counter of window focus events, for data another window can change.
 //!
-//! A second app window or browser tab writes to the same ledger. Its changes
+//! A second browser window or tab writes to the same ledger. Its changes
 //! first matter when the user returns, so a resource that tracks this counter
 //! refetches on every return.
 

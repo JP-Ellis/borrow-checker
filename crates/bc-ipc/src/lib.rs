@@ -1,6 +1,6 @@
-//! Shared IPC types for the BorrowChecker Tauri application.
+//! Shared IPC types for the BorrowChecker web UI.
 //!
-//! This crate is the only channel between the native Tauri backend (`bc-app`)
+//! This crate is the only channel between the native backend (`bc-server`)
 //! and the WASM frontend (`bc-ui`). It must compile to both
 //! `wasm32-unknown-unknown` and native targets — zero native-only dependencies.
 //!

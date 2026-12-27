@@ -59,9 +59,9 @@ pub struct AccountCurrencies(pub Signal<HashMap<String, String>>);
 ///
 /// The picker never creates accounts, by design: a typo would otherwise
 /// become a new account. When nothing matches, the menu links to Settings →
-/// Accounts instead. The link opens a new tab, or a new window on the
-/// desktop build, so the form around the picker keeps its unsaved input. A `mousedown` inside the menu
-/// keeps the input focused, so dragging its scrollbar leaves it open.
+/// Accounts instead. The link opens a new tab, so the form around the picker
+/// keeps its unsaved input. A `mousedown` inside the menu keeps the input
+/// focused, so dragging its scrollbar leaves it open.
 ///
 /// # Arguments
 ///

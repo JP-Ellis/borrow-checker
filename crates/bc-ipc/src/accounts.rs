@@ -1,4 +1,4 @@
-//! Account and transaction types shared between Tauri backend and Leptos frontend.
+//! Account and transaction types shared between the native backend and the WASM frontend.
 
 use bc_period::Period;
 use jiff::civil::Date;
