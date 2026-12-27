@@ -7,13 +7,14 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::Amount;
 
 // MARK: Profiles
 
 /// Every import profile, and whether any importer can read a file.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportProfiles {
     /// Whether `import.documents-root` is set; without it no importer can
@@ -24,7 +25,7 @@ pub struct ImportProfiles {
 }
 
 /// One import profile, read-only.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportProfileInfo {
     /// The profile's unique name.
@@ -40,7 +41,7 @@ pub struct ImportProfileInfo {
 // MARK: Preview
 
 /// What committing a profile would write, computed without writing.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportPreview {
     /// The profile previewed.
@@ -94,7 +95,7 @@ pub struct ImportPreview {
 }
 
 /// One source an importer read, such as a statement file, and how it fared.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct SourceOutcomeInfo {
     /// The source as the importer names it, e.g. `statements/2025-06.csv`.
@@ -104,7 +105,7 @@ pub struct SourceOutcomeInfo {
 }
 
 /// Whether a [`SourceOutcomeInfo`]'s source parsed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SourceStatusInfo {
@@ -124,7 +125,7 @@ pub enum SourceStatusInfo {
 ///
 /// An `open` is listed when it creates its account or fills an empty opening
 /// date, and a `close` when it closes an open account.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct DeclaredAccountInfo {
     /// The declared account path.
@@ -136,7 +137,7 @@ pub struct DeclaredAccountInfo {
 }
 
 /// Which declaration a [`DeclaredAccountInfo`] records.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DeclarationKindInfo {
@@ -147,7 +148,7 @@ pub enum DeclarationKindInfo {
 }
 
 /// An account path or commodity code naming nothing, and the legs it costs.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct UnresolvedItem {
     /// The path or code as the plan renders it.
@@ -157,7 +158,7 @@ pub struct UnresolvedItem {
 }
 
 /// Legs charged to one skip cause.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CauseCount {
     /// The cause's lower-case label, e.g. `unresolved account`.
@@ -167,7 +168,7 @@ pub struct CauseCount {
 }
 
 /// One account's net movement.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AccountTotal {
     /// The account path.
@@ -178,7 +179,7 @@ pub struct AccountTotal {
 }
 
 /// One parsed row and what a commit would do with it.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct PreviewRow {
     /// Where the source says the row came from.
@@ -198,7 +199,7 @@ pub struct PreviewRow {
 }
 
 /// What comparing one series' printed balances with the ledger found.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BalanceCheckInfo {
     /// The series account's colon-joined path.
@@ -256,7 +257,7 @@ impl BalanceCheckInfo {
 }
 
 /// The result of comparing one series.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BalanceCheckStatusInfo {
@@ -272,7 +273,7 @@ pub enum BalanceCheckStatusInfo {
 }
 
 /// Why a series went unchecked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UncheckedReasonInfo {
@@ -287,7 +288,7 @@ pub enum UncheckedReasonInfo {
 }
 
 /// What a commit would do with one row.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RowFateInfo {
@@ -322,7 +323,7 @@ pub enum RowFateInfo {
 }
 
 /// One leg as the document states it.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct PreviewLeg {
     /// The account path as stated.
@@ -338,7 +339,7 @@ pub struct PreviewLeg {
 }
 
 /// What a commit would do with one leg.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum LegFateInfo {
@@ -356,7 +357,7 @@ pub enum LegFateInfo {
 }
 
 /// One leg or row a run cannot persist, and why.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct DiagnosticInfo {
     /// Where the source says it came from.
@@ -370,7 +371,7 @@ pub struct DiagnosticInfo {
 // MARK: Run results
 
 /// The step at which a profile's run stopped.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FailureStageInfo {
@@ -385,7 +386,7 @@ pub enum FailureStageInfo {
 }
 
 /// Why a profile's run produced nothing, or stopped part-way.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportFailure {
     /// The step that failed.
@@ -398,7 +399,7 @@ pub struct ImportFailure {
 }
 
 /// What `preview_import` produced.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 #[cfg_attr(
@@ -416,7 +417,7 @@ pub enum PreviewResult {
 }
 
 /// What `commit_import` produced.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CommitResult {
@@ -430,7 +431,7 @@ pub enum CommitResult {
 }
 
 /// What a committed run wrote.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportResult {
     /// The batch recording the run.
@@ -471,7 +472,7 @@ pub struct ImportResult {
 // MARK: Batches
 
 /// Where an import batch stands.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BatchState {
@@ -484,7 +485,7 @@ pub enum BatchState {
 }
 
 /// A finished run's tallies.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BatchCounts {
     /// Transactions created.
@@ -496,7 +497,7 @@ pub struct BatchCounts {
 }
 
 /// One import batch in the history.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportBatchInfo {
     /// The batch's id.
@@ -519,7 +520,7 @@ pub struct ImportBatchInfo {
 }
 
 /// What a discard removed, kept or detached.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct DiscardCounts {
     /// Postings deleted because the run had created them.
@@ -562,7 +563,7 @@ pub struct DiscardCounts {
 }
 
 /// A discard as the history keeps it.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct DiscardInfo {
     /// What the discard did.
@@ -575,7 +576,7 @@ pub struct DiscardInfo {
 
 /// A later batch that owns legs on a batch's transactions, blocking its
 /// discard.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct DiscardDependant {
     /// The later batch's id.
@@ -594,7 +595,7 @@ pub struct DiscardDependant {
 }
 
 /// What discarding a batch would do, computed in a rolled-back transaction.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DiscardPreview {

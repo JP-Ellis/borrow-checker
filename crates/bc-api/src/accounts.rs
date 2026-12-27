@@ -4,6 +4,7 @@ use bc_period::Period;
 use jiff::civil::Date;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::MetaEntryDto;
 use crate::TagInfo;
@@ -12,7 +13,7 @@ use crate::quote::Cost;
 use crate::quote::Quote;
 
 /// The five canonical account types in double-entry accounting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub enum AccountType {
     /// A resource owned by the entity (e.g. bank account, brokerage).
@@ -77,7 +78,7 @@ impl From<bc_models::AccountType> for AccountType {
 }
 
 /// A single node in the account tree sidebar.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AccountNode {
     /// Stable identifier used in routing (`/accounts/:id`).
@@ -103,8 +104,10 @@ pub struct AccountNode {
     /// Tags attached to this account.
     pub tags: Vec<TagInfo>,
     /// Date the account was opened, or `None` if not recorded.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub opened_on: Option<Date>,
     /// Date the account was closed, or `None` if still open.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub closed_on: Option<Date>,
 }
 
@@ -198,7 +201,7 @@ impl From<AccountType> for bc_models::AccountType {
 
 /// An asset's depreciation method, matching
 /// `bc_models::DepreciationPolicy` 1:1.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DepreciationPolicyDto {
@@ -207,11 +210,13 @@ pub enum DepreciationPolicyDto {
     /// Fixed annual depreciation: acquisition cost times `annual_rate`.
     StraightLine {
         /// Annual rate as a fraction, e.g. `0.25` for 25 % a year.
+        #[ts(as = "crate::typescript::DecimalString")]
         annual_rate: rust_decimal::Decimal,
     },
     /// Reducing-balance depreciation: book value times `annual_rate`.
     DecliningBalance {
         /// Annual rate as a fraction, e.g. `0.40` for 40 % a year.
+        #[ts(as = "crate::typescript::DecimalString")]
         annual_rate: rust_decimal::Decimal,
     },
 }
@@ -257,12 +262,14 @@ impl From<&DepreciationPolicyDto> for bc_models::DepreciationPolicy {
 /// An account's acquisition record, which marks it as a physical asset.
 ///
 /// On a write it replaces the whole record: a `None` field clears it.
-#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AcquisitionDto {
     /// Date the asset was acquired.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub date: Option<Date>,
     /// Cost of acquisition, in the account's default commodity.
+    #[ts(as = "Option<crate::typescript::DecimalString>")]
     pub cost: Option<rust_decimal::Decimal>,
     /// Depreciation method.
     pub depreciation_policy: Option<DepreciationPolicyDto>,
@@ -272,7 +279,7 @@ pub struct AcquisitionDto {
 ///
 /// Unlike [`AccountNode`] it carries archived accounts, and it carries
 /// `event_count`, the base a later `update_account` call hands back.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[builder(on(String, into))]
 #[non_exhaustive]
 pub struct AccountDetail {
@@ -295,8 +302,10 @@ pub struct AccountDetail {
     /// Tags attached to this account.
     pub tags: Vec<TagInfo>,
     /// Date the account opened, or `None` if undeclared.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub opened_on: Option<Date>,
     /// Date the account closed, or `None` while open.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub closed_on: Option<Date>,
     /// Whether the account is archived.
     #[builder(default)]
@@ -310,7 +319,7 @@ pub struct AccountDetail {
 /// What closing an account would do, for the confirmation dialog.
 ///
 /// The write command enforces every rule itself; this only informs.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ClosePreviewDto {
     /// The open descendants a cascading close would also close, ordered by
@@ -325,7 +334,7 @@ pub struct ClosePreviewDto {
 }
 
 /// What archiving an account would do, for the confirmation dialog.
-#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ArchivePreviewDto {
     /// The active descendants a cascading archive would also archive,
@@ -355,56 +364,64 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-/// A set of changes to one account; each `None` field is left unchanged.
+/// A set of changes to one account; an absent field is left unchanged.
 ///
-/// A double-option field is absent on the wire when unchanged and `null`
-/// when cleared.
-#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// A field that can be cleared, a double option in Rust, is `null` on the wire
+/// to clear it.
+#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[builder(on(String, into))]
 #[non_exhaustive]
 pub struct AccountPatchDto {
     /// New display name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
-    /// New parent ID; `Some(None)` makes the account a root.
+    /// New parent ID; `null` makes the account a root.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "double_option"
     )]
+    #[ts(optional)]
     pub parent_id: Option<Option<String>>,
-    /// New description; `Some(None)` clears it.
+    /// New description; `null` clears it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "double_option"
     )]
+    #[ts(optional)]
     pub description: Option<Option<String>>,
     /// Replacement tag ID set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub tag_ids: Option<Vec<String>>,
     /// Replacement commodity codes, in order; the first is the display
     /// default and an empty list means unrestricted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub commodity_codes: Option<Vec<String>>,
-    /// New opening date; `Some(None)` clears it.
+    /// New opening date; `null` clears it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "double_option"
     )]
+    #[ts(as = "Option<Option<crate::typescript::IsoDate>>", optional)]
     pub opened_on: Option<Option<Date>>,
     /// Corrected closing date; valid only on an account already closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<crate::typescript::IsoDate>", optional)]
     pub closed_on: Option<Date>,
     /// Replacement acquisition record, for an account that tracks a physical
     /// asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub acquisition: Option<AcquisitionDto>,
 }
 
 /// Reconciliation status of a transaction, matching `bc_models::Reconciliation` 1:1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub enum Reconciliation {
     /// Imported but not reviewed by the user.
@@ -469,7 +486,7 @@ impl From<Reconciliation> for bc_models::Reconciliation {
 }
 
 /// A reference to an account carrying both its stable identifier and display name.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AccountRef {
     /// Stable account identifier — matches [`AccountNode::id`].
@@ -512,7 +529,7 @@ impl AccountRef {
 /// a derived value can never be mistaken for a stated one — in particular, no
 /// variant here can be sent back through [`EditPosting`], whose `amount` stays
 /// `Option<Amount>`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub enum PostingAmount {
     /// The source document stated this amount, and it is what is persisted.
@@ -590,7 +607,7 @@ impl PostingAmount {
 }
 
 /// One leg of a double-entry transaction.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Posting {
     /// Stable posting identifier (UUID string).
@@ -604,8 +621,10 @@ pub struct Posting {
     /// Tags attached to this posting itself; transaction tags are not repeated here.
     pub tags: Vec<TagInfo>,
     /// Accrual spread start date. `None` means no spreading applied.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_from: Option<jiff::civil::Date>,
     /// Accrual spread end date (inclusive — the last day of the spread). `None` means no spreading applied.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_until: Option<jiff::civil::Date>,
     /// Price annotation (`@` per unit, `@@` total), or `None`.
     pub price: Option<Quote>,
@@ -691,10 +710,11 @@ impl Posting {
 }
 
 /// An entry in the transaction audit log.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AuditEntry {
     /// Instant this audit event occurred.
+    #[ts(as = "crate::typescript::IsoTimestamp")]
     pub time: jiff::Timestamp,
     /// Event kind, e.g. `"import"`, `"autocat"`, `"user"`.
     pub kind: String,
@@ -732,12 +752,13 @@ impl AuditEntry {
 }
 
 /// A transaction as shown in the register.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Transaction {
     /// Stable identifier.
     pub id: String,
     /// Transaction date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: jiff::civil::Date,
     /// Free-text description (raw imported narration).
     pub description: String,
@@ -816,7 +837,7 @@ impl Transaction {
 /// The user-supplied fields for a new posting leg.
 ///
 /// Omits `account_path` (derived by the backend from the account record).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct NewPosting {
     /// Account ID — must reference an existing active account.
@@ -830,8 +851,10 @@ pub struct NewPosting {
     /// Tags to attach to this posting; only each tag's ID is read.
     pub tags: Vec<TagInfo>,
     /// Accrual spread start date. `None` means no spreading.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_from: Option<jiff::civil::Date>,
     /// Accrual spread end date (inclusive — the last day of the spread). `None` means no spreading.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_until: Option<jiff::civil::Date>,
     /// Price annotation (`@` per unit, `@@` total), or `None`.
     pub price: Option<Quote>,
@@ -900,10 +923,11 @@ impl NewPosting {
 /// The user-supplied fields for a new transaction.
 ///
 /// The backend assigns the `id` and appends the initial audit entry.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct NewTransaction {
     /// Transaction date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: jiff::civil::Date,
     /// Free-text description (raw narration). Empty string if not provided.
     pub description: String,
@@ -952,7 +976,7 @@ impl NewTransaction {
 }
 
 /// The result of creating a transaction: its ID.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CreatedTransaction {
     /// The ID assigned to the new transaction.
@@ -975,7 +999,7 @@ impl CreatedTransaction {
 /// A single posting in an [`EditTransaction`].
 ///
 /// `id` identifies an existing posting to update in place; `None` adds a new leg.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct EditPosting {
     /// Existing posting ID, or `None` for a newly added leg.
@@ -991,8 +1015,10 @@ pub struct EditPosting {
     /// Tags to attach; only each tag's ID is read.
     pub tags: Vec<TagInfo>,
     /// Accrual spread start (inclusive), or `None`.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_from: Option<jiff::civil::Date>,
     /// Accrual spread end (inclusive, the last day), or `None`.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub spread_until: Option<jiff::civil::Date>,
     /// Price annotation (`@` per unit, `@@` total), or `None`.
     pub price: Option<Quote>,
@@ -1065,12 +1091,13 @@ impl EditPosting {
 ///
 /// The backend diffs this against the stored state to record decomposed
 /// semantic events, then rewrites the projection.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct EditTransaction {
     /// ID of the transaction being edited.
     pub id: String,
     /// Transaction date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: jiff::civil::Date,
     /// Free-text description.
     pub description: String,
@@ -1124,16 +1151,19 @@ impl EditTransaction {
 /// The global transaction filter: query text in the transaction query language
 /// plus the page's date window. The server parses and resolves the text, so
 /// grammar extensions never change this type.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Filter {
     /// The query text; blank matches everything.
     #[serde(default)]
+    #[ts(as = "Option<String>", optional)]
     pub query: String,
     /// Inclusive lower bound of the page's window, joined to the query by `and`.
     /// The palette never sets it.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub date_from: Option<Date>,
     /// Exclusive upper bound of the page's window.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub date_until: Option<Date>,
 }
 
@@ -1164,7 +1194,7 @@ impl Filter {
 /// transaction-scoped). The whole transaction is always returned; consumers use
 /// the matched set to visually distinguish the non-matching legs (e.g. dimming
 /// them), never to prune legs.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct FilteredTransaction {
     /// The whole matched transaction (never pruned server-side).
@@ -1191,10 +1221,11 @@ impl FilteredTransaction {
 }
 
 /// Position of the last row of a register page: the next page starts after it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct RegisterCursor {
     /// Date of the last row.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: Date,
     /// Transaction id of the last row.
     pub id: String,
@@ -1215,7 +1246,7 @@ impl RegisterCursor {
 }
 
 /// One page of the register for a sidebar account.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct RegisterRequest {
     /// The global filter; the UI has already resolved the display window into
@@ -1262,7 +1293,7 @@ impl RegisterRequest {
 
 /// A register row: the matched transaction plus the scope's running balances
 /// after it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct RegisterRow {
     /// The whole matched transaction (never pruned server-side).
@@ -1305,7 +1336,7 @@ impl RegisterRow {
 }
 
 /// A page of register rows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct RegisterPage {
     /// The rows, newest first.
@@ -1336,7 +1367,7 @@ impl RegisterPage {
 }
 
 /// Windowed account statistics for the dashboard.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct AccountStats {
     /// In-window net inflow. Per transaction, the scope's legs net; a positive
@@ -1365,6 +1396,7 @@ pub struct AccountStats {
     pub real_closing: Option<Amount>,
     /// Earliest posting date over the scope, unwindowed; `None` for an
     /// account with no postings. Spans the all-time sparkline.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub first_activity: Option<Date>,
 }
 
@@ -1438,7 +1470,7 @@ impl AccountStats {
 
 /// A single data point in a cash-flow sparkline: a time-bucket label plus net
 /// inflow and outflow.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct SparkPoint {
     /// X-axis label, e.g. `"apr"`, `"w03"`, `"Q2"`.

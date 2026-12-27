@@ -107,6 +107,10 @@ members = [
     version = "0.3",
     features = ["env-filter", "fmt", "json"]
   }
+  # Its `jiff-impl` covers jiff 0.2 only, so `bc-api` names its own date types.
+  # serde's `from`, `into` and `deserialize_with` are unknown to it and need a
+  # `#[ts(…)]` attribute; the feature silences the build output about them.
+  ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
   wasmtime = {
     version = "52",
     default-features = false,

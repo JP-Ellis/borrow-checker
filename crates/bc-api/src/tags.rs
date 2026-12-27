@@ -3,7 +3,7 @@
 /// Reads fill `path` from the current hierarchy. Writes read `id` only and
 /// never parse `path`, so a tag renamed while a client holds it still
 /// resolves to the right tag.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[non_exhaustive]
 pub struct TagInfo {
     /// Stable tag ID string.

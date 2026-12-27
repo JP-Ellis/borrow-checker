@@ -23,6 +23,7 @@ jiff = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+ts-rs = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

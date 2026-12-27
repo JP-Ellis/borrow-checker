@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// API contract type for application settings.
 ///
@@ -9,7 +10,7 @@ use serde::Serialize;
 /// WASM frontend to render the settings page. This type lives in `bc-api`
 /// (the WASM-safe API boundary crate) because `bc-config::Settings` cannot
 /// be used directly on the WASM side — it carries native-only dependencies.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct SettingsInfo {
     /// Financial year start month (1-based, 1–12).

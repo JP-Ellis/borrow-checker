@@ -719,6 +719,7 @@ pub async fn resolve_effective_date(
         exclude_revision_id: exclude_revision_id.map(ToOwned::to_owned),
     })
     .await
+    .map(|effective| effective.0)
 }
 
 /// Adds or amends a budget revision.

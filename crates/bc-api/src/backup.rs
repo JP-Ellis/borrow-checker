@@ -2,9 +2,10 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Metadata about a single backup file, for display in the UI.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BackupInfo {
     /// The backup's file name; `delete_backup` takes it.
@@ -45,7 +46,7 @@ impl BackupInfo {
 }
 
 /// Editable backup/rotation settings surface.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BackupSettings {
     /// Backup directory override, or `None` for the default.

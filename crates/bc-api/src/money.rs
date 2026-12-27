@@ -3,6 +3,7 @@
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Errors that can occur during [`Amount`] arithmetic.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -38,10 +39,11 @@ pub enum AmountError {
 /// assert_eq!(price.value, Decimal::new(-123_456, 2));
 /// assert_eq!(price.currency_code, "AUD");
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Amount {
     /// The decimal value. Positive = credit; negative = debit.
+    #[ts(as = "crate::typescript::DecimalString")]
     pub value: Decimal,
     /// ISO 4217 code or informal code (e.g. `"BTC"`).
     pub currency_code: String,

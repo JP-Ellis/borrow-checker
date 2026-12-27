@@ -2,10 +2,11 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Metadata for a single installed plugin, returned by the `list_plugins` command.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PluginInfo {
     /// Human-readable plugin name as reported by the WASM component.
     pub name: String,

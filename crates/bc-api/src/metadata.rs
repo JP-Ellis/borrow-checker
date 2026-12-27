@@ -10,6 +10,7 @@
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::Amount;
 
@@ -149,7 +150,7 @@ pub fn validate_meta_key(key: &str) -> Result<String, MetaKeyProblem> {
 ///
 /// Every registered key carries one of these. The serde form (`text`,
 /// `number`, …) matches `bc_models::MetaType`'s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[expect(
     clippy::exhaustive_enums,
@@ -213,7 +214,7 @@ impl MetaTypeDto {
 /// # use bc_api::{MetaTypeDto, MetaValueDto};
 /// assert_eq!(MetaValueDto::Boolean(true).ty(), MetaTypeDto::Boolean);
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[expect(
     clippy::exhaustive_enums,
@@ -224,13 +225,13 @@ pub enum MetaValueDto {
     /// Free text.
     Text(String),
     /// An arbitrary-precision decimal number.
-    Number(Decimal),
+    Number(#[ts(as = "crate::typescript::DecimalString")] Decimal),
     /// A boolean flag.
     Boolean(bool),
     /// A calendar date with no time-of-day component.
-    Date(jiff::civil::Date),
+    Date(#[ts(as = "crate::typescript::IsoDate")] jiff::civil::Date),
     /// An instant in time.
-    Timestamp(jiff::Timestamp),
+    Timestamp(#[ts(as = "crate::typescript::IsoTimestamp")] jiff::Timestamp),
     /// A monetary amount: a value paired with a currency code.
     Amount(Amount),
     /// An account id string.
@@ -258,7 +259,7 @@ impl MetaValueDto {
 ///
 /// Repeated keys are legal and the list order is the display order, so an entry
 /// is identified by its position rather than by its key.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct MetaEntryDto {
     /// The key, normalised to lowercase by the backend.
@@ -319,7 +320,7 @@ impl MetaEntryDto {
 ///
 /// The registry's registration timestamp is deliberately absent: nothing in the
 /// UI displays it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct MetaKeyDefDto {
     /// The registered key, normalised to lowercase.

@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 /// The success body of every command.
 ///
@@ -12,7 +13,7 @@ use serde::Serialize;
 /// let json = serde_json::to_string(&reply).expect("serialises");
 /// assert_eq!(json, r#"{"value":"transaction_1","warnings":[]}"#);
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Reply<T> {
     /// The command's output; `null` for a command that returns nothing.
@@ -66,7 +67,7 @@ impl<T> Reply<T> {
 }
 
 /// An advisory note about a call that succeeded anyway.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Warning {
     /// What the warning is about, for a client that branches on it.
@@ -104,7 +105,7 @@ impl Warning {
 /// What a [`Warning`] is about.
 ///
 /// Mirrors `bc_core::Warning`'s variants.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum WarningKind {

@@ -11,16 +11,19 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use ts_rs::TS;
 
 /// One command: what it is called on the wire, what it takes and what it
 /// returns.
 pub trait Command {
     /// The name in `POST /rpc/{name}`.
     const NAME: &'static str;
+    /// What it does, from its doc comment in the `registry!` table.
+    const DOCS: &'static str;
     /// The arguments, a JSON object on the wire.
-    type Args: Serialize + DeserializeOwned;
+    type Args: Serialize + DeserializeOwned + TS + 'static;
     /// The result on success, sent as the `value` of a [`Reply`](crate::Reply).
-    type Output: Serialize + DeserializeOwned;
+    type Output: Serialize + DeserializeOwned + TS + 'static;
 }
 
 /// Declares the commands from `Marker = "wire_name", Args => Output;` entries.
@@ -28,9 +31,9 @@ pub trait Command {
 /// The leading `$` is passed in because a macro cannot otherwise write one into
 /// the macro it defines.
 macro_rules! registry {
-    ($d:tt $($(#[$doc:meta])* $name:ident = $wire:literal, $args:ty => $output:ty;)+) => {
+    ($d:tt $($(#[doc = $doc:literal])+ $name:ident = $wire:literal, $args:ty => $output:ty;)+) => {
         $(
-            $(#[$doc])*
+            $(#[doc = $doc])+
             #[derive(Debug, Clone, Copy)]
             #[non_exhaustive]
             pub struct $name;
@@ -40,6 +43,7 @@ macro_rules! registry {
                 type Output = $output;
 
                 const NAME: &'static str = $wire;
+                const DOCS: &'static str = concat!($($doc, "\n"),+);
             }
         )+
 
@@ -176,7 +180,7 @@ registry! {
     ListBudgetRevisions = "list_budget_revisions", ListBudgetRevisionsArgs => Vec<crate::BudgetRevisionView>;
 
     /// Resolves a snap effective date to the next grid boundary.
-    ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => jiff::civil::Date;
+    ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => EffectiveDate;
 
     /// Adds or amends a budget revision.
     ReviseBudget = "revise_budget", ReviseBudgetArgs => ();
@@ -292,8 +296,9 @@ registry! {
 /// Arguments of a command that takes none.
 ///
 /// Serialises to `{}` and reads any JSON value, which it ignores.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(from = "serde::de::IgnoredAny")]
+#[ts(type = "Record<string, never>")]
 #[expect(
     clippy::empty_structs_with_brackets,
     reason = "serde serialises `struct S {}` as `{}` but `struct S;` as `null`"
@@ -308,14 +313,14 @@ impl From<serde::de::IgnoredAny> for NoArgs {
 }
 
 /// Arguments for the `get_account_detail` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetAccountDetailArgs {
     /// Account ID.
     pub id: String,
 }
 
 /// Arguments for the `create_account` command.
-#[derive(bon::Builder, Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(bon::Builder, Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateAccountArgs {
     /// Display name.
     pub name: String,
@@ -330,13 +335,14 @@ pub struct CreateAccountArgs {
     /// Tag IDs to attach.
     pub tag_ids: Vec<String>,
     /// Date the account opened, or `None` to leave it undeclared.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub opened_on: Option<jiff::civil::Date>,
     /// Acquisition record, for an account that tracks a physical asset.
     pub acquisition: Option<crate::AcquisitionDto>,
 }
 
 /// Arguments for the `update_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct UpdateAccountArgs {
     /// Account ID.
     pub id: String,
@@ -347,25 +353,26 @@ pub struct UpdateAccountArgs {
 }
 
 /// Arguments for the `close_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CloseAccountArgs {
     /// Account ID.
     pub id: String,
     /// The closing date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub on: jiff::civil::Date,
     /// Close the open descendants too, rather than refusing.
     pub cascade: bool,
 }
 
 /// Arguments for the `reopen_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ReopenAccountArgs {
     /// Account ID.
     pub id: String,
 }
 
 /// Arguments for the `archive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ArchiveAccountArgs {
     /// Account ID.
     pub id: String,
@@ -374,48 +381,51 @@ pub struct ArchiveAccountArgs {
 }
 
 /// Arguments for the `unarchive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct UnarchiveAccountArgs {
     /// Account ID.
     pub id: String,
 }
 
 /// Arguments for the `preview_close_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct PreviewCloseAccountArgs {
     /// Account ID.
     pub id: String,
     /// The prospective closing date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub on: jiff::civil::Date,
 }
 
 /// Arguments for the `preview_archive_account` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct PreviewArchiveAccountArgs {
     /// Account ID.
     pub id: String,
 }
 
 /// Arguments for the `list_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ListTransactionsArgs {
     /// Account whose transactions to list.
     pub account_id: String,
     /// Inclusive start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date_from: jiff::civil::Date,
     /// Exclusive end.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date_until: jiff::civil::Date,
 }
 
 /// Arguments for the `create_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateTransactionArgs {
     /// The transaction to create.
     pub tx: crate::NewTransaction,
 }
 
 /// Arguments for the `edit_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct EditTransactionArgs {
     /// The desired state.
     pub tx: crate::EditTransaction,
@@ -424,7 +434,7 @@ pub struct EditTransactionArgs {
 }
 
 /// Arguments for the `set_reconciliation` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct SetReconciliationArgs {
     /// Transaction ID.
     pub id: String,
@@ -433,14 +443,14 @@ pub struct SetReconciliationArgs {
 }
 
 /// Arguments for the `reverse_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ReverseTransactionArgs {
     /// Transaction ID.
     pub id: String,
 }
 
 /// Arguments for the `delete_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct DeleteTransactionArgs {
     /// Transaction ID.
     pub id: String,
@@ -449,29 +459,30 @@ pub struct DeleteTransactionArgs {
 }
 
 /// Arguments for the `transaction_provenance` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct TransactionProvenanceArgs {
     /// Transaction ID.
     pub id: String,
 }
 
 /// Arguments for the `list_rejected_sources` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ListRejectedSourcesArgs {
     /// Restrict to one account ID; `None` lists every account.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub account: Option<String>,
 }
 
 /// Arguments for the `release_rejected_sources` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ReleaseRejectedSourcesArgs {
     /// `source_ref_…` or `transaction_…` IDs to release.
     pub targets: Vec<String>,
 }
 
 /// Arguments for the `get_account_stats` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetAccountStatsArgs {
     /// Account ID.
     pub account_id: String,
@@ -480,36 +491,38 @@ pub struct GetAccountStatsArgs {
     /// Include descendant accounts.
     pub include_descendants: bool,
     /// Inclusive start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date_from: jiff::civil::Date,
     /// Exclusive end.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date_until: jiff::civil::Date,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
 
 /// Arguments for the `search_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct SearchTransactionsArgs {
     /// The query text and window to search.
     pub filter: crate::Filter,
 }
 
 /// Arguments for the `register_page` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RegisterPageArgs {
     /// The page request.
     pub request: crate::RegisterRequest,
 }
 
 /// Arguments for the `get_transaction_audit` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetTransactionAuditArgs {
     /// Transaction ID.
     pub id: String,
 }
 
 /// Arguments for the `get_account_sparkline` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetAccountSparklineArgs {
     /// Account ID.
     pub account_id: String,
@@ -522,106 +535,121 @@ pub struct GetAccountSparklineArgs {
     /// Bucket period.
     pub period: Option<crate::Period>,
     /// Last bucket's reference date.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub as_of: Option<jiff::civil::Date>,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
 
 /// Arguments for the `get_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetTransactionArgs {
     /// Transaction ID.
     pub id: String,
 }
 
 /// Arguments for the `restore_database` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RestoreDatabaseArgs {
     /// Path of the backup to restore.
     pub path: String,
 }
 
 /// Arguments for the `delete_backup` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct DeleteBackupArgs {
     /// The backup's file name, as `list_backups` reports it.
     pub file_name: String,
 }
 
 /// Arguments for the `update_backup_settings` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct UpdateBackupSettingsArgs {
     /// The settings to persist.
     pub settings: crate::BackupSettings,
 }
 
 /// Arguments for the `get_budget_overview` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetBudgetOverviewArgs {
     /// Display period.
     pub period_type: crate::Period,
     /// Display period start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub period_start: jiff::civil::Date,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
 
 /// Arguments for the `get_native_periods` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetNativePeriodsArgs {
     /// Budget ID.
     pub budget_id: String,
     /// Inclusive display start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub display_start: jiff::civil::Date,
     /// Exclusive display end.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub display_end: jiff::civil::Date,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
 
 /// Arguments for the `get_budget_row_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct GetBudgetRowTransactionsArgs {
     /// Budget tree row ID.
     pub row_id: String,
     /// Display period.
     pub period_type: crate::Period,
     /// Display period start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub period_start: jiff::civil::Date,
     /// Global transaction filter.
     pub filter: Option<crate::Filter>,
 }
 
 /// Arguments for the `list_budget_revisions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ListBudgetRevisionsArgs {
     /// Budget ID.
     pub budget_id: String,
     /// Inclusive display start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub display_start: jiff::civil::Date,
     /// Exclusive display end.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub display_end: jiff::civil::Date,
 }
 
 /// Arguments for the `resolve_effective_date` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ResolveEffectiveDateArgs {
     /// Budget ID.
     pub budget_id: String,
     /// Requested date.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub date: jiff::civil::Date,
     /// Revision to ignore while resolving.
     pub exclude_revision_id: Option<String>,
 }
 
+/// The date `resolve_effective_date` settled on.
+// [`Command::Output`] needs `TS`, which `jiff`'s own type lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(transparent)]
+pub struct EffectiveDate(#[ts(as = "crate::typescript::IsoDate")] pub jiff::civil::Date);
+
 /// Arguments for the `revise_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ReviseBudgetArgs {
     /// Budget ID.
     pub budget_id: String,
     /// Revision to amend, or `None` to add one.
     pub revision_id: Option<String>,
     /// Revision start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub effective_from: jiff::civil::Date,
     /// Display name.
     pub name: Option<String>,
@@ -640,7 +668,7 @@ pub struct ReviseBudgetArgs {
 }
 
 /// Arguments for the `remove_budget_revision` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RemoveBudgetRevisionArgs {
     /// Budget ID.
     pub budget_id: String,
@@ -649,18 +677,19 @@ pub struct RemoveBudgetRevisionArgs {
 }
 
 /// Arguments for the `archive_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ArchiveBudgetArgs {
     /// Budget ID.
     pub budget_id: String,
 }
 
 /// Arguments for the `create_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateBudgetArgs {
     /// Account the budget covers.
     pub account_id: String,
     /// First revision's start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub effective_from: jiff::civil::Date,
     /// Display name.
     pub name: Option<String>,
@@ -679,46 +708,48 @@ pub struct CreateBudgetArgs {
 }
 
 /// Arguments for the `set_posting_spread` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct SetPostingSpreadArgs {
     /// Posting ID.
     pub posting_id: String,
     /// Inclusive spread start.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub spread_from: jiff::civil::Date,
     /// Inclusive spread end, the last day of the spread.
+    #[ts(as = "crate::typescript::IsoDate")]
     pub spread_until: jiff::civil::Date,
 }
 
 /// Arguments for the `clear_posting_spread` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ClearPostingSpreadArgs {
     /// Posting ID.
     pub posting_id: String,
 }
 
 /// Arguments for the `create_currency` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateCurrencyArgs {
     /// The commodity to create.
     pub info: crate::CommodityInfo,
 }
 
 /// Arguments for the `update_currency` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct UpdateCurrencyArgs {
     /// The commodity's new state.
     pub info: crate::CommodityInfo,
 }
 
 /// Arguments for the `delete_currency` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct DeleteCurrencyArgs {
     /// Commodity ID.
     pub id: String,
 }
 
 /// Arguments for the `retype_metadata_key` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RetypeMetadataKeyArgs {
     /// The key to retype.
     pub key: String,
@@ -727,7 +758,7 @@ pub struct RetypeMetadataKeyArgs {
 }
 
 /// Arguments for the `rename_metadata_key` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RenameMetadataKeyArgs {
     /// The key's current name.
     pub from: String,
@@ -736,7 +767,7 @@ pub struct RenameMetadataKeyArgs {
 }
 
 /// Arguments for the `metadata_values` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct MetadataValuesArgs {
     /// The text key.
     pub key: String,
@@ -747,14 +778,14 @@ pub struct MetadataValuesArgs {
 }
 
 /// Arguments for the `create_tag` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateTagArgs {
     /// Colon-separated tag path.
     pub path: String,
 }
 
 /// Arguments for the `rename_tag` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct RenameTagArgs {
     /// Tag ID.
     pub id: String,
@@ -763,14 +794,14 @@ pub struct RenameTagArgs {
 }
 
 /// Arguments for the `delete_tag` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct DeleteTagArgs {
     /// Tag ID.
     pub id: String,
 }
 
 /// Arguments for the `merge_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct MergeTransactionsArgs {
     /// Transaction that keeps both legs.
     pub survivor: String,
@@ -779,21 +810,21 @@ pub struct MergeTransactionsArgs {
 }
 
 /// Arguments for the `unmerge_transaction` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct UnmergeTransactionArgs {
     /// The merged transaction.
     pub transaction: String,
 }
 
 /// Arguments for the `preview_import` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct PreviewImportArgs {
     /// The profile's unique name.
     pub profile: String,
 }
 
 /// Arguments for the `commit_import` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CommitImportArgs {
     /// The profile's unique name.
     pub profile: String,
@@ -803,7 +834,7 @@ pub struct CommitImportArgs {
 }
 
 /// Arguments for the `preview_discard` and `discard_batch` commands.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct BatchArgs {
     /// The batch's id.
     pub batch: String,

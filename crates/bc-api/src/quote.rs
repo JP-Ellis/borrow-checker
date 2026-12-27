@@ -3,6 +3,7 @@
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::money::Amount;
 
@@ -12,7 +13,7 @@ use crate::money::Amount;
 /// `@@ 6.37 AUD` / `{{210 AUD}}` are totals. Serialises as an externally
 /// tagged enum (`{"per_unit": {...}}` / `{"total": {...}}`), matching the
 /// model's `rename_all = "snake_case"`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Quote {
@@ -72,12 +73,13 @@ impl Quote {
 ///
 /// Mirrors `bc_models::Cost`. The basis is the only required part; the lot
 /// date and label are Beancount's optional lot identifiers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct Cost {
     /// `{105 AUD}` (per unit) or `{{210 AUD}}` (total).
     pub basis: Quote,
     /// Lot date, if stated.
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub date: Option<jiff::civil::Date>,
     /// Lot label, if stated.
     pub label: Option<String>,
