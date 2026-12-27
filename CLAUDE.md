@@ -17,9 +17,9 @@ debug profile that cost dominates a loop over a hundred accounts.
 
 ## `bc-api` and the `models` feature
 
-`bc-api` is the serde contract between `bc-server` and `bc-ui` (WASM), and
-holds the HTTP client `bc-ui` calls. Command bodies live in `bc-service`;
-`bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. DTO↔domain
+`bc-api` is the serde contract between `bc-server` and `bc-ui` (WASM). Its
+`registry!` table lists every command once. Each command's body is a `Handle`
+impl in `bc-service`, and the HTTP client is in `bc-ui`. `bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. DTO↔domain
 conversions live in the crate that owns the non-API side, as `From`/`TryFrom`
 (the orphan rule forbids hosting them in `bc-service`).
 `bc-models`-facing impls sit behind the optional `bc-api/models` feature, and
