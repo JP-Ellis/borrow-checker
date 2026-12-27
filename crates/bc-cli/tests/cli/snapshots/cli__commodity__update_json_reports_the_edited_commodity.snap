@@ -1,13 +1,27 @@
 ---
 source: crates/bc-cli/tests/cli/commodity.rs
-assertion_line: 265
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 {
-  "code": "AUD",
-  "id": "[COMMODITY_ID]"
+  "value": {
+    "id": "[COMMODITY_ID]",
+    "code": "AUD",
+    "symbol": "$A",
+    "aliases": [
+      "AU$"
+    ],
+    "decimals": 2,
+    "is_iso": true,
+    "symbol_after": false,
+    "name": "Australian Dollar",
+    "exchange": null,
+    "description": null,
+    "active_from": null,
+    "active_until": null
+  },
+  "warnings": []
 }
 ----- stderr -----

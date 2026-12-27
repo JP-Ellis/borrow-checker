@@ -1,10 +1,15 @@
 //! Commodity registry sub-commands: list, create, update, delete.
 
+use bc_api::BcError;
+use bc_api::CommodityInfo;
+use bc_api::CommodityPatch;
+use bc_api::commands;
 use clap::Subcommand;
 
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `commodity` subcommand.
 #[non_exhaustive]
@@ -149,49 +154,38 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     }
 }
 
-/// Lists every registered commodity as a table or JSON.
-///
-/// # Arguments
-///
-/// * `ctx` - The shared application context.
-///
-/// # Errors
-///
-/// Propagates [`crate::error::CliError::Core`] from the commodity service or
-/// [`crate::error::CliError::Json`] from JSON serialisation.
+/// Lists every registered commodity.
 async fn list(ctx: &AppContext) -> CliResult<()> {
-    let all = ctx.commodities.list_all().await?;
-
-    if ctx.json {
-        return crate::output::print_json(&all);
-    }
-
-    let rows: Vec<Vec<String>> = all
-        .iter()
-        .map(|c| {
-            vec![
-                c.code().to_owned(),
-                c.name().unwrap_or_default().to_owned(),
-                c.symbol().unwrap_or_default().to_owned(),
-                c.decimals().to_string(),
-                if c.is_iso() { "yes" } else { "no" }.to_owned(),
-                c.aliases().join(", "),
-            ]
-        })
-        .collect();
-
-    if rows.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No commodities.");
+    let reply = ctx
+        .backend
+        .call::<commands::ListCurrencies>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |all| {
+        if all.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No commodities.");
+            }
+            return;
         }
-        return Ok(());
-    }
-    crate::output::print_table(
-        &["CODE", "NAME", "SYMBOL", "DECIMALS", "ISO", "ALIASES"],
-        &rows,
-    );
-    Ok(())
+        let rows: Vec<Vec<String>> = all
+            .iter()
+            .map(|c| {
+                vec![
+                    c.code.clone(),
+                    c.name.clone().unwrap_or_default(),
+                    c.symbol.clone().unwrap_or_default(),
+                    c.decimals.to_string(),
+                    if c.is_iso { "yes" } else { "no" }.to_owned(),
+                    c.aliases.join(", "),
+                ]
+            })
+            .collect();
+        crate::output::print_table(
+            &["CODE", "NAME", "SYMBOL", "DECIMALS", "ISO", "ALIASES"],
+            &rows,
+        );
+    })
 }
 
 /// Parses an optional `YYYY-MM-DD` argument, preserving `None`.
@@ -221,48 +215,35 @@ fn parse_optional_date(flag: &str, value: Option<&str>) -> CliResult<Option<jiff
 }
 
 /// Registers a new commodity.
-///
-/// # Arguments
-///
-/// * `ctx` - The shared application context.
-/// * `args` - The parsed `create` arguments.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if a date argument is malformed, or propagates
-/// [`CliError::Core`] from the commodity service — notably
-/// [`bc_core::BcError::MarkerConflict`] when the code, symbol, or an alias is
-/// already taken.
 async fn create(ctx: &AppContext, args: CreateArgs) -> CliResult<()> {
     let active_from = parse_optional_date("active-from", args.active_from.as_deref())?;
     let active_until = parse_optional_date("active-until", args.active_until.as_deref())?;
 
-    let commodity = bc_models::Commodity::builder()
-        .code(args.code.clone())
-        .maybe_name(args.name)
-        .maybe_symbol(args.symbol)
-        .maybe_exchange(args.exchange)
-        .maybe_description(args.description)
-        .aliases(args.aliases)
-        .decimals(args.decimals)
-        .is_iso(!args.no_iso)
-        .symbol_after(args.symbol_after)
-        .maybe_active_from(active_from)
-        .maybe_active_until(active_until)
-        .build();
+    let mut info = CommodityInfo::new(
+        "",
+        args.code,
+        args.symbol,
+        args.aliases,
+        args.decimals,
+        !args.no_iso,
+        args.symbol_after,
+    );
+    info.name = args.name;
+    info.exchange = args.exchange;
+    info.description = args.description;
+    info.active_from = active_from;
+    info.active_until = active_until;
 
-    let stored = ctx.commodities.create(&commodity).await?;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "id": stored.id().to_string(),
-            "code": stored.code(),
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Created commodity {} ({})", stored.code(), stored.id());
-    }
-    Ok(())
+    let reply = ctx
+        .backend
+        .call::<commands::CreateCurrency>(commands::CreateCurrencyArgs { info })
+        .await?;
+    emit(ctx, &reply, |stored| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Created commodity {} ({})", stored.code, stored.id);
+        }
+    })
 }
 
 /// Resolves a user-supplied marker to the commodity it names.
@@ -282,249 +263,93 @@ async fn create(ctx: &AppContext, args: CreateArgs) -> CliResult<()> {
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] if nothing matches, or propagates
-/// [`CliError::Core`] from the commodity service.
-async fn find(ctx: &AppContext, marker: &str) -> CliResult<bc_models::Commodity> {
-    let all = ctx.commodities.list_all().await?;
-    let resolver = bc_core::CommodityResolver::from_commodities(&all);
-    let code = resolver
-        .resolve(&bc_models::CommodityCode::from(marker))
-        .ok_or_else(|| CliError::Arg(format!("no commodity matching '{marker}'")))?
-        .to_owned();
+/// Returns [`BcError::NotFound`] if nothing matches, or the service's own error
+/// if the registry cannot be read.
+async fn find(ctx: &AppContext, marker: &str) -> CliResult<CommodityInfo> {
+    let all = ctx
+        .backend
+        .call::<commands::ListCurrencies>(commands::NoArgs {})
+        .await?
+        .value;
+    let models = all
+        .iter()
+        .cloned()
+        .map(bc_models::Commodity::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
+    let resolver = bc_core::CommodityResolver::from_commodities(&models);
+    let code = resolver.resolve(&bc_models::CommodityCode::from(marker));
     all.into_iter()
-        .find(|c| c.code() == code)
-        .ok_or_else(|| CliError::Arg(format!("no commodity matching '{marker}'")))
+        .find(|c| Some(c.code.as_str()) == code)
+        .ok_or_else(|| BcError::NotFound(format!("commodity '{marker}'")).into())
 }
 
 /// Deletes the commodity a marker names.
-///
-/// # Arguments
-///
-/// * `ctx` - The shared application context.
-/// * `marker` - A commodity code, symbol, or alias.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if the marker matches nothing, propagates
-/// [`CliError::Core`] — notably [`bc_core::BcError::CommodityInUse`], whose
-/// message summarises the remaining references — or
-/// [`crate::error::CliError::Json`] from JSON serialisation.
 async fn delete(ctx: &AppContext, marker: &str) -> CliResult<()> {
-    let target = find(ctx, marker).await?;
-    ctx.commodities.delete(target.id()).await?;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "id": target.id().to_string(),
-            "code": target.code(),
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Deleted commodity {}", target.code());
-    }
-    Ok(())
+    let CommodityInfo { id, code, .. } = find(ctx, marker).await?;
+    let reply = ctx
+        .backend
+        .call::<commands::DeleteCurrency>(commands::DeleteCurrencyArgs { id })
+        .await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Deleted commodity {code}");
+        }
+    })
 }
 
-/// Applies `--add-alias` / `--remove-alias` to a stored alias list.
-///
-/// Removal is validated: naming an alias the commodity does not hold is an
-/// error rather than a no-op, so a typo in a script surfaces immediately.
-/// Adding an alias the commodity already holds — or naming the same alias
-/// twice in one invocation — is likewise rejected here. The registry would
-/// reject the duplicate anyway, but as a `MarkerConflict` naming the
-/// commodity's own code as the marker's existing holder; catching it here
-/// names the offending flag instead.
-///
-/// # Arguments
-///
-/// * `stored` - The commodity's current aliases.
-/// * `add` - Aliases to add.
-/// * `remove` - Aliases to remove.
-///
-/// # Returns
-///
-/// The merged alias list, preserving the stored order and appending additions.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if an alias to remove is absent, or an alias to
-/// add is already present.
-fn merge_aliases(stored: &[String], add: &[String], remove: &[String]) -> CliResult<Vec<String>> {
-    for alias in remove {
-        if !stored.contains(alias) {
-            return Err(CliError::Arg(format!("no alias '{alias}' to remove")));
-        }
-    }
-    let mut accepted: Vec<&String> = Vec::with_capacity(add.len());
-    for alias in add {
-        if stored.contains(alias) || accepted.contains(&alias) {
-            return Err(CliError::Arg(format!("alias '{alias}' already set")));
-        }
-        accepted.push(alias);
-    }
-    let mut merged: Vec<String> = stored
-        .iter()
-        .filter(|a| !remove.contains(a))
-        .cloned()
-        .collect();
-    merged.extend(add.iter().cloned());
-    Ok(merged)
-}
-
-/// Normalises an optional text argument, mapping an empty string to `None`.
-///
-/// `--symbol ''` clears the field; an omitted flag leaves `stored` in place.
+/// Reads a text or date flag that an empty string clears.
 ///
 /// # Arguments
 ///
 /// * `flag` - The supplied value, if any.
-/// * `stored` - The currently persisted value.
 ///
 /// # Returns
 ///
-/// The value to persist.
-fn text_field(flag: Option<String>, stored: Option<&str>) -> Option<String> {
-    match flag {
-        Some(v) if v.is_empty() => None,
-        Some(v) => Some(v),
-        None => stored.map(str::to_owned),
-    }
+/// `None` for an omitted flag, `Some(None)` for an empty one, and the text
+/// otherwise.
+#[expect(
+    clippy::option_option,
+    reason = "the outer option is presence, the inner one the value"
+)]
+fn clearable(flag: Option<String>) -> Option<Option<String>> {
+    flag.map(|v| (!v.is_empty()).then_some(v))
 }
 
 /// Updates a registered commodity's metadata and aliases.
-///
-/// # Arguments
-///
-/// * `ctx` - The shared application context.
-/// * `args` - The parsed `update` arguments.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if the marker matches nothing, a date is
-/// malformed, or an alias edit is invalid; propagates [`CliError::Core`] from
-/// the commodity service or [`crate::error::CliError::Json`] from JSON
-/// serialisation.
 async fn update(ctx: &AppContext, args: UpdateArgs) -> CliResult<()> {
-    let stored = find(ctx, &args.marker).await?;
+    let id = find(ctx, &args.marker).await?.id;
+    let active_from = clearable(args.active_from)
+        .map(|d| parse_optional_date("active-from", d.as_deref()))
+        .transpose()?;
+    let active_until = clearable(args.active_until)
+        .map(|d| parse_optional_date("active-until", d.as_deref()))
+        .transpose()?;
 
-    let is_iso = if args.iso {
-        true
-    } else if args.no_iso {
-        false
-    } else {
-        stored.is_iso()
-    };
-    let symbol_after = if args.symbol_after {
-        true
-    } else if args.no_symbol_after {
-        false
-    } else {
-        stored.symbol_after()
-    };
-
-    let aliases = merge_aliases(stored.aliases(), &args.add_alias, &args.remove_alias)?;
-
-    let active_from = match args.active_from.as_deref() {
-        Some("") => None,
-        Some(v) => parse_optional_date("active-from", Some(v))?,
-        None => stored.active_from(),
-    };
-    let active_until = match args.active_until.as_deref() {
-        Some("") => None,
-        Some(v) => parse_optional_date("active-until", Some(v))?,
-        None => stored.active_until(),
-    };
-
-    let edited = bc_models::Commodity::builder()
-        .id(stored.id().clone())
-        .code(stored.code().to_owned())
-        .maybe_name(text_field(args.name, stored.name()))
-        .maybe_symbol(text_field(args.symbol, stored.symbol()))
-        .maybe_exchange(text_field(args.exchange, stored.exchange()))
-        .maybe_description(text_field(args.description, stored.description()))
-        .aliases(aliases)
-        .decimals(args.decimals.unwrap_or(stored.decimals()))
-        .is_iso(is_iso)
-        .symbol_after(symbol_after)
+    let patch = CommodityPatch::builder()
+        .maybe_name(clearable(args.name))
+        .maybe_symbol(clearable(args.symbol))
+        .maybe_exchange(clearable(args.exchange))
+        .maybe_description(clearable(args.description))
+        .add_aliases(args.add_alias)
+        .remove_aliases(args.remove_alias)
+        .maybe_decimals(args.decimals)
+        // `overrides_with` leaves at most one flag of each pair set.
+        .maybe_is_iso((args.iso || args.no_iso).then_some(args.iso))
+        .maybe_symbol_after(
+            (args.symbol_after || args.no_symbol_after).then_some(args.symbol_after),
+        )
         .maybe_active_from(active_from)
         .maybe_active_until(active_until)
         .build();
-
-    ctx.commodities.update(&edited).await?;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "id": stored.id().to_string(),
-            "code": stored.code(),
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Updated commodity {}", stored.code());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use pretty_assertions::assert_eq;
-
-    use super::*;
-
-    #[test]
-    fn merging_appends_additions_after_survivors() {
-        let merged = merge_aliases(
-            &["US$".to_owned(), "usd".to_owned()],
-            &["dollar".to_owned()],
-            &["usd".to_owned()],
-        )
-        .expect("merge");
-        assert_eq!(merged, vec!["US$".to_owned(), "dollar".to_owned()]);
-    }
-
-    #[test]
-    fn removing_an_absent_alias_is_an_error() {
-        let err = merge_aliases(&["US$".to_owned()], &[], &["nope".to_owned()])
-            .expect_err("absent alias rejected");
-        assert_eq!(err.to_string(), "no alias 'nope' to remove");
-    }
-
-    #[test]
-    fn adding_a_present_alias_is_an_error() {
-        let err = merge_aliases(&["US$".to_owned()], &["US$".to_owned()], &[])
-            .expect_err("duplicate alias rejected");
-        assert_eq!(err.to_string(), "alias 'US$' already set");
-    }
-
-    #[test]
-    fn adding_the_same_alias_twice_is_an_error() {
-        let err = merge_aliases(&[], &["buck".to_owned(), "buck".to_owned()], &[])
-            .expect_err("intra-call duplicate rejected");
-        assert_eq!(err.to_string(), "alias 'buck' already set");
-    }
-
-    #[test]
-    fn alias_removal_is_case_sensitive() {
-        let err = merge_aliases(&["US$".to_owned()], &[], &["us$".to_owned()])
-            .expect_err("aliases match exactly");
-        assert_eq!(err.to_string(), "no alias 'us$' to remove");
-    }
-
-    #[test]
-    fn an_omitted_text_field_keeps_the_stored_value() {
-        assert_eq!(text_field(None, Some("A$")), Some("A$".to_owned()));
-    }
-
-    #[test]
-    fn an_empty_text_field_clears_the_stored_value() {
-        assert_eq!(text_field(Some(String::new()), Some("A$")), None);
-    }
-
-    #[test]
-    fn a_supplied_text_field_replaces_the_stored_value() {
-        assert_eq!(
-            text_field(Some("AU$".to_owned()), Some("A$")),
-            Some("AU$".to_owned())
-        );
-    }
+    let reply = ctx
+        .backend
+        .call::<commands::PatchCommodity>(commands::PatchCommodityArgs { id, patch })
+        .await?;
+    emit(ctx, &reply, |edited| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Updated commodity {}", edited.code);
+        }
+    })
 }
