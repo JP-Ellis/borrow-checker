@@ -36,8 +36,11 @@ fn format_with_symbol(value: &Decimal, meta: &DisplayMeta, notation: Notation) -
     let js_value = JsValue::from_str(&abs.to_string());
     let d = JsValue::from_f64(f64::from(meta.decimals));
 
+    // `Intl` throws on a currency code that is not three ASCII letters.
+    let currency_style =
+        meta.is_iso && meta.code.len() == 3 && meta.code.bytes().all(|b| b.is_ascii_alphabetic());
     let options = Object::new();
-    if meta.is_iso {
+    if currency_style {
         drop(Reflect::set(
             &options,
             &JsValue::from_str("style"),
@@ -87,7 +90,7 @@ fn format_with_symbol(value: &Decimal, meta: &DisplayMeta, notation: Notation) -
             }
         });
 
-    if meta.is_iso {
+    if currency_style {
         output
     } else if meta.symbol_after {
         format!("{output}\u{00a0}{}", meta.symbol)
