@@ -42,6 +42,53 @@ Component styles use Stylance (`.module.scss` files). The `stylance --watch` pro
 
 To test dark mode during development, add `data-theme="dark"` to the `<html>` element in `index.html` temporarily.
 
+## The Svelte app (`web/`)
+
+`web/` is the app that will replace `bc-ui`. `borrow-checker-server` serves
+`bc-ui` until then.
+
+### Running it
+
+```sh
+mise run //web:dev
+```
+
+The task builds `bc-wasm`, seeds `.dev-db/` if it is absent, starts the server on
+`127.0.0.1:7171` and runs Vite in front of it on `http://127.0.0.1:1421`. The QA
+pages are at `/__test`. `--address` and `--port` work as they do for `dev:web`.
+`--reseed` replaces the database.
+
+### Where a test goes
+
+| The test is about | It goes in | It runs in |
+| --- | --- | --- |
+| Money, period or query rules | An `rstest` table in `crates/bc-wasm` | `mise run test` |
+| A pure TypeScript function | `*.test.ts` beside the module | `mise run //web:test`, in Node |
+| One component or page: its states, focus and keys | `*.svelte.test.ts` beside the component, or `page.svelte.test.ts` beside a `+page.svelte` | `mise run //web:test`, in Chromium |
+| A flow across pages, a stored effect, layout | `e2e/web/*.spec.ts` | `mise run test:web:svelte` |
+
+A rule tested in one layer is not repeated in the next. A component test stubs
+`fetch` and runs the real `bc-wasm`. `lib/testing/Harness.svelte` renders a
+component with the stores it reads from context. Vitest's browser is phone-sized
+until a test calls `page.viewport`.
+
+Each component and page state has a QA page: a file under
+`web/src/routes/__test/pages/`, shown at the same path under `/__test`. Add a
+card for it to the index page above, because the layout checks visit only the
+pages they can reach by link. A QA page reads fixed values and calls no
+command. SvelteKit warns about a file named `page.svelte` or `error.svelte`, so such
+a page is an `index.svelte` in a directory of that name.
+
+### Adding a spec to the Svelte run
+
+The Leptos run collects every spec in `e2e/`. The Svelte run collects the files
+named in `e2e/svelte-specs.ts`. When a page lands in `web/`:
+
+1. Add its spec files to that list, sorted. Split a file first when some of its
+   tests need a page that has not landed.
+1. Leave the assertions as they are, because both UIs must pass them.
+1. Run `mise run test:web` and `mise run test:web:svelte`.
+
 ## Building a release
 
 ```sh
