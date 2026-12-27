@@ -20,15 +20,16 @@ use bc_api::EditTransaction;
 use bc_api::NewPosting;
 use bc_api::NewTransaction;
 use bc_api::Posting;
-use bc_api::Quote;
 use bc_api::Reconciliation;
 use bc_api::TagInfo;
 use bc_api::Transaction;
 #[cfg(target_arch = "wasm32")]
 use bc_wasm::intl::format_amount;
-use bc_wasm::money::leading_marker_guess;
-use bc_wasm::money::parse_marked_amount;
-use rust_decimal::Decimal;
+use bc_wasm::legs;
+use bc_wasm::legs::BalanceState;
+use bc_wasm::legs::Leg;
+use bc_wasm::legs::LegField;
+use bc_wasm::legs::SettledLeg;
 
 use crate::components::meta_editor::model::MetaRow;
 use crate::components::meta_editor::model::emit_rows;
@@ -36,7 +37,6 @@ use crate::components::meta_editor::model::push_blank_row;
 use crate::components::meta_editor::model::rows_from_entries;
 #[cfg(target_arch = "wasm32")]
 use crate::components::num::meta::display_meta_for;
-use crate::components::transaction_row::cost::lift_cost_block;
 use crate::pending_warnings::SaveWarning;
 
 /// A single posting in the working buffer.
@@ -104,26 +104,10 @@ impl EditablePosting {
             uid,
             account_id: p.account.id.clone(),
             account_name: p.account.name.clone(),
-            amount: p.amount.stored().map_or_else(String::new, |stored| {
-                let mut s = format!("{} {}", stored.currency_code, stored.value);
-                if let Some(q) = &p.price {
-                    // `Quote` is `#[non_exhaustive]`; a future variant renders
-                    // no price rather than failing to compile.
-                    let marker_amount = match q {
-                        Quote::PerUnit(price) => Some(("@", price)),
-                        Quote::Total(price) => Some(("@@", price)),
-                        _ => None,
-                    };
-                    if let Some((marker, price)) = marker_amount {
-                        #[expect(
-                            clippy::format_push_string,
-                            reason = "one small append; `write!` would need an infallible-Result dance for no benefit"
-                        )]
-                        s.push_str(&format!(" {marker} {} {}", price.currency_code, price.value));
-                    }
-                }
-                s
-            }),
+            amount: p
+                .amount
+                .stored()
+                .map_or_default(|stored| legs::amount_text(stored, p.price.as_ref())),
             currency: p
                 .amount
                 .stored()
@@ -155,34 +139,30 @@ impl EditablePosting {
     /// `true` when the raw amount text is empty or whitespace.
     #[must_use = "returns whether the amount is left to be inferred"]
     pub fn is_elided(&self) -> bool {
-        self.amount.trim().is_empty()
+        legs::is_elided(&self.amount)
     }
 
-    /// Parses the leg's amount box, reading a bare number in the leg's currency.
-    ///
-    /// A marker in the box wins. A box without one (`12.50`, `-5 @ A$3`) is
-    /// read as if prefixed with `currency`; an empty `currency` keeps
-    /// [`parse_leg`]'s missing-marker error.
+    /// The leg as [`legs::settle`] takes it.
+    #[must_use = "returns the leg's text and cost; `self` is unchanged"]
+    pub fn leg(&self) -> Leg<'_> {
+        Leg {
+            amount: &self.amount,
+            currency: &self.currency,
+            cost: self
+                .cost_error
+                .as_ref()
+                .map_or_else(|| Ok(self.cost.clone()), |message| Err(message.clone())),
+        }
+    }
+
+    /// Reads the leg's amount, price and cost.
     ///
     /// # Arguments
     ///
     /// * `currencies` - The set of known commodities used to resolve markers.
-    ///
-    /// # Returns
-    ///
-    /// The parsed units and price.
-    ///
-    /// # Errors
-    ///
-    /// The [`parse_leg`] message for the box as typed.
-    pub fn parse_amount(&self, currencies: &[CommodityInfo]) -> Result<ParsedLeg, String> {
-        parse_leg(currencies, &self.amount).or_else(|err| {
-            let code = self.currency.trim();
-            if code.is_empty() || leading_marker_guess(&self.amount).is_some() {
-                return Err(err);
-            }
-            parse_leg(currencies, &format!("{code} {}", self.amount.trim())).map_err(|_retry| err)
-        })
+    #[must_use = "returns what the leg reads as; `self` is unchanged"]
+    pub fn settle(&self, currencies: &[CommodityInfo]) -> SettledLeg {
+        legs::settle_leg(&self.leg(), currencies)
     }
 }
 
@@ -379,20 +359,29 @@ impl EditableTransaction {
             if p.account_id.trim().is_empty() {
                 return Err(EditError::MissingAccount { index });
             }
-            if let Some(message) = &p.cost_error {
-                return Err(EditError::Cost {
-                    index,
-                    message: message.clone(),
-                });
-            }
-            let (amount, price) = if p.is_elided() {
-                elided = elided.saturating_add(1);
-                (None, None)
-            } else {
-                let leg = p
-                    .parse_amount(currencies)
-                    .map_err(|message| EditError::Amount { index, message })?;
-                (Some(Amount::new(leg.value, leg.code)), leg.price)
+            let (amount, price, cost) = match p.settle(currencies) {
+                SettledLeg::Elided { cost } => {
+                    elided = elided.saturating_add(1);
+                    (None, None, cost)
+                }
+                SettledLeg::Stated {
+                    amount,
+                    price,
+                    cost,
+                    ..
+                } => (Some(amount), price, cost),
+                SettledLeg::Invalid { field, error, .. } => {
+                    return Err(match field {
+                        LegField::Amount => EditError::Amount {
+                            index,
+                            message: error,
+                        },
+                        LegField::Cost => EditError::Cost {
+                            index,
+                            message: error,
+                        },
+                    });
+                }
             };
             postings.push(
                 EditPosting::new(
@@ -405,7 +394,7 @@ impl EditableTransaction {
                     p.spread_until,
                 )
                 .with_price(price)
-                .with_cost(p.cost.clone()),
+                .with_cost(cost),
             );
         }
         if elided >= 2 {
@@ -531,118 +520,6 @@ pub fn render_amounts(amounts: &[Amount], _currencies: &[CommodityInfo]) -> Stri
         .join(", ")
 }
 
-/// A parsed amount box: units, their currency, and an optional price.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParsedLeg {
-    /// The units, signed.
-    pub value: Decimal,
-    /// Canonical currency code of the units.
-    pub code: String,
-    /// Price annotation (`@` per unit, `@@` total), if typed.
-    pub price: Option<Quote>,
-}
-
-/// Parses the amount box: a marked amount, then optionally `@@` or `@` and
-/// a second marked amount.
-///
-/// Requires a resolvable currency marker on each amount (`$100`, `AUD 100`,
-/// `100 AUD`); a bare number is an error. The numeric parts may carry
-/// comma/space grouping. A cost block is never accepted here — the cost chip
-/// is its only editor.
-///
-/// # Arguments
-///
-/// * `currencies` - The set of known commodities to match against.
-/// * `input` - The raw amount-box text.
-///
-/// # Returns
-///
-/// The parsed units and price.
-///
-/// # Errors
-///
-/// Returns a human-readable message when a marker is missing/unknown/ambiguous,
-/// a number does not parse, the price is negative or missing after `@`, the
-/// text holds a cost block (naming what is wrong with a malformed one), or
-/// anything follows the price.
-pub fn parse_leg(currencies: &[CommodityInfo], input: &str) -> Result<ParsedLeg, String> {
-    if let Some(lifted) = lift_cost_block(input) {
-        // A well-formed block is lifted into the chip as it is typed, so one
-        // that reaches here is malformed, or sits in a buffer seeded with it.
-        return Err(lifted
-            .err()
-            .unwrap_or_else(|| "set the cost with the { cost chip".to_owned()));
-    }
-    let (units_text, price_part) = match input.split_once("@@") {
-        Some((u, rest)) => (u, Some((true, rest))),
-        None => match input.split_once('@') {
-            Some((u, rest)) => (u, Some((false, rest))),
-            None => (input, None),
-        },
-    };
-    let (value, code) = parse_marked_amount(currencies, units_text)?;
-    let price = match price_part {
-        None => None,
-        Some((is_total, rest)) => {
-            if rest.trim().is_empty() {
-                return Err("price needs an amount (e.g. @ A$300)".to_owned());
-            }
-            if let Some(at) = rest.find('@') {
-                #[expect(
-                    clippy::string_slice,
-                    reason = "`at` is the byte index of an ASCII '@'"
-                )]
-                let tail = rest[at..].trim();
-                return Err(format!("unexpected '{tail}' after the price"));
-            }
-            let (p_value, p_code) = parse_marked_amount(currencies, rest)?;
-            if p_value.is_sign_negative() {
-                return Err("negative price not allowed".to_owned());
-            }
-            let amount = Amount::new(p_value, p_code);
-            Some(if is_total {
-                Quote::Total(amount)
-            } else {
-                Quote::PerUnit(amount)
-            })
-        }
-    };
-    Ok(ParsedLeg { value, code, price })
-}
-
-/// Weighs a working-buffer leg for balancing: cost beats price beats units.
-///
-/// # Arguments
-///
-/// * `p` - The leg.
-/// * `currencies` - The set of known commodities used to resolve markers.
-///
-/// # Returns
-///
-/// `Ok(None)` for an elided leg; otherwise the weight.
-///
-/// # Errors
-///
-/// The `parse_leg` message when the amount box does not parse, or
-/// `"amount overflows"` when a per-unit product overflows.
-pub fn leg_weight(
-    p: &EditablePosting,
-    currencies: &[CommodityInfo],
-) -> Result<Option<Amount>, String> {
-    if p.is_elided() {
-        return Ok(None);
-    }
-    let leg = p.parse_amount(currencies)?;
-    let quote = p.cost.as_ref().map(|c| &c.basis).or(leg.price.as_ref());
-    match quote {
-        Some(q) => q
-            .weigh(leg.value)
-            .map(Some)
-            .ok_or_else(|| "amount overflows".to_owned()),
-        None => Ok(Some(Amount::new(leg.value, leg.code))),
-    }
-}
-
 /// Parses a comma-separated tag buffer into a list of trimmed, non-empty tags.
 ///
 /// Test-only helper.
@@ -688,7 +565,7 @@ pub enum EditError {
     /// A present-amount posting has no currency.
     ///
     /// Kept for API compatibility; superseded by the marker requirement in
-    /// [`parse_leg`] which errors before this variant can be constructed.
+    /// [`legs::settle`] which errors before this variant can be constructed.
     #[expect(
         dead_code,
         reason = "marker requirement supersedes this path; kept for API safety"
@@ -726,98 +603,16 @@ impl fmt::Display for EditError {
     }
 }
 
-/// The balance state of a working buffer, for the live balance indicator.
-#[derive(Clone, Debug, PartialEq)]
-pub enum BalanceState {
-    /// All concrete legs net to zero.
-    Balanced,
-    /// Exactly one elided leg; `remainder` is the value it will infer.
-    Inferred {
-        /// The amounts the elided leg will take to balance, one per commodity
-        /// in first-seen order. Never empty and never holds a zero.
-        remainder: Vec<Amount>,
-    },
-    /// All amounts present but they do not net to zero (commits with a warning).
-    Unbalanced {
-        /// The non-zero net per commodity (positive means a surplus), in
-        /// first-seen order. Never empty and never holds a zero.
-        delta: Vec<Amount>,
-    },
-    /// More than one elided leg — inference is ambiguous (hard error).
-    Ambiguous,
-    /// At least one concrete amount failed to parse (hard error).
-    Invalid,
-    /// No concrete amounts to balance against.
-    Empty,
-}
-
-/// Derives the [`BalanceState`] of a working buffer.
-///
-/// Mirrors `bc_models::Transaction::balanced` semantics: two-or-more elided legs
-/// are ambiguous; a single elided leg infers the remainder; otherwise the
-/// concrete legs must net to zero.
-///
-/// Totals are the per-commodity sums of each leg's weight ([`leg_weight`]), so
-/// a priced leg lands in its price commodity.
+/// The [`BalanceState`] of a working buffer.
 ///
 /// # Arguments
 ///
 /// * `working` - The working buffer.
 /// * `currencies` - The set of known commodities used to resolve amount markers.
-///
-/// # Returns
-///
-/// The derived balance state.
 #[must_use = "returns the buffer's balance state and changes nothing"]
 pub fn derive_balance(working: &EditableTransaction, currencies: &[CommodityInfo]) -> BalanceState {
-    let elided = working.postings.iter().filter(|p| p.is_elided()).count();
-    if elided >= 2 {
-        return BalanceState::Ambiguous;
-    }
-    if working.postings.iter().any(|p| p.cost_error.is_some()) {
-        return BalanceState::Invalid;
-    }
-    // Per-commodity running totals in first-seen order, mirroring `Balances`.
-    let mut totals: Vec<(String, Decimal)> = Vec::new();
-    let mut any = false;
-    for p in working.postings.iter().filter(|p| !p.is_elided()) {
-        match leg_weight(p, currencies) {
-            Ok(Some(w)) => {
-                match totals.iter_mut().find(|(c, _)| *c == w.currency_code) {
-                    Some((_, running)) => *running = running.saturating_add(w.value),
-                    None => totals.push((w.currency_code, w.value)),
-                }
-                any = true;
-            }
-            Ok(None) | Err(_) => return BalanceState::Invalid,
-        }
-    }
-    if !any {
-        return BalanceState::Empty;
-    }
-    if elided == 1 {
-        let remainder: Vec<Amount> = totals
-            .into_iter()
-            .filter(|(_, v)| !v.is_zero())
-            .map(|(code, v)| Amount::new(Decimal::ZERO.saturating_sub(v), code))
-            .collect();
-        // Every commodity cancelled out: the elided leg absorbs nothing, but the
-        // transaction still balances with it present.
-        if remainder.is_empty() {
-            return BalanceState::Balanced;
-        }
-        return BalanceState::Inferred { remainder };
-    }
-    let delta: Vec<Amount> = totals
-        .into_iter()
-        .filter(|(_, v)| !v.is_zero())
-        .map(|(code, v)| Amount::new(v, code))
-        .collect();
-    if delta.is_empty() {
-        BalanceState::Balanced
-    } else {
-        BalanceState::Unbalanced { delta }
-    }
+    let draft: Vec<Leg<'_>> = working.postings.iter().map(EditablePosting::leg).collect();
+    legs::settle(&draft, currencies).balance
 }
 
 /// Returns the amount(s) to render as `uid`'s ghost/inferred display, or an
@@ -882,6 +677,8 @@ pub mod tests {
     use bc_api::Reconciliation;
     use bc_api::TagInfo;
     use bc_api::Transaction;
+    use bc_wasm::legs::BalanceState;
+    use bc_wasm::legs::SettledLeg;
     use bc_wasm::meta::MetaDraft;
     use jiff::civil::Date;
     use pretty_assertions::assert_eq;
@@ -889,14 +686,10 @@ pub mod tests {
     use rstest::rstest;
     use rust_decimal::Decimal;
 
-    use super::BalanceState;
     use super::EditError;
     use super::EditablePosting;
     use super::EditableTransaction;
-    use super::derive_balance;
     use super::ghost_amounts;
-    use super::leg_weight;
-    use super::parse_leg;
     use super::parse_tags;
     use super::unbalanced_warning;
     use crate::components::meta_editor::model::emit_rows;
@@ -1177,192 +970,14 @@ pub mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::assertions_on_result_states,
-        reason = "unwrap_err is banned in tests by config; is_err is the correct check here"
-    )]
-    fn parse_amount_handles_sign_commas_spaces() {
-        assert_eq!(
-            parse_leg(&registry(), "AUD -1,234.50").map(|l| l.value),
-            Ok(Decimal::new(-123_450, 2))
-        );
-        assert_eq!(
-            parse_leg(&registry(), "AUD 8420.00").map(|l| l.value),
-            Ok(Decimal::new(842_000, 2))
-        );
-        assert!(parse_leg(&registry(), "").is_err());
-        assert!(parse_leg(&registry(), "abc").is_err());
-    }
-
-    #[test]
-    #[expect(
-        clippy::assertions_on_result_states,
-        reason = "is_err is the correct check for the missing-marker case"
-    )]
-    fn parse_amount_requires_marker() {
-        assert!(parse_leg(&registry(), "100").is_err());
-        assert_eq!(
-            parse_leg(&registry(), "A$100").map(|l| (l.value, l.code)),
-            Ok((rust_decimal::Decimal::new(100, 0), "AUD".to_owned()))
-        );
-    }
-
-    #[test]
     #[expect(clippy::indexing_slicing, reason = "test code with known length")]
-    #[expect(
-        clippy::assertions_on_result_states,
-        reason = "is_ok is the correct check for the round-trip case"
-    )]
     fn from_transaction_seeds_marked_amount() {
         let t = sample_two_posting_tx();
         let e = EditableTransaction::from(&t);
-        assert!(parse_leg(&registry(), &e.postings[0].amount).is_ok());
-    }
-
-    #[test]
-    fn parse_leg_plain_amount_has_no_price() {
-        let leg = parse_leg(&registry(), "AUD -1,234.50").expect("parses");
-        assert_eq!(leg.value, Decimal::new(-123_450, 2));
-        assert_eq!(leg.code, "AUD");
-        assert_eq!(leg.price, None);
-    }
-
-    #[test]
-    fn parse_leg_reads_a_total_price() {
-        let leg = parse_leg(&registry_multi(), "US$4.00 @@ A$6.37").expect("parses");
-        assert_eq!(leg.code, "USD");
-        assert_eq!(
-            leg.price,
-            Some(Quote::Total(Amount::new(Decimal::new(637, 2), "AUD")))
-        );
-    }
-
-    #[test]
-    fn parse_leg_reads_a_per_unit_price() {
-        let leg = parse_leg(&registry_multi(), "USD 4.00 @ AUD 1.59").expect("parses");
-        assert_eq!(leg.price, Some(per_unit_aud(159)));
-    }
-
-    #[rstest]
-    #[case::negative_price("US$4.00 @@ A$-6.37", "negative price not allowed")]
-    #[case::missing_price_total("US$4.00 @@", "price needs an amount (e.g. @ A$300)")]
-    #[case::missing_price_unit("US$4.00 @ ", "price needs an amount (e.g. @ A$300)")]
-    #[case::cost_block("AAPL 2 {A$105}", "set the cost with the { cost chip")]
-    #[case::unclosed_cost_block("AAPL 2 {A$105", "cost block needs a closing }")]
-    #[case::two_prices("US$4.00 @ A$1.59 @ A$2", "unexpected '@ A$2' after the price")]
-    #[case::unknown_price_marker("US$4.00 @@ X$6.37", "unknown currency 'X$'")]
-    #[case::bare_price("US$4.00 @@ 6.37", "amount needs a currency (e.g. A$100)")]
-    fn parse_leg_errors(#[case] input: &str, #[case] message: &str) {
-        assert_eq!(parse_leg(&registry_multi(), input), Err(message.to_owned()));
-    }
-
-    #[test]
-    fn parse_leg_registered_marker_alone_is_missing_amount_not_unknown() {
-        // "AAPL" typed alone (mid-edit, no number yet) is a registered marker,
-        // unlike the genuinely unregistered "X$" in `case::unknown_price_marker`
-        // above — both fall through `split_marked_amount` to the same
-        // `MarkerError::Missing`, but only the unregistered one should be
-        // reported as an unknown currency.
-        assert_eq!(
-            parse_leg(&registry_shares(), "AAPL"),
-            Err("amount needs a currency (e.g. A$100)".to_owned())
-        );
-    }
-
-    #[test]
-    fn leg_weight_prefers_cost_then_price_then_units() {
-        let r = registry_shares();
-        let costed = ep_cost(
-            "AAPL 2",
-            "AAPL",
-            Cost::new(per_unit_aud(10_500), None, None),
-        );
-        assert_eq!(
-            leg_weight(&costed, &r),
-            Ok(Some(Amount::new(Decimal::new(21_000, 2), "AUD")))
-        );
-        let priced = ep("AAPL -2 @ A$150", "AAPL");
-        assert_eq!(
-            leg_weight(&priced, &r),
-            Ok(Some(Amount::new(Decimal::new(-300, 0), "AUD")))
-        );
-        let plain = ep("AAPL 2", "AAPL");
-        assert_eq!(
-            leg_weight(&plain, &r),
-            Ok(Some(Amount::new(Decimal::TWO, "AAPL")))
-        );
-        assert_eq!(leg_weight(&ep("", "AAPL"), &r), Ok(None));
-    }
-
-    #[test]
-    fn balance_fx_shape_weighs_at_price() {
-        let s = derive_balance(
-            &et(vec![ep("US$4.00 @@ A$6.37", "USD"), ep("A$-6.37", "AUD")]),
-            &registry_multi(),
-        );
-        assert_eq!(s, BalanceState::Balanced);
-    }
-
-    #[test]
-    fn balance_crypto_shape_infers_gains_in_price_commodity() {
-        let mut r = registry();
-        r.push(CommodityInfo::new(
-            "c8",
-            "ETH",
-            None,
-            vec![],
-            8,
-            false,
-            true,
+        assert!(matches!(
+            e.postings[0].settle(&registry()),
+            SettledLeg::Stated { .. }
         ));
-        let s = derive_balance(
-            &et(vec![
-                ep("ETH -2 @ A$300", "ETH"),
-                ep("A$500", "AUD"),
-                ep("", "AUD"),
-            ]),
-            &r,
-        );
-        assert_eq!(
-            s,
-            BalanceState::Inferred {
-                remainder: vec![Amount::new(Decimal::new(100, 0), "AUD")]
-            }
-        );
-    }
-
-    #[test]
-    fn balance_sale_weighs_at_cost_not_price() {
-        let r = registry_shares();
-        let s = derive_balance(
-            &et(vec![
-                ep_cost(
-                    "AAPL -2 @ A$150",
-                    "AAPL",
-                    Cost::new(per_unit_aud(10_500), None, None),
-                ),
-                ep("A$300", "AUD"),
-                ep("", "AUD"),
-            ]),
-            &r,
-        );
-        assert_eq!(
-            s,
-            BalanceState::Inferred {
-                remainder: vec![Amount::new(Decimal::new(-90, 0), "AUD")]
-            }
-        );
-    }
-
-    #[test]
-    fn balance_overflowing_weight_is_invalid() {
-        let r = registry_shares();
-        let huge = ep_cost(
-            "AAPL 2",
-            "AAPL",
-            Cost::new(Quote::PerUnit(Amount::new(Decimal::MAX, "AUD")), None, None),
-        );
-        assert_eq!(derive_balance(&et(vec![huge]), &r), BalanceState::Invalid);
     }
 
     #[test]
@@ -1372,72 +987,6 @@ pub mod tests {
             vec!["work".to_owned(), "income".to_owned()]
         );
         assert_eq!(parse_tags("  "), Vec::<String>::new());
-    }
-
-    #[test]
-    fn balance_zero_sum_is_balanced() {
-        let s = derive_balance(
-            &et(vec![ep("AUD -84.20", "AUD"), ep("AUD 84.20", "AUD")]),
-            &registry(),
-        );
-        assert_eq!(s, BalanceState::Balanced);
-    }
-
-    #[test]
-    fn balance_single_elided_infers_remainder() {
-        let s = derive_balance(
-            &et(vec![ep("AUD -84.20", "AUD"), ep("", "AUD")]),
-            &registry(),
-        );
-        assert_eq!(
-            s,
-            BalanceState::Inferred {
-                remainder: vec![Amount::new(Decimal::new(84_20, 2), "AUD")]
-            }
-        );
-    }
-
-    #[test]
-    fn balance_two_elided_is_ambiguous() {
-        let s = derive_balance(&et(vec![ep("", "AUD"), ep("", "AUD")]), &registry());
-        assert_eq!(s, BalanceState::Ambiguous);
-    }
-
-    #[test]
-    fn balance_nonzero_sum_is_unbalanced() {
-        let s = derive_balance(
-            &et(vec![ep("AUD -84.20", "AUD"), ep("AUD 80.00", "AUD")]),
-            &registry(),
-        );
-        assert_eq!(
-            s,
-            BalanceState::Unbalanced {
-                delta: vec![Amount::new(Decimal::new(-4_20, 2), "AUD")]
-            }
-        );
-    }
-
-    #[test]
-    fn balance_unparsable_amount_is_invalid() {
-        let s = derive_balance(
-            &et(vec![ep("xx", "AUD"), ep("AUD 1.00", "AUD")]),
-            &registry(),
-        );
-        assert_eq!(s, BalanceState::Invalid);
-    }
-
-    #[test]
-    #[expect(clippy::indexing_slicing, reason = "test code with known length")]
-    fn balance_cost_error_is_invalid() {
-        let mut w = et(vec![ep("AUD 1.00", "AUD"), ep("AUD -1.00", "AUD")]);
-        w.postings[0].cost_error = Some("unknown currency 'X$'".to_owned());
-        assert_eq!(derive_balance(&w, &registry()), BalanceState::Invalid);
-    }
-
-    #[test]
-    fn balance_no_concrete_amounts_is_empty() {
-        let s = derive_balance(&et(vec![ep("", "AUD")]), &registry());
-        assert_eq!(s, BalanceState::Empty);
     }
 
     #[test]
@@ -1464,65 +1013,6 @@ pub mod tests {
             ..ep_derived(residual.clone())
         }]);
         assert_eq!(ghost_amounts(&w, false, 1, &registry()), residual);
-    }
-
-    #[test]
-    fn balance_multi_commodity_infers_one_remainder_per_commodity() {
-        let s = derive_balance(
-            &et(vec![
-                ep("AUD 84.20", "AUD"),
-                ep("USD 10.00", "USD"),
-                ep("", "AUD"),
-            ]),
-            &registry_multi(),
-        );
-        assert_eq!(
-            s,
-            BalanceState::Inferred {
-                remainder: vec![
-                    Amount::new(Decimal::new(-84_20, 2), "AUD"),
-                    Amount::new(Decimal::new(-10_00, 2), "USD"),
-                ]
-            },
-            "each commodity's residual is derived independently, never summed"
-        );
-    }
-
-    #[test]
-    fn balance_multi_commodity_unbalanced_keeps_commodities_apart() {
-        let s = derive_balance(
-            &et(vec![ep("AUD 84.20", "AUD"), ep("USD 10.00", "USD")]),
-            &registry_multi(),
-        );
-        assert_eq!(
-            s,
-            BalanceState::Unbalanced {
-                delta: vec![
-                    Amount::new(Decimal::new(84_20, 2), "AUD"),
-                    Amount::new(Decimal::new(10_00, 2), "USD"),
-                ]
-            }
-        );
-    }
-
-    #[test]
-    fn balance_drops_commodities_that_cancel_to_zero() {
-        let s = derive_balance(
-            &et(vec![
-                ep("AUD 84.20", "AUD"),
-                ep("AUD -84.20", "AUD"),
-                ep("USD 10.00", "USD"),
-                ep("", "AUD"),
-            ]),
-            &registry_multi(),
-        );
-        assert_eq!(
-            s,
-            BalanceState::Inferred {
-                remainder: vec![Amount::new(Decimal::new(-10_00, 2), "USD")]
-            },
-            "AUD nets to zero and is omitted; only USD remains outstanding"
-        );
     }
 
     #[test]
@@ -1935,9 +1425,8 @@ pub mod tests {
 
     #[test]
     #[expect(clippy::indexing_slicing, reason = "test code with known length")]
-    fn elided_leg_keeps_its_cost_and_weighs_none() {
+    fn elided_leg_keeps_its_cost() {
         let e = ep_cost("", "AAPL", Cost::new(per_unit_aud(10_500), None, None));
-        assert_eq!(leg_weight(&e, &registry_shares()), Ok(None));
         let edit = et(vec![ep("A$-210", "AUD"), e])
             .to_edit_transaction(&registry_shares())
             .expect("serialises");
@@ -2032,28 +1521,6 @@ pub mod tests {
         assert_eq!(
             d.describe_error(&EditError::Ambiguous),
             EditError::Ambiguous.to_string()
-        );
-    }
-
-    #[rstest]
-    #[case::bare_takes_the_leg_currency("12.50", "AUD", Ok((Decimal::new(1250, 2), "AUD")))]
-    #[case::bare_negative("-5", "AUD", Ok((Decimal::new(-5, 0), "AUD")))]
-    #[case::marker_wins("US$5", "AUD", Ok((Decimal::new(5, 0), "USD")))]
-    #[case::empty_currency_still_errors("12.50", "", Err("amount needs a currency (e.g. A$100)"))]
-    #[case::unknown_marker_keeps_its_error("X$5", "AUD", Err("unknown currency 'X$'"))]
-    fn parse_amount_falls_back_to_the_leg_currency(
-        #[case] amount: &str,
-        #[case] currency: &str,
-        #[case] expected: Result<(Decimal, &str), &str>,
-    ) {
-        let parsed = ep(amount, currency)
-            .parse_amount(&registry_multi())
-            .map(|l| (l.value, l.code));
-        assert_eq!(
-            parsed,
-            expected
-                .map(|(v, c)| (v, c.to_owned()))
-                .map_err(ToOwned::to_owned)
         );
     }
 

@@ -60,14 +60,14 @@ at `bc-api`.
 ## `bc-wasm`
 
 `bc-wasm` holds the browser logic that must match the server: money formatting,
-amount parsing, period windows and what the pages do with the transaction
-query. `bc-ui` links it as a Rust library.
+amount parsing, the transaction editor's arithmetic, period windows and what the
+pages do with the transaction query. `bc-ui` links it as a Rust library.
 `mise run build:wasm` builds it for the Svelte app into `web/src/lib/wasm/`,
 which is gitignored. `//web:dev`, `//web:build`, `//web:lint` and `//web:test`
 run it first, and it does nothing when its sources are unchanged.
 
-- `money.rs`, `period.rs`, `query.rs` and `offsets.rs` compile natively and
-  carry the test tables. `intl.rs` and `bindings.rs` compile only for WASM.
+- Every module compiles natively and carries its test tables, except two.
+  `intl.rs` and `bindings.rs` compile only for WASM.
 - `bindings.rs` holds conversions only. A decimal or date crosses as a string,
   and a contract type is named from `contract.ts`. A failure the user can cause
   is part of the return value. A thrown error means a bug in the caller.

@@ -1,23 +1,34 @@
-// Pure helpers for the cost chip: buffer ↔ [`Cost`] and chip text.
-// No Leptos here so it is host-tested through the shim in `main.rs`.
+//! A posting's cost basis as its editor holds it: text to [`Cost`] and back.
 
 use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_api::Cost;
 use bc_api::Quote;
-use bc_wasm::money::parse_marked_amount;
 use jiff::civil::Date;
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use serde::Serialize;
+#[cfg(target_arch = "wasm32")]
+use tsify::Tsify;
 
-/// The cost editor's string buffers, one per input.
+use crate::money::parse_marked_amount;
+
+/// The cost editor's text, one field per input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize, Serialize, Tsify))]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "each user interface builds one from its inputs"
+)]
 #[expect(
     clippy::module_name_repetitions,
-    reason = "CostBuffers reads naturally at call sites"
+    reason = "the TypeScript name, beside `LegDraft` and `MetaDraft`"
 )]
-pub struct CostBuffers {
+pub struct CostDraft {
     /// `true` for `{{ }}` (total), `false` for `{ }` (per unit).
     pub is_total: bool,
-    /// Basis text in the editor's marker grammar (`A$105`, `AUD 105`).
+    /// Basis text in the amount box's marker grammar (`A$105`, `AUD 105`).
     pub basis: String,
     /// Lot date as `YYYY-MM-DD`, or blank.
     pub date: String,
@@ -25,14 +36,14 @@ pub struct CostBuffers {
     pub label: String,
 }
 
-impl CostBuffers {
-    /// Seeds the buffers from a stored cost, rendering the basis as
-    /// `CODE value` (the form `from_posting` uses for the amount box).
+impl CostDraft {
+    /// Seeds the text from a stored cost, rendering the basis as `CODE value`
+    /// (the form [`crate::legs::amount_text`] gives the amount box).
     ///
     /// # Arguments
     ///
-    /// * `cost` - The stored cost, or `None` for blank buffers.
-    #[must_use = "returns new cost buffers seeded from `cost`"]
+    /// * `cost` - The stored cost, or `None` for blank text.
+    #[must_use = "returns new cost text seeded from `cost`"]
     pub fn from_cost(cost: Option<&Cost>) -> Self {
         let Some(c) = cost else {
             return Self::default();
@@ -45,72 +56,54 @@ impl CostBuffers {
             label: c.label.clone().unwrap_or_default(),
         }
     }
-}
 
-/// Builds a [`Cost`] from the editor buffers.
-///
-/// # Arguments
-///
-/// * `currencies` - The set of known commodities used to resolve the marker.
-/// * `is_total` - `true` for `{{ }}`.
-/// * `basis` - Basis text; blank means no cost.
-/// * `date` - Lot date text; blank means none.
-/// * `label` - Lot label; blank means none.
-///
-/// # Returns
-///
-/// `Ok(None)` when `basis` is blank, else the cost.
-///
-/// # Errors
-///
-/// The marker/number messages of the amount box, `negative cost not
-/// allowed`, or `cost date must be YYYY-MM-DD`.
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "cost_from_buffers reads naturally at call sites"
-)]
-pub fn cost_from_buffers(
-    currencies: &[CommodityInfo],
-    is_total: bool,
-    basis: &str,
-    date: &str,
-    label: &str,
-) -> Result<Option<Cost>, String> {
-    if basis.trim().is_empty() {
-        return Ok(None);
+    /// Reads the text as a [`Cost`].
+    ///
+    /// # Arguments
+    ///
+    /// * `currencies` - The set of known commodities used to resolve the marker.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(None)` when the basis is blank, else the cost.
+    ///
+    /// # Errors
+    ///
+    /// The marker/number messages of the amount box, `negative cost not
+    /// allowed`, or `cost date must be YYYY-MM-DD`.
+    pub fn parse(&self, currencies: &[CommodityInfo]) -> Result<Option<Cost>, String> {
+        if self.basis.trim().is_empty() {
+            return Ok(None);
+        }
+        let (value, code) = parse_marked_amount(currencies, &self.basis)?;
+        if value.is_sign_negative() {
+            return Err("negative cost not allowed".to_owned());
+        }
+        let amount = Amount::new(value, code);
+        let basis = if self.is_total {
+            Quote::Total(amount)
+        } else {
+            Quote::PerUnit(amount)
+        };
+        let date = match self.date.trim() {
+            "" => None,
+            d => Some(
+                d.parse::<Date>()
+                    .map_err(|_err| "cost date must be YYYY-MM-DD".to_owned())?,
+            ),
+        };
+        let label = match self.label.trim() {
+            "" => None,
+            l => Some(l.to_owned()),
+        };
+        Ok(Some(Cost::new(basis, date, label)))
     }
-    let (value, code) = parse_marked_amount(currencies, basis)?;
-    if value.is_sign_negative() {
-        return Err("negative cost not allowed".to_owned());
-    }
-    let amount = Amount::new(value, code);
-    let resolved_basis = if is_total {
-        Quote::Total(amount)
-    } else {
-        Quote::PerUnit(amount)
-    };
-    let resolved_date = match date.trim() {
-        "" => None,
-        d => Some(
-            d.parse::<Date>()
-                .map_err(|_err| "cost date must be YYYY-MM-DD".to_owned())?,
-        ),
-    };
-    let resolved_label = match label.trim() {
-        "" => None,
-        l => Some(l.to_owned()),
-    };
-    Ok(Some(Cost::new(
-        resolved_basis,
-        resolved_date,
-        resolved_label,
-    )))
 }
 
 /// Splits a Beancount cost block out of amount-box text.
 ///
 /// `2 AAPL {105 AUD, 2024-03-01, "lot-a"} @ 110 AUD` becomes the box text
-/// `2 AAPL @ 110 AUD` and buffers holding the basis, date and label. Inside
+/// `2 AAPL @ 110 AUD` and a draft holding the basis, date and label. Inside
 /// the block, a quoted component is the label, a `YYYY-MM-DD` component is
 /// the date, and any other is the basis, which the chip parses as usual.
 /// Commas and braces inside quotes are text.
@@ -122,19 +115,20 @@ pub fn cost_from_buffers(
 /// # Returns
 ///
 /// `None` when `text` holds no `{`, else the remaining box text and the
-/// block's buffers.
+/// block's text.
 ///
 /// # Errors
 ///
 /// A block that is unclosed, empty, repeated, or holds two of one kind of
 /// component, or text after a closing quote.
-pub fn lift_cost_block(text: &str) -> Option<Result<(String, CostBuffers), String>> {
+#[must_use = "returns the parted text; the amount box is unchanged"]
+pub fn lift_cost_block(text: &str) -> Option<Result<(String, CostDraft), String>> {
     let start = text.find('{')?;
     Some(split_block(text, start))
 }
 
 /// The body of [`lift_cost_block`], once a `{` is known to sit at `start`.
-fn split_block(text: &str, start: usize) -> Result<(String, CostBuffers), String> {
+fn split_block(text: &str, start: usize) -> Result<(String, CostDraft), String> {
     let (before, opened) = text.split_at(start);
     let is_total = opened.starts_with("{{");
     let (open, close) = if is_total { ("{{", "}}") } else { ("{", "}") };
@@ -171,9 +165,9 @@ fn split_block(text: &str, start: usize) -> Result<(String, CostBuffers), String
         return Err("more than one cost block".to_owned());
     }
 
-    let mut buffers = CostBuffers {
+    let mut draft = CostDraft {
         is_total,
-        ..CostBuffers::default()
+        ..CostDraft::default()
     };
     for raw in split_outside_quotes(inner) {
         let part = raw.trim();
@@ -184,18 +178,18 @@ fn split_block(text: &str, start: usize) -> Result<(String, CostBuffers), String
             let label = quoted
                 .strip_suffix('"')
                 .ok_or_else(|| "cost label needs a closing quote".to_owned())?;
-            (&mut buffers.label, label.replace("\\\"", "\""), "labels")
+            (&mut draft.label, label.replace("\\\"", "\""), "labels")
         } else if part.parse::<Date>().is_ok() {
-            (&mut buffers.date, part.to_owned(), "dates")
+            (&mut draft.date, part.to_owned(), "dates")
         } else {
-            (&mut buffers.basis, part.to_owned(), "amounts")
+            (&mut draft.basis, part.to_owned(), "amounts")
         };
         if !slot.is_empty() {
             return Err(format!("cost block has two {kind}"));
         }
         *slot = value;
     }
-    if buffers.basis.is_empty() {
+    if draft.basis.is_empty() {
         return Err(format!(
             "cost block needs a basis (e.g. {open}A$105{close})"
         ));
@@ -203,7 +197,7 @@ fn split_block(text: &str, start: usize) -> Result<(String, CostBuffers), String
     let rest = format!("{} {}", before.trim(), after.trim())
         .trim()
         .to_owned();
-    Ok((rest, buffers))
+    Ok((rest, draft))
 }
 
 /// Splits `inner` on the commas that sit outside double quotes.
@@ -238,11 +232,7 @@ fn split_outside_quotes(inner: &str) -> Vec<&str> {
 /// * `cost` - The cost to render.
 /// * `fmt` - Amount formatter (the component passes the display-aware one).
 #[must_use = "returns the chip label without rendering it"]
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "cost_chip_text reads naturally at call sites"
-)]
-pub fn cost_chip_text(cost: &Cost, fmt: impl Fn(&Amount) -> String) -> String {
+pub fn chip_text(cost: &Cost, fmt: impl Fn(&Amount) -> String) -> String {
     let mut parts = vec![fmt(cost.basis.amount())];
     if let Some(d) = cost.date {
         parts.push(d.to_string());
@@ -282,9 +272,8 @@ mod tests {
     use rstest::rstest;
     use rust_decimal::Decimal;
 
-    use super::CostBuffers;
-    use super::cost_chip_text;
-    use super::cost_from_buffers;
+    use super::CostDraft;
+    use super::chip_text;
     use super::lift_cost_block;
     use super::quote_text;
 
@@ -310,16 +299,13 @@ mod tests {
 
     #[test]
     fn blank_basis_is_no_cost() {
-        assert_eq!(
-            cost_from_buffers(&registry(), false, "  ", "", ""),
-            Ok(None)
-        );
+        assert_eq!(draft(false, "  ", "", "").parse(&registry()), Ok(None));
     }
 
     #[test]
     fn basis_only_per_unit() {
         assert_eq!(
-            cost_from_buffers(&registry(), false, "A$105", "", ""),
+            draft(false, "A$105", "", "").parse(&registry()),
             Ok(Some(Cost::new(Quote::PerUnit(aud(10_500)), None, None)))
         );
     }
@@ -327,7 +313,7 @@ mod tests {
     #[test]
     fn total_with_date_and_label() {
         assert_eq!(
-            cost_from_buffers(&registry(), true, "AUD 210.00", "2024-03-01", " lot-a "),
+            draft(true, "AUD 210.00", "2024-03-01", " lot-a ").parse(&registry()),
             Ok(Some(Cost::new(
                 Quote::Total(aud(21_000)),
                 Some(Date::constant(2024, 3, 1)),
@@ -341,9 +327,9 @@ mod tests {
     #[case::bad_date("A$105", "2024-13-01", "cost date must be YYYY-MM-DD")]
     #[case::no_marker("105", "", "amount needs a currency (e.g. A$100)")]
     #[case::unknown_marker("X$105", "", "unknown currency 'X$'")]
-    fn buffer_errors(#[case] basis: &str, #[case] date: &str, #[case] message: &str) {
+    fn parse_errors(#[case] basis: &str, #[case] date: &str, #[case] message: &str) {
         assert_eq!(
-            cost_from_buffers(&registry(), false, basis, date, ""),
+            draft(false, basis, date, "").parse(&registry()),
             Err(message.to_owned())
         );
     }
@@ -363,8 +349,8 @@ mod tests {
         ),
         "{ AUD 105.00 · 2024-03-01 · \"lot-a\" }"
     )]
-    fn chip_text(#[case] cost: Cost, #[case] expected: &str) {
-        assert_eq!(cost_chip_text(&cost, plain), expected);
+    fn chip_text_reads(#[case] cost: Cost, #[case] expected: &str) {
+        assert_eq!(chip_text(&cost, plain), expected);
     }
 
     #[test]
@@ -377,26 +363,23 @@ mod tests {
     }
 
     #[test]
-    fn buffers_round_trip() {
+    fn a_draft_round_trips() {
         let cost = Cost::new(
             Quote::Total(aud(21_000)),
             Some(Date::constant(2024, 3, 1)),
             Some("lot-a".to_owned()),
         );
-        let b = CostBuffers::from_cost(Some(&cost));
+        let b = CostDraft::from_cost(Some(&cost));
         assert_eq!(b.is_total, true);
         assert_eq!(b.basis, "AUD 210.00");
         assert_eq!(b.date, "2024-03-01");
         assert_eq!(b.label, "lot-a");
-        assert_eq!(
-            cost_from_buffers(&registry(), b.is_total, &b.basis, &b.date, &b.label),
-            Ok(Some(cost))
-        );
-        assert_eq!(CostBuffers::from_cost(None), CostBuffers::default());
+        assert_eq!(b.parse(&registry()), Ok(Some(cost)));
+        assert_eq!(CostDraft::from_cost(None), CostDraft::default());
     }
 
-    fn buffers(is_total: bool, basis: &str, date: &str, label: &str) -> CostBuffers {
-        CostBuffers {
+    fn draft(is_total: bool, basis: &str, date: &str, label: &str) -> CostDraft {
+        CostDraft {
             is_total,
             basis: basis.to_owned(),
             date: date.to_owned(),
@@ -413,25 +396,25 @@ mod tests {
     #[case::beancount_leg(
         r#"2 AAPL {105 AUD, 2024-03-01, "lot-a"}"#,
         "2 AAPL",
-        buffers(false, "105 AUD", "2024-03-01", "lot-a")
+        draft(false, "105 AUD", "2024-03-01", "lot-a")
     )]
-    #[case::basis_only("AAPL 2 {A$105}", "AAPL 2", buffers(false, "A$105", "", ""))]
+    #[case::basis_only("AAPL 2 {A$105}", "AAPL 2", draft(false, "A$105", "", ""))]
     #[case::total_keeps_the_price(
         "2 AAPL {{A$210}} @ A$110",
         "2 AAPL @ A$110",
-        buffers(true, "A$210", "", "")
+        draft(true, "A$210", "", "")
     )]
     #[case::any_order(
         r#"2 AAPL { "lot-b", 2024-03-01, A$105 }"#,
         "2 AAPL",
-        buffers(false, "A$105", "2024-03-01", "lot-b")
+        draft(false, "A$105", "2024-03-01", "lot-b")
     )]
     #[case::quoted_comma_and_brace(
         r#"2 AAPL {A$105, "a, b } \"c\""}"#,
         "2 AAPL",
-        buffers(false, "A$105", "", r#"a, b } "c""#)
+        draft(false, "A$105", "", r#"a, b } "c""#)
     )]
-    fn lifts_the_block(#[case] text: &str, #[case] rest: &str, #[case] expected: CostBuffers) {
+    fn lifts_the_block(#[case] text: &str, #[case] rest: &str, #[case] expected: CostDraft) {
         assert_eq!(lift_cost_block(text), Some(Ok((rest.to_owned(), expected))));
     }
 
@@ -442,6 +425,7 @@ mod tests {
     #[case::two_blocks("2 AAPL {A$105} {A$106}", "more than one cost block")]
     #[case::two_dates("2 AAPL {A$105, 2024-03-01, 2024-03-02}", "cost block has two dates")]
     #[case::two_labels(r#"2 AAPL {A$105, "a", "b"}"#, "cost block has two labels")]
+    #[case::thousands_separator("2 AAPL {A$1,234.50}", "cost block has two amounts")]
     #[case::open_quote(r#"2 AAPL {A$105, "lot}"#, "cost block needs a closing }")]
     fn malformed_blocks_say_why(#[case] text: &str, #[case] message: &str) {
         assert_eq!(lift_cost_block(text), Some(Err(message.to_owned())));
@@ -453,7 +437,7 @@ mod tests {
             .expect("a block")
             .expect("lifts");
         assert_eq!(
-            cost_from_buffers(&registry(), b.is_total, &b.basis, &b.date, &b.label),
+            b.parse(&registry()),
             Ok(Some(Cost::new(
                 Quote::PerUnit(aud(10_500)),
                 Some(Date::constant(2024, 3, 1)),

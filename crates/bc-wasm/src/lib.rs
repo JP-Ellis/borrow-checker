@@ -9,10 +9,13 @@
 
 #[cfg(target_arch = "wasm32")]
 mod bindings;
+pub mod cost;
 #[cfg(target_arch = "wasm32")]
 pub mod intl;
+pub mod legs;
 pub mod meta;
 pub mod money;
 pub mod offsets;
 pub mod period;
 pub mod query;
+pub mod spread;
