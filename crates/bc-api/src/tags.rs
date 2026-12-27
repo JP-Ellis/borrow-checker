@@ -8,7 +8,7 @@
 pub struct TagInfo {
     /// Stable tag ID string.
     pub id: String,
-    /// Full colon-joined path (e.g. `person:josh`).
+    /// Full colon-joined path (e.g. `person:alice`).
     pub path: String,
 }
 

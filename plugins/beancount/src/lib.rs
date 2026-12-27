@@ -1143,7 +1143,7 @@ mod tests {
 
     #[test]
     fn import_transaction_header_tags_carry_into_raw_transaction() {
-        let input = "2025-06-27 * \"Payee\" \"Narration\" #josh #groceries\n  A:B   1.00 AUD\n  A:C  -1.00 AUD\n";
+        let input = "2025-06-27 * \"Payee\" \"Narration\" #alice #groceries\n  A:B   1.00 AUD\n  A:C  -1.00 AUD\n";
         let txs = transactions(
             BeancountImporter
                 .import(test_config(
@@ -1153,7 +1153,7 @@ mod tests {
                 .expect("import"),
         );
         let tx = txs.first().expect("should have one transaction");
-        assert_eq!(tx.tags, vec!["josh".to_owned(), "groceries".to_owned()]);
+        assert_eq!(tx.tags, vec!["alice".to_owned(), "groceries".to_owned()]);
     }
 
     #[test]

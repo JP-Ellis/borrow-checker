@@ -19,7 +19,7 @@ pub struct Args {
 #[derive(Debug, Subcommand)]
 #[non_exhaustive]
 pub enum Command {
-    /// Create a tag hierarchy from a colon-path (e.g. `person:josh`).
+    /// Create a tag hierarchy from a colon-path (e.g. `person:alice`).
     Create {
         /// The colon-joined tag path to create.
         path: String,

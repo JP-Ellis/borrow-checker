@@ -189,7 +189,7 @@ pub struct RawTransaction {
     /// An institution-provided reference or check number, if available.
     #[builder(into)]
     pub reference: Option<String>,
-    /// Transaction-level tag names (e.g. Beancount `#josh`).
+    /// Transaction-level tag names (e.g. Beancount `#alice`).
     #[builder(default)]
     pub tags: Vec<String>,
     /// Typed key-value metadata for this transaction, in display order.
