@@ -33,3 +33,14 @@ export async function openAccount(page: Page, name: string): Promise<void> {
 
   await expect(page.getByLabel('transaction register')).toBeVisible();
 }
+
+/** Navigates in-app to `path` through a temporary link, which either UI's router follows. */
+export async function routeTo(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    const link = document.createElement('a');
+    link.href = to;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }, path);
+}

@@ -157,12 +157,20 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = "cargo bench -p bc-core"
 
   [tasks."test:web"]
-  description = "Run the Playwright browser suite against borrow-checker-server"
+  description = "Run the Playwright browser suite against the Leptos UI"
   run = "mise run //e2e:test:web"
 
+  [tasks."test:web:svelte"]
+  description = "Run the Playwright specs that have joined the Svelte UI's run"
+  run = "mise run //e2e:test:web:svelte"
+
   [tasks."test:qa"]
-  description = "Run the Playwright QA-page contrast and layout checks"
+  description = "Run the Playwright QA-page contrast and layout checks against the Leptos UI"
   run = "mise run //e2e:test:qa"
+
+  [tasks."test:qa:svelte"]
+  description = "Run the Playwright QA specs that have joined the Svelte UI's run"
+  run = "mise run //e2e:test:qa:svelte"
 
   # MARK: Quality
 
@@ -174,6 +182,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
     { task = "lint:full" },
     { task = "test" },
     { task = "test:web" },
+    { task = "test:web:svelte" },
   ]
 
   [tasks.prek]
