@@ -39,12 +39,17 @@ async function expectMonth(page: Page, index: number, inflow: string, outflow: s
   const month = new Date(now.getFullYear(), now.getMonth() - (MONTHS - 1 - index), 1)
     .toLocaleDateString('en-US', { month: 'short' }).toLowerCase();
   const plot = chart(page).locator('svg');
-  const box = await plot.boundingBox();
-  if (box === null) throw new Error('the chart is not rendered');
-  const x = Math.min(Math.max((box.width * index) / (MONTHS - 1), 1), box.width - 1);
-  // `force`: a marker dot may sit over the point.
-  await plot.hover({ position: { x, y: box.height / 2 }, force: true });
-  await expect(chart(page).getByText(`${inflow} · ${outflow}`)).toHaveText(new RegExp(`^${month}( '\\d\\d)? — `));
+  const readout = chart(page).getByText(`${inflow} · ${outflow}`);
+  // A filter change can move the chart from under the pointer, so point again.
+  await expect(async () => {
+    const box = await plot.boundingBox();
+    if (box === null) throw new Error('the chart is not rendered');
+    const x = Math.min(Math.max((box.width * index) / (MONTHS - 1), 1), box.width - 1);
+    await page.mouse.move(0, 0);
+    // `force`: a marker dot may sit over the point.
+    await plot.hover({ position: { x, y: box.height / 2 }, force: true });
+    await expect(readout).toHaveText(new RegExp(`^${month}( '\\d\\d)? — `), { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 test('a tag filter redraws the chart from the tagged flows alone', async ({ page }) => {
