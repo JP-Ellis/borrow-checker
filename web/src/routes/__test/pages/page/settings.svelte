@@ -1,0 +1,33 @@
+<script lang="ts">
+import CardIndex from '../../CardIndex.svelte';
+
+const CARDS = [
+  {
+    title: 'General (populated)',
+    path: '/__test/page/settings/populated',
+    description: 'Settings with an anchor date and plugin paths, in the page frame.',
+  },
+  {
+    title: 'General (minimal)',
+    path: '/__test/page/settings/minimal',
+    description: 'Settings with no anchor date and no plugin paths.',
+  },
+  {
+    title: 'General (no config path)',
+    path: '/__test/page/settings/no-config-path',
+    description: 'Settings with no config file path, which the hint words around.',
+  },
+  {
+    title: 'Currencies',
+    path: '/__test/page/settings/currencies',
+    description: 'The currency registry: loading, failed, clean, edited and refused.',
+  },
+  {
+    title: 'Backup',
+    path: '/__test/page/settings/backup',
+    description: 'Backup settings and the pool: loading, failed, clean, edited and empty.',
+  },
+];
+</script>
+
+<CardIndex heading="pages / settings" cards={CARDS} />

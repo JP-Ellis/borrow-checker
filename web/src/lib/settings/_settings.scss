@@ -1,0 +1,66 @@
+/* Styles that several sections of the settings page share. */
+
+@use 'mixins/focus';
+
+@mixin panel {
+  padding: var(--bc-space-7);
+  max-width: 880px;
+}
+
+@mixin title {
+  font-size: var(--bc-text-page-title);
+  font-weight: 600;
+  margin-bottom: var(--bc-space-2);
+}
+
+@mixin intro {
+  color: var(--bc-ink-mute);
+  font-size: var(--bc-text-caption);
+  margin-bottom: var(--bc-space-7);
+}
+
+@mixin button {
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  padding: var(--bc-space-1) var(--bc-space-3);
+  border: 1px solid var(--bc-border-strong);
+  border-radius: var(--bc-radius-control);
+  background: var(--bc-surface-accent);
+  color: var(--bc-ink-soft);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    @include focus.focus-ring(2px);
+  }
+}
+
+/* Adds an item to the list it sits under or above. */
+@mixin add-button {
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  color: var(--bc-accent);
+  background: none;
+  border: 1px dashed color-mix(in oklch, var(--bc-accent) 40%, var(--bc-border));
+  border-radius: var(--bc-radius-control);
+  padding: var(--bc-space-1) var(--bc-space-3);
+  cursor: pointer;
+  margin-top: var(--bc-space-3);
+
+  &:hover {
+    background: var(--bc-accent-soft);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    @include focus.focus-ring(2px);
+  }
+}
