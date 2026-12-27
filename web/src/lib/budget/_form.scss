@@ -1,0 +1,74 @@
+@use 'mixins/focus';
+
+/* What the budget forms share. */
+
+@mixin row {
+  display: flex;
+  align-items: center;
+  gap: var(--bc-space-2);
+}
+
+@mixin label {
+  min-width: 64px;
+  color: var(--bc-ink-soft);
+  font-size: var(--bc-text-caption);
+}
+
+/* An input or a select. */
+@mixin box {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-control);
+  padding: var(--bc-space-1) var(--bc-space-2);
+  background: var(--bc-surface);
+  color: var(--bc-ink);
+  font-family: var(--bc-font-mono);
+
+  &:focus-visible {
+    @include focus.focus-ring(1px);
+  }
+}
+
+/* A line under a row, level with its box. */
+@mixin note {
+  margin: 0 0 0 calc(64px + var(--bc-space-2));
+  font-size: var(--bc-text-caption);
+}
+
+@mixin button {
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-control);
+  padding: var(--bc-space-1) var(--bc-space-3);
+  background: transparent;
+  color: var(--bc-ink);
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  &:focus-visible {
+    @include focus.focus-ring(1px);
+  }
+}
+
+/* MARK: Detail */
+
+@mixin heading {
+  margin-block: var(--bc-space-1);
+  font-size: var(--bc-text-eyebrow);
+  color: var(--bc-ink-mute);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+@mixin badge {
+  padding: 0 var(--bc-space-1);
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-tag);
+  font-size: var(--bc-text-eyebrow);
+  color: var(--bc-ink-mute);
+}

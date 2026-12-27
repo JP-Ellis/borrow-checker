@@ -5,6 +5,7 @@ import type {
   BudgetSummary,
   BudgetTreeNode,
   CommodityInfo,
+  RolloverPolicy,
   RowKind,
   Verdict,
 } from '#lib/api/generated/contract.ts';
@@ -16,6 +17,12 @@ import { formatAmount } from '#lib/wasm.ts';
 /** `amount` with its symbol. Only a negative carries a sign. */
 export function moneyText(amount: Amount, currencies: readonly CommodityInfo[]): string {
   return formatAmount(amount, displayMetaFor(amount.currency_code, currencies), 'magnitude');
+}
+
+/** The figure alone, for a line that already shows the currency. */
+export function valueText(amount: Amount, currencies: readonly CommodityInfo[]): string {
+  const meta = displayMetaFor(amount.currency_code, currencies);
+  return formatAmount(amount, { ...meta, symbol: '', is_iso: false }, 'magnitude').trim();
 }
 
 /**
@@ -81,6 +88,18 @@ export function verdictLine(counts: Counts): string {
 
 /** The mark in front of a target: at most, at least or about. */
 export const INTENT_GLYPHS: Record<BudgetIntent, string> = { limit: '≤', goal: '≥', estimate: '≈' };
+
+export const INTENT_LABELS: Record<BudgetIntent, string> = {
+  limit: 'Limit',
+  goal: 'Goal',
+  estimate: 'Estimate',
+};
+
+export const ROLLOVER_LABELS: Record<RolloverPolicy, string> = {
+  reset_to_zero: 'Reset to zero',
+  carry_forward: 'Carry forward',
+  cap_at_target: 'Cap at target',
+};
 
 /** The parts of the row above that a row's own label depends on. */
 export type ParentRow = Pick<BudgetTreeNode, 'account_id' | 'label' | 'target'>;

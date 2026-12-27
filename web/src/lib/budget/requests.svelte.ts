@@ -1,10 +1,14 @@
 /** The budget page's requests, which follow its window and the global filter. */
 import { on } from 'svelte/events';
 import {
+  type AccountNode,
   type BudgetOverview,
+  type BudgetRevisionView,
+  type BudgetRowTransaction,
   call,
   type NativePeriodRow,
   type Reply,
+  type TagInfo,
 } from '#lib/api/generated/contract.ts';
 import { type Resource, resource } from '#lib/resource.svelte.ts';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
@@ -45,9 +49,52 @@ export function nativePeriods(budgetId: () => string): Loaded<NativePeriodRow[]>
   );
 }
 
+/** Loads the transactions that the tree's row counted in the window shown. */
+export function rowTransactions(row: () => string): Loaded<BudgetRowTransaction[]> {
+  const view = useBudgetView();
+  const filter = useFilter();
+  return current(
+    () => ({
+      row_id: row(),
+      period_type: view.period,
+      period_start: view.start,
+      filter: budgetFilter(filter.filter.query ?? ''),
+    }),
+    (args) => call('get_budget_row_transactions', args),
+  );
+}
+
+/** Loads the budget's revisions, oldest first, as the window shown sees them. */
+export function budgetRevisions(budgetId: () => string): Loaded<BudgetRevisionView[]> {
+  const view = useBudgetView();
+  return current(
+    () => ({
+      budget_id: budgetId(),
+      display_start: view.start,
+      display_end: stepWindow(view.period, view.start, true),
+    }),
+    (args) => call('list_budget_revisions', args),
+  );
+}
+
+export function allAccounts(): Loaded<AccountNode[]> {
+  return current(
+    () => ({}),
+    () => call('list_accounts'),
+  );
+}
+
+export function allTags(): Loaded<TagInfo[]> {
+  return current(
+    () => ({}),
+    () => call('list_tags'),
+  );
+}
+
 /**
  * Loads `run(args())`, and again after a write and when the window regains
- * focus. A reload of the same `args` keeps the last reply on show.
+ * focus. A reload of the same `args` keeps the last reply on show, even one
+ * that fails.
  */
 function current<A, T>(args: () => A, run: (args: A) => Promise<Reply<T>>): Loaded<T> {
   const writes = useWriteEpoch();

@@ -42,6 +42,16 @@ const CASES: readonly [caption: string, props: ComponentProps<typeof Budget>][] 
   ],
   ['no budgets', { overview: loaded(budgetOverviewOf([])), query: '' }],
   ['loaded, under a filter it ignores', { overview: loaded(TREE), query: 'date:2026' }],
+  [
+    'a reload that failed',
+    {
+      overview: {
+        ...loaded(TREE),
+        error: new ApiError({ kind: 'internal', detail: 'database is locked' }),
+      },
+      query: '',
+    },
+  ],
   ['reloading', { overview: { ...loaded(TREE), busy: true }, query: '' }],
 ];
 </script>

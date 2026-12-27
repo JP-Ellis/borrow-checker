@@ -12,10 +12,16 @@ export class BudgetView {
   start = $state<IsoDate>(periodWindow(MONTHLY, today()).start);
   /** Whether an actual reads as a percentage of its target, paced to today. */
   percentages = $state(false);
+  /** The row whose detail is open, by id. */
+  open = $state<string | null>(null);
 
   readonly show = (period: Period, start: IsoDate): void => {
     this.period = period;
     this.start = start;
+  };
+
+  readonly toggle = (row: string): void => {
+    this.open = this.open === row ? null : row;
   };
 }
 
