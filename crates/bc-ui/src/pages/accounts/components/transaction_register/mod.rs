@@ -4,13 +4,13 @@ use core::time::Duration;
 
 use bc_api::AccountRef;
 use bc_api::RegisterRow;
+use bc_wasm::period::DisplayWindow;
 use leptos::prelude::*;
 use leptos::web_sys;
 use stylance::import_style;
 use wasm_bindgen::JsCast as _;
 
 use crate::components::balance_cell::BalanceCell;
-use crate::components::period_nav::DisplayWindow;
 use crate::components::toast::ToastAction;
 use crate::components::transaction_row::DetailSource;
 use crate::components::transaction_row::RowPerspective;
@@ -307,7 +307,7 @@ pub fn TransactionRegister(
     let filter_active = Signal::derive(move || {
         filter_store
             .filter
-            .with(crate::pages::accounts::query::filter_has_non_date_dim)
+            .with(|f| bc_wasm::query::facts(&f.query).membership.is_some())
     });
 
     let row_count = Signal::derive(move || register.with(|r| r.rows.len()));

@@ -154,14 +154,14 @@ fn sample_stats_filtered() -> bc_api::AccountStats {
 /// real-balance path.
 #[component]
 pub fn AccountDashboardQa() -> impl IntoView {
-    let monthly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
+    let monthly = Signal::derive(|| bc_wasm::period::DisplayWindow::Period {
         period: bc_api::Period::Monthly,
         start: bc_wasm::period::window_containing(
             &bc_api::Period::Monthly,
             jiff::ZonedDateTime::now().date(),
         ),
     });
-    let yearly = Signal::derive(|| crate::components::period_nav::DisplayWindow::Period {
+    let yearly = Signal::derive(|| bc_wasm::period::DisplayWindow::Period {
         period: bc_api::Period::CalendarYear,
         start: bc_wasm::period::window_containing(
             &bc_api::Period::CalendarYear,

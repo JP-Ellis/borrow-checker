@@ -193,7 +193,7 @@ fn salary_transaction() -> Transaction {
 pub fn AccountFullQa() -> impl IntoView {
     let selected_id: RwSignal<Option<String>> = RwSignal::new(Some("cb-smart-access".to_owned()));
     let (collapsed, _) = signal(false);
-    let window = RwSignal::new(crate::components::period_nav::DisplayWindow::AllTime);
+    let window = RwSignal::new(bc_wasm::period::DisplayWindow::AllTime);
     let register = loaded_register(sample_transactions());
 
     view! {
