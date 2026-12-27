@@ -13,7 +13,11 @@ use bc_api::Amount;
 use bc_api::BalanceCheckStatusInfo;
 use bc_api::BatchState;
 use bc_api::BcError;
+use bc_api::BudgetInfo;
 use bc_api::BudgetIntent;
+use bc_api::BudgetPatch;
+use bc_api::BudgetStatusRow;
+use bc_api::BudgetTargetText;
 use bc_api::BudgetTreeNode;
 use bc_api::ClosePreviewDto;
 use bc_api::CommitResult;
@@ -181,7 +185,7 @@ fn transactions(samples: &mut Samples) {
     });
 }
 
-/// Periods, the figure container and the figures beside it.
+/// Periods, patches, the figure container and the figures beside it.
 fn budget(samples: &mut Samples) {
     samples.add(&Period::Monthly);
     samples.add(&Period::Fortnightly { anchor: DATE });
@@ -195,6 +199,32 @@ fn budget(samples: &mut Samples) {
         months: None,
     });
     samples.add(&commands::EffectiveDate(DATE));
+    samples.add(&BudgetPatch::default());
+    samples.add(&BudgetPatch::builder().name(None).target(None).build());
+    samples.add(
+        &BudgetPatch::builder()
+            .target(Some(BudgetTargetText::new("(30.00 / 4)", "AUD")))
+            .intent(BudgetIntent::Goal)
+            .build(),
+    );
+    samples.add(
+        &BudgetStatusRow::builder()
+            .budget(
+                BudgetInfo::builder()
+                    .id("budget_1")
+                    .account(AccountRef::new("account_1", "Expenses :: Groceries"))
+                    .build(),
+            )
+            .window_start(DATE)
+            .window_end(DATE)
+            .allocated(Decimal::ZERO)
+            .actuals(Decimal::ZERO)
+            .rollover(Decimal::ZERO)
+            .available(Decimal::ZERO)
+            .mixed(false)
+            .unvalued(vec![amount()])
+            .build(),
+    );
     samples.add(
         &BudgetTreeNode::builder()
             .id("budget_1")

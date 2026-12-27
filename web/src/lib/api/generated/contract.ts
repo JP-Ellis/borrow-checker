@@ -189,6 +189,16 @@ export type AcquisitionDto = {
   depreciation_policy: DepreciationPolicyDto | null,
 };
 
+/** Arguments for the `amend_budget` command. */
+export type AmendBudgetArgs = {
+  /** Budget ID. */
+  budget_id: string,
+  /** Date whose governing revision is amended. */
+  as_of: IsoDate,
+  /** The changes. */
+  patch: BudgetPatch,
+};
+
 /**
  * A monetary amount at the API boundary: a decimal value plus a currency code.
  *
@@ -334,6 +344,20 @@ export type BcError =
   | { "kind": "query", "detail": Array<QueryProblem> }
   | { "kind": "signed_out" };
 
+/** A budget with one of its revisions. */
+export type BudgetInfo = {
+  /** Budget ID. */
+  id: string,
+  /** The account the budget covers, named by its full path. */
+  account: AccountRef,
+  /**
+   * The revision governing the date asked about, or `None` when that date
+   * precedes every revision. A command that writes a revision returns the
+   * one it wrote.
+   */
+  governing: BudgetRevisionView | null,
+};
+
 /** What a budget's target is for, which decides whether overshooting is good. */
 export type BudgetIntent = "limit" | "goal" | "estimate";
 
@@ -348,6 +372,23 @@ export type BudgetOverview = {
    * window that has not started.
    */
   elapsed_fraction: DecimalString | null,
+};
+
+/**
+ * A set of changes to one budget revision; an absent field is left unchanged.
+ *
+ * A field that can be cleared, a double option in Rust, is `null` on the wire
+ * to clear it.
+ */
+export type BudgetPatch = {
+  /** New display name; `null` clears it. */
+  name?: string | null,
+  /** New target; `null` makes the budget tracking-only. */
+  target?: BudgetTargetText | null,
+  /** New rollover policy. */
+  rollover?: RolloverPolicy,
+  /** New intent. */
+  intent?: BudgetIntent,
 };
 
 /**
@@ -387,7 +428,10 @@ export type BudgetRevisionView = {
   rollover: RolloverPolicy,
   /** Tag filter, or `None` if unfiltered. */
   tag_filter: TagInfo | null,
-  /** Overlap of this revision's reign with the display window. */
+  /**
+   * Overlap of this revision's reign with the display window; `None` in a
+   * reply without one.
+   */
   window_overlap: WindowOverlap | null,
 };
 
@@ -416,6 +460,55 @@ export type BudgetRowTransaction = {
   unvalued: Array<Amount>,
 };
 
+/** Arguments for the `budget_status` command. */
+export type BudgetStatusArgs = {
+  /** Date whose period each budget reports. */
+  as_of: IsoDate,
+};
+
+/**
+ * One budget's figures over its own period, from the `budget_status` command.
+ *
+ * Figures are in `commodity`, except as `mixed` rows note.
+ */
+export type BudgetStatusRow = {
+  /** The budget, with the revision governing the window. */
+  budget: BudgetInfo,
+  /**
+   * First day of the budget's period. Equals `window_end` when no revision
+   * governs the date asked about.
+   */
+  window_start: IsoDate,
+  /** Exclusive end of the budget's period. */
+  window_end: IsoDate,
+  /**
+   * Commodity of the figures. `None` when it cannot be determined, or when
+   * `mixed`.
+   */
+  commodity: string | null,
+  /** Target for the window. Zero when `mixed`. */
+  allocated: DecimalString,
+  /** Total of the matched postings. Zero when `mixed`. */
+  actuals: DecimalString,
+  /**
+   * Balance carried into the window's first period, in that period's
+   * commodity. It stays set when `mixed`.
+   */
+  rollover: DecimalString,
+  /** `allocated + rollover - actuals`. Zero when `mixed`. */
+  available: DecimalString,
+  /**
+   * The window's periods target two or more commodities, so the zero
+   * figures are placeholders.
+   */
+  mixed: boolean,
+  /**
+   * Amounts no figure counts because they could not be valued in
+   * `commodity`, one per commodity.
+   */
+  unvalued: Array<Amount>,
+};
+
 /** Header figures for the budget page. */
 export type BudgetSummary = {
   /** Budget and unallocated rows with a red verdict. */
@@ -436,6 +529,14 @@ export type BudgetSummary = {
    * row's `unvalued`.
    */
   has_unvalued: boolean,
+};
+
+/** A budget target as typed. */
+export type BudgetTargetText = {
+  /** A decimal number, or an expression such as `(30.00 / 4)`. */
+  text: string,
+  /** The target's commodity code. */
+  currency_code: string,
 };
 
 /**
@@ -1294,6 +1395,12 @@ export type ListBudgetRevisionsArgs = {
   display_start: IsoDate,
   /** Exclusive display end. */
   display_end: IsoDate,
+};
+
+/** Arguments for the `list_budgets` command. */
+export type ListBudgetsArgs = {
+  /** Date each budget's governing revision is read at. */
+  as_of: IsoDate,
 };
 
 /** Arguments for the `list_rejected_sources` command. */
@@ -2226,12 +2333,30 @@ export type WindowOverlap = {
 
 /** Every command's argument and output type, by name. */
 export interface Commands {
+  /**
+   * Changes some fields of one budget revision, and never adds a revision.
+   *
+   * It amends the revision governing `as_of`, or the first revision when
+   * `as_of` precedes them all. `governing` in the reply is the amended
+   * revision.
+   */
+  amend_budget: { args: AmendBudgetArgs; output: BudgetInfo };
   /** Archives an account, optionally with its active descendants. */
   archive_account: { args: ArchiveAccountArgs; output: null };
   /** Archives a budget. */
   archive_budget: { args: ArchiveBudgetArgs; output: null };
   /** Snapshots the database to the managed backup directory. */
   backup_database: { args: NoArgs; output: BackupInfo };
+  /**
+   * Reports every active budget over its own period holding a date.
+   *
+   * Each budget's window is one period of its governing revision, counted
+   * from that revision's `effective_from`: a monthly budget effective on
+   * the 15th runs from the 15th to the 14th. `get_budget_overview` reports
+   * one calendar window for all budgets, so the two can show different
+   * figures for one budget on one day.
+   */
+  budget_status: { args: BudgetStatusArgs; output: Array<BudgetStatusRow> };
   /** Clears the accrual spread from a posting. */
   clear_posting_spread: { args: ClearPostingSpreadArgs; output: null };
   /** Closes an account on a date, optionally with its open descendants. */
@@ -2243,8 +2368,13 @@ export interface Commands {
   commit_import: { args: CommitImportArgs; output: CommitResult };
   /** Creates an account. */
   create_account: { args: CreateAccountArgs; output: AccountDetail };
-  /** Creates a new budget on an account. */
-  create_budget: { args: CreateBudgetArgs; output: null };
+  /**
+   * Creates a new budget on an account.
+   *
+   * `governing` in the reply is the budget's first revision, even when it
+   * takes effect later.
+   */
+  create_budget: { args: CreateBudgetArgs; output: BudgetInfo };
   /** Creates a new commodity/currency. */
   create_currency: { args: CreateCurrencyArgs; output: CommodityInfo };
   /** Creates the full colon-path tag hierarchy, returning the leaf ID. */
@@ -2277,7 +2407,15 @@ export interface Commands {
   get_account_stats: { args: GetAccountStatsArgs; output: AccountStats };
   /** Reads the current backup settings. */
   get_backup_settings: { args: NoArgs; output: BackupSettings };
-  /** Gets budget tree and summary for a display window. */
+  /**
+   * Gets budget tree and summary for a display window.
+   *
+   * The window is the calendar period of `period_type` holding
+   * `period_start`, the same for every budget. A budget whose own periods
+   * do not line up with it has its target pro-rated over the overlap.
+   * `budget_status` reports each budget over its own period, so the two
+   * can show different figures for one budget on one day.
+   */
   get_budget_overview: { args: GetBudgetOverviewArgs; output: BudgetOverview };
   /** Gets the transactions behind one budget tree row. */
   get_budget_row_transactions: { args: GetBudgetRowTransactionsArgs; output: Array<BudgetRowTransaction> };
@@ -2300,6 +2438,8 @@ export interface Commands {
   list_backups: { args: NoArgs; output: Array<BackupInfo> };
   /** Lists a budget's revisions for a display window. */
   list_budget_revisions: { args: ListBudgetRevisionsArgs; output: Array<BudgetRevisionView> };
+  /** Lists the active budgets, each with the revision governing a date. */
+  list_budgets: { args: ListBudgetsArgs; output: Array<BudgetInfo> };
   /** Lists registered commodities/currencies. */
   list_currencies: { args: NoArgs; output: Array<CommodityInfo> };
   /** Lists every import batch, newest first. */

@@ -810,7 +810,7 @@ mod tests {
         let shop = tag(&state, "shop").await;
         let filter = filtered.then(|| TagInfo::new(shop.id.clone(), "not-the-path"));
 
-        let () = call(
+        let budget: bc_api::BudgetInfo = call(
             &state,
             commands::CreateBudget::NAME,
             json!({
@@ -827,11 +827,9 @@ mod tests {
         )
         .await;
 
-        let budgets = state.budgets.list().await.expect("budgets");
-        let budget = budgets.first().expect("one budget");
         let revisions = state
             .budgets
-            .revisions(budget.id())
+            .revisions(&budget.id.parse().expect("budget id"))
             .await
             .expect("revisions");
         let stored = revisions
@@ -849,7 +847,7 @@ mod tests {
         let groceries = account(&state, "Groceries", AccountType::Expense).await;
         let shop = tag(&state, "shop").await;
         let period = json!({ "type": "monthly" });
-        let () = call(
+        let budget: bc_api::BudgetInfo = call(
             &state,
             commands::CreateBudget::NAME,
             json!({
@@ -865,15 +863,7 @@ mod tests {
             }),
         )
         .await;
-        let budget_id = state
-            .budgets
-            .list()
-            .await
-            .expect("budgets")
-            .first()
-            .expect("one budget")
-            .id()
-            .to_string();
+        let budget_id = budget.id;
         rename(&state, &shop, "market").await;
 
         let list_args = json!({

@@ -9,6 +9,21 @@
     reason = "a caller builds arguments by literal, so a new field breaks every caller"
 )]
 
+mod budget;
+
+pub use budget::AmendBudgetArgs;
+pub use budget::ArchiveBudgetArgs;
+pub use budget::BudgetStatusArgs;
+pub use budget::CreateBudgetArgs;
+pub use budget::EffectiveDate;
+pub use budget::GetBudgetOverviewArgs;
+pub use budget::GetBudgetRowTransactionsArgs;
+pub use budget::GetNativePeriodsArgs;
+pub use budget::ListBudgetRevisionsArgs;
+pub use budget::ListBudgetsArgs;
+pub use budget::RemoveBudgetRevisionArgs;
+pub use budget::ResolveEffectiveDateArgs;
+pub use budget::ReviseBudgetArgs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use ts_rs::TS;
@@ -168,6 +183,12 @@ registry! {
     // MARK: Budget
 
     /// Gets budget tree and summary for a display window.
+    ///
+    /// The window is the calendar period of `period_type` holding
+    /// `period_start`, the same for every budget. A budget whose own periods
+    /// do not line up with it has its target pro-rated over the overlap.
+    /// `budget_status` reports each budget over its own period, so the two
+    /// can show different figures for one budget on one day.
     GetBudgetOverview = "get_budget_overview", GetBudgetOverviewArgs => crate::BudgetOverview;
 
     /// Gets native period breakdown for one budget in a display window.
@@ -188,11 +209,33 @@ registry! {
     /// Removes a budget revision.
     RemoveBudgetRevision = "remove_budget_revision", RemoveBudgetRevisionArgs => ();
 
+    /// Lists the active budgets, each with the revision governing a date.
+    ListBudgets = "list_budgets", ListBudgetsArgs => Vec<crate::BudgetInfo>;
+
+    /// Reports every active budget over its own period holding a date.
+    ///
+    /// Each budget's window is one period of its governing revision, counted
+    /// from that revision's `effective_from`: a monthly budget effective on
+    /// the 15th runs from the 15th to the 14th. `get_budget_overview` reports
+    /// one calendar window for all budgets, so the two can show different
+    /// figures for one budget on one day.
+    BudgetStatus = "budget_status", BudgetStatusArgs => Vec<crate::BudgetStatusRow>;
+
+    /// Changes some fields of one budget revision, and never adds a revision.
+    ///
+    /// It amends the revision governing `as_of`, or the first revision when
+    /// `as_of` precedes them all. `governing` in the reply is the amended
+    /// revision.
+    AmendBudget = "amend_budget", AmendBudgetArgs => crate::BudgetInfo;
+
     /// Archives a budget.
     ArchiveBudget = "archive_budget", ArchiveBudgetArgs => ();
 
     /// Creates a new budget on an account.
-    CreateBudget = "create_budget", CreateBudgetArgs => ();
+    ///
+    /// `governing` in the reply is the budget's first revision, even when it
+    /// takes effect later.
+    CreateBudget = "create_budget", CreateBudgetArgs => crate::BudgetInfo;
 
     /// Sets an accrual spread on a posting.
     SetPostingSpread = "set_posting_spread", SetPostingSpreadArgs => ();
@@ -567,144 +610,6 @@ pub struct DeleteBackupArgs {
 pub struct UpdateBackupSettingsArgs {
     /// The settings to persist.
     pub settings: crate::BackupSettings,
-}
-
-/// Arguments for the `get_budget_overview` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct GetBudgetOverviewArgs {
-    /// Display period.
-    pub period_type: crate::Period,
-    /// Display period start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub period_start: jiff::civil::Date,
-    /// Global transaction filter.
-    pub filter: Option<crate::Filter>,
-}
-
-/// Arguments for the `get_native_periods` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct GetNativePeriodsArgs {
-    /// Budget ID.
-    pub budget_id: String,
-    /// Inclusive display start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub display_start: jiff::civil::Date,
-    /// Exclusive display end.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub display_end: jiff::civil::Date,
-    /// Global transaction filter.
-    pub filter: Option<crate::Filter>,
-}
-
-/// Arguments for the `get_budget_row_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct GetBudgetRowTransactionsArgs {
-    /// Budget tree row ID.
-    pub row_id: String,
-    /// Display period.
-    pub period_type: crate::Period,
-    /// Display period start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub period_start: jiff::civil::Date,
-    /// Global transaction filter.
-    pub filter: Option<crate::Filter>,
-}
-
-/// Arguments for the `list_budget_revisions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ListBudgetRevisionsArgs {
-    /// Budget ID.
-    pub budget_id: String,
-    /// Inclusive display start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub display_start: jiff::civil::Date,
-    /// Exclusive display end.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub display_end: jiff::civil::Date,
-}
-
-/// Arguments for the `resolve_effective_date` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ResolveEffectiveDateArgs {
-    /// Budget ID.
-    pub budget_id: String,
-    /// Requested date.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub date: jiff::civil::Date,
-    /// Revision to ignore while resolving.
-    pub exclude_revision_id: Option<String>,
-}
-
-/// The date `resolve_effective_date` settled on.
-// [`Command::Output`] needs `TS`, which `jiff`'s own type lacks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[serde(transparent)]
-pub struct EffectiveDate(#[ts(as = "crate::typescript::IsoDate")] pub jiff::civil::Date);
-
-/// Arguments for the `revise_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ReviseBudgetArgs {
-    /// Budget ID.
-    pub budget_id: String,
-    /// Revision to amend, or `None` to add one.
-    pub revision_id: Option<String>,
-    /// Revision start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub effective_from: jiff::civil::Date,
-    /// Display name.
-    pub name: Option<String>,
-    /// Target expression.
-    pub target: Option<String>,
-    /// Target currency.
-    pub target_currency: Option<String>,
-    /// Spend or save intent.
-    pub intent: Option<crate::BudgetIntent>,
-    /// Rollover policy.
-    pub rollover: crate::RolloverPolicy,
-    /// Budget period.
-    pub period: crate::Period,
-    /// Tag filter, or `None` if unfiltered; only the ID is read.
-    pub tag_filter: Option<crate::TagInfo>,
-}
-
-/// Arguments for the `remove_budget_revision` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct RemoveBudgetRevisionArgs {
-    /// Budget ID.
-    pub budget_id: String,
-    /// Revision ID.
-    pub revision_id: String,
-}
-
-/// Arguments for the `archive_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ArchiveBudgetArgs {
-    /// Budget ID.
-    pub budget_id: String,
-}
-
-/// Arguments for the `create_budget` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct CreateBudgetArgs {
-    /// Account the budget covers.
-    pub account_id: String,
-    /// First revision's start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub effective_from: jiff::civil::Date,
-    /// Display name.
-    pub name: Option<String>,
-    /// Target expression.
-    pub target: Option<String>,
-    /// Target currency.
-    pub target_currency: Option<String>,
-    /// Spend or save intent.
-    pub intent: Option<crate::BudgetIntent>,
-    /// Budget period.
-    pub period: crate::Period,
-    /// Rollover policy.
-    pub rollover: crate::RolloverPolicy,
-    /// Tag filter, or `None` if unfiltered; only the ID is read.
-    pub tag_filter: Option<crate::TagInfo>,
 }
 
 /// Arguments for the `set_posting_spread` command.

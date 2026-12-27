@@ -89,7 +89,7 @@ fn create_budget(ctx: &TestContext, acc_id: &str) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    json.get("id")
+    json.pointer("/value/id")
         .and_then(serde_json::Value::as_str)
         .expect("budget id")
         .to_owned()
@@ -171,8 +171,7 @@ fn revise_target_overwrites_amount() {
     let rev_json: serde_json::Value =
         serde_json::from_slice(&second_out.stdout).expect("valid JSON");
     let target_value = rev_json
-        .get("target")
-        .and_then(|t| t.get("value"))
+        .pointer("/value/governing/target/value")
         .and_then(serde_json::Value::as_str)
         .expect("target.value");
     assert_eq!(target_value, "200");
@@ -291,7 +290,7 @@ fn create_with_expression_target_then_update_keeps_it() {
     let created: serde_json::Value =
         serde_json::from_slice(&create_out.stdout).expect("valid JSON");
     let budget_id = created
-        .get("id")
+        .pointer("/value/id")
         .and_then(serde_json::Value::as_str)
         .expect("budget id")
         .to_owned();
@@ -371,7 +370,7 @@ fn budget_status_lists_unvalued_spend() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// `--json` carries `unvalued` as a commodity-to-value map beside the
+/// `--json` carries `unvalued` as a list of amounts beside the
 /// actuals it was left out of.
 #[test]
 fn budget_status_json_carries_unvalued() {
@@ -389,12 +388,12 @@ fn budget_status_json_carries_unvalued() {
         String::from_utf8_lossy(&out.stderr)
     );
     let statuses: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    let status = statuses.get(0).expect("one budget status");
+    let status = statuses.pointer("/value/0").expect("one budget status");
 
     assert_eq!(status.get("actuals"), Some(&serde_json::json!("0")));
     assert_eq!(
         status.get("unvalued"),
-        Some(&serde_json::json!({ "USD": "5.00" }))
+        Some(&serde_json::json!([{ "value": "5.00", "currency_code": "USD" }]))
     );
 }
 

@@ -1,32 +1,38 @@
 ---
 source: crates/bc-cli/tests/cli/budget.rs
+assertion_line: 256
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 {
-  "account_id": "[ACCOUNT_ID]",
-  "archived_at": null,
-  "created_at": "[TIMESTAMP]",
-  "id": "[BUDGET_ID]",
-  "revision": {
-    "budget_id": "[BUDGET_ID]",
-    "created_at": "[TIMESTAMP]",
-    "effective_from": "2026-01-01",
-    "id": "[BUDGET_REVISION_ID]",
-    "intent": "limit",
-    "name": null,
-    "period": {
-      "type": "monthly"
+  "value": {
+    "id": "[BUDGET_ID]",
+    "account": {
+      "id": "[ACCOUNT_ID]",
+      "name": "Expenses :: Groceries"
     },
-    "rollover": "reset_to_zero",
-    "tag_filter": null,
-    "target": {
-      "commodity": "AUD",
-      "value": "7.50"
-    },
-    "target_expr": "(30.00 / 4)"
+    "governing": {
+      "id": "[BUDGET_REVISION_ID]",
+      "effective_from": "2026-01-01",
+      "reign_end": null,
+      "name": null,
+      "target": {
+        "value": "7.50",
+        "currency_code": "AUD"
+      },
+      "target_expr": "(30.00 / 4)",
+      "intent": "limit",
+      "sign_flip": false,
+      "period": {
+        "type": "monthly"
+      },
+      "period_label": "monthly",
+      "rollover": "reset_to_zero",
+      "tag_filter": null,
+      "window_overlap": null
+    }
   },
   "warnings": []
 }

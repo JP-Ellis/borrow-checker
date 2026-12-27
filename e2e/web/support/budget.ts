@@ -79,5 +79,5 @@ export function createBudget(app: App, name: string, from: string, target?: stri
     'budget', 'create', '--account', dbAccountId(app.dbPath, name), '--effective', from, '--json',
     ...(target === undefined ? [] : ['--target', target, '--commodity', 'AUD']),
   );
-  return (JSON.parse(created) as { id: string }).id;
+  return (JSON.parse(created) as { value: { id: string } }).value.id;
 }

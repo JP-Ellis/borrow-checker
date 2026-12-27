@@ -356,7 +356,7 @@ pub struct ArchivePreviewDto {
     clippy::option_option,
     reason = "the outer option is presence on the wire, the inner one the value"
 )]
-fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     T: Deserialize<'de>,
     D: serde::Deserializer<'de>,

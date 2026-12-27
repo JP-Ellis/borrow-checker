@@ -5,6 +5,8 @@ import type {
   BalanceCheckStatusInfo,
   BatchState,
   BcError,
+  BudgetPatch,
+  BudgetStatusRow,
   BudgetTreeNode,
   ClosePreviewDto,
   CommitResult,
@@ -168,6 +170,42 @@ import type { Wire } from './wire.js';
   "months": null
 }) satisfies Wire<Period>;
 ("2026-01-31") satisfies Wire<EffectiveDate>;
+({}) satisfies Wire<BudgetPatch>;
+({
+  "name": null,
+  "target": null
+}) satisfies Wire<BudgetPatch>;
+({
+  "target": {
+    "text": "(30.00 / 4)",
+    "currency_code": "AUD"
+  },
+  "intent": "goal"
+}) satisfies Wire<BudgetPatch>;
+({
+  "budget": {
+    "id": "budget_1",
+    "account": {
+      "id": "account_1",
+      "name": "Expenses :: Groceries"
+    },
+    "governing": null
+  },
+  "window_start": "2026-01-31",
+  "window_end": "2026-01-31",
+  "commodity": null,
+  "allocated": "0",
+  "actuals": "0",
+  "rollover": "0",
+  "available": "0",
+  "mixed": false,
+  "unvalued": [
+    {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  ]
+}) satisfies Wire<BudgetStatusRow>;
 ({
   "id": "budget_1",
   "kind": "budget",

@@ -5,8 +5,10 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::AccountRef;
 use crate::TagInfo;
 use crate::Transaction;
+use crate::accounts::double_option;
 use crate::money::Amount;
 
 /// Rollover policy — what happens to unspent funds at period end.
@@ -205,8 +207,123 @@ pub struct BudgetRevisionView {
     pub rollover: RolloverPolicy,
     /// Tag filter, or `None` if unfiltered.
     pub tag_filter: Option<TagInfo>,
-    /// Overlap of this revision's reign with the display window.
+    /// Overlap of this revision's reign with the display window; `None` in a
+    /// reply without one.
     pub window_overlap: Option<WindowOverlap>,
+}
+
+/// A budget with one of its revisions.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[builder(on(String, into))]
+#[non_exhaustive]
+pub struct BudgetInfo {
+    /// Budget ID.
+    pub id: String,
+    /// The account the budget covers, named by its full path.
+    pub account: AccountRef,
+    /// The revision governing the date asked about, or `None` when that date
+    /// precedes every revision. A command that writes a revision returns the
+    /// one it wrote.
+    pub governing: Option<BudgetRevisionView>,
+}
+
+/// One budget's figures over its own period, from the `budget_status` command.
+///
+/// Figures are in `commodity`, except as `mixed` rows note.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct BudgetStatusRow {
+    /// The budget, with the revision governing the window.
+    pub budget: BudgetInfo,
+    /// First day of the budget's period. Equals `window_end` when no revision
+    /// governs the date asked about.
+    #[ts(as = "crate::typescript::IsoDate")]
+    pub window_start: jiff::civil::Date,
+    /// Exclusive end of the budget's period.
+    #[ts(as = "crate::typescript::IsoDate")]
+    pub window_end: jiff::civil::Date,
+    /// Commodity of the figures. `None` when it cannot be determined, or when
+    /// `mixed`.
+    pub commodity: Option<String>,
+    /// Target for the window. Zero when `mixed`.
+    #[ts(as = "crate::typescript::DecimalString")]
+    pub allocated: Decimal,
+    /// Total of the matched postings. Zero when `mixed`.
+    #[ts(as = "crate::typescript::DecimalString")]
+    pub actuals: Decimal,
+    /// Balance carried into the window's first period, in that period's
+    /// commodity. It stays set when `mixed`.
+    #[ts(as = "crate::typescript::DecimalString")]
+    pub rollover: Decimal,
+    /// `allocated + rollover - actuals`. Zero when `mixed`.
+    #[ts(as = "crate::typescript::DecimalString")]
+    pub available: Decimal,
+    /// The window's periods target two or more commodities, so the zero
+    /// figures are placeholders.
+    pub mixed: bool,
+    /// Amounts no figure counts because they could not be valued in
+    /// `commodity`, one per commodity.
+    pub unvalued: Vec<Amount>,
+}
+
+/// A budget target as typed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct BudgetTargetText {
+    /// A decimal number, or an expression such as `(30.00 / 4)`.
+    pub text: String,
+    /// The target's commodity code.
+    pub currency_code: String,
+}
+
+impl BudgetTargetText {
+    /// Creates a new [`BudgetTargetText`].
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - A decimal number or an expression.
+    /// * `currency_code` - The target's commodity code.
+    #[must_use = "constructs a `BudgetTargetText` without evaluating it"]
+    #[inline]
+    pub fn new(text: impl Into<String>, currency_code: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            currency_code: currency_code.into(),
+        }
+    }
+}
+
+/// A set of changes to one budget revision; an absent field is left unchanged.
+///
+/// A field that can be cleared, a double option in Rust, is `null` on the wire
+/// to clear it.
+#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct BudgetPatch {
+    /// New display name; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub name: Option<Option<String>>,
+    /// New target; `null` makes the budget tracking-only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub target: Option<Option<BudgetTargetText>>,
+    /// New rollover policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rollover: Option<RolloverPolicy>,
+    /// New intent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub intent: Option<BudgetIntent>,
 }
 
 /// What a budget tree row stands for.
