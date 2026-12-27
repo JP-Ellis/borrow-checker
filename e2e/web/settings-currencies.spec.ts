@@ -80,6 +80,25 @@ test('an added currency is stored and still listed after leaving the page', asyn
   await expect((await row(page, 'NZD')).getByTestId('currency-symbol')).toHaveValue('NZ$');
 });
 
+test('a save keeps the fields the panel does not show', async ({ page, app }) => {
+  app.cli('commodity', 'create', 'ACME', '--no-iso', '--name', 'Acme Ltd', '--exchange', 'ASX',
+    '--description', 'Ordinary shares', '--active-from', '2020-01-01');
+  await page.reload();
+  await openCurrencies(page);
+  await (await row(page, 'ACME')).getByTestId('currency-symbol').fill('AC');
+  await saveButton(page).click();
+  await expectSaveBar(page, false);
+
+  const { value } = JSON.parse(app.cli('commodity', 'list', '--json')) as { value: { code: string }[] };
+  expect(value.find(({ code }) => code === 'ACME')).toMatchObject({
+    symbol: 'AC',
+    name: 'Acme Ltd',
+    exchange: 'ASX',
+    description: 'Ordinary shares',
+    active_from: '2020-01-01',
+  });
+});
+
 test('Discard restores an edited field', async ({ page }) => {
   const symbol = (await row(page, 'USD')).getByTestId('currency-symbol');
   const original = await symbol.inputValue();
