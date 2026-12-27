@@ -994,14 +994,21 @@ impl From<&Warning> for bc_api::Warning {
                 (Kind::DeclarationNotApplied, Some(account_id))
             }
             Warning::BalanceDrift(ref drift) => (Kind::BalanceDrift, Some(&drift.account_id)),
+            Warning::Unbalanced { .. } => (Kind::Unbalanced, None),
             Warning::UnbalancedMerge { .. } => (Kind::UnbalancedMerge, None),
             Warning::BudgetSignFlip { .. } => (Kind::BudgetSignFlip, None),
+        };
+        let amounts = if let Warning::Unbalanced { ref surplus } = *warning {
+            surplus.iter().map(bc_api::Amount::from).collect()
+        } else {
+            Vec::new()
         };
         Self::new(
             kind,
             account_id.map(ToString::to_string),
             warning.to_string(),
         )
+        .with_amounts(amounts)
     }
 }
 
@@ -1324,6 +1331,20 @@ mod tests {
     ) {
         let expected =
             bc_api::Warning::new(kind, anchored.then(some_account_id), warning.to_string());
+        assert_eq!(bc_api::Warning::from(&warning), expected);
+    }
+
+    #[test]
+    fn an_unbalanced_warning_carries_an_amount_per_commodity() {
+        let warning = crate::Warning::Unbalanced {
+            surplus: vec![Amount::new(dec!(1), "AUD"), Amount::new(dec!(-4), "USD")],
+        };
+        let expected =
+            bc_api::Warning::new(WarningKind::Unbalanced, None, "unbalanced by 1 AUD, -4 USD")
+                .with_amounts(vec![
+                    bc_api::Amount::new(dec!(1), "AUD"),
+                    bc_api::Amount::new(dec!(-4), "USD"),
+                ]);
         assert_eq!(bc_api::Warning::from(&warning), expected);
     }
 

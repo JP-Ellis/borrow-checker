@@ -1489,6 +1489,43 @@ fn create_household(ctx: &TestContext) -> String {
 }
 
 #[test]
+fn an_unbalanced_add_and_edit_each_warn_once() {
+    let ctx = TestContext::new();
+    setup_accounts(&ctx);
+    let mut add = ctx.command();
+    add.args([
+        "transaction",
+        "add",
+        "--date",
+        "2026-03-01",
+        "--description",
+        "Grocery shopping",
+        "--posting",
+        "Assets:Checking",
+        "-50.00",
+        "AUD",
+        "--posting",
+        "Expenses:Groceries",
+        "30.00",
+        "AUD",
+    ]);
+    cmd_snapshot!(ctx, &mut add);
+
+    let mut edit = ctx.command();
+    edit.args([
+        "transaction",
+        "edit",
+        "--find",
+        "Assets:Checking",
+        "2026-03-01",
+        "-50",
+        "--description",
+        "Weekly shopping",
+    ]);
+    cmd_snapshot!(ctx, &mut edit);
+}
+
+#[test]
 fn edit_adds_a_posting_by_selector() {
     let ctx = TestContext::new();
     setup_accounts(&ctx);

@@ -179,10 +179,12 @@ from a "View" toast travel beside it in `PendingWarnings`
 
 ## Wire Shapes
 
-A success body is `{"value": …, "warnings": [{"kind", "account_id", "message"}]}`
+A success body is `{"value": …, "warnings": [{"kind", "account_id", "message", "amounts"}]}`
 for every command. `kind` is a `WarningKind`, so a client branches on it without
-reading `message`. In `client.rs`, a wrapper for a command that raises warnings
-returns them; the others return the bare value.
+reading `message`. `amounts` holds the money `message` states, for a client that
+formats it in the user's locale; only `unbalanced` fills it. In `client.rs`, a
+wrapper for a command that raises warnings returns them; the others return the
+bare value.
 
 A failure body is a `BcError`: `{"kind": "not_found", "detail": …}`. The status
 is 404 for `not_found`, 409 for `conflict` and the account-state kinds

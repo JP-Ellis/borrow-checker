@@ -271,7 +271,9 @@ This matters because a one-sided CSV import is the normal case, not an error: a
 row saying `Assets:Bank:Checking -$50` with no counter-leg *must* persist so the
 account balance moves and the UI can surface it for categorisation. Unbalanced
 transactions therefore still count toward balances; `balanced()` is a quality
-flag that gates *reconciliation* only, never creation. See §5.2 for how
+flag that gates *reconciliation* only, never creation. Creating or editing one
+transaction warns with what its legs leave over per commodity
+(`Warning::Unbalanced`); an import does not. See §5.2 for how
 importers produce these and §4.5 for how views filter them.
 
 A transaction with some legs persisted and others still pending — an account

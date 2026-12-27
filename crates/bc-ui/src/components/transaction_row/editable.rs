@@ -23,6 +23,8 @@ use bc_api::Posting;
 use bc_api::Reconciliation;
 use bc_api::TagInfo;
 use bc_api::Transaction;
+use bc_api::Warning;
+use bc_api::WarningKind;
 #[cfg(target_arch = "wasm32")]
 use bc_wasm::intl::format_amount;
 use bc_wasm::legs;
@@ -468,25 +470,27 @@ impl EditableTransaction {
     }
 }
 
-/// The advisory warning for an unbalanced buffer, or `None` for any other state.
+/// Builds the display form of a server warning.
+///
+/// The amounts of an unbalanced transaction read as the editor's balance line
+/// writes them. Every other warning shows its own text.
 ///
 /// # Arguments
 ///
-/// * `state` - The buffer's [`BalanceState`].
+/// * `warning` - The warning as it arrived.
 /// * `currencies` - The served commodity set, for amount formatting.
-#[must_use = "returns the warning; it is not raised by this call"]
-pub fn unbalanced_warning(
-    state: &BalanceState,
-    currencies: &[CommodityInfo],
-) -> Option<SaveWarning> {
-    let BalanceState::Unbalanced { delta } = state else {
-        return None;
+#[must_use = "returns the display form; nothing is shown by this call"]
+pub fn save_warning(warning: Warning, currencies: &[CommodityInfo]) -> SaveWarning {
+    let message = if warning.kind == WarningKind::Unbalanced && !warning.amounts.is_empty() {
+        let rendered = render_amounts(&warning.amounts, currencies);
+        format!("unbalanced by {rendered}")
+    } else {
+        warning.message
     };
-    let rendered = render_amounts(delta, currencies);
-    Some(SaveWarning {
-        account_id: None,
-        message: format!("unbalanced by {rendered}"),
-    })
+    SaveWarning {
+        account_id: warning.account_id,
+        message,
+    }
 }
 
 /// Renders amounts as the balance line does: each with its own display
@@ -677,7 +681,8 @@ pub mod tests {
     use bc_api::Reconciliation;
     use bc_api::TagInfo;
     use bc_api::Transaction;
-    use bc_wasm::legs::BalanceState;
+    use bc_api::Warning;
+    use bc_api::WarningKind;
     use bc_wasm::legs::SettledLeg;
     use bc_wasm::meta::MetaDraft;
     use jiff::civil::Date;
@@ -691,7 +696,7 @@ pub mod tests {
     use super::EditableTransaction;
     use super::ghost_amounts;
     use super::parse_tags;
-    use super::unbalanced_warning;
+    use super::save_warning;
     use crate::components::meta_editor::model::emit_rows;
     use crate::components::meta_editor::model::push_blank_row;
     use crate::components::meta_editor::model::rows_from_entries;
@@ -1611,31 +1616,22 @@ pub mod tests {
     }
 
     #[rstest]
-    #[case::balanced(BalanceState::Balanced, None)]
-    #[case::inferred(
-        BalanceState::Inferred { remainder: vec![Amount::new(Decimal::ONE, "AUD")] },
-        None
-    )]
     #[case::unbalanced(
-        BalanceState::Unbalanced { delta: vec![Amount::new(Decimal::ONE, "AUD")] },
-        Some("unbalanced by 1 AUD")
+        WarningKind::Unbalanced,
+        vec![
+            Amount::new(Decimal::ONE, "AUD"),
+            Amount::new(Decimal::NEGATIVE_ONE, "USD"),
+        ],
+        "unbalanced by 1 AUD, -1 USD"
     )]
-    #[case::two_commodities(
-        BalanceState::Unbalanced {
-            delta: vec![
-                Amount::new(Decimal::ONE, "AUD"),
-                Amount::new(Decimal::NEGATIVE_ONE, "USD"),
-            ],
-        },
-        Some("unbalanced by 1 AUD, -1 USD")
-    )]
-    #[case::empty(BalanceState::Empty, None)]
-    fn unbalanced_warning_only_for_unbalanced(
-        #[case] state: BalanceState,
-        #[case] expected: Option<&str>,
+    #[case::unbalanced_out_of_range(WarningKind::Unbalanced, vec![], "the server's text")]
+    #[case::other_kind(WarningKind::PostingAfterAccountClosed, vec![], "the server's text")]
+    fn a_warning_shows_its_amounts_or_its_text(
+        #[case] kind: WarningKind,
+        #[case] amounts: Vec<Amount>,
+        #[case] expected: &str,
     ) {
-        let warning = unbalanced_warning(&state, &registry());
-        assert_eq!(warning.as_ref().map(|w| w.message.as_str()), expected);
-        assert_eq!(warning.and_then(|w| w.account_id), None);
+        let warning = Warning::new(kind, None, "the server's text").with_amounts(amounts);
+        assert_eq!(save_warning(warning, &[]).message, expected);
     }
 }

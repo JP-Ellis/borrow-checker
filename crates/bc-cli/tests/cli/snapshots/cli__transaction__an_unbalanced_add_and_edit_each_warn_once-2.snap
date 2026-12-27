@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/transaction.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Edited transaction: [TRANSACTION_ID]
+----- stderr -----
+warning: unbalanced by -20.00 AUD

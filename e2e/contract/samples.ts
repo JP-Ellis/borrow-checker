@@ -280,12 +280,19 @@ import type { Wire } from './wire.js';
     {
       "kind": "posting_after_account_closed",
       "account_id": "account_1",
-      "message": "Assets:Cash closed on 2026-01-31"
+      "message": "Assets:Cash closed on 2026-01-31",
+      "amounts": []
     },
     {
-      "kind": "budget_sign_flip",
+      "kind": "unbalanced",
       "account_id": null,
-      "message": "the target changes sign"
+      "message": "unbalanced by 10.50 AUD",
+      "amounts": [
+        {
+          "value": "10.50",
+          "currency_code": "AUD"
+        }
+      ]
     }
   ]
 }) satisfies Wire<Reply<null>>;

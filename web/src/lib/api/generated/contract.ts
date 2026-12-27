@@ -2174,6 +2174,13 @@ export type Warning = {
   account_id: string | null,
   /** The warning's display text. */
   message: string,
+  /**
+   * The amounts `message` states, for a client that formats money itself.
+   * An [`WarningKind::Unbalanced`] warning has one per commodity left over;
+   * it has none when a total exceeds the decimal range. Every other kind
+   * has none.
+   */
+  amounts: Array<Amount>,
 };
 
 /**
@@ -2187,6 +2194,7 @@ export type WarningKind =
   | "posting_after_account_closed"
   | "posting_into_archived_account"
   | "quote_in_own_commodity"
+  | "unbalanced"
   | "unbalanced_merge"
   | "budget_sign_flip"
   | "inverted_spread"

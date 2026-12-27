@@ -75,6 +75,16 @@ pub enum Warning {
         /// The commodity both the amount and the quote use.
         commodity_code: String,
     },
+    /// A saved transaction whose postings do not balance.
+    ///
+    /// Raised when one transaction is created or edited. An import does not
+    /// raise it, because a one-sided statement row is its normal case.
+    Unbalanced {
+        /// What the postings leave over by weight, one amount per commodity,
+        /// positive for a surplus. Empty when a total exceeds the decimal
+        /// range.
+        surplus: Vec<bc_models::Amount>,
+    },
     /// A merge whose two legs were not equal and opposite.
     ///
     /// The merge still fuses the pair — "warn, don't block" — leaving the
@@ -267,6 +277,18 @@ fn signed(value: Decimal) -> String {
     }
 }
 
+/// Lists `surplus` as `1 AUD, -4 USD`, or says it is out of range when empty.
+fn surplus_text(surplus: &[bc_models::Amount]) -> String {
+    if surplus.is_empty() {
+        return "more than can be added up".to_owned();
+    }
+    surplus
+        .iter()
+        .map(|amount| format!("{} {}", amount.value(), amount.commodity()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl std::fmt::Display for BalanceDrift {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self {
@@ -360,6 +382,9 @@ impl std::fmt::Display for Warning {
                 f,
                 "{account_path} is quoted in {commodity_code}, its own commodity"
             ),
+            Self::Unbalanced { ref surplus } => {
+                write!(f, "unbalanced by {}", surplus_text(surplus))
+            }
             Self::UnbalancedMerge { ref residual } => write!(
                 f,
                 "merge left a residual of {} {}",
@@ -474,6 +499,30 @@ struct Guard {
     /// Allowed commodity codes, resolved from the account's declared ids.
     /// Empty means unrestricted.
     commodity_codes: Vec<String>,
+}
+
+/// Checks that a transaction's postings balance.
+///
+/// # Arguments
+///
+/// * `postings` - Every posting of the transaction.
+///
+/// # Returns
+///
+/// [`Warning::Unbalanced`], or `None` when the postings balance or an elided
+/// leg absorbs what the others leave over.
+pub(crate) fn check_balance(postings: &[bc_models::Posting]) -> Option<Warning> {
+    let Ok(surplus) = crate::residual::surplus_of_postings(postings) else {
+        return Some(Warning::Unbalanced {
+            surplus: Vec::new(),
+        });
+    };
+    (!surplus.is_empty()).then(|| Warning::Unbalanced {
+        surplus: surplus
+            .iter()
+            .map(|(code, value)| bc_models::Amount::new(value, code))
+            .collect(),
+    })
 }
 
 /// Checks a transaction's postings against their accounts, returning advisory
@@ -661,6 +710,7 @@ async fn load_allowed_codes(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_models::AccountId;
     use bc_models::Amount;
     use bc_models::CommodityCode;
     use bc_models::Cost;
@@ -680,6 +730,7 @@ mod tests {
     use super::SkipCause;
     use super::Warned;
     use super::Warning;
+    use super::check_balance;
     use super::check_postings;
 
     /// Builds a `BalanceDrift` on `Assets:Bank` in AUD.
@@ -1206,6 +1257,75 @@ mod tests {
                 .any(|w| matches!(w, Warning::CommodityOutsideAccountList { .. })),
             "{warnings:?}"
         );
+    }
+
+    /// A leg of `value` in `code`, with an optional price.
+    fn leg(value: Decimal, code: &str, price: Option<Quote>) -> Posting {
+        Posting::builder()
+            .id(PostingId::new())
+            .account_id(AccountId::new())
+            .amount(Amount::new(value, code))
+            .maybe_price(price)
+            .build()
+    }
+
+    /// An AUD leg of `value`.
+    fn aud(value: Decimal) -> Posting {
+        leg(value, "AUD", None)
+    }
+
+    /// Two shares sold at A$150, held at a cost of A$105.
+    fn share_sale() -> Posting {
+        Posting::builder()
+            .id(PostingId::new())
+            .account_id(AccountId::new())
+            .amount(Amount::new(dec!(-2), "AAPL"))
+            .cost(
+                Cost::builder()
+                    .basis(Quote::PerUnit(Amount::new(dec!(105), "AUD")))
+                    .build(),
+            )
+            .price(Quote::PerUnit(Amount::new(dec!(150), "AUD")))
+            .build()
+    }
+
+    /// A leg whose amount is elided.
+    fn elided() -> Posting {
+        Posting::builder()
+            .id(PostingId::new())
+            .account_id(AccountId::new())
+            .build()
+    }
+
+    #[rstest]
+    #[case::balanced(vec![aud(dec!(5)), aud(dec!(-5))], None)]
+    #[case::one_sided(vec![aud(dec!(-50.00))], Some("unbalanced by -50.00 AUD"))]
+    #[case::each_commodity(
+        vec![aud(dec!(6)), leg(dec!(-4), "USD", None), aud(dec!(-5))],
+        Some("unbalanced by 1 AUD, -4 USD")
+    )]
+    #[case::a_price_weighs(
+        vec![leg(dec!(4), "USD", Some(Quote::Total(Amount::new(dec!(6.37), "AUD")))), aud(dec!(-6.37))],
+        None
+    )]
+    #[case::a_cost_outweighs_a_price(
+        vec![share_sale(), aud(dec!(300))],
+        Some("unbalanced by 90 AUD")
+    )]
+    #[case::an_elided_leg_absorbs_the_rest(
+        vec![aud(dec!(6)), leg(dec!(4), "USD", None), elided()],
+        None
+    )]
+    #[case::out_of_range(
+        vec![aud(Decimal::MAX), aud(Decimal::MAX)],
+        Some("unbalanced by more than can be added up")
+    )]
+    fn check_balance_names_what_is_left_over(
+        #[case] postings: Vec<Posting>,
+        #[case] expected: Option<&str>,
+    ) {
+        let message = check_balance(&postings).map(|w| w.to_string());
+        assert_eq!(message.as_deref(), expected);
     }
 
     #[test]

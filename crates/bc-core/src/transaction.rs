@@ -524,7 +524,8 @@ impl Service {
     ///
     /// Returns advisory [`crate::Warning`]s alongside the result — a commodity
     /// outside the account's declared list, a date outside its declared life,
-    /// or an archived account. None of these blocks the write.
+    /// an archived account, or postings that do not balance. None of these
+    /// blocks the write.
     ///
     /// # Errors
     ///
@@ -541,9 +542,11 @@ impl Service {
                 "a new transaction cannot reverse {original}; reverse the original instead"
             )));
         }
+        let unbalanced = crate::warning::check_balance(tx.postings());
         let mut db_tx = self.pool.begin().await?;
-        let warned = self.create_in_tx(&mut db_tx, tx).await?;
+        let mut warned = self.create_in_tx(&mut db_tx, tx).await?;
         db_tx.commit().await?;
+        warned.warnings.extend(unbalanced);
         tracing::info!(transaction_id = %warned.value, "transaction created");
         Ok(warned)
     }
@@ -2057,7 +2060,8 @@ impl Service {
     ///
     /// Returns advisory [`crate::Warning`]s alongside the result — a commodity
     /// outside the account's declared list, a date outside its declared life,
-    /// or an archived account. None of these blocks the write.
+    /// an archived account, or postings that do not balance. None of these
+    /// blocks the write.
     ///
     /// # Errors
     ///
@@ -2073,8 +2077,11 @@ impl Service {
         let current = self.find_by_id(updated.id()).await?;
         refuse_reversal_edit(&current, &updated)?;
         let mut db_tx = self.pool.begin().await?;
-        let applied = self.apply_edit(&mut db_tx, &current, &updated).await?;
+        let mut applied = self.apply_edit(&mut db_tx, &current, &updated).await?;
         db_tx.commit().await?;
+        applied
+            .warnings
+            .extend(crate::warning::check_balance(updated.postings()));
         tracing::info!(transaction_id = %updated.id(), event_count = applied.value, "transaction edited");
         Ok(crate::Warned::new((), applied.warnings))
     }
@@ -2109,11 +2116,13 @@ impl Service {
         base: &Transaction,
         updated: Transaction,
     ) -> BcResult<crate::Warned<()>> {
+        let unbalanced = crate::warning::check_balance(updated.postings());
         let mut db_tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let warned = self
+        let mut warned = self
             .edit_if_unchanged_in_tx(&mut db_tx, base, updated)
             .await?;
         db_tx.commit().await?;
+        warned.warnings.extend(unbalanced);
         tracing::info!(transaction_id = %base.id(), "transaction edited");
         Ok(warned)
     }
@@ -2132,7 +2141,7 @@ impl Service {
     ///
     /// # Returns
     ///
-    /// Advisory warnings, as for [`Self::edit`].
+    /// Advisory warnings, as for [`Self::edit`] but without the balance check.
     ///
     /// # Errors
     ///
@@ -2166,7 +2175,7 @@ impl Service {
     /// # Returns
     ///
     /// The number of events written, with advisory [`crate::Warning`]s as for
-    /// [`Self::edit`].
+    /// [`Self::edit`] but without the balance check.
     ///
     /// # Errors
     ///
@@ -3189,7 +3198,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    #[expect(clippy::indexing_slicing, reason = "test with known length")]
     async fn create_warns_but_persists_a_posting_outside_the_account_life(pool: sqlx::SqlitePool) {
         let accounts = crate::account::Service::new(pool.clone());
         let acc = accounts
@@ -3219,11 +3227,13 @@ mod tests {
 
         let warned = svc.create(tx).await.expect("create must succeed");
 
-        assert_eq!(warned.warnings.len(), 1, "{:?}", warned.warnings);
         assert!(
             matches!(
-                warned.warnings[0],
-                crate::Warning::PostingBeforeAccountOpened { .. }
+                *warned.warnings,
+                [
+                    crate::Warning::PostingBeforeAccountOpened { .. },
+                    crate::Warning::Unbalanced { .. }
+                ]
             ),
             "{:?}",
             warned.warnings
@@ -3235,7 +3245,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn create_inside_the_account_life_warns_nothing(pool: sqlx::SqlitePool) {
+    async fn create_balanced_inside_the_account_life_warns_nothing(pool: sqlx::SqlitePool) {
         let accounts = crate::account::Service::new(pool.clone());
         let acc = accounts
             .create()
@@ -3254,8 +3264,13 @@ mod tests {
             .postings(vec![
                 Posting::builder()
                     .id(PostingId::new())
-                    .account_id(acc)
+                    .account_id(acc.clone())
                     .amount(Amount::new(dec!(50.00), CommodityCode::new("AUD")))
+                    .build(),
+                Posting::builder()
+                    .id(PostingId::new())
+                    .account_id(acc)
+                    .amount(Amount::new(dec!(-50.00), CommodityCode::new("AUD")))
                     .build(),
             ])
             .reconciliation(Reconciliation::Unreconciled)
@@ -3267,7 +3282,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    #[expect(clippy::indexing_slicing, reason = "test with known length")]
     async fn edit_warns_but_persists_a_posting_after_account_closed(pool: sqlx::SqlitePool) {
         let accounts = crate::account::Service::new(pool.clone());
         let acc = accounts
@@ -3312,11 +3326,13 @@ mod tests {
             .build();
         let warned = svc.edit(updated).await.expect("edit must succeed");
 
-        assert_eq!(warned.warnings.len(), 1, "{:?}", warned.warnings);
         assert!(
             matches!(
-                warned.warnings[0],
-                crate::Warning::PostingAfterAccountClosed { .. }
+                *warned.warnings,
+                [
+                    crate::Warning::PostingAfterAccountClosed { .. },
+                    crate::Warning::Unbalanced { .. }
+                ]
             ),
             "{:?}",
             warned.warnings
