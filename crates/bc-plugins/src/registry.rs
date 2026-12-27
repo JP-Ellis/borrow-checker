@@ -87,6 +87,8 @@ pub enum RegistryError {
 /// [`build_importer_registry`](Self::build_importer_registry) to produce a
 /// [`bc_core::ImporterRegistry`] pre-populated with all loaded plugins.
 /// Individual plugin metadata is accessible via [`plugins`](Self::plugins).
+/// A clone shares the loaded plugins.
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct PluginRegistry {
     /// Successfully loaded plugin importers, wrapped in `Arc` for sharing.

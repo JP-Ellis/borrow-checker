@@ -1,10 +1,12 @@
 //! Plugin management sub-commands.
 
-use bc_core::Importer as _;
+use bc_api::Reply;
+use bc_api::commands;
 use clap::Subcommand;
 
 use crate::context::AppContext;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `plugin` subcommand.
 #[non_exhaustive]
@@ -40,16 +42,12 @@ pub enum Command {
 /// # Errors
 ///
 /// Returns [`crate::error::CliError`] on I/O or not-found errors.
-#[expect(
-    clippy::unused_async,
-    reason = "signature required by command dispatch"
-)]
 #[inline]
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     match args.command {
-        Command::List => list(ctx),
+        Command::List => list(ctx).await,
         Command::Install { source } => install(&source, ctx),
-        Command::Remove { name } => remove(&name),
+        Command::Remove { name } => remove(&name, ctx),
     }
 }
 
@@ -58,41 +56,34 @@ fn is_url(source: &str) -> bool {
     source.starts_with("http://") || source.starts_with("https://")
 }
 
-/// Lists all loaded plugins, emitting their name, ABI, and source path.
-fn list(ctx: &AppContext) -> CliResult<()> {
-    if ctx.json {
-        let plugins: Vec<serde_json::Value> = ctx
-            .plugin_registry
-            .plugins()
-            .map(|p| {
-                serde_json::json!({
-                    "name": p.name(),
-                    "sdk_abi": p.sdk_abi(),
-                    "source_path": p.source_path().display().to_string(),
-                })
-            })
-            .collect();
-        return crate::output::print_json(&serde_json::json!({ "plugins": plugins }));
-    }
+/// What `plugin install` installed.
+#[derive(Debug, serde::Serialize)]
+struct Installed {
+    /// The plugin's self-reported name.
+    installed: String,
+    /// Where its `.wasm` file now is.
+    path: std::path::PathBuf,
+}
 
-    if ctx.plugin_registry.is_empty() {
+/// Lists all loaded plugins, emitting their name, ABI, and source path.
+async fn list(ctx: &AppContext) -> CliResult<()> {
+    let reply = ctx
+        .backend
+        .call::<commands::ListPlugins>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |plugins| {
         #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
+        if plugins.is_empty() {
             println!("No plugins installed.");
         }
-        return Ok(());
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    for p in ctx.plugin_registry.plugins() {
-        println!(
-            "{}  (ABI v{})  {}",
-            p.name(),
-            p.sdk_abi(),
-            p.source_path().display()
-        );
-    }
-    Ok(())
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        for plugin in plugins {
+            println!(
+                "{}  (ABI v{})  {}",
+                plugin.name, plugin.sdk_abi, plugin.source_path
+            );
+        }
+    })
 }
 
 /// Copies a `.wasm` plugin into `dest_dir`, naming it by its self-reported plugin name.
@@ -192,13 +183,14 @@ fn download_to_temp(url: &str) -> CliResult<tempfile::NamedTempFile> {
 /// # Arguments
 ///
 /// * `source` - A local filesystem path to a `.wasm` file, or an `http(s)://` URL.
-/// * `ctx` - The application context, used to determine output mode.
+/// * `ctx` - The application context, whose backend must be local.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the user data directory cannot be
-/// determined, the download fails (for URLs), or the file cannot be installed.
+/// Returns [`crate::error::CliError`] if the backend is not local, the user
+/// data directory cannot be determined, the download fails (for URLs), or the file cannot be installed.
 fn install(source: &str, ctx: &AppContext) -> CliResult<()> {
+    ctx.backend.local("plugin install")?;
     let dest_dir = bc_config::user_plugin_dir().ok_or_else(|| {
         crate::error::CliError::Arg("cannot determine user data directory".to_owned())
     })?;
@@ -210,22 +202,20 @@ fn install(source: &str, ctx: &AppContext) -> CliResult<()> {
         install_to_dir(std::path::Path::new(source), &dest_dir)?
     };
 
-    let wasm_dest = dest_dir.join(format!("{plugin_name}.wasm"));
-
-    if ctx.json {
-        return crate::output::print_json(
-            &serde_json::json!({ "installed": plugin_name, "path": wasm_dest }),
-        );
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!(
-            "Installed plugin '{plugin_name}' to {}",
-            wasm_dest.display()
-        );
-    }
-    Ok(())
+    let reply = Reply::new(Installed {
+        path: dest_dir.join(format!("{plugin_name}.wasm")),
+        installed: plugin_name,
+    });
+    emit(ctx, &reply, |plugin| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!(
+                "Installed plugin '{}' to {}",
+                plugin.installed,
+                plugin.path.display()
+            );
+        }
+    })
 }
 
 /// Removes a plugin by name from the user plugin directory.
@@ -233,22 +223,24 @@ fn install(source: &str, ctx: &AppContext) -> CliResult<()> {
 /// # Arguments
 ///
 /// * `name` - The plugin name to remove.
+/// * `ctx` - The application context, whose backend must be local.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the user data directory cannot be
-/// determined or the plugin is not found.
-fn remove(name: &str) -> CliResult<()> {
+/// Returns [`crate::error::CliError`] if the backend is not local, the user
+/// data directory cannot be determined or the plugin is not found.
+fn remove(name: &str, ctx: &AppContext) -> CliResult<()> {
+    ctx.backend.local("plugin remove")?;
     let dest_dir = bc_config::user_plugin_dir().ok_or_else(|| {
         crate::error::CliError::Arg("cannot determine user data directory".to_owned())
     })?;
     remove_from_dir(name, &dest_dir)?;
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Removed plugin '{name}'.");
-    }
-    Ok(())
+    emit(ctx, &Reply::new(()), |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Removed plugin '{name}'.");
+        }
+    })
 }
 
 #[cfg(test)]

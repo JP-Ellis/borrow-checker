@@ -23,6 +23,7 @@ mod profile;
 mod report;
 mod restore;
 mod sync;
+mod tag;
 mod transaction;
 mod transfer;
 

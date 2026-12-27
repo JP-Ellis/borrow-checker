@@ -10,14 +10,15 @@
 
 pub(crate) mod api;
 mod commands;
+mod core_handles;
 mod dispatch;
 mod pending_restore;
 mod restore;
 mod state;
 
+pub use core_handles::CoreHandles;
 pub use dispatch::Handle;
 pub use dispatch::dispatch;
 pub use dispatch::parse_args;
-pub use pending_restore::settle_pending_restore;
 pub use restore::confine_to_dir;
 pub use state::AppState;

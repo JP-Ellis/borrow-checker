@@ -315,6 +315,7 @@ struct Prepared<'a> {
 /// Holds every service a run reads or writes, the importer registry, and the
 /// backup service the sweep snapshots through. Construct with
 /// [`ImportEngine::builder`].
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct ImportEngine {
     /// Transaction persistence.

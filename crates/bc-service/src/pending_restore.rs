@@ -82,8 +82,7 @@ pub(crate) async fn apply(db_path: &Path) -> Result<(), BcError> {
 /// Returns [`BcError::Conflict`] if a restore is still pending and another
 /// process still holds the lock after the wait, or [`BcError::Internal`] if the
 /// restore fails. A failed restore is cancelled, so the next call succeeds.
-#[inline]
-pub async fn settle_pending_restore(db_path: &Path) -> Result<(), BcError> {
+pub(crate) async fn settle_pending_restore(db_path: &Path) -> Result<(), BcError> {
     let marker = marker_path(db_path);
     if !marker.exists() {
         return Ok(());
