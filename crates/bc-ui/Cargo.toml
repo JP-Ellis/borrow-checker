@@ -28,6 +28,7 @@ bc-query = { workspace = true, features = ["api"] }
 jiff = { workspace = true }
 percent-encoding = "2.3"
 rust_decimal = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 stylance = "0.8"
 
@@ -59,6 +60,7 @@ web-sys = {
     "Clipboard",
     "DomRect",
     "Element",
+    "Headers",
     "History",
     "HtmlElement",
     "HtmlInputElement",
@@ -66,9 +68,13 @@ web-sys = {
     "Location",
     "Navigator",
     "NodeList",
+    "Request",
+    "RequestInit",
+    "Response",
     "ScrollIntoViewOptions",
     "ScrollLogicalPosition",
     "Storage",
+    "Window",
   ]
 }
 

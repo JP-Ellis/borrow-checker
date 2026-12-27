@@ -68,7 +68,7 @@ static REPLAY_CONSIDERED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_arch = "wasm32")]
 #[component]
 pub fn ConsoleShell() -> impl IntoView {
-    let settings = LocalResource::new(bc_api::client::get_settings);
+    let settings = LocalResource::new(crate::client::get_settings);
     move || {
         settings.get().map(|result| match result {
             Ok(info) => view! { <ConsoleShellInner settings=info /> }.into_any(),

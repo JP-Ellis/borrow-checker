@@ -34,7 +34,6 @@ pub async fn delete_transaction(
     let bc_api::commands::DeleteTransactionArgs {
         id,
         forget_provenance,
-        ..
     } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
@@ -62,7 +61,7 @@ pub async fn transaction_provenance(
     state: &AppState,
     args: bc_api::commands::TransactionProvenanceArgs,
 ) -> Result<bc_api::TransactionProvenance, bc_api::BcError> {
-    let bc_api::commands::TransactionProvenanceArgs { id, .. } = args;
+    let bc_api::commands::TransactionProvenanceArgs { id } = args;
     let tx_id = id
         .parse::<bc_models::TransactionId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
@@ -83,7 +82,7 @@ pub async fn list_rejected_sources(
     state: &AppState,
     args: bc_api::commands::ListRejectedSourcesArgs,
 ) -> Result<Vec<bc_api::RejectedRow>, bc_api::BcError> {
-    let bc_api::commands::ListRejectedSourcesArgs { account, .. } = args;
+    let bc_api::commands::ListRejectedSourcesArgs { account } = args;
     let account_id = account.as_deref().map(parse_account_id).transpose()?;
     let rows = state.sources.rejected(account_id.as_ref()).await?;
     let resolver = bc_core::AccountResolver::load(&state.accounts).await?;
@@ -106,7 +105,7 @@ pub async fn release_rejected_sources(
     state: &AppState,
     args: bc_api::commands::ReleaseRejectedSourcesArgs,
 ) -> Result<u64, bc_api::BcError> {
-    let bc_api::commands::ReleaseRejectedSourcesArgs { targets, .. } = args;
+    let bc_api::commands::ReleaseRejectedSourcesArgs { targets } = args;
     let parsed = targets
         .iter()
         .map(|raw| raw.parse::<bc_core::ReleaseTarget>())

@@ -8,8 +8,8 @@
 | Crate | Compile target | Role |
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
-| `bc-api` | native + WASM | Shared serde types and the WASM HTTP client. Zero native-only deps. Defines `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend. Depends only on `bc-api`, `bc-expr` and `bc-query`. |
+| `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `BcError`. |
+| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-expr` and `bc-query`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |

@@ -59,7 +59,7 @@ pub fn AccrualEditor(
         saving.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match bc_api::client::set_posting_spread(&pid, from, until).await {
+            match crate::client::set_posting_spread(&pid, from, until).await {
                 Ok(()) => {
                     saving.set(false);
                     on_change.run(());
@@ -78,7 +78,7 @@ pub fn AccrualEditor(
         saving.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match bc_api::client::clear_posting_spread(&pid).await {
+            match crate::client::clear_posting_spread(&pid).await {
                 Ok(()) => {
                     saving.set(false);
                     on_change.run(());

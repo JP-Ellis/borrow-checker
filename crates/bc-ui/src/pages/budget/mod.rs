@@ -120,7 +120,7 @@ pub fn Budget() -> impl IntoView {
         let eff = filter_store.filter.with(query::budget_effective_filter);
         async move {
             let filter = (eff != bc_api::Filter::default()).then_some(eff);
-            bc_api::client::get_budget_overview(period, start, filter.as_ref()).await
+            crate::client::get_budget_overview(period, start, filter.as_ref()).await
         }
     });
 

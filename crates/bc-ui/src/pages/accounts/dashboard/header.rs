@@ -115,8 +115,8 @@ pub fn AccountHeader(
         error.set(None);
         spawn_local(async move {
             let result = match action {
-                Restore::Reopen => bc_api::client::reopen_account(&account).await,
-                Restore::Unarchive => bc_api::client::unarchive_account(&account).await,
+                Restore::Reopen => crate::client::reopen_account(&account).await,
+                Restore::Unarchive => crate::client::unarchive_account(&account).await,
             };
             busy.try_set(false);
             match result {

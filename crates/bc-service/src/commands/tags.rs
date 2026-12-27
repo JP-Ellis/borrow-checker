@@ -16,7 +16,7 @@ pub async fn create_tag(
     state: &AppState,
     args: bc_api::commands::CreateTagArgs,
 ) -> Result<String, bc_api::BcError> {
-    let bc_api::commands::CreateTagArgs { path, .. } = args;
+    let bc_api::commands::CreateTagArgs { path } = args;
     let parsed = path
         .parse::<bc_models::TagPath>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid tag path '{path}': {e}")))?;
@@ -38,7 +38,7 @@ pub async fn rename_tag(
     state: &AppState,
     args: bc_api::commands::RenameTagArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::RenameTagArgs { id, new_name, .. } = args;
+    let bc_api::commands::RenameTagArgs { id, new_name } = args;
     let tag_id = id
         .parse::<bc_models::TagId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid tag id '{id}': {e}")))?;
@@ -59,7 +59,7 @@ pub async fn delete_tag(
     state: &AppState,
     args: bc_api::commands::DeleteTagArgs,
 ) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::DeleteTagArgs { id, .. } = args;
+    let bc_api::commands::DeleteTagArgs { id } = args;
     let tag_id = id
         .parse::<bc_models::TagId>()
         .map_err(|e| bc_api::BcError::Validation(format!("invalid tag id '{id}': {e}")))?;

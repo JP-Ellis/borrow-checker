@@ -107,7 +107,7 @@ pub fn NewTransactionOverlay(
             let nodes = LocalResource::new(move || {
                 focused.track();
                 async {
-                    bc_api::client::list_accounts()
+                    crate::client::list_accounts()
                         .await
                         .map_err(|e| e.to_string())
                 }

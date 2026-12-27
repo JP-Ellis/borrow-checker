@@ -174,7 +174,7 @@ pub fn CommandPalette(
             move || {
                 spawn_local(async move {
                     let found =
-                        bc_api::client::metadata_values(&query.key, &query.needle, VALUE_LIMIT)
+                        crate::client::metadata_values(&query.key, &query.needle, VALUE_LIMIT)
                             .await;
                     let failed = found.is_err();
                     let values = match found {

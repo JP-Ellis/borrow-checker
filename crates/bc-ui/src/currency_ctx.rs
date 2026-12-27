@@ -24,7 +24,7 @@ pub fn provide_currency_store() -> CurrencyStore {
     let store = CurrencyStore(signal);
     provide_context(store);
     let _resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_api::client::list_currencies().await {
+        if let Ok(list) = crate::client::list_currencies().await {
             signal.set(list);
         }
     });

@@ -61,7 +61,7 @@ pub async fn preview_import(
     state: &AppState,
     args: bc_api::commands::PreviewImportArgs,
 ) -> Result<bc_api::PreviewResult, BcError> {
-    let bc_api::commands::PreviewImportArgs { profile, .. } = args;
+    let bc_api::commands::PreviewImportArgs { profile } = args;
     Ok(match plan(state, profile).await? {
         Ok(preview) => bc_api::PreviewResult::Ready(preview),
         Err(failure) => bc_api::PreviewResult::Failed(failure),
@@ -85,7 +85,6 @@ pub async fn commit_import(
     let bc_api::commands::CommitImportArgs {
         profile,
         fingerprint,
-        ..
     } = args;
     let expected = fingerprint
         .parse::<bc_core::SourceFingerprint>()
@@ -234,7 +233,7 @@ pub async fn preview_discard(
     state: &AppState,
     args: bc_api::commands::BatchArgs,
 ) -> Result<bc_api::DiscardPreview, BcError> {
-    let bc_api::commands::BatchArgs { batch, .. } = args;
+    let bc_api::commands::BatchArgs { batch } = args;
     let id = parse_batch(&batch)?;
     match state.batches.preview_discard(&id).await {
         Ok(outcome) => Ok(bc_api::DiscardPreview::Ready {
@@ -270,7 +269,7 @@ pub async fn discard_batch(
     state: &AppState,
     args: bc_api::commands::BatchArgs,
 ) -> Result<bc_api::DiscardInfo, BcError> {
-    let bc_api::commands::BatchArgs { batch, .. } = args;
+    let bc_api::commands::BatchArgs { batch } = args;
     let id = parse_batch(&batch)?;
     state.batches.ensure_discardable(&id).await?;
     let snapshot = pre_discard_snapshot(state).await?;

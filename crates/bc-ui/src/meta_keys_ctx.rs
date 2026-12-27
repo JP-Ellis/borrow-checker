@@ -39,7 +39,7 @@ pub fn provide_meta_key_store() -> MetaKeyStore {
     let _resource = LocalResource::new(move || {
         focused.track();
         async move {
-            if let Ok(list) = bc_api::client::list_metadata_keys().await {
+            if let Ok(list) = crate::client::list_metadata_keys().await {
                 signal.set(list);
             }
         }

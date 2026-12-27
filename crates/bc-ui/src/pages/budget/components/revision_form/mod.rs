@@ -103,7 +103,7 @@ pub fn RevisionForm(
         let bid = budget_id_hint.get_value();
         let exclude = rev_id_hint.get_value();
         leptos::task::spawn_local(async move {
-            match bc_api::client::resolve_effective_date(&bid, d, exclude.as_deref()).await {
+            match crate::client::resolve_effective_date(&bid, d, exclude.as_deref()).await {
                 Ok(resolved) => resolved_hint.set(Some(format!("stores {resolved}"))),
                 Err(e) => resolved_hint.set(Some(format!("snap error: {e}"))),
             }
@@ -156,7 +156,7 @@ pub fn RevisionForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             let effective_from = if use_snap {
-                match bc_api::client::resolve_effective_date(&bid, typed_date, rid.as_deref()).await
+                match crate::client::resolve_effective_date(&bid, typed_date, rid.as_deref()).await
                 {
                     Ok(d) => d,
                     Err(e) => {
@@ -168,7 +168,7 @@ pub fn RevisionForm(
             } else {
                 typed_date
             };
-            let result = bc_api::client::revise_budget(
+            let result = crate::client::revise_budget(
                 &bid,
                 rid.as_deref(),
                 effective_from,

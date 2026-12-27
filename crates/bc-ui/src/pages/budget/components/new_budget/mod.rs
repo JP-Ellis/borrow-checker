@@ -28,7 +28,7 @@ import_style!(style, "new_budget.module.scss");
 ///
 /// Collects an account selection plus the first revision's fields
 /// (name, target, currency, period, rollover, tag filter) and calls
-/// [`bc_api::client::create_budget`] with `effective_from = today`.
+/// [`crate::client::create_budget`] with `effective_from = today`.
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -41,7 +41,7 @@ pub fn NewBudget(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     let accounts: LocalResource<Result<Vec<AccountNode>, BcError>> =
-        LocalResource::new(move || async move { bc_api::client::list_accounts().await });
+        LocalResource::new(move || async move { crate::client::list_accounts().await });
 
     let account_input = RwSignal::new(String::new());
     let name_input = RwSignal::new(String::new());
@@ -90,7 +90,7 @@ pub fn NewBudget(
         error.set(None);
         leptos::task::spawn_local(async move {
             let effective_from = jiff::ZonedDateTime::now().date();
-            let result = bc_api::client::create_budget(
+            let result = crate::client::create_budget(
                 &account_id,
                 effective_from,
                 name_opt.as_deref(),

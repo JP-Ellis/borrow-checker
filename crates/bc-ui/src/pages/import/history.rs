@@ -30,7 +30,7 @@ pub fn HistorySection(
     let highlight = Memo::new(move |_| query.with(|q| q.get("batch")));
     let batches = LocalResource::new(move || {
         version.track();
-        bc_api::client::list_import_batches()
+        crate::client::list_import_batches()
     });
     let expanded = RwSignal::new(Option::<String>::None);
     // The batch last scrolled to; each refetch remounts the rows, and only a

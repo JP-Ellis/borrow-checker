@@ -182,7 +182,7 @@ pub fn TagPicker(
                                                             error.set(None);
                                                             let path = create_query.trim().to_owned();
                                                             spawn_local(async move {
-                                                                match bc_api::client::create_tag(&path).await {
+                                                                match crate::client::create_tag(&path).await {
                                                                     Ok(id) => {
                                                                         let info = TagInfo::new(id, path);
                                                                         on_created.run(info.clone());

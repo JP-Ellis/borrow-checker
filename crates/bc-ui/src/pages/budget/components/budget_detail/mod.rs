@@ -88,7 +88,7 @@ pub fn BudgetDetail(
                 .with(crate::pages::budget::query::budget_effective_filter);
             async move {
                 let filter = (eff != bc_api::Filter::default()).then_some(eff);
-                bc_api::client::get_budget_row_transactions(&row_id, p, ws, filter.as_ref()).await
+                crate::client::get_budget_row_transactions(&row_id, p, ws, filter.as_ref()).await
             }
         });
 
@@ -227,7 +227,7 @@ pub fn BudgetDetail(
             let p = period.get();
             let ws = window_start.get();
             let end = period_nav::step_window(&p, ws, true);
-            async move { bc_api::client::list_budget_revisions(&bid, ws, end).await }
+            async move { crate::client::list_budget_revisions(&bid, ws, end).await }
         });
 
     // None = no editor open; Some(None) = add form; Some(Some(rev)) = amend that revision.
@@ -245,7 +245,7 @@ pub fn BudgetDetail(
     let remove_revision = move |rev_id: String| {
         let bid = budget_id_for_remove.get_value();
         leptos::task::spawn_local(async move {
-            if bc_api::client::remove_budget_revision(&bid, &rev_id)
+            if crate::client::remove_budget_revision(&bid, &rev_id)
                 .await
                 .is_ok()
             {
@@ -271,7 +271,7 @@ pub fn BudgetDetail(
         let budget_id = budget_id_for_archive.get_value();
         archiving.set(true);
         leptos::task::spawn_local(async move {
-            match bc_api::client::archive_budget(&budget_id).await {
+            match crate::client::archive_budget(&budget_id).await {
                 Ok(()) => {
                     archiving.set(false);
                     open_detail_id.set(None);

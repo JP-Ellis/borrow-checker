@@ -747,11 +747,11 @@ pub struct Saved {
 /// clickable reconciliation pill, transaction tags, note), the optional audit
 /// log, the delete and reverse actions, the warning band, and the save bar.
 ///
-/// An existing transaction saves through [`bc_api::client::edit_transaction`]
-/// (plus [`bc_api::client::set_reconciliation`] when the status changed), and
+/// An existing transaction saves through [`crate::client::edit_transaction`]
+/// (plus [`crate::client::set_reconciliation`] when the status changed), and
 /// its save bar shows only while dirty. A draft has no base, stale-base check,
 /// reload, audit log, delete or reverse; it saves through
-/// [`bc_api::client::create_transaction`] and keeps its save bar shown.
+/// [`crate::client::create_transaction`] and keeps its save bar shown.
 ///
 /// # Arguments
 ///
@@ -844,7 +844,7 @@ pub fn TransactionDetail(
     )]
     let all_tags = ctx.all_tags;
     let _tags_resource = LocalResource::new(move || async move {
-        if let Ok(list) = bc_api::client::list_tags().await {
+        if let Ok(list) = crate::client::list_tags().await {
             all_tags.set(list);
         }
     });
@@ -877,7 +877,7 @@ pub fn TransactionDetail(
         let id = tx_id_audit.clone();
         async move {
             if show_audit.get_untracked() {
-                bc_api::client::get_transaction_audit(&id).await
+                crate::client::get_transaction_audit(&id).await
             } else {
                 Ok(vec![])
             }
@@ -973,7 +973,7 @@ pub fn TransactionDetail(
         }
         let id = ctx_reload.working.with_untracked(|w| w.id.clone());
         leptos::task::spawn_local(async move {
-            let fetched = bc_api::client::get_transaction(&id).await;
+            let fetched = crate::client::get_transaction(&id).await;
             if working.is_disposed() {
                 return;
             }
@@ -1018,7 +1018,7 @@ pub fn TransactionDetail(
         error.set(None);
         band.set(Vec::new());
         leptos::task::spawn_local(async move {
-            match bc_api::client::create_transaction(&new_tx).await {
+            match crate::client::create_transaction(&new_tx).await {
                 Ok(created) => {
                     let mut all = created.warnings;
                     all.extend(unbalanced);
@@ -1094,7 +1094,7 @@ pub fn TransactionDetail(
         error.set(None);
         band.set(Vec::new());
         leptos::task::spawn_local(async move {
-            match bc_api::client::edit_transaction(&edit, &base).await {
+            match crate::client::edit_transaction(&edit, &base).await {
                 Ok(mut saved_warnings) => {
                     saved_warnings.extend(unbalanced);
                     // Taken before the editor can close: the host still needs
@@ -1113,7 +1113,7 @@ pub fn TransactionDetail(
                     // the edit; the refetch below still runs and picks up
                     // whatever the database actually holds.
                     let recon_error = if recon_changed {
-                        bc_api::client::set_reconciliation(&id, recon).await.err()
+                        crate::client::set_reconciliation(&id, recon).await.err()
                     } else {
                         None
                     };
@@ -1124,7 +1124,7 @@ pub fn TransactionDetail(
                     // during this round trip; the `pre_save_snapshot` check
                     // below keeps any keystroke. `saving` stays true so a
                     // second save or a discard cannot race the refetch.
-                    let refetched = bc_api::client::get_transaction(&id).await;
+                    let refetched = crate::client::get_transaction(&id).await;
                     // Escape or opening another row closes the editor, but
                     // not this task. The save stands; only the register is
                     // left to refresh.
@@ -1257,7 +1257,7 @@ pub fn TransactionDetail(
         provenance.set(None);
         let id = tx_id_open_delete.clone();
         leptos::task::spawn_local(async move {
-            let result = bc_api::client::transaction_provenance(&id)
+            let result = crate::client::transaction_provenance(&id)
                 .await
                 .map_err(|e| {
                     leptos::logging::error!("Couldn't read the import history of {id}: {e}");
@@ -1272,7 +1272,7 @@ pub fn TransactionDetail(
         reversal_check.set(None);
         let id = tx_id_open_reverse.clone();
         leptos::task::spawn_local(async move {
-            let result = bc_api::client::get_transaction_audit(&id)
+            let result = crate::client::get_transaction_audit(&id)
                 .await
                 .map(|entries| already_reversed(&entries))
                 .map_err(|e| {
@@ -1290,7 +1290,7 @@ pub fn TransactionDetail(
         acting.set(true);
         let id = tx_id_delete.clone();
         leptos::task::spawn_local(async move {
-            match bc_api::client::delete_transaction(&id, forget).await {
+            match crate::client::delete_transaction(&id, forget).await {
                 Ok(outcome) => {
                     toasts.push(ToastKind::Success, delete_toast(&outcome, &id), None);
                     gate.try_set(Gate::Closed);
@@ -1315,7 +1315,7 @@ pub fn TransactionDetail(
         acting.set(true);
         let id = tx_id_reverse.clone();
         leptos::task::spawn_local(async move {
-            match bc_api::client::reverse_transaction(&id).await {
+            match crate::client::reverse_transaction(&id).await {
                 Ok(_) => {
                     toasts.push(ToastKind::Success, "Reversal added.", None);
                     on_change_cb.try_run(());
@@ -1770,7 +1770,7 @@ fn ReversalOf(
         let id = original.clone();
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
-            let reply = bc_api::client::get_transaction(&id)
+            let reply = crate::client::get_transaction(&id)
                 .await
                 .map(|tx| tx.postings.first().map(|p| p.account.id.clone()));
             match owner_target(reply) {

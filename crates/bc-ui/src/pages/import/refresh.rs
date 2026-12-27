@@ -32,10 +32,10 @@ impl SharedStores {
     pub(crate) fn refresh(self) {
         self.catalog.refresh();
         leptos::task::spawn_local(async move {
-            if let Ok(list) = bc_api::client::list_currencies().await {
+            if let Ok(list) = crate::client::list_currencies().await {
                 self.currencies.set(list);
             }
-            if let Ok(list) = bc_api::client::list_metadata_keys().await {
+            if let Ok(list) = crate::client::list_metadata_keys().await {
                 self.meta_keys.set(list);
             }
         });
