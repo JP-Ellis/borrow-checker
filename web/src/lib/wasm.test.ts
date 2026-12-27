@@ -233,9 +233,10 @@ const CATALOG: QueryCatalog = {
 
 /** The palette holding `marked` without its `|`, which stands at the caret. */
 function typed(marked: string, input: Partial<PaletteInput> = {}): PaletteInput {
+  const cursor = marked.indexOf('|');
   return {
-    text: marked.replace('|', ''),
-    cursor: marked.indexOf('|'),
+    text: marked.slice(0, cursor) + marked.slice(cursor + 1),
+    cursor,
     catalog_failed: false,
     today: '2026-10-04',
     stored: null,
