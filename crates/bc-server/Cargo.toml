@@ -25,7 +25,9 @@ bc-service = { workspace = true }
 clap = { workspace = true }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde_json = { workspace = true }
+subtle = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

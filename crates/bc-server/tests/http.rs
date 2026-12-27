@@ -7,7 +7,11 @@
 )]
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
+use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
 use axum::http::StatusCode;
 use bc_api::BcError;
@@ -16,6 +20,8 @@ use rstest::rstest;
 use serde_json::Value;
 use serde_json::json;
 use tempfile::TempDir;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::sync::watch;
 
 /// A server bound to an ephemeral port over a database in a tempdir.
@@ -44,8 +50,16 @@ impl Running {
 /// A hostname the test servers list in `allowed-hosts`.
 const ALLOWED_HOST: &str = "ledger.example.ts.net";
 
-/// Opens a fresh database in a tempdir and serves the router over it.
+/// The invented `[server] token` of a test server that has one.
+const TOKEN: &str = "not-a-real-token-123456789";
+
+/// Serves a fresh database, with no bearer token configured.
 async fn start() -> Running {
+    start_with(None).await
+}
+
+/// Opens a fresh database in a tempdir and serves the router over it.
+async fn start_with(token: Option<&str>) -> Running {
     let dir = tempfile::tempdir().expect("tempdir");
     // SAFETY: nextest runs each test in its own process, and this runs before
     // the test opens the database or spawns any thread that reads the
@@ -56,7 +70,11 @@ async fn start() -> Running {
     settings.set_backup_dir(dir.path().join("backups"));
     std::fs::create_dir_all(dir.path().join("backups")).expect("mkdir backups");
     let app = bc_service::AppState::open(&settings).await.expect("open");
-    let (shared, restart) = bc_server::Shared::new(app, vec![ALLOWED_HOST.to_owned()]);
+    let (shared, restart) = bc_server::Shared::new(
+        app,
+        vec![ALLOWED_HOST.to_owned()],
+        token.map(|t| bc_config::Token::new(t).expect("a valid token")),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -85,6 +103,18 @@ async fn post_with(base: &str, cmd: &str, body: &str, headers: &[(&str, &str)]) 
     }
     let r = req.send().await.expect("send");
     (r.status().as_u16(), r.text().await.expect("text"))
+}
+
+/// Sends `request` verbatim and returns everything the server answers before
+/// it closes the connection.
+async fn send_raw(base: &str, request: &str) -> String {
+    let mut stream = tokio::net::TcpStream::connect(authority(base))
+        .await
+        .expect("connect");
+    stream.write_all(request.as_bytes()).await.expect("send");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.expect("read");
+    answer
 }
 
 /// GETs `/` with `host` as the `Host` header and returns the status.
@@ -592,6 +622,7 @@ async fn the_listening_address_is_served() {
 #[case::already_closed(BcError::AlreadyClosed("x".to_owned()), StatusCode::CONFLICT)]
 #[case::not_archived(BcError::NotArchived("x".to_owned()), StatusCode::CONFLICT)]
 #[case::not_closed(BcError::NotClosed("x".to_owned()), StatusCode::CONFLICT)]
+#[case::contract_mismatch(BcError::ContractMismatch("x".to_owned()), StatusCode::CONFLICT)]
 #[case::internal(BcError::Internal("x".to_owned()), StatusCode::INTERNAL_SERVER_ERROR)]
 fn each_error_maps_to_its_status(#[case] err: BcError, #[case] expected: StatusCode) {
     assert_eq!(bc_server::status_for(&err), expected);
@@ -642,4 +673,197 @@ async fn delete_backup_rejects_a_traversal_name() {
     assert_eq!(status, 422, "{body}");
     assert_validation_error(&body);
     assert!(s.dir.path().join("ledger.db").exists());
+}
+
+// MARK: Bearer token
+
+#[rstest]
+#[case::absent_none(None, None, "127.0.0.1", 200)]
+#[case::absent_same(None, Some("http://127.0.0.1"), "127.0.0.1", 200)]
+#[case::absent_cross(None, Some("http://evil.example"), "127.0.0.1", 403)]
+#[case::wrong_none(Some("Bearer example-wrong"), None, "127.0.0.1", 401)]
+#[case::wrong_same(
+    Some("Bearer example-wrong"),
+    Some("http://127.0.0.1"),
+    "127.0.0.1",
+    401
+)]
+#[case::wrong_cross(
+    Some("Bearer example-wrong"),
+    Some("http://evil.example"),
+    "127.0.0.1",
+    401
+)]
+#[case::prefix(Some("Bearer not-a-real-token"), None, "127.0.0.1", 401)]
+#[case::empty(Some("Bearer"), None, "127.0.0.1", 401)]
+#[case::right_none(Some("Bearer not-a-real-token-123456789"), None, "127.0.0.1", 200)]
+#[case::right_same(
+    Some("Bearer not-a-real-token-123456789"),
+    Some("http://127.0.0.1"),
+    "127.0.0.1",
+    200
+)]
+#[case::right_cross(
+    Some("bearer not-a-real-token-123456789"),
+    Some("http://evil.example"),
+    "127.0.0.1",
+    200
+)]
+#[case::basic_same(Some("Basic eDp5"), Some("http://127.0.0.1"), "127.0.0.1", 200)]
+#[case::basic_cross(Some("Basic eDp5"), Some("http://evil.example"), "127.0.0.1", 403)]
+#[case::absent_bad_host(None, None, "evil.example", 403)]
+#[case::wrong_bad_host(Some("Bearer example-wrong"), None, "evil.example", 403)]
+#[case::right_bad_host(Some("Bearer not-a-real-token-123456789"), None, "evil.example", 403)]
+#[tokio::test]
+async fn a_request_passes_the_host_then_token_then_origin_checks(
+    #[case] authorization: Option<&str>,
+    #[case] origin: Option<&str>,
+    #[case] host: &str,
+    #[case] expected: u16,
+) {
+    let s = start_with(Some(TOKEN)).await;
+    let mut headers = vec![
+        ("content-type", "application/json"),
+        ("host", host),
+        (bc_api::CONTRACT_HASH_HEADER, bc_api::contract_hash()),
+    ];
+    headers.extend(authorization.map(|value| ("authorization", value)));
+    headers.extend(origin.map(|value| ("origin", value)));
+
+    let (status, body) = post_with(&s.base, "list_tags", "{}", &headers).await;
+
+    assert_eq!(status, expected, "{body}");
+    if expected != 200 {
+        assert_validation_error(&body);
+    }
+}
+
+#[tokio::test]
+async fn a_server_without_a_token_refuses_every_token() {
+    let s = start().await;
+    let (status, body) = post_with(
+        &s.base,
+        "list_tags",
+        "{}",
+        &[
+            ("content-type", "application/json"),
+            ("authorization", "Bearer example-token"),
+        ],
+    )
+    .await;
+    assert_eq!(status, 401, "{body}");
+}
+
+#[rstest]
+#[case::missing(None)]
+#[case::other(Some("0000"))]
+#[tokio::test]
+async fn a_bearer_client_of_another_contract_is_409_before_its_body_is_read(
+    #[case] hash: Option<&str>,
+) {
+    let s = start_with(Some(TOKEN)).await;
+    let authorization = format!("Bearer {TOKEN}");
+    let mut headers = vec![
+        ("content-type", "application/json"),
+        ("authorization", authorization.as_str()),
+    ];
+    headers.extend(hash.map(|value| (bc_api::CONTRACT_HASH_HEADER, value)));
+
+    let (status, body) = post_with(&s.base, "list_tags", "{not json", &headers).await;
+
+    assert_eq!(status, 409, "{body}");
+    let err: BcError = serde_json::from_str(&body).expect("a BcError body");
+    assert!(matches!(err, BcError::ContractMismatch(_)), "{err:?}");
+}
+
+/// Collects log output for a test to read.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// Everything logged so far.
+    fn text(&self) -> String {
+        let bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+impl io::Write for Log {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_refused_token_is_logged_without_its_value() {
+    let log = Log::default();
+    let writer = log.clone();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .init();
+    let s = start_with(Some(TOKEN)).await;
+
+    // A raw socket, because an HTTP client in this process logs its own headers.
+    let answer = send_raw(
+        &s.base,
+        "POST /rpc/list_tags HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\
+         Authorization: Bearer example-refused-token\r\n\
+         Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+    )
+    .await;
+
+    assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
+    let logged = log.text();
+    assert!(logged.contains("refused an RPC request"), "{logged}");
+    for secret in [TOKEN, "example-refused-token"] {
+        assert!(!answer.contains(secret), "{answer}");
+        assert!(!logged.contains(secret), "{logged}");
+    }
+}
+
+#[rstest]
+#[case::valid("[server]\ntoken = \"SECRET\"\n[remote]\ntoken = \"SECRET\"\n", 200)]
+#[case::malformed("[server]\ntoken = \"SECRET\n", 500)]
+#[tokio::test]
+async fn the_settings_reply_does_not_hold_the_configured_token(
+    #[case] config: &str,
+    #[case] expected: u16,
+) {
+    let s = start_with(Some(TOKEN)).await;
+    let dir = s.dir.path().join("config").join("borrow-checker");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("config.toml"), config.replace("SECRET", TOKEN)).expect("write");
+
+    let (status, body) = post(&s.base, "get_settings", "{}").await;
+
+    assert_eq!(status, expected, "{body}");
+    assert!(!body.contains(TOKEN), "{body}");
+}
+
+// MARK: Body size
+
+/// `{}` padded with spaces to `len` bytes.
+fn padded_arguments(len: usize) -> String {
+    format!("{{{}}}", " ".repeat(len.saturating_sub(2)))
+}
+
+#[rstest]
+#[case::at_the_limit(64 * 1024 * 1024, 200)]
+#[case::over_the_limit(64 * 1024 * 1024 + 1, 413)]
+#[tokio::test]
+async fn a_body_holds_at_most_64_mib(#[case] len: usize, #[case] expected: u16) {
+    let s = start().await;
+    let (status, body) = post(&s.base, "list_tags", &padded_arguments(len)).await;
+    assert_eq!(status, expected, "{body}");
+    if expected != 200 {
+        assert_validation_error(&body);
+    }
 }
