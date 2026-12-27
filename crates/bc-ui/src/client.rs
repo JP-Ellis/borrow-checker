@@ -1,9 +1,7 @@
 //! WASM-only typed wrappers for the commands `bc-server` serves.
 //!
-//! Each function corresponds to a command `bc_service::dispatch` routes. The command
-//! name strings come from [`bc_api::commands`] so a rename on either side is a
-//! compile error, not a silent runtime mismatch. Every wrapper builds an
-//! owned argument struct and routes through [`call`].
+//! Each function sends one [`Command`] through [`call`], which takes the name,
+//! argument and output types from [`bc_api::commands`].
 //!
 //! # Usage
 //!
@@ -24,6 +22,7 @@ use bc_api::BudgetOverview;
 use bc_api::BudgetRevisionView;
 use bc_api::BudgetRowTransaction;
 use bc_api::ClosePreviewDto;
+use bc_api::Command;
 use bc_api::CommitResult;
 use bc_api::CommodityInfo;
 use bc_api::CreatedTransaction;
@@ -75,6 +74,7 @@ use bc_api::commands::GetTransactionArgs;
 use bc_api::commands::GetTransactionAuditArgs;
 use bc_api::commands::ListBudgetRevisionsArgs;
 use bc_api::commands::MergeTransactionsArgs;
+use bc_api::commands::NoArgs;
 use bc_api::commands::PreviewArchiveAccountArgs;
 use bc_api::commands::PreviewCloseAccountArgs;
 use bc_api::commands::PreviewImportArgs;
@@ -94,36 +94,21 @@ use bc_api::commands::UnmergeTransactionArgs;
 use bc_api::commands::UpdateAccountArgs;
 use bc_api::commands::UpdateBackupSettingsArgs;
 use bc_api::commands::UpdateCurrencyArgs;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen_futures::JsFuture;
 
-/// Empty args struct for commands that take no parameters.
+/// Sends command `C` to `bc-server` over HTTP and decodes the reply.
 ///
-/// Every command's arguments are a JSON object. An empty record struct
-/// (`struct NoArgs {}`) serialises to `{}`; a unit struct (`struct NoArgs;`)
-/// serialises to `null`.
-#[derive(Serialize)]
-#[expect(
-    clippy::empty_structs_with_brackets,
-    reason = "empty braces are intentional: serde serialises `struct S {}` as `{}` but `struct S;` as `null`"
-)]
-struct NoArgs {}
-
-/// Sends `cmd` with `args` to `bc-server` over HTTP and decodes the reply.
-///
-/// Posts `args` as the JSON body to `/rpc/{cmd}`.
+/// Posts `args` as the JSON body to `/rpc/{name}`.
 ///
 /// # Errors
 ///
 /// Returns [`BcError::Internal`] if the request cannot be built, the fetch
 /// fails (network down, server restarting) or the response body does not
 /// decode; otherwise returns the server's [`BcError`].
-async fn call<T, A>(cmd: &str, args: &A) -> Result<T, BcError>
+async fn call<C>(args: &C::Args) -> Result<C::Output, BcError>
 where
-    T: DeserializeOwned,
-    A: Serialize,
+    C: Command,
 {
     let internal = |what: &str, e: wasm_bindgen::JsValue| {
         BcError::Internal(format!(
@@ -135,7 +120,7 @@ where
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
     init.set_body(&wasm_bindgen::JsValue::from_str(&body));
-    let request = web_sys::Request::new_with_str_and_init(&format!("/rpc/{cmd}"), &init)
+    let request = web_sys::Request::new_with_str_and_init(&format!("/rpc/{}", C::NAME), &init)
         .map_err(|e| internal("request", e))?;
     request
         .headers()
@@ -161,7 +146,7 @@ where
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_accounts() -> Result<Vec<AccountNode>, BcError> {
-    call(commands::LIST_ACCOUNTS, &NoArgs {}).await
+    call::<commands::ListAccounts>(&NoArgs {}).await
 }
 
 /// Lists every account, archived included, with its editable fields, in
@@ -172,7 +157,7 @@ pub async fn list_accounts() -> Result<Vec<AccountNode>, BcError> {
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn list_account_details() -> Result<Vec<AccountDetail>, BcError> {
-    call(commands::LIST_ACCOUNT_DETAILS, &NoArgs {}).await
+    call::<commands::ListAccountDetails>(&NoArgs {}).await
 }
 
 /// Fetches one account with its editable fields.
@@ -183,11 +168,7 @@ pub async fn list_account_details() -> Result<Vec<AccountDetail>, BcError> {
 /// the backend call fails.
 #[inline]
 pub async fn get_account_detail(id: &str) -> Result<AccountDetail, BcError> {
-    call(
-        commands::GET_ACCOUNT_DETAIL,
-        &GetAccountDetailArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::GetAccountDetail>(&GetAccountDetailArgs { id: id.to_owned() }).await
 }
 
 /// Creates an account, returning its stored detail.
@@ -199,7 +180,7 @@ pub async fn get_account_detail(id: &str) -> Result<AccountDetail, BcError> {
 /// unknown parent; or [`BcError`] if the backend call fails.
 #[inline]
 pub async fn create_account(args: &CreateAccountArgs) -> Result<AccountDetail, BcError> {
-    call(commands::CREATE_ACCOUNT, args).await
+    call::<commands::CreateAccount>(args).await
 }
 
 /// Applies `patch` to an account, returning its fresh detail.
@@ -216,14 +197,11 @@ pub async fn update_account(
     expected_events: u64,
     patch: &AccountPatchDto,
 ) -> Result<AccountDetail, BcError> {
-    call(
-        commands::UPDATE_ACCOUNT,
-        &UpdateAccountArgs {
-            id: id.to_owned(),
-            expected_events,
-            patch: patch.clone(),
-        },
-    )
+    call::<commands::UpdateAccount>(&UpdateAccountArgs {
+        id: id.to_owned(),
+        expected_events,
+        patch: patch.clone(),
+    })
     .await
 }
 
@@ -237,14 +215,11 @@ pub async fn update_account(
 /// [`BcError`] if the backend call fails.
 #[inline]
 pub async fn close_account(id: &str, on: jiff::civil::Date, cascade: bool) -> Result<(), BcError> {
-    call(
-        commands::CLOSE_ACCOUNT,
-        &CloseAccountArgs {
-            id: id.to_owned(),
-            on,
-            cascade,
-        },
-    )
+    call::<commands::CloseAccount>(&CloseAccountArgs {
+        id: id.to_owned(),
+        on,
+        cascade,
+    })
     .await
 }
 
@@ -256,11 +231,7 @@ pub async fn close_account(id: &str, on: jiff::civil::Date, cascade: bool) -> Re
 /// [`BcError`] if the backend call fails.
 #[inline]
 pub async fn reopen_account(id: &str) -> Result<(), BcError> {
-    call(
-        commands::REOPEN_ACCOUNT,
-        &ReopenAccountArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::ReopenAccount>(&ReopenAccountArgs { id: id.to_owned() }).await
 }
 
 /// Archives an account, with its active descendants when `cascade`.
@@ -272,13 +243,10 @@ pub async fn reopen_account(id: &str) -> Result<(), BcError> {
 /// if the backend call fails.
 #[inline]
 pub async fn archive_account(id: &str, cascade: bool) -> Result<(), BcError> {
-    call(
-        commands::ARCHIVE_ACCOUNT,
-        &ArchiveAccountArgs {
-            id: id.to_owned(),
-            cascade,
-        },
-    )
+    call::<commands::ArchiveAccount>(&ArchiveAccountArgs {
+        id: id.to_owned(),
+        cascade,
+    })
     .await
 }
 
@@ -290,11 +258,7 @@ pub async fn archive_account(id: &str, cascade: bool) -> Result<(), BcError> {
 /// [`BcError`] if the backend call fails.
 #[inline]
 pub async fn unarchive_account(id: &str) -> Result<(), BcError> {
-    call(
-        commands::UNARCHIVE_ACCOUNT,
-        &UnarchiveAccountArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::UnarchiveAccount>(&UnarchiveAccountArgs { id: id.to_owned() }).await
 }
 
 /// Previews closing an account on `on`.
@@ -308,13 +272,10 @@ pub async fn preview_close_account(
     id: &str,
     on: jiff::civil::Date,
 ) -> Result<ClosePreviewDto, BcError> {
-    call(
-        commands::PREVIEW_CLOSE_ACCOUNT,
-        &PreviewCloseAccountArgs {
-            id: id.to_owned(),
-            on,
-        },
-    )
+    call::<commands::PreviewCloseAccount>(&PreviewCloseAccountArgs {
+        id: id.to_owned(),
+        on,
+    })
     .await
 }
 
@@ -326,11 +287,7 @@ pub async fn preview_close_account(
 /// the backend call fails.
 #[inline]
 pub async fn preview_archive_account(id: &str) -> Result<ArchivePreviewDto, BcError> {
-    call(
-        commands::PREVIEW_ARCHIVE_ACCOUNT,
-        &PreviewArchiveAccountArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::PreviewArchiveAccount>(&PreviewArchiveAccountArgs { id: id.to_owned() }).await
 }
 
 /// Creates a new transaction.
@@ -345,11 +302,7 @@ pub async fn preview_archive_account(id: &str) -> Result<ArchivePreviewDto, BcEr
 /// [`BcError::Internal`] if the request itself fails.
 #[inline]
 pub async fn create_transaction(tx: &NewTransaction) -> Result<CreatedTransaction, BcError> {
-    call(
-        commands::CREATE_TRANSACTION,
-        &CreateTransactionArgs { tx: tx.clone() },
-    )
-    .await
+    call::<commands::CreateTransaction>(&CreateTransactionArgs { tx: tx.clone() }).await
 }
 
 /// Lists all tags from the backend as id/path pairs.
@@ -359,7 +312,7 @@ pub async fn create_transaction(tx: &NewTransaction) -> Result<CreatedTransactio
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_tags() -> Result<Vec<TagInfo>, BcError> {
-    call(commands::LIST_TAGS, &NoArgs {}).await
+    call::<commands::ListTags>(&NoArgs {}).await
 }
 
 /// Lists every registered metadata key with its type.
@@ -374,7 +327,7 @@ pub async fn list_tags() -> Result<Vec<TagInfo>, BcError> {
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_metadata_keys() -> Result<Vec<MetaKeyDefDto>, BcError> {
-    call(commands::LIST_METADATA_KEYS, &NoArgs {}).await
+    call::<commands::ListMetadataKeys>(&NoArgs {}).await
 }
 
 /// Fetches every fact query text resolves against, so the palette resolves
@@ -386,7 +339,7 @@ pub async fn list_metadata_keys() -> Result<Vec<MetaKeyDefDto>, BcError> {
 /// read.
 #[inline]
 pub async fn query_catalog() -> Result<QueryCatalog, BcError> {
-    call(commands::QUERY_CATALOG, &NoArgs {}).await
+    call::<commands::QueryCatalog>(&NoArgs {}).await
 }
 
 /// Fetches the stored values of the text key `key` that contain `needle`,
@@ -402,14 +355,11 @@ pub async fn metadata_values(
     needle: &str,
     limit: u32,
 ) -> Result<Vec<MetaValueCount>, BcError> {
-    call(
-        commands::METADATA_VALUES,
-        &commands::MetadataValuesArgs {
-            key: key.to_owned(),
-            needle: needle.to_owned(),
-            limit,
-        },
-    )
+    call::<commands::MetadataValues>(&commands::MetadataValuesArgs {
+        key: key.to_owned(),
+        needle: needle.to_owned(),
+        limit,
+    })
     .await
 }
 
@@ -420,7 +370,7 @@ pub async fn metadata_values(
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn list_currencies() -> Result<Vec<CommodityInfo>, BcError> {
-    call(commands::LIST_CURRENCIES, &NoArgs {}).await
+    call::<commands::ListCurrencies>(&NoArgs {}).await
 }
 
 /// Creates a new commodity, returning the stored value.
@@ -431,11 +381,7 @@ pub async fn list_currencies() -> Result<Vec<CommodityInfo>, BcError> {
 /// if the request fails.
 #[inline]
 pub async fn create_currency(info: &CommodityInfo) -> Result<CommodityInfo, BcError> {
-    call(
-        commands::CREATE_CURRENCY,
-        &CreateCurrencyArgs { info: info.clone() },
-    )
-    .await
+    call::<commands::CreateCurrency>(&CreateCurrencyArgs { info: info.clone() }).await
 }
 
 /// Updates an existing commodity (its code is immutable).
@@ -446,11 +392,7 @@ pub async fn create_currency(info: &CommodityInfo) -> Result<CommodityInfo, BcEr
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn update_currency(info: &CommodityInfo) -> Result<(), BcError> {
-    call(
-        commands::UPDATE_CURRENCY,
-        &UpdateCurrencyArgs { info: info.clone() },
-    )
-    .await
+    call::<commands::UpdateCurrency>(&UpdateCurrencyArgs { info: info.clone() }).await
 }
 
 /// Deletes a commodity, refusing if it is still referenced.
@@ -461,11 +403,7 @@ pub async fn update_currency(info: &CommodityInfo) -> Result<(), BcError> {
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn delete_currency(id: &str) -> Result<(), BcError> {
-    call(
-        commands::DELETE_CURRENCY,
-        &DeleteCurrencyArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::DeleteCurrency>(&DeleteCurrencyArgs { id: id.to_owned() }).await
 }
 
 /// Creates the full colon-path tag hierarchy, returning the leaf tag ID string.
@@ -478,12 +416,9 @@ pub async fn delete_currency(id: &str) -> Result<(), BcError> {
 /// [`BcError::Internal`] if the request itself fails.
 #[inline]
 pub async fn create_tag(path: &str) -> Result<String, BcError> {
-    call(
-        commands::CREATE_TAG,
-        &CreateTagArgs {
-            path: path.to_owned(),
-        },
-    )
+    call::<commands::CreateTag>(&CreateTagArgs {
+        path: path.to_owned(),
+    })
     .await
 }
 
@@ -513,17 +448,14 @@ pub async fn get_account_stats(
     date_until: jiff::civil::Date,
     filter: Option<&bc_api::Filter>,
 ) -> Result<bc_api::AccountStats, BcError> {
-    call(
-        commands::GET_ACCOUNT_STATS,
-        &GetAccountStatsArgs {
-            account_id: account_id.to_owned(),
-            commodity: commodity.map(ToOwned::to_owned),
-            include_descendants,
-            date_from,
-            date_until,
-            filter: filter.cloned(),
-        },
-    )
+    call::<commands::GetAccountStats>(&GetAccountStatsArgs {
+        account_id: account_id.to_owned(),
+        commodity: commodity.map(ToOwned::to_owned),
+        include_descendants,
+        date_from,
+        date_until,
+        filter: filter.cloned(),
+    })
     .await
 }
 
@@ -552,18 +484,15 @@ pub async fn get_account_sparkline(
     as_of: jiff::civil::Date,
     filter: Option<&bc_api::Filter>,
 ) -> Result<Vec<bc_api::SparkPoint>, BcError> {
-    call(
-        commands::GET_ACCOUNT_SPARKLINE,
-        &GetAccountSparklineArgs {
-            account_id: account_id.to_owned(),
-            commodity: commodity.map(ToOwned::to_owned),
-            include_descendants,
-            count: Some(count),
-            period: Some(period),
-            as_of: Some(as_of),
-            filter: filter.cloned(),
-        },
-    )
+    call::<commands::GetAccountSparkline>(&GetAccountSparklineArgs {
+        account_id: account_id.to_owned(),
+        commodity: commodity.map(ToOwned::to_owned),
+        include_descendants,
+        count: Some(count),
+        period: Some(period),
+        as_of: Some(as_of),
+        filter: filter.cloned(),
+    })
     .await
 }
 
@@ -574,7 +503,7 @@ pub async fn get_account_sparkline(
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_plugins() -> Result<Vec<PluginInfo>, BcError> {
-    call(commands::LIST_PLUGINS, &NoArgs {}).await
+    call::<commands::ListPlugins>(&NoArgs {}).await
 }
 
 /// Gets the current application settings from the backend.
@@ -585,7 +514,7 @@ pub async fn list_plugins() -> Result<Vec<PluginInfo>, BcError> {
 /// cannot be loaded.
 #[inline]
 pub async fn get_settings() -> Result<SettingsInfo, BcError> {
-    call(commands::GET_SETTINGS, &NoArgs {}).await
+    call::<commands::GetSettings>(&NoArgs {}).await
 }
 
 /// Gets the budget overview (summary, tree and pace) for a display window.
@@ -599,14 +528,11 @@ pub async fn get_budget_overview(
     period_start: jiff::civil::Date,
     filter: Option<&Filter>,
 ) -> Result<BudgetOverview, BcError> {
-    call(
-        commands::GET_BUDGET_OVERVIEW,
-        &GetBudgetOverviewArgs {
-            period_type,
-            period_start,
-            filter: filter.cloned(),
-        },
-    )
+    call::<commands::GetBudgetOverview>(&GetBudgetOverviewArgs {
+        period_type,
+        period_start,
+        filter: filter.cloned(),
+    })
     .await
 }
 
@@ -622,15 +548,12 @@ pub async fn get_native_periods(
     display_end: jiff::civil::Date,
     filter: Option<&Filter>,
 ) -> Result<Vec<NativePeriodRow>, BcError> {
-    call(
-        commands::GET_NATIVE_PERIODS,
-        &GetNativePeriodsArgs {
-            budget_id: budget_id.to_owned(),
-            display_start,
-            display_end,
-            filter: filter.cloned(),
-        },
-    )
+    call::<commands::GetNativePeriods>(&GetNativePeriodsArgs {
+        budget_id: budget_id.to_owned(),
+        display_start,
+        display_end,
+        filter: filter.cloned(),
+    })
     .await
 }
 
@@ -647,15 +570,12 @@ pub async fn get_budget_row_transactions(
     period_start: jiff::civil::Date,
     filter: Option<&Filter>,
 ) -> Result<Vec<BudgetRowTransaction>, BcError> {
-    call(
-        commands::GET_BUDGET_ROW_TRANSACTIONS,
-        &GetBudgetRowTransactionsArgs {
-            row_id: row_id.to_owned(),
-            period_type,
-            period_start,
-            filter: filter.cloned(),
-        },
-    )
+    call::<commands::GetBudgetRowTransactions>(&GetBudgetRowTransactionsArgs {
+        row_id: row_id.to_owned(),
+        period_type,
+        period_start,
+        filter: filter.cloned(),
+    })
     .await
 }
 
@@ -666,12 +586,9 @@ pub async fn get_budget_row_transactions(
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn archive_budget(budget_id: &str) -> Result<(), BcError> {
-    call(
-        commands::ARCHIVE_BUDGET,
-        &ArchiveBudgetArgs {
-            budget_id: budget_id.to_owned(),
-        },
-    )
+    call::<commands::ArchiveBudget>(&ArchiveBudgetArgs {
+        budget_id: budget_id.to_owned(),
+    })
     .await
 }
 
@@ -703,20 +620,17 @@ pub async fn create_budget(
     rollover: RolloverPolicy,
     tag_filter: Option<&TagInfo>,
 ) -> Result<Vec<String>, BcError> {
-    call(
-        commands::CREATE_BUDGET,
-        &CreateBudgetArgs {
-            account_id: account_id.to_owned(),
-            effective_from,
-            name: name.map(ToOwned::to_owned),
-            target: target.map(ToOwned::to_owned),
-            target_currency: target_currency.map(ToOwned::to_owned),
-            intent,
-            period,
-            rollover,
-            tag_filter: tag_filter.cloned(),
-        },
-    )
+    call::<commands::CreateBudget>(&CreateBudgetArgs {
+        account_id: account_id.to_owned(),
+        effective_from,
+        name: name.map(ToOwned::to_owned),
+        target: target.map(ToOwned::to_owned),
+        target_currency: target_currency.map(ToOwned::to_owned),
+        intent,
+        period,
+        rollover,
+        tag_filter: tag_filter.cloned(),
+    })
     .await
 }
 
@@ -731,14 +645,11 @@ pub async fn set_posting_spread(
     spread_from: jiff::civil::Date,
     spread_until: jiff::civil::Date,
 ) -> Result<(), BcError> {
-    call(
-        commands::SET_POSTING_SPREAD,
-        &SetPostingSpreadArgs {
-            posting_id: posting_id.to_owned(),
-            spread_from,
-            spread_until,
-        },
-    )
+    call::<commands::SetPostingSpread>(&SetPostingSpreadArgs {
+        posting_id: posting_id.to_owned(),
+        spread_from,
+        spread_until,
+    })
     .await
 }
 
@@ -749,12 +660,9 @@ pub async fn set_posting_spread(
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn clear_posting_spread(posting_id: &str) -> Result<(), BcError> {
-    call(
-        commands::CLEAR_POSTING_SPREAD,
-        &ClearPostingSpreadArgs {
-            posting_id: posting_id.to_owned(),
-        },
-    )
+    call::<commands::ClearPostingSpread>(&ClearPostingSpreadArgs {
+        posting_id: posting_id.to_owned(),
+    })
     .await
 }
 
@@ -769,14 +677,11 @@ pub async fn list_budget_revisions(
     display_start: jiff::civil::Date,
     display_end: jiff::civil::Date,
 ) -> Result<Vec<BudgetRevisionView>, BcError> {
-    call(
-        commands::LIST_BUDGET_REVISIONS,
-        &ListBudgetRevisionsArgs {
-            budget_id: budget_id.to_owned(),
-            display_start,
-            display_end,
-        },
-    )
+    call::<commands::ListBudgetRevisions>(&ListBudgetRevisionsArgs {
+        budget_id: budget_id.to_owned(),
+        display_start,
+        display_end,
+    })
     .await
 }
 
@@ -791,14 +696,11 @@ pub async fn resolve_effective_date(
     date: jiff::civil::Date,
     exclude_revision_id: Option<&str>,
 ) -> Result<jiff::civil::Date, BcError> {
-    call(
-        commands::RESOLVE_EFFECTIVE_DATE,
-        &ResolveEffectiveDateArgs {
-            budget_id: budget_id.to_owned(),
-            date,
-            exclude_revision_id: exclude_revision_id.map(ToOwned::to_owned),
-        },
-    )
+    call::<commands::ResolveEffectiveDate>(&ResolveEffectiveDateArgs {
+        budget_id: budget_id.to_owned(),
+        date,
+        exclude_revision_id: exclude_revision_id.map(ToOwned::to_owned),
+    })
     .await
 }
 
@@ -832,21 +734,18 @@ pub async fn revise_budget(
     period: bc_api::Period,
     tag_filter: Option<&TagInfo>,
 ) -> Result<Vec<String>, BcError> {
-    call(
-        commands::REVISE_BUDGET,
-        &ReviseBudgetArgs {
-            budget_id: budget_id.to_owned(),
-            revision_id: revision_id.map(ToOwned::to_owned),
-            effective_from,
-            name: name.map(ToOwned::to_owned),
-            target: target.map(ToOwned::to_owned),
-            target_currency: target_currency.map(ToOwned::to_owned),
-            intent,
-            rollover,
-            period,
-            tag_filter: tag_filter.cloned(),
-        },
-    )
+    call::<commands::ReviseBudget>(&ReviseBudgetArgs {
+        budget_id: budget_id.to_owned(),
+        revision_id: revision_id.map(ToOwned::to_owned),
+        effective_from,
+        name: name.map(ToOwned::to_owned),
+        target: target.map(ToOwned::to_owned),
+        target_currency: target_currency.map(ToOwned::to_owned),
+        intent,
+        rollover,
+        period,
+        tag_filter: tag_filter.cloned(),
+    })
     .await
 }
 
@@ -857,13 +756,10 @@ pub async fn revise_budget(
 /// Returns [`BcError`] if the backend call fails.
 #[inline]
 pub async fn remove_budget_revision(budget_id: &str, revision_id: &str) -> Result<(), BcError> {
-    call(
-        commands::REMOVE_BUDGET_REVISION,
-        &RemoveBudgetRevisionArgs {
-            budget_id: budget_id.to_owned(),
-            revision_id: revision_id.to_owned(),
-        },
-    )
+    call::<commands::RemoveBudgetRevision>(&RemoveBudgetRevisionArgs {
+        budget_id: budget_id.to_owned(),
+        revision_id: revision_id.to_owned(),
+    })
     .await
 }
 
@@ -874,11 +770,7 @@ pub async fn remove_budget_revision(budget_id: &str, revision_id: &str) -> Resul
 /// Returns [`BcError`] if the id is invalid or the transaction does not exist.
 #[inline]
 pub async fn reverse_transaction(id: &str) -> Result<String, BcError> {
-    call(
-        commands::REVERSE_TRANSACTION,
-        &ReverseTransactionArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::ReverseTransaction>(&ReverseTransactionArgs { id: id.to_owned() }).await
 }
 
 /// Deletes a transaction, keeping or forgetting its import provenance.
@@ -891,13 +783,10 @@ pub async fn delete_transaction(
     id: &str,
     forget_provenance: bool,
 ) -> Result<bc_api::DeleteOutcome, BcError> {
-    call(
-        commands::DELETE_TRANSACTION,
-        &DeleteTransactionArgs {
-            id: id.to_owned(),
-            forget_provenance,
-        },
-    )
+    call::<commands::DeleteTransaction>(&DeleteTransactionArgs {
+        id: id.to_owned(),
+        forget_provenance,
+    })
     .await
 }
 
@@ -908,11 +797,7 @@ pub async fn delete_transaction(
 /// Returns [`BcError`] if the id is invalid or the transaction does not exist.
 #[inline]
 pub async fn transaction_provenance(id: &str) -> Result<bc_api::TransactionProvenance, BcError> {
-    call(
-        commands::TRANSACTION_PROVENANCE,
-        &TransactionProvenanceArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::TransactionProvenance>(&TransactionProvenanceArgs { id: id.to_owned() }).await
 }
 
 /// Releases rejected statement rows, returning how many references were released.
@@ -922,12 +807,9 @@ pub async fn transaction_provenance(id: &str) -> Result<bc_api::TransactionProve
 /// Returns [`BcError`] if a target is malformed, unknown or still live.
 #[inline]
 pub async fn release_rejected_sources(targets: &[String]) -> Result<u64, BcError> {
-    call(
-        commands::RELEASE_REJECTED_SOURCES,
-        &ReleaseRejectedSourcesArgs {
-            targets: targets.to_vec(),
-        },
-    )
+    call::<commands::ReleaseRejectedSources>(&ReleaseRejectedSourcesArgs {
+        targets: targets.to_vec(),
+    })
     .await
 }
 
@@ -951,13 +833,10 @@ pub async fn edit_transaction(
     tx: &EditTransaction,
     base: &EditTransaction,
 ) -> Result<Vec<WriteWarning>, BcError> {
-    call(
-        commands::EDIT_TRANSACTION,
-        &EditTransactionArgs {
-            tx: tx.clone(),
-            base: base.clone(),
-        },
-    )
+    call::<commands::EditTransaction>(&EditTransactionArgs {
+        tx: tx.clone(),
+        base: base.clone(),
+    })
     .await
 }
 
@@ -970,11 +849,7 @@ pub async fn edit_transaction(
 /// fails.
 #[inline]
 pub async fn get_transaction(id: &str) -> Result<Transaction, BcError> {
-    call(
-        commands::GET_TRANSACTION,
-        &GetTransactionArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::GetTransaction>(&GetTransactionArgs { id: id.to_owned() }).await
 }
 
 /// Sets a transaction's reconciliation state.
@@ -990,13 +865,10 @@ pub async fn get_transaction(id: &str) -> Result<Transaction, BcError> {
 /// unbalanced transaction) or fails the update.
 #[inline]
 pub async fn set_reconciliation(id: &str, state: Reconciliation) -> Result<(), BcError> {
-    call(
-        commands::SET_RECONCILIATION,
-        &SetReconciliationArgs {
-            id: id.to_owned(),
-            reconciliation: state,
-        },
-    )
+    call::<commands::SetReconciliation>(&SetReconciliationArgs {
+        id: id.to_owned(),
+        reconciliation: state,
+    })
     .await
 }
 
@@ -1011,11 +883,7 @@ pub async fn set_reconciliation(id: &str, state: Reconciliation) -> Result<(), B
 /// Returns [`BcError`] if the backend lookup fails.
 #[inline]
 pub async fn get_transaction_audit(id: &str) -> Result<Vec<AuditEntry>, BcError> {
-    call(
-        commands::GET_TRANSACTION_AUDIT,
-        &GetTransactionAuditArgs { id: id.to_owned() },
-    )
-    .await
+    call::<commands::GetTransactionAudit>(&GetTransactionAuditArgs { id: id.to_owned() }).await
 }
 
 /// Snapshots the database to the managed backup directory.
@@ -1025,7 +893,7 @@ pub async fn get_transaction_audit(id: &str) -> Result<Vec<AuditEntry>, BcError>
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn backup_database() -> Result<BackupInfo, BcError> {
-    call(commands::BACKUP_DATABASE, &NoArgs {}).await
+    call::<commands::BackupDatabase>(&NoArgs {}).await
 }
 
 /// Lists existing backups, newest-first.
@@ -1035,7 +903,7 @@ pub async fn backup_database() -> Result<BackupInfo, BcError> {
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_backups() -> Result<Vec<BackupInfo>, BcError> {
-    call(commands::LIST_BACKUPS, &NoArgs {}).await
+    call::<commands::ListBackups>(&NoArgs {}).await
 }
 
 /// Restores the database from `path`; the server exits on success, for its
@@ -1047,12 +915,9 @@ pub async fn list_backups() -> Result<Vec<BackupInfo>, BcError> {
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn restore_database(path: &str) -> Result<(), BcError> {
-    call(
-        commands::RESTORE_DATABASE,
-        &RestoreDatabaseArgs {
-            path: path.to_owned(),
-        },
-    )
+    call::<commands::RestoreDatabase>(&RestoreDatabaseArgs {
+        path: path.to_owned(),
+    })
     .await
 }
 
@@ -1064,12 +929,9 @@ pub async fn restore_database(path: &str) -> Result<(), BcError> {
 /// or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn delete_backup(file_name: &str) -> Result<(), BcError> {
-    call(
-        commands::DELETE_BACKUP,
-        &DeleteBackupArgs {
-            file_name: file_name.to_owned(),
-        },
-    )
+    call::<commands::DeleteBackup>(&DeleteBackupArgs {
+        file_name: file_name.to_owned(),
+    })
     .await
 }
 
@@ -1080,7 +942,7 @@ pub async fn delete_backup(file_name: &str) -> Result<(), BcError> {
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn get_backup_settings() -> Result<BackupSettings, BcError> {
-    call(commands::GET_BACKUP_SETTINGS, &NoArgs {}).await
+    call::<commands::GetBackupSettings>(&NoArgs {}).await
 }
 
 /// Persists updated backup settings to the config file.
@@ -1090,12 +952,9 @@ pub async fn get_backup_settings() -> Result<BackupSettings, BcError> {
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn update_backup_settings(settings: &BackupSettings) -> Result<(), BcError> {
-    call(
-        commands::UPDATE_BACKUP_SETTINGS,
-        &UpdateBackupSettingsArgs {
-            settings: settings.clone(),
-        },
-    )
+    call::<commands::UpdateBackupSettings>(&UpdateBackupSettingsArgs {
+        settings: settings.clone(),
+    })
     .await
 }
 
@@ -1106,7 +965,7 @@ pub async fn update_backup_settings(settings: &BackupSettings) -> Result<(), BcE
 /// Returns [`BcError`] if the backend query fails.
 #[inline]
 pub async fn suggest_transfers() -> Result<Vec<TransferSuggestion>, BcError> {
-    call(commands::SUGGEST_TRANSFERS, &NoArgs {}).await
+    call::<commands::SuggestTransfers>(&NoArgs {}).await
 }
 
 /// Merges `absorbed` into `survivor` (survivor is the debit leg).
@@ -1117,13 +976,10 @@ pub async fn suggest_transfers() -> Result<Vec<TransferSuggestion>, BcError> {
 /// mergeable, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<(), BcError> {
-    call(
-        commands::MERGE_TRANSACTIONS,
-        &MergeTransactionsArgs {
-            survivor: survivor.to_owned(),
-            absorbed: absorbed.to_owned(),
-        },
-    )
+    call::<commands::MergeTransactions>(&MergeTransactionsArgs {
+        survivor: survivor.to_owned(),
+        absorbed: absorbed.to_owned(),
+    })
     .await
 }
 
@@ -1135,12 +991,9 @@ pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<(), Bc
 /// reverse, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn unmerge_transaction(transaction: &str) -> Result<String, BcError> {
-    call(
-        commands::UNMERGE_TRANSACTION,
-        &UnmergeTransactionArgs {
-            transaction: transaction.to_owned(),
-        },
-    )
+    call::<commands::UnmergeTransaction>(&UnmergeTransactionArgs {
+        transaction: transaction.to_owned(),
+    })
     .await
 }
 
@@ -1155,12 +1008,9 @@ pub async fn unmerge_transaction(transaction: &str) -> Result<String, BcError> {
 /// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn register_page(request: &RegisterRequest) -> Result<RegisterPage, BcError> {
-    call(
-        commands::REGISTER_PAGE,
-        &RegisterPageArgs {
-            request: request.clone(),
-        },
-    )
+    call::<commands::RegisterPage>(&RegisterPageArgs {
+        request: request.clone(),
+    })
     .await
 }
 
@@ -1172,7 +1022,7 @@ pub async fn register_page(request: &RegisterRequest) -> Result<RegisterPage, Bc
 /// request fails.
 #[inline]
 pub async fn list_import_profiles() -> Result<ImportProfiles, BcError> {
-    call(commands::LIST_IMPORT_PROFILES, &NoArgs {}).await
+    call::<commands::ListImportProfiles>(&NoArgs {}).await
 }
 
 /// Dry-runs `profile`: parses its source and reports what a commit would
@@ -1187,12 +1037,9 @@ pub async fn list_import_profiles() -> Result<ImportProfiles, BcError> {
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
-    call(
-        commands::PREVIEW_IMPORT,
-        &PreviewImportArgs {
-            profile: profile.to_owned(),
-        },
-    )
+    call::<commands::PreviewImport>(&PreviewImportArgs {
+        profile: profile.to_owned(),
+    })
     .await
 }
 
@@ -1208,13 +1055,10 @@ pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn commit_import(profile: &str, fingerprint: &str) -> Result<CommitResult, BcError> {
-    call(
-        commands::COMMIT_IMPORT,
-        &CommitImportArgs {
-            profile: profile.to_owned(),
-            fingerprint: fingerprint.to_owned(),
-        },
-    )
+    call::<commands::CommitImport>(&CommitImportArgs {
+        profile: profile.to_owned(),
+        fingerprint: fingerprint.to_owned(),
+    })
     .await
 }
 
@@ -1226,7 +1070,7 @@ pub async fn commit_import(profile: &str, fingerprint: &str) -> Result<CommitRes
 /// request fails.
 #[inline]
 pub async fn list_import_batches() -> Result<Vec<ImportBatchInfo>, BcError> {
-    call(commands::LIST_IMPORT_BATCHES, &NoArgs {}).await
+    call::<commands::ListImportBatches>(&NoArgs {}).await
 }
 
 /// Computes what discarding `batch` would do, writing nothing.
@@ -1240,12 +1084,9 @@ pub async fn list_import_batches() -> Result<Vec<ImportBatchInfo>, BcError> {
 /// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn preview_discard(batch: &str) -> Result<DiscardPreview, BcError> {
-    call(
-        commands::PREVIEW_DISCARD,
-        &BatchArgs {
-            batch: batch.to_owned(),
-        },
-    )
+    call::<commands::PreviewDiscard>(&BatchArgs {
+        batch: batch.to_owned(),
+    })
     .await
 }
 
@@ -1260,11 +1101,8 @@ pub async fn preview_discard(batch: &str) -> Result<DiscardPreview, BcError> {
 /// request fails.
 #[inline]
 pub async fn discard_batch(batch: &str) -> Result<DiscardInfo, BcError> {
-    call(
-        commands::DISCARD_BATCH,
-        &BatchArgs {
-            batch: batch.to_owned(),
-        },
-    )
+    call::<commands::DiscardBatch>(&BatchArgs {
+        batch: batch.to_owned(),
+    })
     .await
 }
