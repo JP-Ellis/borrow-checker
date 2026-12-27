@@ -2,6 +2,7 @@
 
 use core::cmp::Ordering;
 
+use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_query::currency::MarkerError;
 use bc_query::currency::resolve_marker;
@@ -108,6 +109,49 @@ pub fn leading_marker_guess(input: &str) -> Option<&str> {
     }
 }
 
+/// Splits a marked amount into its number text and canonical currency code.
+///
+/// # Errors
+///
+/// A message naming the missing, unknown or ambiguous marker.
+fn split_marker(currencies: &[CommodityInfo], input: &str) -> Result<(String, String), String> {
+    split_marked_amount(currencies, input).map_err(|e| match e {
+        MarkerError::Missing => {
+            // `split_marked_amount` gave up on the whole input, not just a
+            // marker — check whether it merely lacks an amount (a registered
+            // marker typed alone) before naming a bad marker.
+            match leading_marker_guess(input).map(|m| resolve_marker(currencies, m)) {
+                Some(Err(MarkerError::Unknown(m))) => format!("unknown currency '{m}'"),
+                None | Some(Ok(_) | Err(MarkerError::Missing | MarkerError::Ambiguous(_))) => {
+                    "amount needs a currency (e.g. A$100)".to_owned()
+                }
+            }
+        }
+        MarkerError::Unknown(m) => format!("unknown currency '{m}'"),
+        MarkerError::Ambiguous(m) => format!("ambiguous currency '{m}'"),
+    })
+}
+
+/// `number` without its comma and space grouping.
+fn ungrouped(number: &str) -> String {
+    number
+        .chars()
+        .filter(|c| *c != ',' && !c.is_whitespace())
+        .collect()
+}
+
+/// Parses an [`ungrouped`] plain number.
+///
+/// # Errors
+///
+/// `empty amount`, or the decimal parse failure.
+fn parse_literal(number: &str) -> Result<Decimal, String> {
+    if number.is_empty() {
+        return Err("empty amount".to_owned());
+    }
+    number.parse::<Decimal>().map_err(|e| e.to_string())
+}
+
 /// Parses one marked amount into `(value, canonical_code)`.
 ///
 /// Shared by the amount box (units and price) and the cost chip's basis, so
@@ -130,30 +174,57 @@ pub fn parse_marked_amount(
     currencies: &[CommodityInfo],
     input: &str,
 ) -> Result<(Decimal, String), String> {
-    let (number, code) = split_marked_amount(currencies, input).map_err(|e| match e {
-        MarkerError::Missing => {
-            // `split_marked_amount` gave up on the whole input, not just a
-            // marker — check whether it merely lacks an amount (a registered
-            // marker typed alone) before naming a bad marker.
-            match leading_marker_guess(input).map(|m| resolve_marker(currencies, m)) {
-                Some(Err(MarkerError::Unknown(m))) => format!("unknown currency '{m}'"),
-                None | Some(Ok(_) | Err(MarkerError::Missing | MarkerError::Ambiguous(_))) => {
-                    "amount needs a currency (e.g. A$100)".to_owned()
-                }
+    let (number, code) = split_marker(currencies, input)?;
+    Ok((parse_literal(&ungrouped(&number))?, code))
+}
+
+/// Parses the text of an amount field, whose number may be an expression.
+///
+/// Text with no currency marker takes `default_code`. The number is a literal
+/// (`1,234.50`) or an expression [`bc_expr::evaluate`] accepts (`(90 / 4)`).
+///
+/// # Arguments
+///
+/// * `input` - The raw text, e.g. `A$105`, `105 AUD` or `42 * 3`.
+/// * `default_code` - The currency of unmarked text, or `None` when a marker
+///   is required.
+/// * `currencies` - The set of known commodities used to resolve markers.
+///
+/// # Returns
+///
+/// The amount, with the marker's canonical currency code.
+///
+/// # Errors
+///
+/// A message for the user: a missing, unknown or ambiguous marker, or a number
+/// that does not evaluate.
+pub fn parse_amount(
+    input: &str,
+    default_code: Option<&str>,
+    currencies: &[CommodityInfo],
+) -> Result<Amount, String> {
+    let is_unmarked = input.chars().all(|c| {
+        c.is_ascii_digit()
+            || c.is_whitespace()
+            || matches!(c, '.' | ',' | '+' | '-' | '*' | '/' | '(' | ')')
+    });
+    let (number, code) = match default_code {
+        Some(code) if is_unmarked => (input.to_owned(), code.to_owned()),
+        _ => split_marker(currencies, input)?,
+    };
+    let literal = ungrouped(&number);
+    let value = if literal.is_empty() || bc_expr::has_literal_shape(&literal) {
+        parse_literal(&literal)?
+    } else {
+        bc_expr::evaluate(&number).map_err(|e| {
+            if e.is_overflow() {
+                "amount overflows".to_owned()
+            } else {
+                e.message().to_owned()
             }
-        }
-        MarkerError::Unknown(m) => format!("unknown currency '{m}'"),
-        MarkerError::Ambiguous(m) => format!("ambiguous currency '{m}'"),
-    })?;
-    let cleaned: String = number
-        .chars()
-        .filter(|c| *c != ',' && !c.is_whitespace())
-        .collect();
-    if cleaned.is_empty() {
-        return Err("empty amount".to_owned());
-    }
-    let value = cleaned.parse::<Decimal>().map_err(|e| e.to_string())?;
-    Ok((value, code))
+        })?
+    };
+    Ok(Amount::new(value, code))
 }
 
 #[cfg(test)]
@@ -202,5 +273,63 @@ mod tests {
         #[case] expected: Option<f64>,
     ) {
         assert_eq!(fraction(part, whole), expected);
+    }
+
+    fn currencies() -> Vec<CommodityInfo> {
+        let commodity = |code: &str, symbol: &str| {
+            CommodityInfo::new(code, code, Some(symbol.to_owned()), vec![], 2, true, false)
+        };
+        vec![
+            commodity("AUD", "A$"),
+            commodity("USD", "$"),
+            commodity("NZD", "$"),
+        ]
+    }
+
+    #[rstest]
+    #[case::default_code("1,234.50", Some("USD"), dec!(1234.50), "USD")]
+    #[case::default_code_space_grouping("-1 234.50", Some("USD"), dec!(-1234.50), "USD")]
+    #[case::default_code_no_leading_zero(".5", Some("USD"), dec!(0.5), "USD")]
+    #[case::default_code_expression("(90 / 4)", Some("USD"), dec!(22.5), "USD")]
+    #[case::marker_beats_the_default("A$105", Some("USD"), dec!(105), "AUD")]
+    #[case::trailing_marker("105 aud", None, dec!(105), "AUD")]
+    #[case::marked_expression("AUD 42 * 3", None, dec!(126), "AUD")]
+    fn parse_amount_reads(
+        #[case] input: &str,
+        #[case] default_code: Option<&str>,
+        #[case] value: Decimal,
+        #[case] code: &str,
+    ) {
+        assert_eq!(
+            parse_amount(input, default_code, &currencies()),
+            Ok(Amount::new(value, code))
+        );
+    }
+
+    #[rstest]
+    #[case::no_marker_or_default("100", None, "amount needs a currency (e.g. A$100)")]
+    #[case::unknown_marker("X$5", Some("AUD"), "unknown currency 'X$'")]
+    #[case::ambiguous_marker("$5", Some("AUD"), "ambiguous currency '$'")]
+    #[case::empty(" ", Some("AUD"), "empty amount")]
+    #[case::division_by_zero("1 / 0", Some("AUD"), "division by zero")]
+    #[case::literal_overflow(
+        "99999999999999999999999999999",
+        Some("AUD"),
+        "Invalid decimal: overflow from too many digits"
+    )]
+    #[case::expression_overflow(
+        "99999999999999999999 * 99999999999999999999",
+        Some("AUD"),
+        "amount overflows"
+    )]
+    fn parse_amount_rejects(
+        #[case] input: &str,
+        #[case] default_code: Option<&str>,
+        #[case] message: &str,
+    ) {
+        assert_eq!(
+            parse_amount(input, default_code, &currencies()),
+            Err(message.to_owned())
+        );
     }
 }
