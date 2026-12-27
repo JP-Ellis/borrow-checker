@@ -21,13 +21,14 @@ pub(crate) fn initial_target_text(rev: Option<&BudgetRevisionView>) -> String {
 ///
 /// # Errors
 ///
-/// Returns the evaluator's message when the text does not evaluate.
+/// Returns a message for the user when a comma is not digit grouping or the
+/// text does not evaluate.
 pub(crate) fn preview(text: &str) -> Result<Option<Decimal>, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
-    let (value, expr) = bc_expr::split(trimmed).map_err(|e| e.message().to_owned())?;
+    let (value, expr) = bc_expr::split_typed(trimmed).map_err(|e| e.message().to_owned())?;
     Ok(expr.map(|_| value))
 }
 
@@ -57,13 +58,10 @@ mod tests {
     #[case("", Ok(None))]
     #[case("250.00", Ok(None))]
     #[case("(30.00 / 4)", Ok(Some(dec!(7.5))))]
+    #[case("1 / 0", Err("division by zero".to_owned()))]
+    #[case("1,50", Err("amount needs a decimal point (e.g. 1.50)".to_owned()))]
     fn preview_cases(#[case] text: &str, #[case] expected: Result<Option<Decimal>, String>) {
         assert_eq!(preview(text), expected);
-    }
-
-    #[test]
-    fn preview_reports_division_by_zero() {
-        assert_eq!(preview("1 / 0"), Err("division by zero".to_owned()));
     }
 
     #[test]

@@ -5,6 +5,10 @@
 //! binary `+`, `-`, `*` and `/` with the usual precedence; parentheses;
 //! whitespace between tokens. `1,234,567.89`, `(1,000,000 * 3 / 100 / 365)`
 //! and `-1,000 + 2.50` all evaluate to one [`Decimal`].
+//!
+//! [`evaluate`] drops any comma between two digits, so it reads `1,50` as 150.
+//! Text a person typed goes through [`check_grouping`], [`ungroup`] or
+//! [`split_typed`], which refuse a comma that cannot be digit grouping.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 use rust_decimal::Decimal;
@@ -251,6 +255,87 @@ pub fn split(raw: &str) -> Result<(Decimal, Option<String>), ExprError> {
     Ok((value, expr))
 }
 
+// MARK: Digit grouping
+
+/// Whether `c` separates digit groups: a comma, or any whitespace.
+fn is_separator(c: char) -> bool {
+    c == ',' || c.is_whitespace()
+}
+
+/// `number` without its comma or whitespace grouping.
+///
+/// Grouping uses one separator throughout the whole part: a first group of one
+/// to three digits that does not start with zero, then groups of two or three,
+/// then a last group of three. Both `1,234,567` and `12,34,567` are grouped.
+///
+/// Text holding anything other than digits, separators, dots and a leading sign
+/// keeps its separators, so that it does not parse.
+///
+/// # Errors
+///
+/// Returns [`ExprError`] asking for a decimal point when a separator cannot be
+/// grouping, as in `1,50` and `1.234,50`.
+#[inline]
+pub fn ungroup(number: &str) -> Result<String, ExprError> {
+    let trimmed = number.trim();
+    let unsigned = trimmed.trim_prefix(['-', '+']);
+    let sign = trimmed.strip_suffix(unsigned).unwrap_or_default();
+    let digits = unsigned.trim_start();
+    if !digits
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.' || is_separator(c))
+    {
+        return Ok(trimmed.to_owned());
+    }
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let is_grouped = whole
+        .chars()
+        .find(|c| is_separator(*c))
+        .is_none_or(|separator| {
+            let groups: Vec<&str> = whole.split(separator).collect();
+            match groups.as_slice() {
+                [first, middle @ .., last] => {
+                    !groups.iter().any(|group| group.contains(is_separator))
+                        && matches!(first.len(), 1..=3)
+                        && !first.starts_with('0')
+                        && middle.iter().all(|group| matches!(group.len(), 2 | 3))
+                        && last.len() == 3
+                }
+                _ => false,
+            }
+        });
+    if !is_grouped || fraction.contains(is_separator) {
+        return Err(ExprError(
+            "amount needs a decimal point (e.g. 1.50)".to_owned(),
+        ));
+    }
+    let plain = digits.chars().filter(|c| !is_separator(*c));
+    Ok(sign.chars().chain(plain).collect())
+}
+
+/// Checks that every comma in the expression `raw` is digit grouping.
+///
+/// # Errors
+///
+/// Returns the [`ungroup`] error of the first number whose commas are not.
+#[inline]
+pub fn check_grouping(raw: &str) -> Result<(), ExprError> {
+    raw.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',')))
+        .try_for_each(|number| ungroup(number).map(drop))
+}
+
+/// [`split`] for text a person typed, whose commas must be digit grouping.
+///
+/// # Errors
+///
+/// Returns [`ExprError`] when [`check_grouping`] refuses `raw` or `raw` does
+/// not evaluate.
+#[inline]
+pub fn split_typed(raw: &str) -> Result<(Decimal, Option<String>), ExprError> {
+    check_grouping(raw)?;
+    split(raw)
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -367,5 +452,44 @@ mod tests {
     fn split_passes_the_evaluator_error_through() {
         let err = split("1 / 0").expect_err("division by zero");
         assert_eq!(err.message(), "division by zero");
+    }
+
+    #[rstest]
+    #[case::sign_then_space("- 1,234", "-1234")]
+    #[case::plus_sign("+1,234", "+1234")]
+    #[case::comma_thousands("1,500", "1500")]
+    #[case::millions("1,234,567.89", "1234567.89")]
+    #[case::two_digit_groups("12,34,567.89", "1234567.89")]
+    #[case::no_break_spaces("1\u{a0}234\u{a0}567.89", "1234567.89")]
+    #[case::narrow_no_break_space("1\u{202f}234.50", "1234.50")]
+    #[case::outer_whitespace(" 1,500\u{a0}", "1500")]
+    #[case::ungrouped_leading_zero("0.500", "0.500")]
+    fn ungroup_drops_digit_grouping(#[case] number: &str, #[case] expected: &str) {
+        assert_eq!(ungroup(number), Ok(expected.to_owned()));
+    }
+
+    #[rstest]
+    #[case::one_decimal("1,5")]
+    #[case::two_decimals("1,50")]
+    #[case::four_digits("1,2345")]
+    #[case::negative("-1,50")]
+    #[case::dot_grouping("1.234,50")]
+    #[case::space_grouping("1 234,50")]
+    #[case::no_break_space_grouping("1\u{a0}234,50")]
+    #[case::mixed_separators("1 234,567")]
+    #[case::zero_whole_part("0,500")]
+    #[case::long_first_group("1234,567")]
+    #[case::short_middle_group("1,2,345")]
+    #[case::doubled("1,,234")]
+    #[case::comma_then_space("1, 234")]
+    #[case::leading(",500")]
+    #[case::trailing("1,500,")]
+    #[case::alone(",")]
+    #[case::after_the_point("1.234 5")]
+    fn ungroup_asks_for_a_decimal_point(#[case] number: &str) {
+        assert_eq!(
+            ungroup(number).map_err(|e| e.message().to_owned()),
+            Err("amount needs a decimal point (e.g. 1.50)".to_owned())
+        );
     }
 }
