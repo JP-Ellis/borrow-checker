@@ -38,6 +38,11 @@ const CARDS = [
     description: 'Semantic status badge: Good, Warn, Bad, Muted tones.',
   },
   {
+    title: 'TagPicker',
+    path: '/__test/component/tag-picker',
+    description: 'Multi-select tag input with autocomplete and inline creation.',
+  },
+  {
     title: 'TagToken',
     path: '/__test/component/tag-token',
     description: 'Inline tag badge across all syntax-colour tones.',
