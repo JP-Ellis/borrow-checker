@@ -6,11 +6,6 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node", "mocha", "@wdio/globals/types"]
-  },
-  "exclude": ["node_modules", "web", "qa"],
-  "ts-node": {
-    "transpileOnly": true,
-    "esm": true
+    "types": ["node"]
   }
 }

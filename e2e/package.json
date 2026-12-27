@@ -1,33 +1,19 @@
 {
-  "name": "bc-e2e-native",
+  "name": "bc-e2e",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "wdio run wdio.conf.ts"
-  },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@types/better-sqlite3": "^7.6.13",
-    "@types/mocha": "^10.0.10",
     "@types/node": "^24",
-    "@wdio/cli": "^9.30.0",
-    "@wdio/globals": "^9.29.1",
-    "@wdio/local-runner": "^9.30.0",
-    "@wdio/mocha-framework": "^9.30.0",
-    "@wdio/spec-reporter": "^9.29.1",
-    "@wdio/types": "^9.29.1",
     "apca-w3": "0.1.9",
     "better-sqlite3": "^13.0.1",
-    "ts-node": "^10.9.2",
     "typescript": "^7.0.2"
   },
   "aube": {
     "allowBuilds": {
-      "better-sqlite3": true,
-      "edgedriver": true,
-      "esbuild": true,
-      "geckodriver": true
+      "better-sqlite3": true
     }
   }
 }
