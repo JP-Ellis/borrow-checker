@@ -6,7 +6,7 @@ run = "aube install"
 
 [tasks.dev]
 description = "Run the web server on the dev database with Vite hot-reload in front"
-depends = [":setup"]
+depends = [":setup", "//:build:wasm"]
 usage = '''
 flag "--address <address>" default="127.0.0.1" help="Address the browser-facing Vite server listens on; 0.0.0.0 serves the LAN"
 flag "--port <port>" default="1421" help="Port the browser-facing Vite server listens on"
@@ -31,13 +31,13 @@ aubx vite dev --host "{{usage.address}}" --port "{{usage.port}}"
 
 [tasks.build]
 description = "Build the static web app into web/build"
-depends = [":setup"]
+depends = [":setup", "//:build:wasm"]
 usage = 'flag "--qa" help="Include the /__test QA pages, for Playwright"'
 run = "aubx vite build {% if usage.qa %}--mode qa{% endif %}"
 
 [tasks.lint]
 description = "Lint with Biome and type-check with svelte-check"
-depends = [":setup"]
+depends = [":setup", "//:build:wasm"]
 run = [
   "aubx biome lint .",
   "aubx svelte-kit sync",
@@ -52,5 +52,5 @@ run = "aubx biome check --linter-enabled=false {% if usage.fix %}--write{% endif
 
 [tasks.test]
 description = "Run the Vitest suites: models in Node, components in Chromium"
-depends = [":setup"]
+depends = [":setup", "//:build:wasm"]
 run = "aubx vitest run"

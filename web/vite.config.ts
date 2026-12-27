@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => ({
           environment: 'node',
           // The component project's locale, so both format alike.
           env: { LC_ALL: 'en_US.UTF-8' },
+          setupFiles: ['vitest.setup.ts'],
           include: ['src/**/*.test.ts'],
           exclude: ['src/**/*.svelte.test.ts'],
         },
@@ -37,6 +38,7 @@ export default defineConfig(({ mode }) => ({
         extends: true,
         test: {
           name: 'component',
+          setupFiles: ['vitest.setup.browser.ts'],
           include: ['src/**/*.svelte.test.ts'],
           browser: {
             enabled: true,
