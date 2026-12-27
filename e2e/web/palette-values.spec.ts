@@ -10,7 +10,7 @@ import type { Request } from '@playwright/test';
 import { expect, test } from './support/app.js';
 import { chipLabels, inserts, openPalette, options } from './support/query.js';
 
-const INJECTED = JSON.stringify({ Internal: 'injected failure' });
+const INJECTED = JSON.stringify({ kind: 'internal', detail: 'injected failure' });
 
 /** Whether `request` fetches stored values with `needle`. */
 function fetches(request: Request, needle: string): boolean {

@@ -54,9 +54,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case(409, r#"{"Conflict":"transaction tx-1 changed"}"#, BcError::Conflict("transaction tx-1 changed".to_owned()))]
-    #[case(422, r#"{"Validation":"bad date"}"#, BcError::Validation("bad date".to_owned()))]
-    #[case(404, r#"{"NotFound":"tx-1"}"#, BcError::NotFound("tx-1".to_owned()))]
+    #[case(409, r#"{"kind":"conflict","detail":"transaction tx-1 changed"}"#, BcError::Conflict("transaction tx-1 changed".to_owned()))]
+    #[case(422, r#"{"kind":"validation","detail":"bad date"}"#, BcError::Validation("bad date".to_owned()))]
+    #[case(404, r#"{"kind":"not_found","detail":"tx-1"}"#, BcError::NotFound("tx-1".to_owned()))]
     fn an_error_status_decodes_the_bc_error(
         #[case] status: u16,
         #[case] body: &str,
@@ -68,7 +68,7 @@ mod tests {
     #[rstest]
     #[case::empty("")]
     #[case::html("<html>Unauthorized</html>")]
-    #[case::bc_error(r#"{"Internal":"boom"}"#)]
+    #[case::bc_error(r#"{"kind":"internal","detail":"boom"}"#)]
     fn a_401_means_the_sign_in_expired(#[case] body: &str) {
         assert_eq!(decode::<()>(401, body), Err(BcError::SignedOut));
     }

@@ -57,7 +57,7 @@ test('a failed delete keeps the detail open and says why', async ({ page }) => {
   await page.route('**/rpc/transaction_provenance', (route) =>
     route.fulfill({ json: { rows: 0, accounts: [] } }));
   await page.route('**/rpc/delete_transaction', (route) =>
-    route.fulfill({ status: 404, json: { NotFound: 'transaction' } }));
+    route.fulfill({ status: 404, json: { kind: 'not_found', detail: 'transaction' } }));
   await openSupermarket(page);
 
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -108,7 +108,7 @@ test('reverse waits for its reversal check', async ({ page }) => {
 
 test('a failed reversal check warns without blocking', async ({ page }) => {
   await page.route('**/rpc/get_transaction_audit', (route) =>
-    route.fulfill({ status: 500, json: { Internal: 'disk full' } }));
+    route.fulfill({ status: 500, json: { kind: 'internal', detail: 'disk full' } }));
   let reversed = false;
   await page.route('**/rpc/reverse_transaction', async (route) => {
     reversed = true;
@@ -157,7 +157,7 @@ for (const action of ['delete', 'reverse'] as const) {
     const answered = new Promise<void>((resolve) => { release = resolve; });
     await page.route(`**/rpc/${action}_transaction`, async (route) => {
       await answered;
-      await route.fulfill({ status: 404, json: { NotFound: 'transaction' } });
+      await route.fulfill({ status: 404, json: { kind: 'not_found', detail: 'transaction' } });
     });
     await openSupermarket(page);
 

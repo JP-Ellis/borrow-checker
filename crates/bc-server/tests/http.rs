@@ -576,6 +576,11 @@ async fn the_listening_address_is_served() {
 #[case::validation(BcError::Validation("x".to_owned()), StatusCode::UNPROCESSABLE_ENTITY)]
 #[case::conflict(BcError::Conflict("x".to_owned()), StatusCode::CONFLICT)]
 #[case::query(BcError::Query(vec![]), StatusCode::UNPROCESSABLE_ENTITY)]
+#[case::preflight(BcError::Preflight("x".to_owned()), StatusCode::UNPROCESSABLE_ENTITY)]
+#[case::already_archived(BcError::AlreadyArchived("x".to_owned()), StatusCode::CONFLICT)]
+#[case::already_closed(BcError::AlreadyClosed("x".to_owned()), StatusCode::CONFLICT)]
+#[case::not_archived(BcError::NotArchived("x".to_owned()), StatusCode::CONFLICT)]
+#[case::not_closed(BcError::NotClosed("x".to_owned()), StatusCode::CONFLICT)]
 #[case::internal(BcError::Internal("x".to_owned()), StatusCode::INTERNAL_SERVER_ERROR)]
 fn each_error_maps_to_its_status(#[case] err: BcError, #[case] expected: StatusCode) {
     assert_eq!(bc_server::status_for(&err), expected);

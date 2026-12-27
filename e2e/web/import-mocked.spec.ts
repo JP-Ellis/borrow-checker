@@ -298,7 +298,7 @@ test('a blocked discard lists the later batches; a confirm-time block falls back
       : { kind: 'blocked', dependants: [{ batch_id: 'batch-0002', importer: 'csv', started_at: '2026-10-11T09:30:00Z', postings: 3, transactions: 2, edited: 0 }] } });
   });
   await page.route('**/rpc/discard_batch', (route) =>
-    route.fulfill({ status: 409, json: { Conflict: 'later batches own legs on this batch' } }));
+    route.fulfill({ status: 409, json: { kind: 'conflict', detail: 'later batches own legs on this batch' } }));
 
   await page.goto('/import');
   const batch = page.getByTestId('import-batch-row-batch-0001');
@@ -422,7 +422,7 @@ test('a batch already discarded elsewhere refetches History with a notice', asyn
   } }));
   await page.route('**/rpc/discard_batch', (route) => {
     discarded = true;
-    return route.fulfill({ status: 422, json: { Validation: 'invalid input: import batch batch-0001 has already been discarded' } });
+    return route.fulfill({ status: 422, json: { kind: 'validation', detail: 'invalid input: import batch batch-0001 has already been discarded' } });
   });
 
   await page.goto('/import');
@@ -496,7 +496,7 @@ test('a deleted leg releases by its tombstone, and a failed release keeps the pr
   await page.route('**/rpc/release_rejected_sources', (route) => {
     sent.push(route.request().postDataJSON());
     if (sent.length === 1) {
-      return route.fulfill({ status: 404, json: { NotFound: 'source reference source_ref_0001' } });
+      return route.fulfill({ status: 404, json: { kind: 'not_found', detail: 'source reference source_ref_0001' } });
     }
     released = true;
     return route.fulfill({ json: 1 });

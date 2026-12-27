@@ -210,9 +210,9 @@ pub async fn update_account(
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if an open descendant blocks a
-/// non-cascading close, the date precedes the opening date, or the account is
-/// already closed; [`BcError::NotFound`] for an unknown account; or
-/// [`BcError`] if the backend call fails.
+/// non-cascading close or the date precedes the opening date;
+/// [`BcError::AlreadyClosed`] for a closed account; [`BcError::NotFound`] for
+/// an unknown account; or [`BcError`] if the backend call fails.
 #[inline]
 pub async fn close_account(id: &str, on: jiff::civil::Date, cascade: bool) -> Result<(), BcError> {
     call::<commands::CloseAccount>(&CloseAccountArgs {
@@ -227,7 +227,7 @@ pub async fn close_account(id: &str, on: jiff::civil::Date, cascade: bool) -> Re
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Validation`] if the account is not closed, or
+/// Returns [`BcError::NotClosed`] if the account is not closed, or
 /// [`BcError`] if the backend call fails.
 #[inline]
 pub async fn reopen_account(id: &str) -> Result<(), BcError> {
@@ -239,8 +239,8 @@ pub async fn reopen_account(id: &str) -> Result<(), BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if an active descendant blocks a
-/// non-cascading archive or the account is already archived, or [`BcError`]
-/// if the backend call fails.
+/// non-cascading archive, [`BcError::AlreadyArchived`] for an archived
+/// account, or [`BcError`] if the backend call fails.
 #[inline]
 pub async fn archive_account(id: &str, cascade: bool) -> Result<(), BcError> {
     call::<commands::ArchiveAccount>(&ArchiveAccountArgs {
@@ -254,7 +254,7 @@ pub async fn archive_account(id: &str, cascade: bool) -> Result<(), BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Validation`] if the account is not archived, or
+/// Returns [`BcError::NotArchived`] if the account is not archived, or
 /// [`BcError`] if the backend call fails.
 #[inline]
 pub async fn unarchive_account(id: &str) -> Result<(), BcError> {

@@ -47,10 +47,11 @@ use crate::search::TransactionQuery;
 /// Maps a [`crate::BcError`] to its API [`bc_api::BcError`] counterpart.
 ///
 /// User-facing validation failures (`InvalidInput`, `BadData`, the account/tag
-/// rule violations, marker conflicts, commodity-in-use errors, and merge
-/// precondition failures) surface as
+/// rule violations, marker conflicts, commodity-in-use errors, blank commodity
+/// codes, and merge precondition failures) surface as
 /// [`bc_api::BcError::Validation`] so the UI can render a friendly message;
-/// `NotFound` maps to [`bc_api::BcError::NotFound`]; `Query` maps to
+/// `NotFound` maps to [`bc_api::BcError::NotFound`]; the account-state errors
+/// each map to the variant of the same name; `Query` maps to
 /// [`bc_api::BcError::Query`] with each error diagnostic's span; everything
 /// genuinely internal (database, IO, serialisation) becomes
 /// [`bc_api::BcError::Internal`].
@@ -59,29 +60,25 @@ use crate::search::TransactionQuery;
 /// [`bc_api::BcError::Conflict`]. A blocked discard carries only its message;
 /// the structured dependants come from a discard preview.
 ///
-/// `NotFound` carries only its inner payload — not the full `Display` string —
-/// because [`bc_api::BcError::NotFound`] already prepends its own `"not found:"`
-/// prefix; passing `e.to_string()` would duplicate it.
+/// `NotFound` and the account-state errors carry only their ID — not the full
+/// `Display` string — because the API variant prepends its own text.
 impl From<crate::BcError> for bc_api::BcError {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "crate::BcError is #[non_exhaustive]; catch-all required for future variants"
-    )]
     fn from(e: crate::BcError) -> Self {
         use crate::BcError as Core;
 
         match &e {
             Core::NotFound(id) => bc_api::BcError::NotFound(id.clone()),
+            Core::AlreadyArchived(id) => bc_api::BcError::AlreadyArchived(id.to_string()),
+            Core::AlreadyClosed(id) => bc_api::BcError::AlreadyClosed(id.to_string()),
+            Core::NotArchived(id) => bc_api::BcError::NotArchived(id.to_string()),
+            Core::NotClosed(id) => bc_api::BcError::NotClosed(id.to_string()),
             Core::InvalidInput(_)
             | Core::BadData(_)
-            | Core::AlreadyArchived(_)
-            | Core::AlreadyClosed(_)
-            | Core::NotClosed(_)
-            | Core::NotArchived(_)
             | Core::InvalidAccountType { .. }
             | Core::TagInUse(_)
             | Core::MarkerConflict { .. }
             | Core::CommodityInUse(_)
+            | Core::EmptyCommodityCode
             | Core::NotMergeable { .. }
             | Core::NotMerged(_)
             | Core::NotUnmergeable { .. } => bc_api::BcError::Validation(e.to_string()),
@@ -94,7 +91,10 @@ impl From<crate::BcError> for bc_api::BcError {
             Core::Conflict(_) | Core::AccountConflict(_) | Core::DiscardBlocked { .. } => {
                 bc_api::BcError::Conflict(e.to_string())
             }
-            _ => bc_api::BcError::Internal(e.to_string()),
+            Core::DatabaseInUse(_)
+            | Core::Database(_)
+            | Core::Serialisation(_)
+            | Core::Migration(_) => bc_api::BcError::Internal(e.to_string()),
         }
     }
 }
@@ -1636,16 +1636,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn core_bad_data_maps_to_validation() {
-        let err = crate::BcError::BadData("cannot reconcile an unbalanced transaction".to_owned());
-        let mapped = bc_api::BcError::from(err);
-        assert!(
-            matches!(mapped, bc_api::BcError::Validation(_)),
-            "BadData must surface as Validation, got {mapped:?}"
-        );
-    }
-
     /// A deposit account for tree-order tests.
     fn tree_account(
         name: &str,
@@ -1694,93 +1684,99 @@ mod tests {
         );
     }
 
-    #[test]
-    fn core_invalid_input_maps_to_validation() {
-        let err = crate::BcError::InvalidInput("two or more elided postings".to_owned());
-        assert!(matches!(
-            bc_api::BcError::from(err),
-            bc_api::BcError::Validation(_)
-        ));
+    /// An account ID with a known text form.
+    fn some_account() -> AccountId {
+        "account_01h455vb4pex5vsknk084sn02q"
+            .parse()
+            .expect("a well-formed account id")
     }
 
-    #[test]
-    fn core_merge_errors_map_to_validation() {
-        let not_mergeable = crate::BcError::NotMergeable {
-            reason: "commodities differ".to_owned(),
-        };
-        let not_merged = crate::BcError::NotMerged(bc_models::TransactionId::new());
-
-        assert!(
-            matches!(
-                bc_api::BcError::from(not_mergeable),
-                bc_api::BcError::Validation(_)
-            ),
-            "NotMergeable must surface as Validation"
-        );
-        assert!(
-            matches!(
-                bc_api::BcError::from(not_merged),
-                bc_api::BcError::Validation(_)
-            ),
-            "NotMerged must surface as Validation"
-        );
-        assert!(
-            matches!(
-                bc_api::BcError::from(crate::BcError::NotUnmergeable {
-                    reason: "absorbed leg was removed".to_owned(),
-                }),
-                bc_api::BcError::Validation(_)
-            ),
-            "NotUnmergeable must surface as Validation"
-        );
+    /// [`some_account`]'s text form.
+    fn some_account_id() -> String {
+        some_account().to_string()
     }
 
-    #[test]
-    fn core_not_found_carries_bare_id_without_double_prefix() {
-        let err = crate::BcError::NotFound("txn-001".to_owned());
-        let mapped = bc_api::BcError::from(err);
-        // The payload is the bare id — the api `Display` adds the sole
-        // `"not found:"` prefix, so the rendered string must not repeat it.
-        assert!(matches!(&mapped, bc_api::BcError::NotFound(id) if id == "txn-001"));
-        assert_eq!(mapped.to_string(), "not found: txn-001");
-    }
-
-    #[test]
-    fn marker_conflict_maps_to_validation_with_message() {
-        let err = crate::BcError::MarkerConflict {
-            marker: "$".to_owned(),
-            existing: "USD".to_owned(),
-        };
-        let mapped = bc_api::BcError::from(err);
-        assert!(
-            matches!(&mapped, bc_api::BcError::Validation(msg)
-                if msg == "marker conflict: '$' already maps to USD"),
-            "MarkerConflict must surface as Validation with variant wording, got {mapped:?}"
-        );
-    }
-
-    #[test]
-    fn commodity_in_use_maps_to_validation_with_message() {
-        let err = crate::BcError::CommodityInUse("used by 3 transactions".to_owned());
-        let mapped = bc_api::BcError::from(err);
-        assert!(
-            matches!(&mapped, bc_api::BcError::Validation(msg)
-                if msg == "commodity in use: used by 3 transactions"),
-            "CommodityInUse must surface as Validation with variant wording, got {mapped:?}"
-        );
-    }
-
-    #[test]
-    fn a_stale_account_edit_maps_to_conflict_with_its_message() {
-        let err = crate::BcError::AccountConflict(bc_models::AccountId::new());
-        let message = err.to_string();
-
-        let mapped = bc_api::BcError::from(err);
-
-        assert!(
-            matches!(&mapped, bc_api::BcError::Conflict(msg) if *msg == message),
-            "AccountConflict must surface as Conflict with its message, got {mapped:?}"
-        );
+    #[rstest]
+    #[case::not_found(
+        crate::BcError::NotFound("txn-001".to_owned()),
+        bc_api::BcError::NotFound("txn-001".to_owned())
+    )]
+    #[case::already_archived(
+        crate::BcError::AlreadyArchived(some_account()),
+        bc_api::BcError::AlreadyArchived(some_account_id())
+    )]
+    #[case::already_closed(
+        crate::BcError::AlreadyClosed(some_account()),
+        bc_api::BcError::AlreadyClosed(some_account_id())
+    )]
+    #[case::not_archived(
+        crate::BcError::NotArchived(some_account()),
+        bc_api::BcError::NotArchived(some_account_id())
+    )]
+    #[case::not_closed(
+        crate::BcError::NotClosed(some_account()),
+        bc_api::BcError::NotClosed(some_account_id())
+    )]
+    #[case::invalid_input(
+        crate::BcError::InvalidInput("two or more elided postings".to_owned()),
+        bc_api::BcError::Validation("invalid input: two or more elided postings".to_owned())
+    )]
+    #[case::bad_data(
+        crate::BcError::BadData("cannot reconcile".to_owned()),
+        bc_api::BcError::Validation("data error: cannot reconcile".to_owned())
+    )]
+    #[case::marker_conflict(
+        crate::BcError::MarkerConflict { marker: "$".to_owned(), existing: "USD".to_owned() },
+        bc_api::BcError::Validation("marker conflict: '$' already maps to USD".to_owned())
+    )]
+    #[case::commodity_in_use(
+        crate::BcError::CommodityInUse("used by 3 transactions".to_owned()),
+        bc_api::BcError::Validation("commodity in use: used by 3 transactions".to_owned())
+    )]
+    #[case::not_mergeable(
+        crate::BcError::NotMergeable { reason: "commodities differ".to_owned() },
+        bc_api::BcError::Validation("not mergeable: commodities differ".to_owned())
+    )]
+    #[case::not_unmergeable(
+        crate::BcError::NotUnmergeable { reason: "absorbed leg was removed".to_owned() },
+        bc_api::BcError::Validation("not unmergeable: absorbed leg was removed".to_owned())
+    )]
+    #[case::stale_transaction(
+        crate::BcError::Conflict("tx-1".to_owned()),
+        bc_api::BcError::Conflict("transaction tx-1 changed since it was opened".to_owned())
+    )]
+    #[case::stale_account(
+        crate::BcError::AccountConflict(some_account()),
+        bc_api::BcError::Conflict(
+            format!("account {} changed since it was opened", some_account_id())
+        )
+    )]
+    #[case::query(
+        crate::BcError::Query(vec![bc_query::Diagnostic::new(
+            bc_query::Severity::Error,
+            "unclosed group",
+            bc_query::Span::new(8, 9),
+        )]),
+        bc_api::BcError::Query(vec![bc_api::QueryProblem::new("unclosed group", 8, 9)])
+    )]
+    #[case::empty_commodity_code(
+        crate::BcError::EmptyCommodityCode,
+        bc_api::BcError::Validation("commodity code must not be empty or blank".to_owned())
+    )]
+    #[case::internal(
+        crate::BcError::DatabaseInUse("/data/ledger.db.lock".into()),
+        bc_api::BcError::Internal(
+            "database is in use by another BorrowChecker process (lock: /data/ledger.db.lock)"
+                .to_owned()
+        )
+    )]
+    fn a_core_error_reaches_the_client_with_its_kind(
+        #[case] core: crate::BcError,
+        #[case] expected: bc_api::BcError,
+    ) {
+        let wire = serde_json::to_string(&bc_api::BcError::from(core)).expect("serialises");
+        let read: bc_api::BcError = serde_json::from_str(&wire).expect("deserialises");
+        assert_eq!(read, expected);
     }
 
     #[test]
