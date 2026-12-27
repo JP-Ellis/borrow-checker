@@ -10,6 +10,7 @@ use std::path::Path;
 use assert_cmd::Command;
 use pretty_assertions::assert_eq;
 
+use crate::cmd_snapshot;
 use crate::common::TestContext;
 
 /// Builds a `borrow-checker` command in `ctx`'s isolated environment, bound to
@@ -145,35 +146,95 @@ fn restore_reopens_with_backup_content_not_stale_wal() {
     );
 }
 
+/// The file name of the only backup in the pool.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn pooled_backup(ctx: &TestContext, db_arg: &str, backup_dir: &Path) -> String {
+    let out = bc(ctx, db_arg, backup_dir)
+        .args(["--json", "backup", "list"])
+        .output()
+        .expect("run");
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    reply
+        .pointer("/value/0/file_name")
+        .and_then(serde_json::Value::as_str)
+        .expect("a pooled backup")
+        .to_owned()
+}
+
+#[test]
+fn restore_takes_the_name_of_a_pooled_backup() {
+    let ctx = TestContext::new();
+    let db = ctx.home_dir.path().join("db.sqlite");
+    let db_arg = db.to_str().expect("utf8");
+    let bk = ctx.home_dir.path().join("backups");
+    create_account(&ctx, db_arg, &bk, "InBackup");
+    bc(&ctx, db_arg, &bk).arg("backup").assert().success();
+    let name = pooled_backup(&ctx, db_arg, &bk);
+    create_account(&ctx, db_arg, &bk, "AfterBackup");
+
+    bc(&ctx, db_arg, &bk)
+        .args(["restore", &name])
+        .assert()
+        .success();
+
+    assert!(
+        !ctx.home_dir
+            .path()
+            .join("db.sqlite.restore-pending")
+            .exists(),
+        "the restore is complete"
+    );
+    let out = bc(&ctx, db_arg, &bk)
+        .args(["account", "list"])
+        .output()
+        .expect("run");
+    let listing = String::from_utf8(out.stdout).expect("utf8");
+    assert_eq!(
+        ["InBackup", "AfterBackup"].map(|account| listing.contains(account)),
+        [true, false]
+    );
+}
+
+#[test]
+fn restore_of_an_unknown_name_exits_2() {
+    let ctx = TestContext::new();
+    let db = ctx.home_dir.path().join("db.sqlite");
+    let bk = ctx.home_dir.path().join("backups");
+    let mut cmd = bc(&ctx, db.to_str().expect("utf8"), &bk);
+    cmd.args(["restore", "20260101-000000000.manual.sqlite"]);
+    cmd_snapshot!(ctx, &mut cmd);
+}
+
 #[test]
 fn restore_refuses_while_the_database_is_locked() {
     let ctx = TestContext::new();
-    let dir = &ctx.home_dir;
-    let db = dir.path().join("db.sqlite");
+    let db = ctx.home_dir.path().join("db.sqlite");
     let db_arg = db.to_str().expect("utf8");
-    let bk = dir.path().join("backups");
-    let snap = dir.path().join("snap.sqlite");
-    bc(&ctx, db_arg, &bk)
-        .args(["account", "list"])
-        .assert()
-        .success();
+    let bk = ctx.home_dir.path().join("backups");
+    let snap = ctx.home_dir.path().join("snap.sqlite");
+    bc(&ctx, db_arg, &bk).arg("backup").assert().success();
+    let name = pooled_backup(&ctx, db_arg, &bk);
     bc(&ctx, db_arg, &bk)
         .args(["backup", "--output", snap.to_str().expect("utf8")])
         .assert()
         .success();
     let _held = bc_core::DbLock::acquire(&db).expect("hold lock");
 
-    let out = bc(&ctx, db_arg, &bk)
-        .args(["restore", snap.to_str().expect("utf8")])
-        .output()
-        .expect("run");
+    for source in [snap.to_str().expect("utf8"), &name] {
+        let out = bc(&ctx, db_arg, &bk)
+            .args(["restore", source])
+            .output()
+            .expect("run");
 
-    assert!(!out.status.success());
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("database is in use"),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+        assert_eq!(out.status.code(), Some(1_i32), "{source}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("database is in use"), "{source}: {stderr}");
+    }
+    // Neither refusal leaves a restore for the next command.
+    bc(&ctx, db_arg, &bk)
+        .args(["account", "list"])
+        .assert()
+        .success();
 }
 
 /// Creates the asset account `name`.

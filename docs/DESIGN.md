@@ -396,7 +396,7 @@ Snapshots are taken via SQLite `VACUUM INTO` to a temp file, then atomically ren
 
 **Delete and rekey.** `backup delete <file-name>` (and the GUI's per-row delete) removes one backup from the open ledger's pool; it accepts only a bare `{stamp}.{kind}.sqlite` name, so nothing outside the pool is reachable. `backup list` shows the pool. A hand-made copy of a database file carries its source's ledger ID and shares its pool; run `backup rekey` on the copy to give it a fresh ID. Rekey refuses while another process holds the database, and moves no files.
 
-**Restore** validates the candidate first (copy to a temp directory, open it — which runs migrations — and run a sentinel query), then takes a `pre-restore` safety snapshot, then swaps the candidate in: the CLI closes the pool and swaps in-process; the web UI has the server write a restore-marker beside the database and exit, and whichever process opens the database next, server or CLI, applies the swap before any connection is opened. A CLI command refuses while a server that has yet to exit still holds the lock. A swap that fails is cancelled, never retried, because a retry would replace edits made since. The swap copies the candidate to a temp file, stamps the open database's ledger ID into it (migrating a candidate that has no `meta` table), clears stale `-wal`/`-shm` sidecars left by the replaced database and installs the copy by atomic rename, so an interrupted restore leaves the live database untouched rather than corrupted.
+**Restore** validates the candidate first (copy to a temp directory, open it — which runs migrations — and run a sentinel query), then takes a `pre-restore` safety snapshot, then swaps the candidate in: the CLI holds the database lock, closes the pool and swaps in-process; the web UI has the server write a restore-marker beside the database and exit, and whichever process opens the database next, server or CLI, applies the swap before any connection is opened. A CLI command refuses while a server that has yet to exit still holds the lock. A swap that fails is cancelled, never retried, because a retry would replace edits made since. The swap copies the candidate to a temp file, stamps the open database's ledger ID into it (migrating a candidate that has no `meta` table), clears stale `-wal`/`-shm` sidecars left by the replaced database and installs the copy by atomic rename, so an interrupted restore leaves the live database untouched rather than corrupted.
 
 ### 4.7 Configuration (`bc-config`)
 
@@ -836,9 +836,9 @@ of use.
 
 `csv` and `json` native export are post-v1 additions (see §5.1 format compatibility table) and will extend the `--format` option when implemented.
 
-All commands support `--json` for structured output. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
+All commands support `--json` for structured output. `tag`, `merge`, `unmerge`, `suggest-transfers`, `plugin`, `backup` and `restore` print the reply the web client gets, `{"value": …, "warnings": […]}`, where `value` is `null` for a command that returns nothing. Warnings go to stderr with or without `--json`. An error goes to stderr and sets the exit code: 2 for an unknown ID or name, 3 for an account already in the requested state, 4 for one not in the state the operation needs, 5 for input files to fix, 1 for anything else. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
 
-Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are exposed as CLI commands over the same `bc-core` service the web UI uses.
+Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are CLI commands over the `bc-service` commands the web UI uses. `restore` takes a file name from `backup list`, or a path: a name without a directory always means a pooled backup, so a file in the current directory is `./name`. `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and `plugin remove` work on local files only and have no web equivalent.
 
 ### 8.2 Web UI (`bc-ui`, `bc-server`)
 

@@ -10,6 +10,7 @@ use std::path::Path;
 use assert_cmd::Command;
 use pretty_assertions::assert_eq;
 
+use crate::cmd_snapshot;
 use crate::common::TestContext;
 
 #[test]
@@ -66,8 +67,7 @@ fn backup_json_emits_full_record() {
 
     assert!(out.exists(), "backup --output should create the file");
 
-    let stdout = String::from_utf8(assert.get_output().stdout.clone()).expect("utf8 stdout");
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid json");
+    let json = value_of(&assert.get_output().stdout);
 
     assert_eq!(json.get("kind"), Some(&serde_json::Value::from("manual")));
     assert!(
@@ -93,7 +93,17 @@ fn bc(ctx: &TestContext, db: &Path, bk: &Path) -> Command {
     cmd
 }
 
-/// Runs `backup list --json` and returns the parsed array.
+/// The `value` of the reply that `--json` printed.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn value_of(stdout: &[u8]) -> serde_json::Value {
+    let mut reply: serde_json::Value = serde_json::from_slice(stdout).expect("valid json");
+    reply
+        .get_mut("value")
+        .map(serde_json::Value::take)
+        .expect("a reply")
+}
+
+/// Runs `backup list --json` and returns the backups.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn list(ctx: &TestContext, db: &Path, bk: &Path) -> Vec<serde_json::Value> {
     let out = bc(ctx, db, bk)
@@ -103,7 +113,7 @@ fn list(ctx: &TestContext, db: &Path, bk: &Path) -> Vec<serde_json::Value> {
         .get_output()
         .stdout
         .clone();
-    serde_json::from_slice(&out).expect("json array")
+    serde_json::from_value(value_of(&out)).expect("json array")
 }
 
 #[test]
@@ -179,6 +189,16 @@ fn delete_refuses_a_traversal_name() {
 }
 
 #[test]
+fn delete_of_an_unknown_backup_exits_2() {
+    let ctx = TestContext::new();
+    let bk = ctx.home_dir.path().join("backups");
+    let db = ctx.home_dir.path().join("db.sqlite");
+    let mut cmd = bc(&ctx, &db, &bk);
+    cmd.args(["backup", "delete", "20260101-000000000.manual.sqlite"]);
+    cmd_snapshot!(ctx, &mut cmd);
+}
+
+#[test]
 fn bare_backup_table_prints_the_pool_path() {
     let ctx = TestContext::new();
     let bk = ctx.home_dir.path().join("backups");
@@ -211,7 +231,7 @@ fn rekey_starts_a_new_pool() {
         .get_output()
         .stdout
         .clone();
-    let ids: serde_json::Value = serde_json::from_slice(&out).expect("json");
+    let ids = value_of(&out);
 
     pretty_assertions::assert_ne!(ids.get("old"), ids.get("new"));
     assert!(list(&ctx, &db, &bk).is_empty(), "the new pool starts empty");

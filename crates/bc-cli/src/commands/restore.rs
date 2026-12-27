@@ -1,42 +1,77 @@
-//! `restore` subcommand: replace the database from a backup file.
+//! `restore` subcommand: replace the database from a backup.
 
+use std::path::Component;
+use std::path::Path;
 use std::path::PathBuf;
+
+use bc_api::BcError;
+use bc_api::commands;
 
 use crate::context::AppContext;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `restore` subcommand.
 #[non_exhaustive]
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// Path to the backup file to restore from.
+    /// A backup's file name, as `backup list` shows it, or the path of a
+    /// backup file.
+    ///
+    /// A name without a directory is always one of this ledger's backups.
+    /// Write `./backup.sqlite` for a file in the current directory.
     pub path: PathBuf,
 }
 
 /// Executes the `restore` subcommand.
 ///
-/// Validates the candidate, snapshots the current database as a safety backup,
-/// closes the live connection pool, then swaps the candidate in as the live
-/// database, keeping the live ledger ID and clearing any stale WAL sidecars.
-/// The pool is closed before the swap so no WAL connection can checkpoint
-/// stale frames onto the restored file; `restore` is terminal, so closing the
-/// shared pool is safe.
+/// The current database is snapshotted first, and the restored one keeps its
+/// ledger ID.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the candidate is invalid, another
-/// process holds the database's lock ([`bc_core::BcError::DatabaseInUse`]),
-/// or a filesystem/database operation fails.
+/// Returns [`crate::error::CliError`] if this ledger has no backup of the
+/// given name, the file is not a valid backup, a server has the database open,
+/// or the restore fails.
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
-    bc_core::BackupService::validate(&args.path).await?;
-    // Refuses while the server has the database open.
-    let _lock = bc_core::DbLock::acquire(&ctx.db_path)?;
-    ctx.backup.pre_restore_snapshot().await?;
-    ctx.backup.close_pool().await;
-    bc_core::BackupService::swap_in(&args.path, &ctx.db_path).await?;
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Restored database from {}", args.path.display());
+    let reply = if let Some(name) = pool_name(&args.path) {
+        let path = path_in_pool(ctx, name).await?;
+        ctx.backend
+            .call::<commands::RestoreDatabase>(commands::RestoreDatabaseArgs { path })
+            .await?
+    } else {
+        let state = ctx.backend.local("restore <path>")?;
+        state.restore_in_place(&args.path).await?
+    };
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Restored database from {}", args.path.display());
+        }
+    })
+}
+
+/// Returns the name `path` consists of, or `None` if it names a directory too.
+fn pool_name(path: &Path) -> Option<&str> {
+    let mut components = path.components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(name)), None) => name.to_str(),
+        _ => None,
     }
-    Ok(())
+}
+
+/// Returns the path of this ledger's backup called `name`.
+async fn path_in_pool(ctx: &AppContext, name: &str) -> CliResult<String> {
+    let backups = ctx
+        .backend
+        .call::<commands::ListBackups>(commands::NoArgs {})
+        .await?;
+    let found = backups.value.into_iter().find(|b| b.file_name == name);
+    let backup = found.ok_or_else(|| {
+        BcError::NotFound(format!(
+            "backup {name}. `backup list` shows this ledger's backups; to restore a file in \
+             this directory, write ./{name}"
+        ))
+    })?;
+    Ok(backup.path)
 }

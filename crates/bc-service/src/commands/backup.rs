@@ -41,15 +41,20 @@ impl Handle<bc_api::commands::ListBackups> for AppState {
     }
 }
 
-/// Validates a backup, snapshots the current DB and writes the restore marker.
+/// Restores a backup: at the next start for a server, at once otherwise.
 ///
-/// The caller restarts the server after success, so [`crate::AppState::open`]
-/// swaps the file in before any connection opens.
+/// A server validates the backup, snapshots the current database and writes the
+/// restore marker. Its caller then restarts it, so [`crate::AppState::open`]
+/// swaps the file in before any connection opens. A state from
+/// [`crate::AppState::open_shared`] has no restart to wait for and calls
+/// [`crate::AppState::restore_in_place`].
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] if the file is not a valid backup, or
-/// [`bc_api::BcError::Internal`] on any other failure.
+/// Returns [`bc_api::BcError::Validation`] if a server is given a file that is
+/// not a valid backup, or [`bc_api::BcError::Internal`] on any other failure.
+/// Without a server's lock, returns what
+/// [`crate::AppState::restore_in_place`] returns.
 impl Handle<bc_api::commands::RestoreDatabase> for AppState {
     async fn handle(
         &self,
@@ -57,6 +62,9 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::RestoreDatabaseArgs { path } = args;
         let candidate = PathBuf::from(&path);
+        if self.lock.is_none() {
+            return self.restore_in_place(&candidate).await;
+        }
         bc_core::BackupService::validate(&candidate)
             .await
             .map_err(|e| bc_api::BcError::Validation(e.to_string()))?;
@@ -148,7 +156,7 @@ impl Handle<bc_api::commands::DeleteBackup> for AppState {
 }
 
 /// Converts a core [`bc_core::BackupRecord`] into the API [`bc_api::BackupInfo`].
-fn record_to_info(rec: &bc_core::BackupRecord) -> bc_api::BackupInfo {
+pub(crate) fn record_to_info(rec: &bc_core::BackupRecord) -> bc_api::BackupInfo {
     bc_api::BackupInfo::new(
         rec.path
             .file_name()
