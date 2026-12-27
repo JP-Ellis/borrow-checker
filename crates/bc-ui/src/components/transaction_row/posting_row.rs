@@ -1,7 +1,11 @@
 //! Posting lines and list for the expanded transaction detail.
 
 use bc_api::AccountRef;
+use bc_wasm::cost::CostDraft;
+use bc_wasm::cost::lift_cost_block;
 use bc_wasm::intl::format_amount;
+use bc_wasm::legs::SettledLeg;
+use bc_wasm::spread::Spread;
 use jiff::civil::Date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
@@ -15,15 +19,10 @@ use crate::components::meta_editor::MetaEditor;
 use crate::components::meta_editor::model::MetaRow;
 use crate::components::num::meta::display_meta_for;
 use crate::components::tag_picker::TagPicker;
-use crate::components::transaction_row::cost::CostBuffers;
-use crate::components::transaction_row::cost::lift_cost_block;
 use crate::components::transaction_row::cost_chip::CostChip;
 use crate::components::transaction_row::edit_ctx::TxEditCtx;
 use crate::components::transaction_row::editable;
 use crate::components::transaction_row::editable::EditableTransaction;
-use crate::components::transaction_row::editable::leg_weight;
-use crate::components::transaction_row::spread;
-use crate::components::transaction_row::spread::SpreadDisplay;
 
 /// Parses the transaction date string into a [`Date`], falling back to `2000-01-01`.
 fn tx_date_from_working(working: &EditableTransaction) -> Date {
@@ -195,24 +194,21 @@ pub fn PostingLine(
     };
 
     // MARK: Flow direction — reactive class modifier on p_row.
-    let row_class = move || {
-        let parsed = working.with(|w| {
+    let settled = move || {
+        working.with(|w| {
             w.postings
                 .iter()
                 .find(|p| p.uid == uid)
-                .map(|p| p.parse_amount(&currencies.get()))
-        });
-        let mut cls = style::p_row.to_owned();
-        match parsed.unwrap_or_else(|| Err(String::new())) {
-            Ok(leg) if leg.value < Decimal::ZERO => {
-                cls = format!("{} {}", cls, style::p_out);
-            }
-            Ok(leg) if leg.value > Decimal::ZERO => {
-                cls = format!("{} {}", cls, style::p_in);
-            }
-            _ => {}
+                .map(|p| p.settle(&currencies.get()))
+        })
+    };
+    let row_class = move || {
+        let value = settled().and_then(|leg| leg.units().map(|units| units.value));
+        match value {
+            Some(v) if v < Decimal::ZERO => format!("{} {}", style::p_row, style::p_out),
+            Some(v) if v > Decimal::ZERO => format!("{} {}", style::p_row, style::p_in),
+            Some(_) | None => style::p_row.to_owned(),
         }
-        cls
     };
 
     // MARK: Filter-match dimming — a leg whose original id is absent from the
@@ -284,46 +280,40 @@ pub fn PostingLine(
 
     // MARK: Weight hint — shown only when the leg carries a price or cost.
     let hint = move || -> Option<(String, bool)> {
-        working.with(|w| {
-            let p = w.postings.iter().find(|p| p.uid == uid)?;
-            if let Some(e) = &p.cost_error {
-                return Some((e.clone(), true));
+        match settled()? {
+            SettledLeg::Invalid { error, .. } => Some((error, true)),
+            SettledLeg::Elided { .. }
+            | SettledLeg::Stated {
+                price: None,
+                cost: None,
+                ..
+            } => None,
+            SettledLeg::Stated { weight: None, .. } => Some(("amount overflows".to_owned(), true)),
+            SettledLeg::Stated {
+                weight: Some(weight),
+                price,
+                cost,
+                ..
+            } => {
+                let meta = display_meta_for(&weight.currency_code, &currencies.get());
+                let at_cost = if cost.is_some() && price.is_some() {
+                    " at cost"
+                } else {
+                    ""
+                };
+                Some((
+                    format!("= {}{at_cost}", format_amount(&weight.value, &meta)),
+                    false,
+                ))
             }
-            if p.is_elided() {
-                return None;
-            }
-            let currencies = currencies.get();
-            let leg = match p.parse_amount(&currencies) {
-                Ok(leg) => leg,
-                Err(message) => return Some((message, true)),
-            };
-            if p.cost.is_none() && leg.price.is_none() {
-                return None;
-            }
-            match leg_weight(p, &currencies) {
-                Ok(Some(weight)) => {
-                    let meta = display_meta_for(&weight.currency_code, &currencies);
-                    let at_cost = if p.cost.is_some() && leg.price.is_some() {
-                        " at cost"
-                    } else {
-                        ""
-                    };
-                    Some((
-                        format!("= {}{at_cost}", format_amount(&weight.value, &meta)),
-                        false,
-                    ))
-                }
-                Ok(None) => None,
-                Err(message) => Some((message, true)),
-            }
-        })
+        }
     };
 
     // MARK: Amount update handler.
     // A pasted or typed `{…}` block moves into the cost chip; the units and
     // any price stay in the box. A malformed block stays put, and the box's
     // parse error names the fault.
-    let lifted = RwSignal::new(None::<CostBuffers>);
+    let lifted = RwSignal::new(None::<CostDraft>);
     let set_amount = move |ev: leptos::ev::Event| {
         let mut v = event_target_value(&ev);
         let Some(i) = index_of() else { return };
@@ -349,32 +339,20 @@ pub fn PostingLine(
         move || !from_str.get().trim().is_empty() || !until_str.get().trim().is_empty();
 
     let spread_chip_text = move || {
-        let tx_date_val = working.with(tx_date_from_working);
         working.with(|w| {
+            let tx_date_val = w.date.trim().parse::<Date>().ok();
             let p = w.postings.iter().find(|p| p.uid == uid)?;
             let from = p.spread_from?;
             let until = p.spread_until?;
-            let display = spread::spread_display(from, until, tx_date_val);
-            Some(match display {
-                SpreadDisplay::UntilOnly(u) => {
-                    format!("\u{21b3} {}", spread::fmt_spread_date(u))
-                }
-                SpreadDisplay::FromUntil(f, u) => {
-                    format!(
-                        "{} \u{21b3} {}",
-                        spread::fmt_spread_date(f),
-                        spread::fmt_spread_date(u)
-                    )
-                }
-            })
+            Some(Spread { from, until }.label(tx_date_val))
         })
     };
 
     let open_spread = move |_| {
         let tx_date_val = working.with(tx_date_from_working);
-        let (f, u) = spread::default_spread(tx_date_val);
-        from_str.set(f.to_string());
-        until_str.set(u.to_string());
+        let spread = Spread::starting_on(tx_date_val);
+        from_str.set(spread.from.to_string());
+        until_str.set(spread.until.to_string());
         editing_spread.set(true);
     };
 

@@ -1,6 +1,8 @@
 //! The cost chip on a posting row and its inline editor.
 
 use bc_api::Amount;
+use bc_wasm::cost::CostDraft;
+use bc_wasm::cost::chip_text as cost_chip_text;
 use bc_wasm::intl::format_amount;
 use leptos::prelude::*;
 use leptos::web_sys;
@@ -9,9 +11,6 @@ use super::style;
 use crate::components::ChipVariant;
 use crate::components::chip::Chip;
 use crate::components::num::meta::display_meta_for;
-use crate::components::transaction_row::cost::CostBuffers;
-use crate::components::transaction_row::cost::cost_chip_text;
-use crate::components::transaction_row::cost::cost_from_buffers;
 use crate::components::transaction_row::edit_ctx::TxEditCtx;
 use crate::components::transaction_row::editable::EditablePosting;
 
@@ -42,7 +41,7 @@ pub fn CostChip(
     /// Stable identity of this posting in the buffer.
     uid: u64,
     /// The latest `{…}` block lifted out of the amount box.
-    lifted: ReadSignal<Option<CostBuffers>>,
+    lifted: ReadSignal<Option<CostDraft>>,
 ) -> impl IntoView {
     let ctx = expect_context::<TxEditCtx>();
     let working = ctx.working;
@@ -50,7 +49,7 @@ pub fn CostChip(
     let reset_epoch = ctx.reset_epoch;
 
     let seed = working.with_untracked(|w| {
-        CostBuffers::from_cost(
+        CostDraft::from_cost(
             w.postings
                 .iter()
                 .find(|p| p.uid == uid)
@@ -67,13 +66,13 @@ pub fn CostChip(
 
     // MARK: Forward sync — buffers → working.cost / working.cost_error.
     Effect::new(move |_| {
-        let parsed = cost_from_buffers(
-            &currencies.get(),
-            is_total.get(),
-            &basis.get(),
-            &date.get(),
-            &label.get(),
-        );
+        let parsed = CostDraft {
+            is_total: is_total.get(),
+            basis: basis.get(),
+            date: date.get(),
+            label: label.get(),
+        }
+        .parse(&currencies.get());
         let Some(i) = working.with_untracked(|w| w.postings.iter().position(|p| p.uid == uid))
         else {
             return;
@@ -106,7 +105,7 @@ pub fn CostChip(
     Effect::new(move |_| {
         reset_epoch.get();
         let b = working.with_untracked(|w| {
-            CostBuffers::from_cost(
+            CostDraft::from_cost(
                 w.postings
                     .iter()
                     .find(|p| p.uid == uid)
@@ -130,14 +129,7 @@ pub fn CostChip(
     // MARK: Take a block lifted out of the amount box.
     Effect::new(move |_| {
         let Some(b) = lifted.get() else { return };
-        let parses = cost_from_buffers(
-            &currencies.get_untracked(),
-            b.is_total,
-            &b.basis,
-            &b.date,
-            &b.label,
-        )
-        .is_ok();
+        let parses = b.parse(&currencies.get_untracked()).is_ok();
         show_date.set(!b.date.is_empty());
         show_label.set(!b.label.is_empty());
         is_total.set(b.is_total);

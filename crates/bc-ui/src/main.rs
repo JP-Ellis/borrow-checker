@@ -119,9 +119,6 @@ mod components_tests {
         pub mod actions {
             include!("components/transaction_row/actions.rs");
         }
-        pub mod cost {
-            include!("components/transaction_row/cost.rs");
-        }
     }
     pub mod account_lifecycle {
         pub mod rules {

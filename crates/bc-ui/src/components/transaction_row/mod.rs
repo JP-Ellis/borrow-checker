@@ -15,6 +15,8 @@ use bc_api::Posting;
 use bc_api::Quote;
 use bc_api::Transaction;
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::legs::BalanceState;
+#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::web_sys;
@@ -60,8 +62,6 @@ use crate::components::transaction_row::actions::reverse_headline;
 use crate::components::transaction_row::actions::reverse_warnings;
 #[cfg(target_arch = "wasm32")]
 use crate::components::transaction_row::edit_ctx::TxEditCtx;
-#[cfg(target_arch = "wasm32")]
-use crate::components::transaction_row::editable::BalanceState;
 #[cfg(target_arch = "wasm32")]
 use crate::components::transaction_row::editable::EditableTransaction;
 #[cfg(target_arch = "wasm32")]
@@ -117,18 +117,11 @@ pub mod posting_row;
 #[cfg(target_arch = "wasm32")]
 pub mod cost_chip;
 
-/// Pure helpers for rendering and seeding per-posting accrual spreads.
-pub mod spread;
-
 /// Pure view model for the collapsed row's header.
 pub mod view;
 
 /// How the open editor answers a refetched server copy.
 pub mod server_copy;
-
-/// Pure helpers for the cost chip: buffer/[`bc_api::Cost`] conversion and
-/// chip/quote text.
-pub mod cost;
 
 /// Pure text and decisions for the detail's delete and reverse gates.
 #[cfg(target_arch = "wasm32")]
@@ -499,9 +492,7 @@ pub fn TransactionRow(
                     &q.amount().currency_code,
                     &currencies.get(),
                 );
-                crate::components::transaction_row::cost::quote_text(q, |a| {
-                    bc_wasm::intl::format_amount(&a.value, &meta)
-                })
+                bc_wasm::cost::quote_text(q, |a| bc_wasm::intl::format_amount(&a.value, &meta))
             })
         })
     };
