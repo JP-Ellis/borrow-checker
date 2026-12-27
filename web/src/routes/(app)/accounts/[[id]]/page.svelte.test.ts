@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -5,7 +6,11 @@ import type { AccountNode, DecimalString } from '#lib/api/generated/contract.ts'
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
+import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import Harness from '#lib/testing/Harness.svelte';
+import { payee, registerRow } from '#lib/testing/register.ts';
+import { SETTINGS } from '#lib/testing/settings.ts';
 import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import Page from './+page.svelte';
 
@@ -40,15 +45,28 @@ const NODES = [
   asset('Savings', 'bank', '20', '20'),
 ];
 
-/** The page on `id`. `reply` answers the requests that follow. */
+/**
+ * The page on `id`. `reply` answers the account lists that follow. Only
+ * Savings gets its figures and rows; the replies for the others never arrive.
+ */
 async function accountsPage(id?: string) {
   let next = () => Response.json({ value: NODES, warnings: [] });
-  vi.stubGlobal('fetch', async () => next());
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('list_accounts')) return next();
+    if (!(init.body as string).includes('"account_id":"savings"')) return new Promise(() => {});
+    const value = url.endsWith('register_page')
+      ? { rows: [registerRow({ id: 't', metadata: payee('Coles') })], total: 1, next_cursor: null }
+      : { closing_balance: { value: '20', currency_code: 'AUD' }, real_closing: null };
+    return Response.json({ value, warnings: [] });
+  });
+  const props = $state({ params: { id }, data: {} });
   const writes = new WriteEpoch();
   const screen = await render(Harness, {
     provide: () => {
       provideCurrencies({ list: [], refresh: () => {} });
       provideWriteEpoch(writes);
+      provideToasts(new ToastStore());
+      provideSettings(settingsStore(SETTINGS));
       provideFilter(
         new FilterStore(
           () => ({ pathname: '/accounts', search: '?q=tag%3Ame' }),
@@ -58,12 +76,12 @@ async function accountsPage(id?: string) {
       );
     },
     component: Page,
-    with: { params: { id }, data: {} },
+    with: props,
   });
   const reply = (body: unknown, status = 200) => {
     next = () => Response.json(body, { status });
   };
-  return { screen, writes, reply };
+  return { screen, props, writes, reply };
 }
 
 test('only the roots open on a first visit, and rows keep the filter', async () => {
@@ -80,6 +98,21 @@ test('the branches above the selected account open, though the user closed all',
   await expect
     .element(screen.getByRole('link', { name: /^Savings/ }))
     .toHaveAttribute('aria-current', 'page');
+});
+
+test('a change of account clears the figures and rows of the last one at once', async () => {
+  const { screen, props } = await accountsPage('savings');
+  const coles = screen.getByRole('button', { name: /Coles/ });
+  const balance = screen.getByTestId('sticky-balance');
+  await expect.element(coles).toBeVisible();
+  await expect.element(balance).toMatchTextContent('A$20.00');
+  expect(document.title).toBe('Savings · borrow-checker');
+
+  props.params.id = 'bank';
+  flushSync();
+  expect(document.title).toBe('Bank · borrow-checker');
+  expect(balance.element().textContent).toBe('—');
+  expect(coles.query()).toBeNull();
 });
 
 test.each([

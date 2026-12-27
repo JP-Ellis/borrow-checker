@@ -5,7 +5,14 @@
 
 /** Files in `web/`. */
 export const SVELTE_WEB: readonly string[] = [
+  'accounts-layout.spec.ts',
+  'accounts-period-view.spec.ts',
+  'accounts-register-balance.spec.ts',
+  'accounts-register-paging.spec.ts',
+  'accounts-register-state.spec.ts',
+  'accounts-register.spec.ts',
   'accounts-sidebar.spec.ts',
+  'accounts-transaction-display.spec.ts',
   'harness.spec.ts',
   'import-flow.spec.ts',
   'import-mocked.spec.ts',
@@ -18,9 +25,12 @@ export const SVELTE_WEB: readonly string[] = [
   'palette-filter-builder.spec.ts',
   'palette-status-filter.spec.ts',
   'palette-values.spec.ts',
+  'register-dto.spec.ts',
+  'register-link.spec.ts',
   'stale-chunk.spec.ts',
   'top-bar.spec.ts',
   'url-canonical.spec.ts',
+  'url-window.spec.ts',
 ];
 
 /** Files in `qa/`. */

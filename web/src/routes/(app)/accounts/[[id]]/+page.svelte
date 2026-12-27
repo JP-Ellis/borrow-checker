@@ -1,5 +1,6 @@
 <script lang="ts">
 import { on } from 'svelte/events';
+import AccountView from '#lib/accounts/AccountView.svelte';
 import { expandedAccounts, IncludeDescendants } from '#lib/accounts/preferences.svelte.ts';
 import Sidebar from '#lib/accounts/Sidebar.svelte';
 import { call } from '#lib/api/generated/contract.ts';
@@ -25,6 +26,17 @@ const expanded = expandedAccounts(
 
 /** A phone starts with the dots. */
 let collapsed = $state(window.innerWidth <= 480);
+
+const node = $derived(accounts.value?.find(({ id }) => id === params.id));
+
+let main = $state<HTMLElement>();
+
+$effect(() => {
+  document.title = node === undefined ? 'borrow-checker' : `${node.name} · borrow-checker`;
+  return () => {
+    document.title = 'borrow-checker';
+  };
+});
 </script>
 
 <div class="accounts">
@@ -54,8 +66,19 @@ let collapsed = $state(window.innerWidth <= 480);
     </button>
   </div>
 
-  <div class="main" data-testid="accounts-main-scroll">
-    <div class="notice">// select an account from the sidebar</div>
+  <div class="main" data-testid="accounts-main-scroll" bind:this={main}>
+    {#if node === undefined}
+      <div class="notice">// select an account from the sidebar</div>
+    {:else if main}
+      {#key node.id}
+        <AccountView
+          {node}
+          nodes={accounts.value ?? []}
+          includeDescendants={include.on}
+          scroller={main}
+        />
+      {/key}
+    {/if}
   </div>
 </div>
 
