@@ -17,6 +17,7 @@ config_roots = [
   "crates/bc-server",
   "crates/bc-ui",
   "e2e",
+  "web",
 ]
 
 [tools]
@@ -117,10 +118,11 @@ done
   # MARK: Testing
 
   [tasks.test]
-  description = "Run all unit and doc tests"
+  description = "Run all unit, doc and web app tests"
   run = [
     { task = "test:unit" },
     { task = "test:docs" },
+    { task = "//web:test" },
   ]
 
   # Every workspace feature (`api`, `models`) is purely additive: it adds
@@ -191,11 +193,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   # MARK: Formatting
 
   [tasks.format]
-  description = "Check or apply formatting (nightly rustfmt + leptosfmt)"
+  description = "Check or apply formatting (nightly rustfmt + leptosfmt + Biome for web/)"
   usage = 'flag "--fix" help="Apply changes rather than checking"'
   run = [
     "cargo +nightly fmt {% if not usage.fix %}--check{% endif %}",
     "leptosfmt {% if not usage.fix %}--check{% endif %} crates/",
+    "mise run //web:format {% if usage.fix %}--fix{% endif %}",
   ]
 
   # MARK: Linting
@@ -209,7 +212,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   description = "Lint with Clippy across every feature configuration and target (CI)"
   # Fails on Cargo's own lints too, such as `cargo::unused_dependencies`.
   env = { CARGO_BUILD_WARNINGS = "deny" }
-  depends = ["//e2e:lint", "install:wasm-targets", "install:rust-components"]
+  depends = [
+    "//e2e:lint",
+    "//web:lint",
+    "install:wasm-targets",
+    "install:rust-components"
+  ]
   run = [
     "cargo clippy --workspace --all-targets --all-features -- -D warnings",
     "cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets -- -D warnings",
@@ -222,7 +230,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   [tasks.lint]
   description = "Lint with Clippy on all targets (fast, pre-commit)"
   env = { CARGO_BUILD_WARNINGS = "deny" }
-  depends = ["//e2e:lint", "install:wasm-targets", "install:rust-components"]
+  depends = [
+    "//e2e:lint",
+    "//web:lint",
+    "install:wasm-targets",
+    "install:rust-components"
+  ]
   usage = 'flag "--fix" help="Apply fixes automatically (covers every feature configuration)"'
   run = '''
 {% if usage.fix %}

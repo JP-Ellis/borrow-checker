@@ -8,6 +8,14 @@ repository.
 Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
 `coverage`, `gen:api`, `dev:web`, `test:web`, `test:qa`, `build:server`.
 
+`web/` is the Svelte app that will replace `bc-ui`. Its tasks are `//web:dev`
+(Vite in front of the dev database; `--reseed` replaces it), `//web:build`
+(`--qa` adds the `/__test` pages), `//web:lint`, `//web:format` and
+`//web:test`. The root `lint`, `format` and `test` include them. `//web:test`
+needs `aubx playwright install chromium` once per Playwright version, run from
+`web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
+in Node. The global SCSS is compiled from `crates/bc-ui/style/`.
+
 **Check `bc-ui` on `--target wasm32-unknown-unknown`.** Many `web-sys` and
 `js-sys` APIs are absent on native, so a native pass proves nothing.
 

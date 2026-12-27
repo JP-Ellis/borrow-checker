@@ -16,4 +16,5 @@ extend-ignore-re = [
 
 [files]
 # Insta snapshots record the output of tests, misspelt test input included.
-extend-exclude = ["**/snapshots/*.snap"]
+# A lockfile holds package names and hashes, never prose.
+extend-exclude = ["**/snapshots/*.snap", "**/aube-lock.yaml"]
