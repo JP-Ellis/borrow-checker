@@ -2801,3 +2801,80 @@ fn edit_refuses_a_date_after_a_posting_flag() {
     ]);
     cmd_snapshot!(ctx, &mut cmd);
 }
+
+// MARK: stored form of an add
+
+/// Every column a `transaction add` fills, one line per row, for the ledger's
+/// only transaction. An absent value reads as `-`.
+const STORED_ROWS: &[&str] = &[
+    "SELECT concat_ws(' ', date, description, reconciliation, ifnull(reverses, '-')) \
+     FROM transactions",
+    "SELECT concat_ws(' ', p.position, a.name, ifnull(p.amount, '-'), ifnull(p.commodity, '-'), \
+     'price', ifnull(p.price_value, '-'), ifnull(p.price_commodity, '-'), ifnull(p.price_kind, '-'), \
+     'cost', ifnull(p.cost_value, '-'), ifnull(p.cost_commodity, '-'), ifnull(p.cost_kind, '-'), \
+     ifnull(p.cost_date, '-'), ifnull(p.cost_label, '-'), \
+     'spread', ifnull(p.spread_from, '-'), ifnull(p.spread_until, '-')) \
+     FROM postings p JOIN accounts a ON a.id = p.account_id ORDER BY p.position",
+    "SELECT concat_ws(' ', 'transaction', m.key, k.value_type, m.value_text, m.mismatched) \
+     FROM transaction_metadata m JOIN metadata_keys k ON k.key = m.key ORDER BY m.position",
+    "SELECT concat_ws(' ', a.name, m.key, k.value_type, m.value_text, m.mismatched) \
+     FROM posting_metadata m JOIN metadata_keys k ON k.key = m.key \
+     JOIN postings p ON p.id = m.posting_id JOIN accounts a ON a.id = p.account_id \
+     ORDER BY p.position, m.position",
+    "SELECT concat_ws(' ', 'transaction tagged', t.name) \
+     FROM transaction_tags x JOIN tags t ON t.id = x.tag_id ORDER BY t.name",
+    "SELECT concat_ws(' ', a.name, 'tagged', t.name) \
+     FROM posting_tags x JOIN tags t ON t.id = x.tag_id \
+     JOIN postings p ON p.id = x.posting_id JOIN accounts a ON a.id = p.account_id \
+     ORDER BY p.position, t.name",
+];
+
+#[tokio::test]
+async fn add_stores_every_leg_as_typed() {
+    let ctx = TestContext::new();
+    setup_accounts(&ctx);
+    setup_brokerage(&ctx);
+    let out = ctx
+        .command()
+        .args(["transaction", "add", "--date", "2026-03-01"])
+        .args(["--description", "Mixed basket"])
+        .args([
+            "--meta",
+            "Payee=Example Market",
+            "--meta",
+            "invoice=1502.50",
+        ])
+        .args(["--meta", "invoice=unknown", "--tag", "trip:example"])
+        .args(["--posting", "Expenses:Groceries", "4.00", "USD"])
+        .args(["--total-price", "6.370", "AUD", "--tag", "person:a"])
+        .args(["--posting", "Expenses:Groceries", "3", "USD"])
+        .args(["--price", "1.5925", "AUD"])
+        .args(["--posting", "Assets:Brokerage", "2", "AAPL"])
+        .args(["--cost", "105.10", "AUD", "--lot-date", "2024-03-01"])
+        .args(["--lot-label", "lot-a", "--price", "150", "AUD"])
+        .args(["--posting", "Assets:Brokerage", "-1.50", "AAPL"])
+        .args(["--total-cost", "210.0", "AUD"])
+        .args(["--posting", "Expenses:Groceries", "0.00012345", "BTC"])
+        .args(["--spread", "2026-01-01", "2026-12-31"])
+        .args(["--meta", "due=2026-04-15", "--meta", "note=a=b"])
+        .args(["--posting", "Assets:Checking"])
+        .output()
+        .expect("add");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let pool = open_pool(&ctx).await;
+    let mut stored: Vec<String> = Vec::new();
+    for query in STORED_ROWS {
+        let rows: Vec<String> = sqlx::query_scalar(*query)
+            .fetch_all(&pool)
+            .await
+            .expect("read the stored rows");
+        stored.extend(rows);
+    }
+
+    insta::assert_snapshot!(stored.join("\n"));
+}
