@@ -6,7 +6,7 @@
  *
  * Playwright's default `en-US` locale renders AUD as `A$`.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../web/support/app.js';
 
 const FIGURES: [account: string, figure: string][] = [
   ['Petty Cash', '+A$685'],

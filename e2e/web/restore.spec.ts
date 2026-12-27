@@ -1,9 +1,9 @@
 /**
- * The reload after a restore. A real restore exits the server this suite
- * shares, so `page.route` stands in for it: the restore succeeds, then the
- * server answers nothing until it "comes back".
+ * The reload after a restore. A real restore exits the server for its
+ * supervisor to restart, and a test has none, so `page.route` stands in: the
+ * restore succeeds, then the server answers nothing until it "comes back".
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/app.js';
 
 const BACKUP = {
   file_name: '20000101-000000000.manual.sqlite',

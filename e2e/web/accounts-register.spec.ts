@@ -1,8 +1,10 @@
 /**
  * The accounts page's dashboard and register: rolled-up rows, keyboard
- * handling, dates, empty and hidden states. Every test only reads the seed.
+ * handling, dates, empty and hidden states.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];

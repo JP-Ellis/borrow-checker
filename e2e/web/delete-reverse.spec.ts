@@ -1,9 +1,11 @@
 /**
  * Delete and reverse from the register detail. `page.route` stands in for the
- * server, so the shared ledger is never mutated: each test asserts the gate's
- * wording and the arguments the confirm sends.
+ * server, to reach imported, failed and in-flight states: each test asserts
+ * the gate's wording and the arguments the confirm sends.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 async function openSupermarket(page: Page): Promise<void> {
   await page.goto('/');

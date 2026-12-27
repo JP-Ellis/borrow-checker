@@ -5,8 +5,8 @@
  * The routes exist only in debug builds of `bc-ui`; a `--release` bundle
  * renders the app's not-found page instead, and this spec fails loudly.
  */
-import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
+import { expect, test } from '../web/support/app.js';
 import { ROUTES_FILE } from './routes.js';
 
 const START   = process.env.QA_ROOT ?? '/__test';

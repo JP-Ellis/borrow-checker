@@ -3,7 +3,9 @@
  * register's copy of a transaction with copies `get_transaction` returned.
  * Both commands must therefore serialise one stored state identically.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 async function capturedRegister(page: Page, account: string, parents: string[] = []) {
   await page.goto('/');

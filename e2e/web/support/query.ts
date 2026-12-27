@@ -1,6 +1,6 @@
 /**
  * Helpers for the query palette and the seed's Split register, shared by the
- * query specs. Every helper only reads the seed.
+ * query specs.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -27,35 +27,51 @@ export async function openPalette(page: Page): Promise<Locator> {
   return input;
 }
 
-/** Commits `query` from a fresh palette, then closes the palette. */
-export async function runQuery(page: Page, query: string): Promise<void> {
-  const input = await openPalette(page);
-  await input.fill(query);
+/** Presses Enter in the open palette, waits for the commit, then closes it. */
+export async function commitHighlighted(page: Page): Promise<void> {
+  const input = paletteInput(page);
   await input.press('Enter');
   await expect(input).toHaveValue('');
   await input.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeHidden();
 }
 
-/** An account or tag in the query catalog the server serves. */
-export interface CatalogPath {
-  id: string;
-  path: string[];
+/** Commits `query` from a fresh palette, then closes the palette. */
+export async function runQuery(page: Page, query: string): Promise<void> {
+  const input = await openPalette(page);
+  await input.fill(query);
+  await commitHighlighted(page);
+}
+
+/** Commits `tag:<name>` once the suggestions narrow to that tag alone. */
+export async function commitTagToken(page: Page, name: string): Promise<void> {
+  const input = await openPalette(page);
+  await input.fill(`tag:${name}`);
+  await expect(options(page)).toHaveCount(1);
+  await expect(options(page)).toContainText(name);
+  await commitHighlighted(page);
 }
 
 /**
- * Serves the real query catalog with `extra` accounts added. Push onto
- * `extra` later to change what the next fetch returns. Call before the page
- * loads so the first fetch is covered.
+ * Commits the first suggestion for `status:<query>`, which is the exact label
+ * when one matches.
  */
-export async function serveCatalog(page: Page): Promise<{ extra: CatalogPath[] }> {
-  const served = { extra: [] as CatalogPath[] };
-  await page.route('**/rpc/query_catalog', async (route) => {
-    const response = await route.fetch();
-    const catalog = (await response.json()) as { accounts: CatalogPath[] };
-    await route.fulfill({ response, json: { ...catalog, accounts: [...catalog.accounts, ...served.extra] } });
-  });
-  return served;
+export async function commitStatusToken(page: Page, query: string): Promise<void> {
+  const input = await openPalette(page);
+  await input.fill(`status:${query}`);
+  await expect(options(page).first()).toContainText(query);
+  await commitHighlighted(page);
+}
+
+/**
+ * Types `account:<query>` into a fresh palette and returns each suggestion's
+ * text, the account's full path. The palette stays open.
+ */
+export async function accountSuggestions(page: Page, query: string): Promise<string[]> {
+  const input = await openPalette(page);
+  await input.fill(`account:${query}`);
+  await expect(options(page).first()).toContainText(query, { ignoreCase: true });
+  return options(page).allTextContents();
 }
 
 /** Makes every query catalog fetch fail, so the palette never gets one. */

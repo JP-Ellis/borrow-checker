@@ -5,7 +5,9 @@
  * A successful save refreshes the register. The refresh leaves the open
  * editor mounted, so these tests let it run.
  */
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 const INJECTED = JSON.stringify({ Internal: 'injected failure' });
 

@@ -3,7 +3,7 @@
  * renders one beside editable rows, so the checks scope to the detail that
  * holds the reversal note.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../web/support/app.js';
 
 test('a reversal detail links its original and offers no editing', async ({ page }) => {
   await page.goto('/__test/component/transaction-row');

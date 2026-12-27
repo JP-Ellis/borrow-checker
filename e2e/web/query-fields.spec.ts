@@ -1,10 +1,9 @@
 /**
  * Every built-in field, typed metadata keys (payee included), `or`, grouping,
  * `-` and `-any:(…)`, each run against the Split register's three seeded
- * transactions. Every test only reads the seed.
+ * transactions.
  */
-import { expect, test } from '@playwright/test';
-
+import { expect, test } from './support/app.js';
 import {
   chipLabels,
   expectSplitRows,

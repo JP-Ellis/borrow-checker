@@ -4,7 +4,9 @@
  * survives. "Discard and reload" then shows B's version, and A's next save
  * goes through cleanly since the reload gave the editor a fresh base.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 async function openSupermarket(page: Page): Promise<void> {
   await page.goto('/');

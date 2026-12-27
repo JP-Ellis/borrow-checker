@@ -3,7 +3,9 @@
  * save. A tags the transaction through the picker and reopens it, B renames
  * the tag over RPC, and A's next save goes through.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 const ACCOUNT = 'Groceries';
 const DESCRIPTION = 'Supermarket';

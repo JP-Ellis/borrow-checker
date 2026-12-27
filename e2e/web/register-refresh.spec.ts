@@ -3,7 +3,9 @@
  * a page append, a rollup toggle. Assertions hold element handles across
  * the refresh: a remount would detach them.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+import { expect, test } from './support/app.js';
 
 const MAIN = '[data-testid="accounts-main-scroll"]';
 
