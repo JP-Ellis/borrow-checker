@@ -6,7 +6,7 @@ repository.
 ## Commands
 
 Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
-`coverage`, `dev:web`, `test:web`, `test:qa`, `build:server`.
+`coverage`, `gen:api`, `dev:web`, `test:web`, `test:qa`, `build:server`.
 
 **Check `bc-ui` on `--target wasm32-unknown-unknown`.** Many `web-sys` and
 `js-sys` APIs are absent on native, so a native pass proves nothing.
@@ -26,6 +26,13 @@ conversions live in the crate that owns the non-API side, as `From`/`TryFrom`
 `bc-core`, `bc-config`, `bc-plugins` and `bc-query` each gain an `api` feature
 for theirs,
 so the WASM bundle never pulls in `bc-models`.
+
+**Run `mise run gen:api` after changing a DTO or the registry.** It writes the
+TypeScript types and client to `web/src/lib/api/generated/contract.ts`, and
+serialised samples to `e2e/contract/samples.ts`. `lint` fails when either is
+stale. `ts-rs` cannot see serde's `from`, `into` or `deserialize_with`, a
+`Decimal` or a `jiff` type, so such a field needs a `#[ts(…)]` attribute and a
+sample in `crates/bc-api/src/bin/export-api/samples.rs`.
 
 Only scalar, enum and `Commodity` conversions belong in `bc-api`. Presentation
 logic that walks the domain (account paths, tag resolution, `Transaction` and

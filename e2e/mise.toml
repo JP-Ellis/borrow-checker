@@ -5,11 +5,12 @@ outputs = ["node_modules/.aube-state/state.json"]
 run = "aube install"
 
 [tasks.lint]
-description = "Type-check the e2e TypeScript (flows and QA projects)"
+description = "Type-check the e2e TypeScript and the generated API contract"
 depends = [":setup"]
 run = [
   "aubx tsc --noEmit -p web/tsconfig.json",
   "aubx tsc --noEmit -p qa/tsconfig.json",
+  "aubx tsc --noEmit -p contract/tsconfig.json",
 ]
 
 [tasks."web:prepare"]
