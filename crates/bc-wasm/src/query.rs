@@ -330,7 +330,6 @@ pub fn remove_conjunct(query: &str, target: &str) -> String {
 pub struct QueryFacts {
     /// Whether the query has a `date` term anywhere, which takes over from the
     /// display window.
-    #[cfg_attr(target_arch = "wasm32", serde(rename = "setsDates"))]
     pub sets_dates: bool,
     /// The inclusive lower bound the top-level `date` terms set.
     #[cfg_attr(target_arch = "wasm32", tsify(type = "IsoDate | null"))]
