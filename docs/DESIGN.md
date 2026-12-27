@@ -66,9 +66,10 @@ borrow-checker/
 │   ├── bc-api/                 # serde wire contract, and its TypeScript export
 │   ├── bc-service/             # web UI command bodies, dispatched by name
 │   ├── bc-ui/                  # Leptos frontend (WASM)
+│   ├── bc-wasm/                # money and period logic for the browser
 │   └── bc-server/              # web server: bc-ui and the RPC commands over HTTP
 ├── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
-└── web/                        # generated TypeScript types and client for the RPC commands
+└── web/                        # generated TypeScript types and client for the RPC commands, and the built bc-wasm
 ```
 
 **Design philosophy — keep crates small and focused.** Each crate should have one clear purpose, a well-defined public API, and minimal dependencies. As the project grows it is expected and encouraged to introduce new crates or split existing ones. Utility crates will likely emerge as needed — e.g. `bc-config` (configuration management), `bc-otel` (OpenTelemetry tracing/metrics). Prefer creating a new crate over stuffing shared functionality into an existing one.
@@ -83,6 +84,7 @@ borrow-checker/
 - `bc-sdk` is standalone — plugin authors only need it, not the full workspace
 - `bc-api` is the serde wire contract between `bc-server` and `bc-ui` (WASM). `bc-ui` holds the `fetch` client that calls it. The `export-api` binary renders the same registry to TypeScript, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
 - `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `api` feature reads currency markers from `bc-api`'s `CommodityInfo`.
+- `bc-wasm` formats amounts, parses amount fields and computes period windows in the browser, over `bc-api`, `bc-expr` and `bc-query`. `bc-ui` links it as a library. `mise run build:wasm` compiles it with `wasm-bindgen` exports for TypeScript into `web/src/lib/wasm/`, which is not committed.
 
 ### 4.2 Core Engine (`bc-core`)
 
