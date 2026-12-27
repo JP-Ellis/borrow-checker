@@ -32,6 +32,11 @@ const CARDS = [
     path: '/__test/page/budget/native-period-list',
     description: 'A budget’s own periods: loading, failed, and each verdict.',
   },
+  {
+    title: 'TagFilterSelect',
+    path: '/__test/page/budget/tag-filter-select',
+    description: 'A budget’s tag filter: none, chosen, unknown and disabled.',
+  },
 ];
 </script>
 
