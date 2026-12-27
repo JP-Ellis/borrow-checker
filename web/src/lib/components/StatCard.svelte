@@ -7,12 +7,13 @@ interface Props {
   sub?: string;
   /** The value's colour. */
   tone?: 'good' | 'bad' | 'warn' | 'neutral';
+  testid?: string;
 }
 
-const { label, value, sub, tone = 'neutral' }: Props = $props();
+const { label, value, sub, tone = 'neutral', testid }: Props = $props();
 </script>
 
-<div class="card">
+<div class="card" data-testid={testid}>
   <span class="label">{label}</span>
   <span class={['value', tone]}>{value}</span>
   {#if sub !== undefined}
