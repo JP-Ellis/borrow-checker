@@ -66,7 +66,7 @@ use crate::components::transaction_row::editable::EditableTransaction;
 #[cfg(target_arch = "wasm32")]
 use crate::components::transaction_row::editable::derive_balance;
 #[cfg(target_arch = "wasm32")]
-use crate::components::transaction_row::editable::unbalanced_warning;
+use crate::components::transaction_row::editable::save_warning;
 #[cfg(target_arch = "wasm32")]
 use crate::components::transaction_row::posting_row::PostingsList;
 #[cfg(target_arch = "wasm32")]
@@ -626,7 +626,7 @@ pub struct Saved {
     pub date: jiff::civil::Date,
     /// The saved legs' account ids, in leg order.
     pub accounts: Vec<String>,
-    /// The server's write warnings plus the client's unbalanced warning.
+    /// The server's write warnings.
     pub warnings: Vec<SaveWarning>,
 }
 
@@ -895,10 +895,6 @@ pub fn TransactionDetail(
                 return;
             }
         };
-        let unbalanced = unbalanced_warning(
-            &derive_balance(&working_now, &currencies_now),
-            &currencies_now,
-        );
         let date = new_tx.date;
         let leg_accounts: Vec<String> = new_tx
             .postings
@@ -911,15 +907,17 @@ pub fn TransactionDetail(
         leptos::task::spawn_local(async move {
             match crate::client::create_transaction(&new_tx).await {
                 Ok(created) => {
-                    let mut all: Vec<SaveWarning> =
-                        created.warnings.into_iter().map(Into::into).collect();
-                    all.extend(unbalanced);
+                    let saved_warnings = created
+                        .warnings
+                        .into_iter()
+                        .map(|w| save_warning(w, &currencies_now))
+                        .collect();
                     if let Some(cb) = on_created {
                         cb.try_run(Saved {
                             id: created.value.id,
                             date,
                             accounts: leg_accounts,
-                            warnings: all,
+                            warnings: saved_warnings,
                         });
                     }
                     saving.try_set(false);
@@ -968,10 +966,6 @@ pub fn TransactionDetail(
                 return;
             }
         };
-        let unbalanced = unbalanced_warning(
-            &derive_balance(&working_now, &currencies_now),
-            &currencies_now,
-        );
         let recon_changed = original.with_value(|o| o.reconciliation) != working_now.reconciliation;
         let id = working_now.id.clone();
         let saved_on = edit.date;
@@ -988,9 +982,10 @@ pub fn TransactionDetail(
         leptos::task::spawn_local(async move {
             match crate::client::edit_transaction(&edit, &base).await {
                 Ok(raised) => {
-                    let mut saved_warnings: Vec<SaveWarning> =
-                        raised.into_iter().map(Into::into).collect();
-                    saved_warnings.extend(unbalanced);
+                    let saved_warnings: Vec<SaveWarning> = raised
+                        .into_iter()
+                        .map(|w| save_warning(w, &currencies_now))
+                        .collect();
                     // Taken before the editor can close: the host still needs
                     // the warnings when the row leaves the register.
                     let warned = (!saved_warnings.is_empty()).then(|| Saved {

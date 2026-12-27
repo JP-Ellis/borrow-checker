@@ -195,6 +195,29 @@ where
     residual_of(weights.iter().map(Option::as_ref))
 }
 
+/// Sums what a transaction's postings leave over, per commodity, by weight.
+///
+/// # Returns
+///
+/// The non-zero sums, positive for a surplus. Empty when the postings
+/// balance, and when a leg is elided, because that leg absorbs the rest.
+///
+/// # Errors
+///
+/// Returns [`AmountError::Overflow`] if a weight or a per-commodity total
+/// overflows.
+pub(crate) fn surplus_of_postings(postings: &[Posting]) -> Result<Balances, AmountError> {
+    let mut surplus = Balances::new();
+    let mut elided = false;
+    for posting in postings {
+        match posting.weight()? {
+            Some(weight) => surplus.try_add(&weight)?,
+            None => elided = true,
+        }
+    }
+    Ok(if elided { Balances::new() } else { surplus })
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {

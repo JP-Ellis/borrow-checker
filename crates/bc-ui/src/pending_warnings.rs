@@ -14,23 +14,13 @@ use crate::components::toast::ToastKind;
 #[cfg(target_arch = "wasm32")]
 use crate::components::toast::ToastStore;
 
-/// A warning about a saved transaction: one the server raised, or the editor's
-/// own about the imbalance it shows.
+/// A warning the server raised about a saved transaction, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveWarning {
     /// The account whose leg carries the warning mark, if the warning concerns one.
     pub account_id: Option<String>,
     /// The display text.
     pub message: String,
-}
-
-impl From<bc_api::Warning> for SaveWarning {
-    fn from(warning: bc_api::Warning) -> Self {
-        Self {
-            account_id: warning.account_id,
-            message: warning.message,
-        }
-    }
 }
 
 /// One transaction's warnings, waiting for that transaction's detail to mount.

@@ -461,6 +461,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unbalanced_create_and_edit_each_warn_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let cash = account_at(&state, "Assets:Cash", None, Vec::new()).await;
+        let food = account_at(&state, "Expenses:Food", None, Vec::new()).await;
+        let mut tx = food_purchase(jiff::civil::date(2026, 1, 15), &cash, &food);
+        tx.postings.pop();
+        let expected = vec![
+            Warning::new(WarningKind::Unbalanced, None, "unbalanced by -12.50 AUD")
+                .with_amounts(vec![bc_api::Amount::new(dec!(-12.50), "AUD")]),
+        ];
+
+        let created = create(&state, &tx).await;
+        assert_eq!(created.warnings, expected);
+
+        let edited = redate(&state, &created.value.id, jiff::civil::date(2026, 2, 1)).await;
+        assert_eq!(edited, expected);
+    }
+
+    #[tokio::test]
     async fn an_unequal_merge_warns() {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;

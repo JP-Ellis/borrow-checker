@@ -144,7 +144,7 @@ test('a warned save keeps the row open with the band', async ({ page }) => {
   await expect(toast(page, 'warn')).toContainText('Transaction saved with warnings');
 });
 
-test('an unbalanced save shows the residual as the balance line does', async ({ page }) => {
+test('an unbalanced save shows the residual once, as the balance line does', async ({ page }) => {
   const root = await openDraft(page);
   await setPayee(root, 'Unbalanced Inline Payee');
   await setAmount(root, 0, '-4.00');
@@ -157,7 +157,12 @@ test('an unbalanced save shows the residual as the balance line does', async ({ 
   expect(residual).toMatch(/1\.00/);
   await saveButton(root).click();
 
-  await expect(register(page).getByTestId('tx-warnings')).toContainText(`unbalanced by ${residual}`);
+  const notice = register(page).getByTestId('tx-warnings').getByText('unbalanced by');
+  await expect(notice).toHaveText(`unbalanced by ${residual}`);
+
+  await setAmount(register(page), 1, '2.00');
+  await saveButton(register(page)).click();
+  await expect(notice).toHaveText(/^unbalanced by .*2\.00$/);
 });
 
 test('a typed cost block moves into the cost chip', async ({ page }) => {

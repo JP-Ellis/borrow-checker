@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::Amount;
+
 /// The success body of every command.
 ///
 /// # Example
@@ -77,6 +79,11 @@ pub struct Warning {
     pub account_id: Option<String>,
     /// The warning's display text.
     pub message: String,
+    /// The amounts `message` states, for a client that formats money itself.
+    /// An [`WarningKind::Unbalanced`] warning has one per commodity left over;
+    /// it has none when a total exceeds the decimal range. Every other kind
+    /// has none.
+    pub amounts: Vec<Amount>,
 }
 
 impl Warning {
@@ -98,7 +105,20 @@ impl Warning {
             kind,
             account_id,
             message: message.into(),
+            amounts: Vec::new(),
         }
+    }
+
+    /// Attaches the amounts the message states.
+    ///
+    /// # Arguments
+    ///
+    /// * `amounts` - The amounts, in the order the message lists them.
+    #[must_use = "returns the warning with its amounts"]
+    #[inline]
+    pub fn with_amounts(mut self, amounts: Vec<Amount>) -> Self {
+        self.amounts = amounts;
+        self
     }
 }
 
@@ -119,6 +139,8 @@ pub enum WarningKind {
     PostingIntoArchivedAccount,
     /// A price or cost is quoted in the commodity it prices.
     QuoteInOwnCommodity,
+    /// A saved transaction does not balance.
+    Unbalanced,
     /// A merged transaction does not balance.
     UnbalancedMerge,
     /// A budget revision's target has the opposite sign to a neighbour's.
@@ -172,11 +194,13 @@ mod tests {
                         "kind": "posting_after_account_closed",
                         "account_id": "account_1",
                         "message": "Assets:Cash closed on 2026-01-31",
+                        "amounts": [],
                     },
                     {
                         "kind": "budget_sign_flip",
                         "account_id": null,
                         "message": "the target changes sign",
+                        "amounts": [],
                     },
                 ],
             })

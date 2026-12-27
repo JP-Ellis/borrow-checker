@@ -265,7 +265,8 @@ fn replies(samples: &mut Samples) {
                 Some("account_1".to_owned()),
                 "Assets:Cash closed on 2026-01-31",
             ),
-            Warning::new(WarningKind::BudgetSignFlip, None, "the target changes sign"),
+            Warning::new(WarningKind::Unbalanced, None, "unbalanced by 10.50 AUD")
+                .with_amounts(vec![amount()]),
         ],
     ));
     samples.add_error(&BcError::NotFound("account_1".to_owned()));
