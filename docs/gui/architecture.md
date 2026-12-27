@@ -93,7 +93,9 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
 - `mise run gen:api` renders the registry to
   `web/src/lib/api/generated/contract.ts`: a type per DTO, a `Commands` map, and
   `call(name, args)`, which resolves to the `Reply` or throws an `ApiError`
-  holding the `BcError`, with the text its Rust `Display` gives as the message. `lint` runs `gen:api --check` and fails on a stale file.
+  holding the `BcError`, with the text its Rust `Display` gives as the message.
+  Its `mayHaveRun` is true when no answer from the command arrived, so a write
+  must not be repeated without a look at the ledger. `lint` runs `gen:api --check` and fails on a stale file.
 - `gen:api` also writes the SHA-256 of `contract.ts` to
   `crates/bc-api/src/contract.sha256`, which `bc_api::contract_hash()` returns. A
   bearer client sends it, and the server refuses another. After a rebase,
