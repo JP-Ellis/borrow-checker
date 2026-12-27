@@ -49,6 +49,7 @@ jobs:
       - test
       - coverage
       - e2e-web
+      - web
     runs-on: ubuntu-latest
     steps:
       - name: Failed
@@ -143,7 +144,8 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: mise run test
+      - run: mise run test:unit
+      - run: mise run test:docs
 
   # Linux stable runs its tests under llvm-cov rather than alongside a separate
   # Coverage job. Instrumented artifacts share no fingerprint with plain ones,
@@ -189,6 +191,19 @@ jobs:
       - name: Run browser suite
         run: mise run //e2e:test:web
 
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        timeout-minutes: 10
+      - run: mise run //web:lint
+      - run: mise run //web:format
+      - name: Install Chromium
+        run: cd web && aubx playwright install --with-deps chromium
+      - run: mise run //web:test
+
   # Beta is advisory and gates nothing, so it runs on pushes to main rather than
   # on every pull request, where it cost a full cold build for no signal a
   # reviewer acts on.
@@ -205,7 +220,9 @@ jobs:
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: rustup toolchain install beta --no-self-update
-      - run: mise run test
+      - run: |
+          mise run test:unit
+          mise run test:docs
         env:
           RUSTUP_TOOLCHAIN: beta
 
