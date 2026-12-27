@@ -26,10 +26,6 @@ pub struct CoreHandles {
     pub balances: bc_core::BalanceEngine,
     /// Import profile storage.
     pub profiles: bc_core::ImportProfileService,
-    /// Asset valuation and depreciation service.
-    pub assets: bc_core::AssetService,
-    /// Loan terms and amortisation service.
-    pub loans: bc_core::LoanService,
     /// Rate source for reports that value one commodity in another.
     pub fx: Arc<dyn bc_core::FxRateService>,
     /// Tag service.
@@ -67,8 +63,6 @@ impl AppState {
             sources: self.sources.clone(),
             balances: self.balance_engine.clone(),
             profiles: self.profiles.clone(),
-            assets: self.assets.clone(),
-            loans: self.loans.clone(),
             fx: Arc::clone(&self.fx),
             tags: self.tags.clone(),
             metadata: self.metadata.clone(),

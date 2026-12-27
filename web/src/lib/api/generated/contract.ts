@@ -199,6 +199,36 @@ export type AmendBudgetArgs = {
   patch: BudgetPatch,
 };
 
+/** One scheduled loan repayment. */
+export type AmortizationPayment = {
+  /** Sequential payment number, starting at 1. */
+  payment_number: number,
+  /** Due date. */
+  date: IsoDate,
+  /** Principal and interest together. */
+  total_payment: DecimalString,
+  /** Principal portion. */
+  principal: DecimalString,
+  /** Interest portion. */
+  interest: DecimalString,
+  /** Principal left after this payment. */
+  remaining_balance: DecimalString,
+};
+
+/** A loan's repayments, in the loan's commodity. */
+export type AmortizationSchedule = {
+  /** Commodity code of every figure in `rows`. */
+  commodity: string,
+  /** The repayments, in order. */
+  rows: Array<AmortizationPayment>,
+};
+
+/** Arguments for the `amortization_schedule` command. */
+export type AmortizationScheduleArgs = {
+  /** The account whose loan to schedule. */
+  account: string,
+};
+
 /**
  * A monetary amount at the API boundary: a decimal value plus a currency code.
  *
@@ -343,6 +373,14 @@ export type BcError =
   | { "kind": "internal", "detail": string }
   | { "kind": "query", "detail": Array<QueryProblem> }
   | { "kind": "signed_out" };
+
+/** Arguments for the `book_value` command. */
+export type BookValueArgs = {
+  /** The account to report on. */
+  account: string,
+  /** Commodity code of the depreciation to subtract. */
+  commodity: string,
+};
 
 /** A budget with one of its revisions. */
 export type BudgetInfo = {
@@ -740,6 +778,12 @@ export type CommodityInfo = {
 };
 
 /**
+ * How often a loan's interest compounds, matching
+ * `bc_models::CompoundingFrequency` 1:1.
+ */
+export type CompoundingFrequency = "daily" | "monthly";
+
+/**
  * A posting's cost basis: the lot it was acquired into.
  *
  * Mirrors `bc_models::Cost`. The basis is the only required part; the lot
@@ -768,6 +812,25 @@ export type CreateAccountArgs = {
   commodity_codes: Array<string>,
   /** Tag IDs to attach. */
   tag_ids: Array<string>,
+  /** Date the account opened, or `None` to leave it undeclared. */
+  opened_on: IsoDate | null,
+  /** Acquisition record, for an account that tracks a physical asset. */
+  acquisition: AcquisitionDto | null,
+};
+
+/** Arguments for the `create_account_path` command. */
+export type CreateAccountPathArgs = {
+  /** Colon path of the account, such as `Assets:Bank:Checking`. */
+  path: string,
+  /**
+   * Account type, or `None` to take the root's. A new root's type follows
+   * from its name: Assets, Liabilities, Equity, Income or Expenses.
+   */
+  account_type: AccountType | null,
+  /** Free-text description. */
+  description: string | null,
+  /** Colon paths of existing tags to attach. */
+  tags: Array<string>,
   /** Date the account opened, or `None` to leave it undeclared. */
   opened_on: IsoDate | null,
   /** Acquisition record, for an account that tracks a physical asset. */
@@ -812,6 +875,19 @@ export type CreateTagArgs = {
 export type CreateTransactionArgs = {
   /** The transaction to create. */
   tx: NewTransaction,
+};
+
+/** The account at a path, and what `create_account_path` did to put it there. */
+export type CreatedAccounts = {
+  /** The account at the path. */
+  account: AccountDetail,
+  /** Whether the call created `account`; `false` when it already existed. */
+  created: boolean,
+  /**
+   * The missing ancestors the call also created, root first.
+   * `AccountRef::name` carries the full path.
+   */
+  also_created: Array<AccountRef>,
 };
 
 /** The result of creating a transaction: its ID. */
@@ -1117,7 +1193,7 @@ export type FilteredTransaction = {
 
 /** Arguments for the `get_account_detail` command. */
 export type GetAccountDetailArgs = {
-  /** Account ID. */
+  /** Account ID, or colon path such as `Assets:Bank`. */
   id: string,
 };
 
@@ -1811,6 +1887,32 @@ export type Quote = { "per_unit": Amount } | { "total": Amount };
 /** Reconciliation status of a transaction, matching `bc_models::Reconciliation` 1:1. */
 export type Reconciliation = "Unreconciled" | "Flagged" | "Reconciled";
 
+/** Arguments for the `record_depreciation` command. */
+export type RecordDepreciationArgs = {
+  /** The account to depreciate. */
+  account: string,
+  /** The expense account to debit. */
+  expense_account: string,
+  /** Commodity code of the depreciation. */
+  commodity: string,
+  /** Last day of the depreciation period. */
+  as_of: IsoDate,
+};
+
+/** Arguments for the `record_valuation` command. */
+export type RecordValuationArgs = {
+  /** The account to value. */
+  account: string,
+  /** The account taking the opposite posting of the valuation gap. */
+  counterpart: string,
+  /** The market value; must be positive. */
+  value: Amount,
+  /** Who or what the value comes from. */
+  source: ValuationSource,
+  /** Business date of the valuation. */
+  date: IsoDate,
+};
+
 /** Position of the last row of a register page: the next page starts after it. */
 export type RegisterCursor = {
   /** Date of the last row. */
@@ -2056,6 +2158,26 @@ export type SearchTransactionsArgs = {
   filter: Filter,
 };
 
+/** Arguments for the `set_loan_terms` command. */
+export type SetLoanTermsArgs = {
+  /** The account holding the loan. */
+  account: string,
+  /** Original principal; its commodity is the loan's. */
+  principal: Amount,
+  /** Annual interest rate as a fraction, such as `0.065` for 6.5 %. */
+  annual_rate: DecimalString,
+  /** Date the loan started. */
+  start_date: IsoDate,
+  /** Total term in months. */
+  term_months: number,
+  /** How often repayments fall due. */
+  repayment_frequency: Period,
+  /** How interest compounds. */
+  compounding_frequency: CompoundingFrequency,
+  /** Accounts whose balances reduce the principal that accrues interest. */
+  offset_accounts: Array<string>,
+};
+
 /** Arguments for the `set_posting_spread` command. */
 export type SetPostingSpreadArgs = {
   /** Posting ID. */
@@ -2269,6 +2391,17 @@ export type UpdateCurrencyArgs = {
   info: CommodityInfo,
 };
 
+/**
+ * Who or what a recorded market value comes from, matching
+ * `bc_models::ValuationSource` 1:1.
+ */
+export type ValuationSource =
+  | "manual_estimate"
+  | "professional_appraisal"
+  | "tax_assessment"
+  | "market_data"
+  | "agreed_value";
+
 /** A row's traffic light. Ordered so that `max` is the worst. */
 export type Verdict = "good" | "warn" | "bad";
 
@@ -2341,12 +2474,22 @@ export interface Commands {
    * revision.
    */
   amend_budget: { args: AmendBudgetArgs; output: BudgetInfo };
+  /**
+   * Computes a loan's repayments from its latest terms and the current
+   * balances of its offset accounts.
+   */
+  amortization_schedule: { args: AmortizationScheduleArgs; output: AmortizationSchedule };
   /** Archives an account, optionally with its active descendants. */
   archive_account: { args: ArchiveAccountArgs; output: null };
   /** Archives a budget. */
   archive_budget: { args: ArchiveBudgetArgs; output: null };
   /** Snapshots the database to the managed backup directory. */
   backup_database: { args: NoArgs; output: BackupInfo };
+  /**
+   * Reports an asset account's acquisition cost less its recorded
+   * depreciation, or `None` without an acquisition cost.
+   */
+  book_value: { args: BookValueArgs; output: Amount | null };
   /**
    * Reports every active budget over its own period holding a date.
    *
@@ -2368,6 +2511,14 @@ export interface Commands {
   commit_import: { args: CommitImportArgs; output: CommitResult };
   /** Creates an account. */
   create_account: { args: CreateAccountArgs; output: AccountDetail };
+  /**
+   * Creates an account from a colon path, with any missing ancestors.
+   *
+   * An account already at the path is reused when every attribute given
+   * matches it, and refused when one differs. Ancestors get only a name and
+   * a type.
+   */
+  create_account_path: { args: CreateAccountPathArgs; output: CreatedAccounts };
   /**
    * Creates a new budget on an account.
    *
@@ -2396,7 +2547,7 @@ export interface Commands {
   discard_batch: { args: BatchArgs; output: DiscardInfo };
   /** Applies a desired transaction state (edit in place). */
   edit_transaction: { args: EditTransactionArgs; output: null };
-  /** Gets one account with its editable fields. */
+  /** Gets one account, named by ID or colon path, with its editable fields. */
   get_account_detail: { args: GetAccountDetailArgs; output: AccountDetail };
   /** Gets period-bucketed cash-flow data for a sparkline chart. */
   get_account_sparkline: { args: GetAccountSparklineArgs; output: Array<SparkPoint> };
@@ -2473,6 +2624,19 @@ export interface Commands {
   preview_import: { args: PreviewImportArgs; output: PreviewResult };
   /** Fetches every fact query text resolves against. */
   query_catalog: { args: NoArgs; output: QueryCatalog };
+  /**
+   * Records an asset account's depreciation since the last one recorded, or
+   * since it was acquired.
+   */
+  record_depreciation: { args: RecordDepreciationArgs; output: null };
+  /**
+   * Records an asset account's market value on a date, returning the
+   * valuation's ID.
+   *
+   * The gap between `value` and the account's balance on `date` is posted
+   * against `counterpart`.
+   */
+  record_valuation: { args: RecordValuationArgs; output: string };
   /** Fetches one page of the account register with running balances. */
   register_page: { args: RegisterPageArgs; output: RegisterPage };
   /** Releases rejected statement rows so a re-import can offer them again. */
@@ -2500,6 +2664,8 @@ export interface Commands {
   revise_budget: { args: ReviseBudgetArgs; output: null };
   /** Runs a structured transaction search. */
   search_transactions: { args: SearchTransactionsArgs; output: Array<FilteredTransaction> };
+  /** Sets the loan terms of an asset account, replacing any earlier ones. */
+  set_loan_terms: { args: SetLoanTermsArgs; output: null };
   /** Sets an accrual spread on a posting. */
   set_posting_spread: { args: SetPostingSpreadArgs; output: null };
   /** Sets a transaction's reconciliation state. */

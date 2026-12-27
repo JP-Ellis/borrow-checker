@@ -118,8 +118,7 @@ fn archive_existing_account() {
         .expect("create");
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     let id = json
-        .get("account")
-        .and_then(|account| account.get("id"))
+        .pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field");
 
@@ -145,8 +144,7 @@ fn create_account(ctx: &TestContext, name: &str, account_type: &str) -> String {
         .output()
         .expect("create");
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
-    json.get("account")
-        .and_then(|account| account.get("id"))
+    json.pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned()
@@ -306,16 +304,17 @@ fn account_tag_ids(ctx: &TestContext, path: &str) -> Vec<String> {
         .expect("account list");
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     let account = json
-        .as_array()
+        .pointer("/value")
+        .and_then(serde_json::Value::as_array)
         .expect("array")
         .iter()
         .find(|account| account["name"] == name)
         .expect("account listed");
-    let mut ids: Vec<String> = account["tag_ids"]
+    let mut ids: Vec<String> = account["tags"]
         .as_array()
-        .expect("tag_ids array")
+        .expect("tags array")
         .iter()
-        .map(|id| id.as_str().expect("string id").to_owned())
+        .map(|tag| tag["id"].as_str().expect("string id").to_owned())
         .collect();
     ids.sort();
     ids
@@ -355,7 +354,7 @@ fn account_create_with_unknown_tag_creates_nothing() {
         .expect("list");
     pretty_assertions::assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&listed.stdout).expect("valid JSON"),
-        serde_json::json!([])
+        serde_json::json!({ "value": [], "warnings": [] })
     );
 }
 
@@ -439,10 +438,10 @@ fn account_tag_is_additive_and_idempotent() {
         .expect("create");
     assert!(created.status.success(), "create failed");
 
-    for _ in 0_u8..2 {
+    for spelling in ["b", "B"] {
         let tagged = ctx
             .command()
-            .args(["account", "tag", "Assets:Bank:Me", "b"])
+            .args(["account", "tag", "Assets:Bank:Me", spelling])
             .output()
             .expect("tag");
         assert!(tagged.status.success(), "account tag failed");
@@ -495,8 +494,11 @@ fn account_tag_unknown_account_fails() {
         .args(["account", "tag", "Assets:Bank:Nope", "a"])
         .output()
         .expect("tag");
-    assert!(!output.status.success(), "tag should fail");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Assets:Bank:Nope"));
+    pretty_assertions::assert_eq!(output.status.code(), Some(2_i32));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("not found: account at path 'Assets:Bank:Nope'")
+    );
 
     let listed = ctx
         .command()
@@ -505,6 +507,6 @@ fn account_tag_unknown_account_fails() {
         .expect("list");
     pretty_assertions::assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&listed.stdout).expect("valid JSON"),
-        serde_json::json!([])
+        serde_json::json!({ "value": [], "warnings": [] })
     );
 }

@@ -34,8 +34,7 @@ fn list_empty_json() {
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn parse_account_id(stdout: &[u8]) -> String {
     let json: serde_json::Value = serde_json::from_slice(stdout).expect("valid JSON");
-    json.get("account")
-        .and_then(|account| account.get("id"))
+    json.pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned()

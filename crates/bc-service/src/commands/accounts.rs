@@ -143,7 +143,65 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
 /// Returns [`bc_api::BcError::Validation`] if `raw` is not an account ID.
 fn parse_account_id(raw: &str) -> Result<bc_models::AccountId, bc_api::BcError> {
     raw.parse::<bc_models::AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account id '{raw}': {e}")))
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid account ID '{raw}': {e}")))
+}
+
+impl AppState {
+    /// Resolves an account named by ID or by colon path.
+    ///
+    /// # Arguments
+    ///
+    /// * `raw` - The ID or path as typed; surrounding whitespace is ignored.
+    ///
+    /// # Returns
+    ///
+    /// The ID of the existing account, archived or not.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bc_api::BcError::NotFound`] for a well-formed ID or path that
+    /// no account has, [`bc_api::BcError::Validation`] for a malformed one, or
+    /// [`bc_api::BcError::Internal`] if the lookup fails.
+    pub(crate) async fn resolve_account(
+        &self,
+        raw: &str,
+    ) -> Result<bc_models::AccountId, bc_api::BcError> {
+        let text = raw.trim();
+        let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
+        let id_error = match text.parse::<bc_models::AccountId>() {
+            Ok(id) if resolver.path_of(&id).is_some() => return Ok(id),
+            Ok(_) => return Err(bc_api::BcError::NotFound(text.to_owned())),
+            Err(e) => e,
+        };
+        let path = parse_account_path(text)?;
+        if let bc_core::Resolution::Resolved { id, .. } = resolver.resolve(&path) {
+            return Ok(id);
+        }
+        Err(if text.starts_with("account_") {
+            bc_api::BcError::Validation(format!("invalid account ID '{text}': {id_error}"))
+        } else {
+            bc_api::BcError::NotFound(format!("account at path '{text}'"))
+        })
+    }
+}
+
+/// Parses a colon-separated account path.
+///
+/// # Arguments
+///
+/// * `raw` - The path as typed.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] if a segment is empty.
+fn parse_account_path(raw: &str) -> Result<bc_core::AccountPath, bc_api::BcError> {
+    bc_core::AccountPath::parse(raw).map_err(|e| {
+        if let bc_core::BcError::BadData(detail) = e {
+            bc_api::BcError::Validation(detail)
+        } else {
+            e.into()
+        }
+    })
 }
 
 /// Resolves commodity codes to registered commodity IDs, keeping their order.
@@ -211,6 +269,32 @@ async fn resolve_tag_ids(
             Ok(id)
         })
         .collect()
+}
+
+/// Resolves tag colon paths to existing tag IDs, keeping their order.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+/// * `paths` - The tag paths, matched ignoring case.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] for a malformed path,
+/// [`bc_api::BcError::NotFound`] for one that names no tag, or
+/// [`bc_api::BcError::Internal`] if the lookup fails.
+async fn resolve_tag_paths(
+    state: &AppState,
+    paths: &[String],
+) -> Result<Vec<bc_models::TagId>, bc_api::BcError> {
+    let mut ids = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let path = raw
+            .parse::<bc_models::TagPath>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid tag path '{raw}': {e}")))?;
+        ids.push(state.tags.resolve_existing(&path).await?);
+    }
+    Ok(ids)
 }
 
 /// Everything an account detail needs beyond the account itself.
@@ -392,22 +476,19 @@ impl Handle<bc_api::commands::ListAccountDetails> for AppState {
     }
 }
 
-/// Fetches one account with its editable fields.
+/// Fetches one account, named by ID or colon path, with its editable fields.
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID,
-/// [`bc_api::BcError::NotFound`] for an unknown one, or [`bc_api::BcError`]
-/// if a lookup fails.
+/// As [`AppState::resolve_account`], or [`bc_api::BcError`] if a lookup fails.
 impl Handle<bc_api::commands::GetAccountDetail> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::GetAccountDetailArgs,
     ) -> Result<Reply<bc_api::AccountDetail>, bc_api::BcError> {
         let bc_api::commands::GetAccountDetailArgs { id } = args;
-        detail_of(self, &parse_account_id(&id)?)
-            .await
-            .map(Reply::new)
+        let account = self.resolve_account(&id).await?;
+        detail_of(self, &account).await.map(Reply::new)
     }
 }
 
@@ -459,6 +540,69 @@ impl Handle<bc_api::commands::CreateAccount> for AppState {
             .call()
             .await?;
         detail_of(self, &id).await.map(Reply::new)
+    }
+}
+
+/// Creates an account from a colon path, with any missing ancestors.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] for a malformed account or tag
+/// path, or a request core refuses (a root whose type is neither given nor
+/// implied by its name, an existing account that differs from the request);
+/// [`bc_api::BcError::NotFound`] for an unknown tag; or [`bc_api::BcError`]
+/// if a write or lookup fails.
+impl Handle<bc_api::commands::CreateAccountPath> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CreateAccountPathArgs,
+    ) -> Result<Reply<bc_api::CreatedAccounts>, bc_api::BcError> {
+        let bc_api::commands::CreateAccountPathArgs {
+            path: raw_path,
+            account_type,
+            description,
+            tags,
+            opened_on,
+            acquisition: raw_acquisition,
+        } = args;
+        let path = parse_account_path(&raw_path)?;
+        let rendered = path.to_string();
+        let tag_ids = resolve_tag_paths(self, &tags).await?;
+        let acquisition = raw_acquisition
+            .as_ref()
+            .map_or_default(bc_core::Acquisition::from);
+
+        let spec = bc_core::PathSpec::builder()
+            .path(path)
+            .maybe_account_type(account_type.map(Into::into))
+            .maybe_description(description)
+            .maybe_acquisition_date(acquisition.date)
+            .maybe_acquisition_cost(acquisition.cost)
+            .maybe_depreciation_policy(acquisition.depreciation_policy)
+            .maybe_opened_on(opened_on)
+            .tag_ids(tag_ids)
+            .build();
+        let outcome = self.accounts.create_paths(&[spec]).await?;
+        let id = outcome.ids.get(&rendered).ok_or_else(|| {
+            bc_api::BcError::Internal(format!("no account was stored at '{rendered}'"))
+        })?;
+
+        let accounts = self.accounts.list_all().await?;
+        let refs = bc_core::api::AccountRefs::new(&accounts);
+        Ok(Reply::new(
+            bc_api::CreatedAccounts::builder()
+                .account(detail_of(self, id).await?)
+                .created(outcome.minted.contains(id))
+                .also_created(
+                    outcome
+                        .minted
+                        .iter()
+                        .filter(|minted| *minted != id)
+                        .map(|minted| refs.get(minted))
+                        .collect(),
+                )
+                .build(),
+        ))
     }
 }
 
@@ -1872,6 +2016,48 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::path("Assets:Old Bank")]
+    #[case::padded_path(" Assets : Old Bank ")]
+    #[tokio::test]
+    async fn an_account_resolves_by_path_or_id_once_archived(#[case] path: &str) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let assets = account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+        let ty = bc_models::AccountType::Asset;
+        let old = account(&state, "Old Bank", ty, Some(&assets)).await;
+        state
+            .accounts
+            .archive(&old, bc_core::Cascade::Reject)
+            .await
+            .expect("archive");
+
+        assert_eq!(state.resolve_account(path).await, Ok(old.clone()));
+        assert_eq!(state.resolve_account(&old.to_string()).await, Ok(old));
+    }
+
+    #[rstest]
+    #[case::unknown_path("Assets:Nope", "not found: account at path 'Assets:Nope'")]
+    #[case::wrong_case("assets", "not found: account at path 'assets'")]
+    #[case::malformed_path(
+        "Assets::Bank",
+        "validation error: malformed account path 'Assets::Bank': "
+    )]
+    #[case::malformed_id(
+        "account_123456789",
+        "validation error: invalid account ID 'account_123456789': "
+    )]
+    #[tokio::test]
+    async fn text_that_names_no_account_is_refused(#[case] text: &str, #[case] problem: &str) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+
+        let error = state.resolve_account(text).await.expect_err("no account");
+
+        assert!(error.to_string().starts_with(problem), "{error}");
+    }
+
     #[tokio::test]
     async fn a_transaction_names_its_archived_account_by_path() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1921,6 +2107,37 @@ mod tests {
             .map(|p| p.account.name.as_str())
             .collect();
         assert_eq!(names, vec!["Assets :: Old Bank", "Food"]);
+    }
+
+    #[tokio::test]
+    async fn create_account_path_reports_what_it_created() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+        let args = json!({
+            "path": "Assets:Bank:Checking",
+            "account_type": null,
+            "description": null,
+            "tags": [],
+            "opened_on": "2026-01-15",
+            "acquisition": null,
+        });
+
+        let name = commands::CreateAccountPath::NAME;
+        let first: bc_api::CreatedAccounts = run(&state, name, args.clone()).await.expect("create");
+        let second: bc_api::CreatedAccounts = run(&state, name, args).await.expect("reuse");
+
+        assert_eq!(first.account.path, "Assets :: Bank :: Checking");
+        assert_eq!(
+            first.account.opened_on,
+            Some(jiff::civil::date(2026, 1, 15))
+        );
+        assert!(first.created);
+        let ancestors: Vec<&str> = first.also_created.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(ancestors, vec!["Assets :: Bank"], "Assets already existed");
+        assert_eq!(second.account, first.account);
+        assert!(!second.created);
+        assert_eq!(second.also_created, vec![]);
     }
 
     #[tokio::test]
@@ -2753,7 +2970,7 @@ mod tests {
         let state = open_state(&dir).await;
         args.as_object_mut()
             .expect("object")
-            .insert("id".to_owned(), json!("not-an-id"));
+            .insert("id".to_owned(), json!("account_123456789"));
 
         let result = crate::dispatch(&state, cmd, args).await;
 

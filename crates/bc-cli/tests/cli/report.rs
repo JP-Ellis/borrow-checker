@@ -76,8 +76,7 @@ fn net_worth_counts_a_valued_asset_at_its_valuation() {
         .expect("create asset account");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
     let account_id = json
-        .get("account")
-        .and_then(|account| account.get("id"))
+        .pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned();
@@ -98,8 +97,7 @@ fn net_worth_counts_a_valued_asset_at_its_valuation() {
     let counterpart_json: serde_json::Value =
         serde_json::from_slice(&counterpart_out.stdout).expect("valid JSON");
     let counterpart_id = counterpart_json
-        .get("account")
-        .and_then(|account| account.get("id"))
+        .pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned();
@@ -146,8 +144,7 @@ fn setup_accounts(ctx: &TestContext) -> (String, String) {
     let checking_json: serde_json::Value =
         serde_json::from_slice(&checking_out.stdout).expect("valid JSON");
     let checking_id = checking_json
-        .get("account")
-        .and_then(|account| account.get("id"))
+        .pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned();
@@ -162,8 +159,7 @@ fn setup_accounts(ctx: &TestContext) -> (String, String) {
     let interest_json: serde_json::Value =
         serde_json::from_slice(&interest_out.stdout).expect("valid JSON");
     let interest_id = interest_json
-        .get("account")
-        .and_then(|account| account.get("id"))
+        .pointer("/value/account/id")
         .and_then(serde_json::Value::as_str)
         .expect("id field")
         .to_owned();

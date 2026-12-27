@@ -2,13 +2,23 @@
 
 use core::str::FromStr as _;
 
-use bc_models::AccountType;
-use bc_models::DepreciationPolicy;
+use bc_api::AccountDetail;
+use bc_api::AccountPatchDto;
+use bc_api::AccountType;
+use bc_api::AcquisitionDto;
+use bc_api::BcError;
+use bc_api::DepreciationPolicyDto;
+use bc_api::Reply;
+use bc_api::commands;
 use clap::Subcommand;
+use jiff::civil::Date;
 use rust_decimal::Decimal;
 
+use crate::commands::colon_path;
 use crate::context::AppContext;
+use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `account` subcommand.
 #[non_exhaustive]
@@ -58,7 +68,7 @@ pub enum Command {
         /// named account only; any ancestors minted by this call are left
         /// undated.
         #[arg(long = "opened-on", value_name = "YYYY-MM-DD")]
-        opened_on: Option<jiff::civil::Date>,
+        opened_on: Option<Date>,
         /// Tag to attach to the account (colon-path of an existing tag).
         /// Repeatable. An existing account is reused when its stored tags
         /// match the given set, and rejected as a conflict when they differ.
@@ -70,7 +80,8 @@ pub enum Command {
     /// The account keeps its other tags; adding a tag it already carries is a
     /// no-op.
     Tag {
-        /// Colon-joined path of the account (e.g. `Assets:BankA:Checking`).
+        /// Colon-joined path (e.g. `Assets:BankA:Checking`) or ID of the
+        /// account.
         path: String,
         /// Colon-path of an existing tag.
         tag: String,
@@ -97,7 +108,7 @@ pub enum Command {
         id: String,
         /// Business date the account closed (YYYY-MM-DD).
         #[arg(long = "on", value_name = "YYYY-MM-DD")]
-        on: jiff::civil::Date,
+        on: Date,
         /// Also close every descendant that is still open.
         #[arg(long)]
         cascade: bool,
@@ -109,11 +120,11 @@ pub enum Command {
     },
     /// Set or clear an account's declared opening date.
     SetOpenedOn {
-        /// Account ID to update.
+        /// ID or colon-joined path of the account to update.
         id: String,
         /// Business date the account opened (YYYY-MM-DD). Omit to clear it.
         #[arg(long = "on", value_name = "YYYY-MM-DD")]
-        on: Option<jiff::civil::Date>,
+        on: Option<Date>,
     },
     /// List account balances (default commodity) in a table.
     Balance {
@@ -125,7 +136,7 @@ pub enum Command {
     },
 }
 
-/// CLI representation of [`bc_models::AccountType`].
+/// CLI representation of [`AccountType`].
 #[non_exhaustive]
 #[derive(Debug, Clone, clap::ValueEnum)]
 pub enum TypeArg {
@@ -141,7 +152,20 @@ pub enum TypeArg {
     Expense,
 }
 
-/// CLI representation of [`bc_models::DepreciationPolicy`] (without the `annual_rate` field).
+impl From<TypeArg> for AccountType {
+    #[inline]
+    fn from(arg: TypeArg) -> Self {
+        match arg {
+            TypeArg::Asset => Self::Asset,
+            TypeArg::Liability => Self::Liability,
+            TypeArg::Equity => Self::Equity,
+            TypeArg::Income => Self::Income,
+            TypeArg::Expense => Self::Expense,
+        }
+    }
+}
+
+/// CLI representation of [`DepreciationPolicyDto`] (without the `annual_rate` field).
 ///
 /// The annual rate is supplied via a separate `--annual-rate` flag.
 #[non_exhaustive]
@@ -205,57 +229,49 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON serialisation.
+/// Propagates [`CliError`] from the backend or JSON serialisation.
 async fn list(ctx: &AppContext) -> CliResult<()> {
-    let accounts = ctx.accounts.list_active().await?;
+    let mut reply = ctx
+        .backend
+        .call::<commands::ListAccountDetails>(commands::NoArgs {})
+        .await?;
+    reply.value.retain(|account| !account.archived);
+    // IDs sort by creation, so accounts sharing a name list oldest first.
+    reply
+        .value
+        .sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
 
-    if ctx.json {
-        return crate::output::print_json(&accounts);
-    }
-
-    if accounts.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No active accounts.");
+    emit(ctx, &reply, |accounts| {
+        if accounts.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No active accounts.");
+            }
+            return;
         }
-        return Ok(());
-    }
-
-    let rows: Vec<Vec<String>> = accounts
-        .iter()
-        .map(|account| {
-            let type_str = match account.account_type() {
-                bc_models::AccountType::Asset => "Asset",
-                bc_models::AccountType::Liability => "Liability",
-                bc_models::AccountType::Equity => "Equity",
-                bc_models::AccountType::Income => "Income",
-                bc_models::AccountType::Expense => "Expense",
-                _ => "Unknown",
-            };
-            vec![
-                account.id().to_string(),
-                account.name().to_owned(),
-                type_str.to_owned(),
-                account
-                    .opened_on()
-                    .map_or_else(String::new, |date| date.to_string()),
-                account
-                    .closed_on()
-                    .map_or_else(String::new, |date| date.to_string()),
-            ]
-        })
-        .collect();
-    crate::output::print_table(&["ID", "NAME", "TYPE", "OPENED", "CLOSED"], &rows);
-    Ok(())
+        let date_cell = |date: Option<Date>| date.map_or_else(String::new, |d| d.to_string());
+        let rows: Vec<Vec<String>> = accounts
+            .iter()
+            .map(|account| {
+                vec![
+                    account.id.clone(),
+                    account.name.clone(),
+                    type_label(account.account_type).to_owned(),
+                    date_cell(account.opened_on),
+                    date_cell(account.closed_on),
+                ]
+            })
+            .collect();
+        crate::output::print_table(&["ID", "NAME", "TYPE", "OPENED", "CLOSED"], &rows);
+    })
 }
 
 /// Creates an account from a colon-path, minting any missing ancestors.
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON
-/// serialisation. Returns [`crate::error::CliError::Arg`] if the path is
-/// malformed or if the acquisition date/cost/rate cannot be parsed.
+/// Returns [`CliError::Arg`] if the acquisition date, cost or rate cannot be
+/// parsed. Propagates [`CliError`] from the backend or JSON serialisation.
 #[expect(
     clippy::too_many_arguments,
     reason = "all parameters come from CLI flags"
@@ -269,332 +285,264 @@ async fn create(
     acquisition_cost: Option<String>,
     depreciation_policy: Option<DepreciationPolicyArg>,
     annual_rate: Option<String>,
-    opened_on: Option<jiff::civil::Date>,
+    opened_on: Option<Date>,
     tags: Vec<String>,
 ) -> CliResult<()> {
-    let tag_ids = resolve_tags(ctx, &tags).await?;
-    let parsed = parse_account_path(&path)?;
-
-    let bc_type = account_type.map(|arg| match arg {
-        TypeArg::Asset => AccountType::Asset,
-        TypeArg::Liability => AccountType::Liability,
-        TypeArg::Equity => AccountType::Equity,
-        TypeArg::Income => AccountType::Income,
-        TypeArg::Expense => AccountType::Expense,
-    });
-
     let acq_date = acquisition_date
         .as_deref()
-        .map(jiff::civil::Date::from_str)
+        .map(Date::from_str)
         .transpose()
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid acquisition_date: {e}")))?;
-
+        .map_err(|e| CliError::Arg(format!("invalid acquisition_date: {e}")))?;
     let acq_cost = acquisition_cost
         .as_deref()
         .map(Decimal::from_str)
         .transpose()
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid acquisition_cost: {e}")))?;
-
-    let depr_policy = match depreciation_policy {
-        None => None,
-        Some(policy_arg) => {
-            let rate_str = annual_rate.as_deref().ok_or_else(|| {
-                crate::error::CliError::Arg(
-                    "--annual-rate is required when --depreciation-policy is set".into(),
-                )
-            })?;
-            let rate = Decimal::from_str(rate_str)
-                .map_err(|e| crate::error::CliError::Arg(format!("invalid annual_rate: {e}")))?;
-            let policy = match policy_arg {
-                DepreciationPolicyArg::StraightLine => {
-                    DepreciationPolicy::StraightLine { annual_rate: rate }
-                }
-                DepreciationPolicyArg::DecliningBalance => {
-                    DepreciationPolicy::DecliningBalance { annual_rate: rate }
-                }
-            };
-            Some(policy)
-        }
-    };
-
-    let rendered = parsed.to_string();
-    let spec = bc_core::PathSpec::builder()
-        .path(parsed)
-        .maybe_account_type(bc_type)
-        .maybe_description(description)
-        .maybe_acquisition_date(acq_date)
-        .maybe_acquisition_cost(acq_cost)
-        .maybe_depreciation_policy(depr_policy)
-        .maybe_opened_on(opened_on)
-        .tag_ids(tag_ids)
+        .map_err(|e| CliError::Arg(format!("invalid acquisition_cost: {e}")))?;
+    let policy = depreciation_policy
+        .map(|arg| depreciation(&arg, annual_rate.as_deref()))
+        .transpose()?;
+    let acquisition = AcquisitionDto::builder()
+        .maybe_date(acq_date)
+        .maybe_cost(acq_cost)
+        .maybe_depreciation_policy(policy)
         .build();
 
-    let outcome = ctx
-        .accounts
-        .create_paths(&[spec])
+    let args = commands::CreateAccountPathArgs {
+        path,
+        account_type: account_type.map(Into::into),
+        description,
+        tags,
+        opened_on,
+        acquisition: (acquisition != AcquisitionDto::default()).then_some(acquisition),
+    };
+    let reply = ctx
+        .backend
+        .call::<commands::CreateAccountPath>(args)
         .await
-        .map_err(reword_underivable_root_error)?;
-    let account_id = outcome
-        .ids
-        .get(&rendered)
-        .ok_or_else(|| crate::error::CliError::Arg(format!("path '{rendered}' had no leaf")))?;
-    let was_created = outcome.created.iter().any(|p| p == &rendered);
-    let ancestors: Vec<&String> = outcome.created.iter().filter(|p| *p != &rendered).collect();
+        .map_err(name_the_type_flag)?;
 
-    if ctx.json {
-        let account = ctx.accounts.find_by_id(account_id).await?;
-        return crate::output::print_json(&serde_json::json!({
-            "account": account,
-            "created": was_created,
-            "also_created": ancestors,
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        if was_created {
-            println!("Created account: {rendered} ({account_id})");
-        } else {
-            println!("Account already exists: {rendered} ({account_id})");
-        }
-        if !ancestors.is_empty() {
-            let list = ancestors
-                .iter()
-                .map(|p| p.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            println!("  also created: {list}");
-        }
-    }
-    Ok(())
-}
-
-/// Parses a colon-separated account path.
-///
-/// # Errors
-///
-/// Returns [`crate::error::CliError::Arg`] if the path is malformed.
-fn parse_account_path(raw: &str) -> CliResult<bc_core::AccountPath> {
-    bc_core::AccountPath::parse(raw).map_err(|err| {
-        if let bc_core::BcError::BadData(msg) = err {
-            crate::error::CliError::Arg(msg)
-        } else {
-            crate::error::CliError::Arg(format!("invalid account path '{raw}': {err}"))
+    emit(ctx, &reply, |outcome| {
+        let account = &outcome.account;
+        let stored_path = colon_path(&account.path);
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            if outcome.created {
+                println!("Created account: {stored_path} ({})", account.id);
+            } else {
+                println!("Account already exists: {stored_path} ({})", account.id);
+            }
+            if !outcome.also_created.is_empty() {
+                let ancestors: Vec<String> = outcome
+                    .also_created
+                    .iter()
+                    .map(|ancestor| colon_path(&ancestor.name))
+                    .collect();
+                println!("  also created: {}", ancestors.join(", "));
+            }
         }
     })
 }
 
-/// Resolves tag colon-paths to the IDs of existing tags.
+/// Pairs `--depreciation-policy` with `--annual-rate`.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError::Arg`] if a path is not a valid
-/// [`bc_models::TagPath`], and [`crate::error::CliError::Core`] with
-/// `NotFound` if no tag has that path.
-async fn resolve_tags(ctx: &AppContext, paths: &[String]) -> CliResult<Vec<bc_models::TagId>> {
-    let mut ids = Vec::with_capacity(paths.len());
-    for raw in paths {
-        let path = raw
-            .parse::<bc_models::TagPath>()
-            .map_err(|e| crate::error::CliError::Arg(format!("invalid tag path '{raw}': {e}")))?;
-        ids.push(ctx.tags.resolve_existing(&path).await?);
+/// Returns [`CliError::Arg`] if the rate is missing or does not parse.
+fn depreciation(
+    policy: &DepreciationPolicyArg,
+    raw_rate: Option<&str>,
+) -> CliResult<DepreciationPolicyDto> {
+    let annual_rate = raw_rate
+        .ok_or_else(|| {
+            CliError::Arg("--annual-rate is required when --depreciation-policy is set".into())
+        })?
+        .parse::<Decimal>()
+        .map_err(|e| CliError::Arg(format!("invalid annual_rate: {e}")))?;
+    Ok(match policy {
+        DepreciationPolicyArg::StraightLine => DepreciationPolicyDto::StraightLine { annual_rate },
+        DepreciationPolicyArg::DecliningBalance => {
+            DepreciationPolicyDto::DecliningBalance { annual_rate }
+        }
+    })
+}
+
+/// Names the `--type` flag in the error for a root whose type is unknown.
+///
+/// The command cannot mention CLI flag spellings, so it tells the caller to
+/// "pass an explicit type". Any other error passes through unchanged.
+fn name_the_type_flag(error: BcError) -> CliError {
+    if let BcError::Validation(detail) = &error
+        && let Some(stem) = detail.strip_suffix("pass an explicit type to set it")
+    {
+        let problem = stem.strip_prefix("invalid input: ").unwrap_or(stem);
+        return CliError::Arg(format!("{problem}pass --type to set it explicitly"));
     }
-    Ok(ids)
+    CliError::Service(error)
+}
+
+/// Fetches the account that `name` names, with its event count.
+///
+/// # Arguments
+///
+/// * `ctx` - Shared application context.
+/// * `name` - The account's ID or colon-path.
+///
+/// # Errors
+///
+/// Propagates [`CliError`] from the backend, for a name that no account has.
+async fn load(ctx: &AppContext, name: String) -> CliResult<AccountDetail> {
+    let args = commands::GetAccountDetailArgs { id: name };
+    Ok(ctx
+        .backend
+        .call::<commands::GetAccountDetail>(args)
+        .await?
+        .value)
+}
+
+/// Applies `patch` to the account as `loaded` describes it.
+///
+/// # Errors
+///
+/// Propagates [`CliError`] from the backend, a conflict included if the
+/// account changed since it was loaded.
+async fn update(
+    ctx: &AppContext,
+    loaded: &AccountDetail,
+    patch: AccountPatchDto,
+) -> CliResult<Reply<AccountDetail>> {
+    let args = commands::UpdateAccountArgs {
+        id: loaded.id.clone(),
+        expected_events: loaded.event_count,
+        patch,
+    };
+    Ok(ctx.backend.call::<commands::UpdateAccount>(args).await?)
 }
 
 /// Adds an existing tag to an existing account, keeping its other tags.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError::Arg`] if either path is malformed or no
-/// account has the given path. Propagates [`crate::error::CliError`] from the
-/// tag or account service, including `NotFound` for an unknown tag and a
-/// conflict if the account changed between the read and the write.
-async fn tag_account(ctx: &AppContext, rendered: String, tag: String) -> CliResult<()> {
-    let tag_ids = resolve_tags(ctx, core::slice::from_ref(&tag)).await?;
-    let path = parse_account_path(&rendered)?;
-    let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
-    let bc_core::Resolution::Resolved { id, .. } = resolver.resolve(&path) else {
-        return Err(crate::error::CliError::Arg(format!(
-            "no account at path '{rendered}'"
-        )));
-    };
+/// Returns [`CliError::Arg`] if the tag path is malformed. Propagates
+/// [`CliError`] from the backend, including `NotFound` for an unknown tag or
+/// account, and a conflict if the account changed between the read and the write.
+async fn tag_account(ctx: &AppContext, account: String, tag: String) -> CliResult<()> {
+    let tag_id = find_tag(ctx, &tag).await?;
+    let loaded = load(ctx, account.clone()).await?;
 
-    let events = ctx.accounts.event_count(&id).await?;
-    let mut merged = ctx.accounts.find_by_id(&id).await?.tag_ids().to_vec();
-    for tag_id in tag_ids {
-        if !merged.contains(&tag_id) {
-            merged.push(tag_id);
+    let mut tag_ids: Vec<String> = loaded.tags.iter().map(|t| t.id.clone()).collect();
+    if !tag_ids.contains(&tag_id) {
+        tag_ids.push(tag_id);
+    }
+    let patch = AccountPatchDto::builder().tag_ids(tag_ids).build();
+    let reply = update(ctx, &loaded, patch).await?;
+
+    emit(ctx, &reply, |updated| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Tagged account: {account} ({}) with {tag}", updated.id);
         }
-    }
-    ctx.accounts
-        .update(
-            &id,
-            events,
-            bc_core::AccountPatch::builder().tag_ids(merged).build(),
-        )
-        .await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "id": id.to_string(),
-            "account": rendered,
-            "tag": tag,
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Tagged account: {rendered} ({id}) with {tag}");
-    }
-    Ok(())
+    })
 }
 
-/// Names the `--type` flag in the core's underivable-root error.
+/// Finds the ID of the tag at the colon-path `raw`.
 ///
-/// [`bc_core::AccountService::create_paths`] cannot mention CLI flag spellings, so it
-/// tells the caller to "pass an explicit type"; this names the concrete flag
-/// for a CLI user. Any other error passes through unchanged.
-fn reword_underivable_root_error(err: bc_core::BcError) -> crate::error::CliError {
-    if let bc_core::BcError::InvalidInput(msg) = &err
-        && let Some(prefix) = msg.strip_suffix("pass an explicit type to set it")
-    {
-        return crate::error::CliError::Arg(format!("{prefix}pass --type to set it explicitly"));
-    }
-    crate::error::CliError::Core(err)
-}
-
-/// Maps the `--cascade` flag onto the core's [`bc_core::Cascade`].
-const fn cascade_of(cascade: bool) -> bc_core::Cascade {
-    if cascade {
-        bc_core::Cascade::Into
-    } else {
-        bc_core::Cascade::Reject
-    }
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if `raw` is malformed, or `NotFound` if no tag
+/// has that path.
+async fn find_tag(ctx: &AppContext, raw: &str) -> CliResult<String> {
+    raw.parse::<bc_models::TagPath>()
+        .map_err(|e| CliError::Arg(format!("invalid tag path '{raw}': {e}")))?;
+    let tags = ctx
+        .backend
+        .call::<commands::ListTags>(commands::NoArgs {})
+        .await?
+        .value;
+    tags.into_iter()
+        .find(|tag| bc_models::tag_names_match(&tag.path, raw))
+        .map(|tag| tag.id)
+        .ok_or_else(|| CliError::Service(BcError::NotFound(format!("tag '{raw}'"))))
 }
 
 /// Archives an account by ID.
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON
-/// serialisation. Returns the core's `BadData` error, naming the blockers, if
-/// `cascade` is false and an active descendant exists.
+/// Propagates [`CliError`] from the backend, naming the blockers if `cascade`
+/// is false and an active descendant exists.
 async fn archive(ctx: &AppContext, id: String, cascade: bool) -> CliResult<()> {
-    let account_id = bc_models::AccountId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID '{id}': {e}")))?;
-
-    ctx.accounts
-        .archive(&account_id, cascade_of(cascade))
-        .await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "archived": true,
-            "id": id,
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Archived account: {id}");
-    }
-    Ok(())
+    let args = commands::ArchiveAccountArgs {
+        id: id.clone(),
+        cascade,
+    };
+    let reply = ctx.backend.call::<commands::ArchiveAccount>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Archived account: {id}");
+        }
+    })
 }
 
 /// Closes an account on a business date.
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON
-/// serialisation. Returns the core's `BadData` error, naming the blockers, if
-/// `cascade` is false and an open descendant exists.
-async fn close(
-    ctx: &AppContext,
-    id: String,
-    on: jiff::civil::Date,
-    cascade: bool,
-) -> CliResult<()> {
-    let account_id = bc_models::AccountId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID '{id}': {e}")))?;
-
-    ctx.accounts
-        .close(&account_id, on, cascade_of(cascade))
-        .await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "closed": true,
-            "id": id,
-            "closed_on": on.to_string(),
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Closed account: {id} (on {on})");
-    }
-    Ok(())
+/// Propagates [`CliError`] from the backend, naming the blockers if `cascade`
+/// is false and an open descendant exists.
+async fn close(ctx: &AppContext, id: String, on: Date, cascade: bool) -> CliResult<()> {
+    let args = commands::CloseAccountArgs {
+        id: id.clone(),
+        on,
+        cascade,
+    };
+    let reply = ctx.backend.call::<commands::CloseAccount>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Closed account: {id} (on {on})");
+        }
+    })
 }
 
 /// Reopens a closed account.
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON serialisation.
+/// Propagates [`CliError`] from the backend or JSON serialisation.
 async fn reopen(ctx: &AppContext, id: String) -> CliResult<()> {
-    let account_id = bc_models::AccountId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID '{id}': {e}")))?;
-
-    ctx.accounts.reopen(&account_id).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "reopened": true,
-            "id": id,
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Reopened account: {id}");
-    }
-    Ok(())
+    let args = commands::ReopenAccountArgs { id: id.clone() };
+    let reply = ctx.backend.call::<commands::ReopenAccount>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Reopened account: {id}");
+        }
+    })
 }
 
 /// Sets or clears an account's declared opening date.
 ///
 /// # Errors
 ///
-/// Propagates [`crate::error::CliError`] from the account service or JSON serialisation.
-async fn set_opened_on(
-    ctx: &AppContext,
-    id: String,
-    on: Option<jiff::civil::Date>,
-) -> CliResult<()> {
-    let account_id = bc_models::AccountId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID '{id}': {e}")))?;
-
-    ctx.accounts.set_opened_on(&account_id, on).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "id": id,
-            "opened_on": on.map(|date| date.to_string()),
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        match on {
-            Some(date) => println!("Set opening date for account {id}: {date}"),
-            None => println!("Cleared opening date for account {id}"),
+/// Propagates [`CliError`] from the backend, a conflict included if the
+/// account changed between the read and the write.
+async fn set_opened_on(ctx: &AppContext, id: String, on: Option<Date>) -> CliResult<()> {
+    let loaded = load(ctx, id.clone()).await?;
+    let patch = AccountPatchDto::builder().opened_on(on).build();
+    let reply = update(ctx, &loaded, patch).await?;
+    emit(ctx, &reply, |_| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            match on {
+                Some(date) => println!("Set opening date for account {id}: {date}"),
+                None => println!("Cleared opening date for account {id}"),
+            }
         }
-    }
-    Ok(())
+    })
 }
 
-/// Human-readable label for an [`AccountType`], matching the `list` table.
+/// The name of an [`AccountType`] in a table.
 fn type_label(account_type: AccountType) -> &'static str {
     match account_type {
         AccountType::Asset => "Asset",
@@ -608,7 +556,6 @@ fn type_label(account_type: AccountType) -> &'static str {
 
 /// Sort rank for an [`AccountType`]: Asset → Liability → Equity → Income → Expense.
 ///
-/// [`AccountType`] does not derive [`Ord`], so ordering is defined explicitly.
 /// Unknown future variants sort last.
 fn type_rank(account_type: AccountType) -> u8 {
     match account_type {
@@ -621,12 +568,10 @@ fn type_rank(account_type: AccountType) -> u8 {
     }
 }
 
-/// Lists account balances in the default commodity.
+/// Lists active accounts' balances in their default commodities.
 ///
-/// Balances come from [`bc_core::BalanceEngine::default_balances`]; account
-/// names and types are joined from the active account list. Rows are sorted by
-/// account type (Asset → Liability → Equity → Income → Expense) then
-/// alphabetically by name.
+/// Rows are sorted by account type (Asset → Liability → Equity → Income →
+/// Expense), then by name.
 ///
 /// # Arguments
 ///
@@ -636,9 +581,8 @@ fn type_rank(account_type: AccountType) -> u8 {
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError::Arg`] if `account_id` is not a valid
-/// account ID. Propagates [`crate::error::CliError`] from the balance or account
-/// service, or JSON serialisation.
+/// Returns [`CliError::Arg`] if `account_id` is not a valid account ID.
+/// Propagates [`CliError`] from the backend or JSON serialisation.
 async fn balance(
     ctx: &AppContext,
     account_id: Option<String>,
@@ -648,65 +592,103 @@ async fn balance(
         .as_deref()
         .map(bc_models::AccountId::from_str)
         .transpose()
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid account ID: {e}")))?;
+        .map_err(|e| CliError::Arg(format!("invalid account ID: {e}")))?
+        .map(|id| id.to_string());
 
-    let balances = ctx.balances.default_balances().await?;
-    let accounts = ctx.accounts.list_active().await?;
-
-    // Join balances with account metadata, applying the ID and commodity filters.
-    let mut rows: Vec<(&bc_models::Account, &bc_models::Amount)> = accounts
-        .iter()
-        .filter_map(|account| balances.get(account.id()).map(|amount| (account, amount)))
-        .filter(|(account, _)| filter_id.as_ref().is_none_or(|id| account.id() == id))
-        .filter(|(_, amount)| {
-            commodity
-                .as_deref()
-                .is_none_or(|code| amount.commodity().as_str() == code)
-        })
-        .collect();
-
-    rows.sort_by(|(a, _), (b, _)| {
-        type_rank(a.account_type())
-            .cmp(&type_rank(b.account_type()))
-            .then_with(|| a.name().cmp(b.name()))
+    let mut reply = ctx
+        .backend
+        .call::<commands::ListAccounts>(commands::NoArgs {})
+        .await?;
+    reply.value.retain(|account| {
+        filter_id.as_ref().is_none_or(|id| account.id == *id)
+            && account.balance.as_ref().is_some_and(|balance| {
+                commodity
+                    .as_ref()
+                    .is_none_or(|code| balance.currency_code == *code)
+            })
+    });
+    // The sort is stable, so accounts sharing a type and name keep the
+    // command's order.
+    reply.value.sort_by(|a, b| {
+        type_rank(a.account_type)
+            .cmp(&type_rank(b.account_type))
+            .then_with(|| a.name.cmp(&b.name))
     });
 
-    if ctx.json {
-        let json_rows: Vec<serde_json::Value> = rows
+    emit(ctx, &reply, |accounts| {
+        let rows: Vec<Vec<String>> = accounts
             .iter()
-            .map(|(account, amount)| {
-                serde_json::json!({
-                    "id": account.id().to_string(),
-                    "name": account.name(),
-                    "type": account.account_type(),
-                    "balance": amount.value().to_string(),
-                    "commodity": amount.commodity().as_str(),
-                })
+            .filter_map(|account| {
+                let balance = account.balance.as_ref()?;
+                Some(vec![
+                    account.id.clone(),
+                    account.name.clone(),
+                    type_label(account.account_type).to_owned(),
+                    balance.value.to_string(),
+                    balance.currency_code.clone(),
+                ])
             })
             .collect();
-        return crate::output::print_json(&json_rows);
-    }
-
-    if rows.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No account balances.");
+        if rows.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No account balances.");
+            }
+            return;
         }
-        return Ok(());
-    }
+        crate::output::print_table(&["ID", "NAME", "TYPE", "BALANCE", "COMMODITY"], &rows);
+    })
+}
 
-    let table_rows: Vec<Vec<String>> = rows
-        .iter()
-        .map(|(account, amount)| {
-            vec![
-                account.id().to_string(),
-                account.name().to_owned(),
-                type_label(account.account_type()).to_owned(),
-                amount.value().to_string(),
-                amount.commodity().as_str().to_owned(),
-            ]
-        })
-        .collect();
-    crate::output::print_table(&["ID", "NAME", "TYPE", "BALANCE", "COMMODITY"], &table_rows);
-    Ok(())
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use bc_api::AccountPatchDto;
+    use bc_api::BcError;
+    use jiff::civil::date;
+    use pretty_assertions::assert_eq;
+
+    use super::load;
+    use super::update;
+    use crate::context::AppContext;
+    use crate::error::CliError;
+
+    #[tokio::test]
+    async fn an_update_refuses_an_account_changed_since_it_was_loaded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut settings = bc_config::Settings::default();
+        settings.set_db_path(dir.path().join("ledger.db"));
+        settings.set_backup_dir(dir.path().join("backups"));
+        let ctx = AppContext::open(&settings, false).await.expect("open");
+        let id = ctx
+            .accounts
+            .create()
+            .name("Cash")
+            .account_type(bc_models::AccountType::Asset)
+            .call()
+            .await
+            .expect("create account");
+        let loaded = load(&ctx, "Cash".to_owned()).await.expect("load");
+        // A web edit lands between the command's read and its write.
+        ctx.accounts
+            .set_opened_on(&id, Some(date(2026, 1, 1)))
+            .await
+            .expect("web edit");
+
+        let refused = update(
+            &ctx,
+            &loaded,
+            AccountPatchDto::builder()
+                .opened_on(Some(date(2026, 2, 2)))
+                .build(),
+        )
+        .await;
+
+        assert!(
+            matches!(refused, Err(CliError::Service(BcError::Conflict(_)))),
+            "{refused:?}"
+        );
+        let stored = load(&ctx, id.to_string()).await.expect("reload");
+        assert_eq!(stored.opened_on, Some(date(2026, 1, 1)));
+    }
 }

@@ -316,6 +316,19 @@ pub struct AccountDetail {
     pub event_count: u64,
 }
 
+/// The account at a path, and what `create_account_path` did to put it there.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct CreatedAccounts {
+    /// The account at the path.
+    pub account: AccountDetail,
+    /// Whether the call created `account`; `false` when it already existed.
+    pub created: bool,
+    /// The missing ancestors the call also created, root first.
+    /// `AccountRef::name` carries the full path.
+    pub also_created: Vec<AccountRef>,
+}
+
 /// What closing an account would do, for the confirmation dialog.
 ///
 /// The write command enforces every rule itself; this only informs.

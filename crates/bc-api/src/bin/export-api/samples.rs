@@ -6,9 +6,13 @@
 
 use std::collections::BTreeSet;
 
+use bc_api::AccountDetail;
 use bc_api::AccountPatchDto;
 use bc_api::AccountRef;
+use bc_api::AccountType;
 use bc_api::AcquisitionDto;
+use bc_api::AmortizationPayment;
+use bc_api::AmortizationSchedule;
 use bc_api::Amount;
 use bc_api::BalanceCheckStatusInfo;
 use bc_api::BatchState;
@@ -21,7 +25,9 @@ use bc_api::BudgetTargetText;
 use bc_api::BudgetTreeNode;
 use bc_api::ClosePreviewDto;
 use bc_api::CommitResult;
+use bc_api::CompoundingFrequency;
 use bc_api::Cost;
+use bc_api::CreatedAccounts;
 use bc_api::DeclarationKindInfo;
 use bc_api::DepreciationPolicyDto;
 use bc_api::DiscardPreview;
@@ -42,6 +48,7 @@ use bc_api::RowFateInfo;
 use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
 use bc_api::UncheckedReasonInfo;
+use bc_api::ValuationSource;
 use bc_api::Warning;
 use bc_api::WarningKind;
 use bc_api::commands;
@@ -94,6 +101,7 @@ impl Samples {
 pub(crate) fn render() -> String {
     let mut samples = Samples::default();
     accounts(&mut samples);
+    assets(&mut samples);
     transactions(&mut samples);
     budget(&mut samples);
     import(&mut samples);
@@ -152,6 +160,63 @@ fn accounts(samples: &mut Samples) {
             .cascade(vec![account.clone()])
             .balances(vec![(account, vec![amount()])])
             .postings_after(1)
+            .build(),
+    );
+}
+
+/// Created accounts, valuations and loans.
+fn assets(samples: &mut Samples) {
+    samples.add(
+        &CreatedAccounts::builder()
+            .account(
+                AccountDetail::builder()
+                    .id("account_2")
+                    .name("Car")
+                    .path("Assets :: Car")
+                    .parent_id("account_1")
+                    .account_type(AccountType::Asset)
+                    .commodity_codes(vec!["AUD".to_owned()])
+                    .tags(vec![])
+                    .opened_on(DATE)
+                    .event_count(1)
+                    .build(),
+            )
+            .created(true)
+            .also_created(vec![AccountRef::new("account_1", "Assets")])
+            .build(),
+    );
+    samples.add(&commands::RecordValuationArgs {
+        account: "Assets:Car".to_owned(),
+        counterpart: "Equity:Revaluation".to_owned(),
+        value: amount(),
+        source: ValuationSource::ManualEstimate,
+        date: DATE,
+    });
+    samples.add(
+        &commands::SetLoanTermsArgs::builder()
+            .account("Assets:Loan")
+            .principal(amount())
+            .annual_rate(Decimal::new(65, 3))
+            .start_date(DATE)
+            .term_months(12)
+            .repayment_frequency(Period::Monthly)
+            .compounding_frequency(CompoundingFrequency::Daily)
+            .offset_accounts(vec!["Assets:Offset".to_owned()])
+            .build(),
+    );
+    samples.add(
+        &AmortizationSchedule::builder()
+            .commodity("AUD")
+            .rows(vec![
+                AmortizationPayment::builder()
+                    .payment_number(1)
+                    .date(DATE)
+                    .total_payment(Decimal::new(1050, 2))
+                    .principal(Decimal::new(1000, 2))
+                    .interest(Decimal::new(50, 2))
+                    .remaining_balance(Decimal::ZERO)
+                    .build(),
+            ])
             .build(),
     );
 }

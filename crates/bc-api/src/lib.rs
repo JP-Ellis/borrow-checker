@@ -15,6 +15,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod accounts;
+mod assets;
 mod backup;
 mod balances;
 mod budget;
@@ -46,6 +47,7 @@ pub use accounts::AcquisitionDto;
 pub use accounts::ArchivePreviewDto;
 pub use accounts::AuditEntry;
 pub use accounts::ClosePreviewDto;
+pub use accounts::CreatedAccounts;
 pub use accounts::CreatedTransaction;
 pub use accounts::DepreciationPolicyDto;
 pub use accounts::EditPosting;
@@ -64,6 +66,10 @@ pub use accounts::RegisterRow;
 pub use accounts::SparkPoint;
 pub use accounts::Transaction;
 pub use accounts::sparkline_bucketing_for;
+pub use assets::AmortizationPayment;
+pub use assets::AmortizationSchedule;
+pub use assets::CompoundingFrequency;
+pub use assets::ValuationSource;
 pub use backup::BackupInfo;
 pub use backup::BackupSettings;
 pub use balances::Balances;
