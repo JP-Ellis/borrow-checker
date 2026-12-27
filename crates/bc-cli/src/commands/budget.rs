@@ -9,6 +9,7 @@ use bc_api::RolloverPolicy;
 use bc_api::commands;
 use clap::Subcommand;
 use jiff::civil::Date;
+use rust_decimal::Decimal;
 
 use crate::commands::parse_date_or_today;
 use crate::context::AppContext;
@@ -440,6 +441,7 @@ async fn status(ctx: &AppContext, as_of_str: Option<String>) -> CliResult<()> {
                 "PERIOD",
                 "ALLOCATED",
                 "ACTUALS",
+                "USED",
                 "AVAILABLE",
                 "UNVALUED",
             ],
@@ -448,13 +450,37 @@ async fn status(ctx: &AppContext, as_of_str: Option<String>) -> CliResult<()> {
     })
 }
 
+/// Formats `actuals` as a whole percentage of `allocated`.
+///
+/// Rounds half to even, as the web interface's percentages do. Income has
+/// negative actuals and a negative target, so its share is positive.
+///
+/// # Arguments
+///
+/// * `actuals` - Total of the matched postings.
+/// * `allocated` - Target for the same window, in the same commodity.
+///
+/// # Returns
+///
+/// The percentage, or `None` when `allocated` is zero or the percentage
+/// exceeds [`Decimal`]'s range.
+fn used_percent(actuals: Decimal, allocated: Decimal) -> Option<String> {
+    let percent = actuals
+        .checked_div(allocated)?
+        .checked_mul(Decimal::ONE_HUNDRED)?
+        .round()
+        // Clears the sign of a small negative share that rounds to zero.
+        .normalize();
+    Some(format!("{percent}%"))
+}
+
 /// Formats one budget's status as its table cells.
 fn status_cells(s: &bc_api::BudgetStatusRow) -> Vec<String> {
     let last_day = s
         .window_end
         .checked_sub(jiff::Span::new().days(1_i32))
         .unwrap_or(s.window_end);
-    let figure = |v: rust_decimal::Decimal| match &s.commodity {
+    let figure = |v: Decimal| match &s.commodity {
         Some(code) => format!("{v} {code}"),
         None => v.to_string(),
     };
@@ -462,8 +488,8 @@ fn status_cells(s: &bc_api::BudgetStatusRow) -> Vec<String> {
     let is_tracking_only = governing.is_none_or(|r| r.target.is_none());
     // A mixed period has no figure in one commodity; its zeros are
     // placeholders.
-    let [allocated, actuals, available] = if s.mixed {
-        ["mixed"; 3].map(str::to_owned)
+    let [allocated, actuals, used, available] = if s.mixed {
+        ["mixed"; 4].map(str::to_owned)
     } else {
         [
             if s.allocated.is_zero() && s.rollover.is_zero() {
@@ -472,6 +498,7 @@ fn status_cells(s: &bc_api::BudgetStatusRow) -> Vec<String> {
                 figure(s.allocated)
             },
             figure(s.actuals),
+            used_percent(s.actuals, s.allocated).unwrap_or_else(|| EMPTY.to_owned()),
             if is_tracking_only && s.rollover.is_zero() {
                 EMPTY.to_owned()
             } else {
@@ -495,6 +522,7 @@ fn status_cells(s: &bc_api::BudgetStatusRow) -> Vec<String> {
         format!("{} \u{2013} {last_day}", s.window_start),
         allocated,
         actuals,
+        used,
         available,
         unvalued,
     ]
@@ -615,8 +643,28 @@ mod tests {
     use bc_api::Period;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
+    use rust_decimal::Decimal;
+    use rust_decimal_macros::dec;
 
     use super::period_display;
+    use super::used_percent;
+
+    #[rstest]
+    #[case::overspent(dec!(450), dec!(300), Some("150%"))]
+    #[case::midpoint_rounds_to_even(dec!(1), dec!(200), Some("0%"))]
+    #[case::refund(dec!(-30), dec!(300), Some("-10%"))]
+    #[case::small_refund_has_no_sign(dec!(-1), dec!(300), Some("0%"))]
+    #[case::income(dec!(-1000), dec!(-4000), Some("25%"))]
+    #[case::no_allocation(dec!(5), dec!(0), None)]
+    #[case::quotient_overflows(Decimal::MAX, dec!(0.01), None)]
+    #[case::percentage_overflows(Decimal::MAX, dec!(1), None)]
+    fn used_percent_is_the_share_of_the_allocation(
+        #[case] actuals: Decimal,
+        #[case] allocated: Decimal,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(used_percent(actuals, allocated).as_deref(), expected);
+    }
 
     #[rstest]
     #[case::daily(Period::Daily, "Daily")]
