@@ -23,6 +23,10 @@ const { rows, onchange, accounts, defaultCommodity }: Props = $props();
 
 let editor: HTMLElement;
 
+function withTyped({ typed: _, ...row }: MetaRow, typed: string | null): MetaRow {
+  return typed === null ? row : { ...row, typed };
+}
+
 /** Focuses a row's key or value once the row has rendered. */
 async function focus(uid: number, part: 'key' | 'value') {
   await tick();
@@ -53,7 +57,8 @@ function remove(uid: number) {
       {row}
       {accounts}
       {defaultCommodity}
-      onedit={(draft) => onchange(rows.with(i, { ...row, draft }))}
+      onedit={(draft) => onchange(rows.with(i, { uid: row.uid, source: row.source, draft }))}
+      ontype={(typed) => onchange(rows.with(i, withTyped(row, typed)))}
       onremove={() => remove(row.uid)}
       onerase={() => {
         const above = rows[i - 1];

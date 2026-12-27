@@ -1,0 +1,26 @@
+/* The buttons of a transaction's panel. */
+@use 'mixins/focus';
+
+@mixin button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bc-space-2);
+  padding: var(--bc-space-2) var(--bc-space-3);
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-control);
+  background: var(--bc-surface-accent);
+  color: var(--bc-ink-soft);
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-body);
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    @include focus.focus-ring(2px);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}

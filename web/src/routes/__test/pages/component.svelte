@@ -80,10 +80,16 @@ const CARDS = [
     description: 'Top-layer transient notifications with optional actions.',
   },
   {
+    title: 'TransactionDetail',
+    path: '/__test/component/transaction-detail',
+    description:
+      'The transaction editor: costs, prices, spreads, inferred legs and unsaved drafts.',
+  },
+  {
     title: 'TransactionRow',
     path: '/__test/component/transaction-row',
     description:
-      'Collapsed rows across glyphs, tags, splits, commodities and prices; one expanded.',
+      'Collapsed rows across glyphs, tags, splits, commodities and prices; one open, and a reversal.',
   },
 ];
 </script>

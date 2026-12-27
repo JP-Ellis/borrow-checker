@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Posting, RegisterRow } from '#lib/api/generated/contract.ts';
+import type { AccountNode, Posting, RegisterRow } from '#lib/api/generated/contract.ts';
 import BalanceCell, { type Balance } from '#lib/components/BalanceCell.svelte';
 import Num from '#lib/components/Num.svelte';
 import TagToken from '#lib/components/TagToken.svelte';
@@ -7,12 +7,15 @@ import { displayMetaFor } from '#lib/display-meta.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { quoteText } from '#lib/wasm.ts';
 import { SPLIT_LABEL } from './category.ts';
+import type { Saved } from './editor.svelte.ts';
 import { dateText, rowView } from './row-view.ts';
 import TransactionDetail from './TransactionDetail.svelte';
 
 interface Props {
   /** The transaction and the figures it leads with, replaced together. */
   row: Pick<RegisterRow, 'transaction' | 'headline' | 'headline_price' | 'matched_postings'>;
+  /** Every account, for the editor. */
+  nodes: readonly AccountNode[];
   /** Picks the view's own postings, which the category leaves out. */
   isFocal: (posting: Posting) => boolean;
   /** The balance column's figure, or `null` for a dash. Leave it out for no column. */
@@ -23,13 +26,16 @@ interface Props {
   selected: boolean;
   expanded: boolean;
   ontoggle: () => void;
+  /** Runs after each save, even one that the row closed on. */
+  onsaved?: (saved: Saved) => void;
 }
 
 /**
- * One transaction of a list, and below it the details while `expanded`. The
+ * One transaction of a list, and below it the editor while `expanded`. The
  * list is a `txlist` size container and sets `--bc-date-col`.
  */
-const { row, isFocal, balance, year, selected, expanded, ontoggle }: Props = $props();
+const { row, nodes, isFocal, balance, year, selected, expanded, ontoggle, onsaved }: Props =
+  $props();
 
 const currencies = useCurrencies();
 const transaction = $derived(row.transaction);
@@ -120,7 +126,7 @@ function onkeydown(event: KeyboardEvent) {
   <span class="chevron" aria-hidden="true">{expanded ? '↓' : '›'}</span>
 </div>
 {#if expanded}
-  <TransactionDetail {transaction} />
+  <TransactionDetail {transaction} {nodes} matched={row.matched_postings} {onsaved} />
 {/if}
 
 <style lang="scss">

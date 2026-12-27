@@ -3,15 +3,15 @@ import type { ComponentProps } from 'svelte';
 import Register from '#lib/accounts/Register.svelte';
 import type { Amount, DecimalString } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
-import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
+import { accountsOf, provideEditing } from '#lib/testing/editing.ts';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
 import { SETTINGS } from '#lib/testing/settings.ts';
 import { page } from '$app/state';
 import Specimen from '../../../Specimen.svelte';
 
-provideCurrencies({ list: [], refresh: () => {} });
+provideEditing();
 provideSettings(settingsStore(SETTINGS));
 provideFilter(
   new FilterStore(
@@ -49,6 +49,8 @@ const ROWS = [
   ),
 ];
 
+const NODES = accountsOf(ROWS.map((row) => row.transaction));
+
 type State = ComponentProps<typeof Register>['register'];
 
 const LOADED: State = {
@@ -79,6 +81,7 @@ const CASES: readonly [caption: string, register: State, failure?: string][] = [
       <Register
         {register}
         {failure}
+        nodes={NODES}
         focalAccounts={new Set([CHECKING])}
         latest={{ run: () => {}, busy: false }}
         scroller={document.body}

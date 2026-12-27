@@ -1,12 +1,13 @@
 <script lang="ts">
+import { SvelteSet } from 'svelte/reactivity';
 import type { Amount, DecimalString, Posting, RegisterRow } from '#lib/api/generated/contract.ts';
 import type { Balance } from '#lib/components/BalanceCell.svelte';
-import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
+import { accountsOf, provideEditing } from '#lib/testing/editing.ts';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
 import TransactionRow from '#lib/transactions/TransactionRow.svelte';
 import Specimen from '../../Specimen.svelte';
 
-provideCurrencies({ list: [], refresh: () => {} });
+provideEditing();
 
 const amount = (value: string, currency_code = 'AUD'): Amount => ({
   value: value as DecimalString,
@@ -76,7 +77,21 @@ const CASES: readonly [caption: string, row: RegisterRow][] = [
     ),
   ],
   ['no payee, no description, no amount', registerRow({ id: 'g' })],
+  [
+    'a reversal, which follows its original',
+    registerRow(
+      {
+        id: 'r',
+        description: 'Reversal of a grocery run',
+        reverses: 'a',
+        tags: tags('shared'),
+        postings: [leg('Assets :: Checking', '84.20'), leg('Expenses :: Groceries', '-84.20')],
+      },
+      { headline: [amount('84.20')] },
+    ),
+  ],
 ];
+const NODES = accountsOf(CASES.map(([, row]) => row.transaction));
 
 const BALANCE: Balance = {
   amount: amount('1234.50'),
@@ -84,7 +99,11 @@ const BALANCE: Balance = {
 };
 
 const isFocal = ({ account }: Posting) => account.id === 'Assets :: Checking';
-let expanded = $state('c');
+const expanded = new SvelteSet(['c', 'r']);
+
+function toggle(id: string) {
+  if (!expanded.delete(id)) expanded.add(id);
+}
 </script>
 
 <div class="showcase">
@@ -93,12 +112,13 @@ let expanded = $state('c');
       <div class="list">
         <TransactionRow
           {row}
+          nodes={NODES}
           {isFocal}
           balance={row.headline.length === 1 ? BALANCE : null}
           year={null}
           selected={row.transaction.id === 'b'}
-          expanded={expanded === row.transaction.id}
-          ontoggle={() => (expanded = expanded === row.transaction.id ? '' : row.transaction.id)}
+          expanded={expanded.has(row.transaction.id)}
+          ontoggle={() => toggle(row.transaction.id)}
         />
       </div>
     </Specimen>
@@ -110,6 +130,7 @@ let expanded = $state('c');
           { id: 'h', metadata: payee('Generic Grocer'), postings: PAIR },
           { headline },
         )}
+        nodes={NODES}
         {isFocal}
         year="2026"
         selected={false}

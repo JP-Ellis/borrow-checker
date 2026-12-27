@@ -134,6 +134,7 @@ async function jumpToLatest() {
 <Register
   {register}
   {failure}
+  {nodes}
   {focalAccounts}
   latest={{ run: () => void jumpToLatest(), busy: jumping }}
   {scroller}

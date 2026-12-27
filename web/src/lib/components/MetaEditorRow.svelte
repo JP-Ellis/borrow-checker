@@ -36,6 +36,8 @@ interface Props {
   accounts: readonly AccountRef[];
   defaultCommodity: string;
   onedit: (draft: MetaDraft) => void;
+  /** The account box holds text that is not the chosen account's name, or `null` when it is again. */
+  ontype: (text: string | null) => void;
   onremove: () => void;
   /** Backspace in an empty row. */
   onerase: () => void;
@@ -53,6 +55,7 @@ const {
   accounts,
   defaultCommodity,
   onedit,
+  ontype,
   onremove,
   onerase,
   onmove,
@@ -179,11 +182,6 @@ const codes = $derived([...new Set([...currencies.list.map(({ code }) => code), 
 
 const account = $derived(accounts.find((known) => known.id === draft.account_id) ?? null);
 const accountName = $derived(account?.name ?? '');
-/** The picker's text, which starts again when the row is edited or replaced. */
-let accountText = $derived.by(() => {
-  void row;
-  return accountName;
-});
 
 function onvaluekeydown(event: KeyboardEvent) {
   if (moves(event, 'value') || event.key !== 'Enter') return;
@@ -205,7 +203,10 @@ function onvaluekeydown(event: KeyboardEvent) {
   <AccountPicker
     {accounts}
     {account}
-    bind:text={accountText}
+    bind:text={
+      () => row.typed ?? accountName,
+      (typed) => ontype(typed === accountName ? null : typed)
+    }
     onpick={(picked) => edit({ account_id: picked.id })}
   />
 {/snippet}
