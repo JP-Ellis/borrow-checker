@@ -6,6 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use bc_api::Command;
+
+use crate::Handle;
 use crate::commands::backup::restore_marker_path;
 use crate::commands::plugins::load_plugin_registry;
 
@@ -78,6 +81,28 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Runs command `C` in-process.
+    ///
+    /// # Arguments
+    ///
+    /// * `args` - The command's typed arguments.
+    ///
+    /// # Returns
+    ///
+    /// The command's output.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's own [`bc_api::BcError`].
+    #[inline]
+    pub async fn call<C>(&self, args: C::Args) -> Result<C::Output, bc_api::BcError>
+    where
+        C: Command,
+        Self: Handle<C>,
+    {
+        <Self as Handle<C>>::handle(self, args).await
+    }
+
     /// Opens the database named by `settings` and builds every service.
     ///
     /// Takes the database lock first, waiting briefly for a departing process
@@ -344,7 +369,6 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::commands::plugins::list_plugins;
 
     /// Parses nothing; enough to prove the opener's registration reached the engine.
     struct EmptyImporter;
@@ -434,6 +458,12 @@ mod tests {
             state.auto_pre_discard,
             "the default snapshots before a discard"
         );
-        assert_eq!(list_plugins(&state).expect("list"), Vec::new());
+        assert_eq!(
+            state
+                .call::<bc_api::commands::ListPlugins>(bc_api::commands::NoArgs {})
+                .await
+                .expect("list"),
+            Vec::new()
+        );
     }
 }

@@ -1,21 +1,25 @@
 //! Command handlers for commodity/currency queries.
 
 use crate::AppState;
+use crate::Handle;
 
 /// Lists all active commodities/currencies for the UI.
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Internal`] if the database query fails.
-pub async fn list_currencies(
-    state: &AppState,
-) -> Result<Vec<bc_api::CommodityInfo>, bc_api::BcError> {
-    let list = state
-        .commodities
-        .list_all()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-    Ok(list.iter().map(bc_api::CommodityInfo::from).collect())
+impl Handle<bc_api::commands::ListCurrencies> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::CommodityInfo>, bc_api::BcError> {
+        let list = self
+            .commodities
+            .list_all()
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        Ok(list.iter().map(bc_api::CommodityInfo::from).collect())
+    }
 }
 
 /// Creates a new commodity/currency.
@@ -24,14 +28,16 @@ pub async fn list_currencies(
 ///
 /// Returns [`bc_api::BcError::Validation`] if the id or a marker is invalid,
 /// or [`bc_api::BcError::Internal`] if the database write fails.
-pub async fn create_currency(
-    state: &AppState,
-    args: bc_api::commands::CreateCurrencyArgs,
-) -> Result<bc_api::CommodityInfo, bc_api::BcError> {
-    let bc_api::commands::CreateCurrencyArgs { info } = args;
-    let c = bc_models::Commodity::try_from(info)?;
-    let stored = state.commodities.create(&c).await?;
-    Ok(bc_api::CommodityInfo::from(&stored))
+impl Handle<bc_api::commands::CreateCurrency> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::CreateCurrencyArgs,
+    ) -> Result<bc_api::CommodityInfo, bc_api::BcError> {
+        let bc_api::commands::CreateCurrencyArgs { info } = args;
+        let c = bc_models::Commodity::try_from(info)?;
+        let stored = self.commodities.create(&c).await?;
+        Ok(bc_api::CommodityInfo::from(&stored))
+    }
 }
 
 /// Carries forward fields that [`bc_api::CommodityInfo`] cannot express.
@@ -83,28 +89,30 @@ fn carry_forward_unmapped_fields(
 /// Returns [`bc_api::BcError::Validation`] if the id or a marker is invalid,
 /// or if the id does not match any stored commodity, or
 /// [`bc_api::BcError::Internal`] if the database write fails.
-pub async fn update_currency(
-    state: &AppState,
-    args: bc_api::commands::UpdateCurrencyArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::UpdateCurrencyArgs { info } = args;
-    let incoming = bc_models::Commodity::try_from(info)?;
-    let all = state
-        .commodities
-        .list_all()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-    let stored = all
-        .iter()
-        .find(|c| c.id() == incoming.id())
-        .ok_or_else(|| {
-            bc_api::BcError::Validation(format!(
-                "no commodity with id '{}' to update",
-                incoming.id()
-            ))
-        })?;
-    let merged = carry_forward_unmapped_fields(&incoming, stored);
-    Ok(state.commodities.update(&merged).await?)
+impl Handle<bc_api::commands::UpdateCurrency> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::UpdateCurrencyArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::UpdateCurrencyArgs { info } = args;
+        let incoming = bc_models::Commodity::try_from(info)?;
+        let all = self
+            .commodities
+            .list_all()
+            .await
+            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let stored = all
+            .iter()
+            .find(|c| c.id() == incoming.id())
+            .ok_or_else(|| {
+                bc_api::BcError::Validation(format!(
+                    "no commodity with id '{}' to update",
+                    incoming.id()
+                ))
+            })?;
+        let merged = carry_forward_unmapped_fields(&incoming, stored);
+        Ok(self.commodities.update(&merged).await?)
+    }
 }
 
 /// Deletes a commodity/currency, refusing if it is still referenced.
@@ -114,15 +122,17 @@ pub async fn update_currency(
 /// Returns [`bc_api::BcError::Validation`] if the id is invalid or the
 /// commodity is still referenced, or [`bc_api::BcError::Internal`] if the
 /// database write fails.
-pub async fn delete_currency(
-    state: &AppState,
-    args: bc_api::commands::DeleteCurrencyArgs,
-) -> Result<(), bc_api::BcError> {
-    let bc_api::commands::DeleteCurrencyArgs { id } = args;
-    let cid = id
-        .parse::<bc_models::CommodityId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}")))?;
-    Ok(state.commodities.delete(&cid).await?)
+impl Handle<bc_api::commands::DeleteCurrency> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::DeleteCurrencyArgs,
+    ) -> Result<(), bc_api::BcError> {
+        let bc_api::commands::DeleteCurrencyArgs { id } = args;
+        let cid = id.parse::<bc_models::CommodityId>().map_err(|e| {
+            bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}"))
+        })?;
+        Ok(self.commodities.delete(&cid).await?)
+    }
 }
 
 #[cfg(test)]

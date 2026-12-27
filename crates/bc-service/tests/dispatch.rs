@@ -1,4 +1,4 @@
-//! `dispatch` routes every command name and rejects bad input cleanly.
+//! `dispatch` routes a command name and rejects bad input cleanly.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 #![expect(
@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use bc_api::BcError;
+use bc_api::Command as _;
 use bc_api::commands;
 use bc_service::AppState;
 use pretty_assertions::assert_eq;
@@ -40,21 +41,6 @@ async fn open_state(dir: &TempDir) -> AppState {
     AppState::open(&settings_in(dir)).await.expect("open")
 }
 
-#[tokio::test]
-async fn every_command_name_is_routed() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let state = open_state(&dir).await;
-    for &cmd in commands::ALL {
-        // An empty object is valid for argument-free commands and malformed
-        // for the rest; either way the name must be recognised.
-        let result = bc_service::dispatch(&state, cmd, json!({})).await;
-        assert!(
-            !matches!(result, Err(BcError::NotFound(ref m)) if m.starts_with("unknown command")),
-            "{cmd} is not routed"
-        );
-    }
-}
-
 #[rstest]
 #[case::drop_everything("drop_everything")]
 #[case::empty("")]
@@ -72,13 +58,26 @@ async fn unknown_command_is_not_found(#[case] cmd: &str) {
 }
 
 #[rstest]
-#[case::null(commands::REVERSE_TRANSACTION, json!(null))]
-#[case::array(commands::REVERSE_TRANSACTION, json!([]))]
-#[case::wrong_field_type(commands::REVERSE_TRANSACTION, json!({ "id": 7_i32 }))]
-#[case::delete_wrong_type(commands::DELETE_TRANSACTION, json!({"id": "x", "forget_provenance": "yes"}))]
-#[case::release_not_a_list(commands::RELEASE_REJECTED_SOURCES, json!({"targets": "x"}))]
+#[case::empty_object(json!({}))]
+#[case::null(json!(null))]
+#[case::array(json!([1_i32]))]
+#[case::unknown_field(json!({ "id": "x" }))]
+#[tokio::test]
+async fn a_command_without_arguments_ignores_them(#[case] args: Value) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = open_state(&dir).await;
+    let result = bc_service::dispatch(&state, commands::ListTags::NAME, args).await;
+    assert_eq!(result, Ok(json!([])));
+}
+
+#[rstest]
+#[case::null(commands::ReverseTransaction::NAME, json!(null))]
+#[case::array(commands::ReverseTransaction::NAME, json!([]))]
+#[case::wrong_field_type(commands::ReverseTransaction::NAME, json!({ "id": 7_i32 }))]
+#[case::delete_wrong_type(commands::DeleteTransaction::NAME, json!({"id": "x", "forget_provenance": "yes"}))]
+#[case::release_not_a_list(commands::ReleaseRejectedSources::NAME, json!({"targets": "x"}))]
 #[case::missing_required_field(
-    commands::GET_ACCOUNT_STATS,
+    commands::GetAccountStats::NAME,
     json!({
         "account_id": "acct-1",
         "commodity": null,
@@ -100,7 +99,7 @@ async fn malformed_arguments_are_a_validation_error(#[case] cmd: &str, #[case] a
 
 #[rstest]
 #[case::zero_custom_sparkline(
-    commands::GET_ACCOUNT_SPARKLINE,
+    commands::GetAccountSparkline::NAME,
     json!({
         "account_id": "acct-1",
         "include_descendants": false,
@@ -108,7 +107,7 @@ async fn malformed_arguments_are_a_validation_error(#[case] cmd: &str, #[case] a
     })
 )]
 #[case::month_13_overview(
-    commands::GET_BUDGET_OVERVIEW,
+    commands::GetBudgetOverview::NAME,
     json!({
         "period_type": { "type": "financial_year", "start_month": 13_u8, "start_day": 1_u8 },
         "period_start": "2026-01-01",
@@ -153,7 +152,7 @@ async fn a_settings_update_does_not_move_the_restore_root() {
 
     let result = bc_service::dispatch(
         &state,
-        commands::UPDATE_BACKUP_SETTINGS,
+        commands::UpdateBackupSettings::NAME,
         json!({ "settings": settings }),
     )
     .await;

@@ -1,10 +1,7 @@
 //! Command handlers for plugin operations.
-#![expect(
-    clippy::module_name_repetitions,
-    reason = "command names are the API contract"
-)]
 
 use crate::AppState;
+use crate::Handle;
 
 // MARK: Command handlers
 
@@ -17,8 +14,13 @@ use crate::AppState;
 ///
 /// This command does not perform I/O at call time and will not fail under
 /// normal operation. The `Result` wrapper matches every other command.
-pub fn list_plugins(state: &AppState) -> Result<Vec<bc_api::PluginInfo>, bc_api::BcError> {
-    Ok(collect_plugin_info(state.plugin_registry.as_ref()))
+impl Handle<bc_api::commands::ListPlugins> for AppState {
+    async fn handle(
+        &self,
+        _args: bc_api::commands::NoArgs,
+    ) -> Result<Vec<bc_api::PluginInfo>, bc_api::BcError> {
+        Ok(collect_plugin_info(self.plugin_registry.as_ref()))
+    }
 }
 
 // MARK: Startup helpers

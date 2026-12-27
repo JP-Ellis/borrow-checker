@@ -1,14 +1,11 @@
 //! Transaction delete and import-provenance commands.
-#![expect(
-    clippy::module_name_repetitions,
-    reason = "command names are the API contract"
-)]
 
 use bc_core::api::RejectedRowExt as _;
 use bc_core::api::TransactionProvenanceExt as _;
 use bc_models::AccountId;
 
 use crate::AppState;
+use crate::Handle;
 
 /// Widens a count for the wire.
 fn to_u64(n: usize) -> u64 {
@@ -27,28 +24,30 @@ fn parse_account_id(raw: &str) -> Result<AccountId, bc_api::BcError> {
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable id and
 /// [`bc_api::BcError::NotFound`] for an unknown transaction.
-pub async fn delete_transaction(
-    state: &AppState,
-    args: bc_api::commands::DeleteTransactionArgs,
-) -> Result<bc_api::DeleteOutcome, bc_api::BcError> {
-    let bc_api::commands::DeleteTransactionArgs {
-        id,
-        forget_provenance,
-    } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
-    let mode = if forget_provenance {
-        bc_core::DeleteMode::ForgetProvenance
-    } else {
-        bc_core::DeleteMode::KeepProvenance
-    };
-    let outcome = state.transactions.delete(&tx_id, mode).await?;
-    Ok(bc_api::DeleteOutcome::new(
-        to_u64(outcome.references_kept),
-        to_u64(outcome.references_forgotten),
-        to_u64(outcome.reversals_deleted),
-    ))
+impl Handle<bc_api::commands::DeleteTransaction> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::DeleteTransactionArgs,
+    ) -> Result<bc_api::DeleteOutcome, bc_api::BcError> {
+        let bc_api::commands::DeleteTransactionArgs {
+            id,
+            forget_provenance,
+        } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
+        let mode = if forget_provenance {
+            bc_core::DeleteMode::ForgetProvenance
+        } else {
+            bc_core::DeleteMode::KeepProvenance
+        };
+        let outcome = self.transactions.delete(&tx_id, mode).await?;
+        Ok(bc_api::DeleteOutcome::new(
+            to_u64(outcome.references_kept),
+            to_u64(outcome.references_forgotten),
+            to_u64(outcome.reversals_deleted),
+        ))
+    }
 }
 
 /// Summarises the import provenance a transaction carries, naming each
@@ -57,19 +56,21 @@ pub async fn delete_transaction(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable id.
-pub async fn transaction_provenance(
-    state: &AppState,
-    args: bc_api::commands::TransactionProvenanceArgs,
-) -> Result<bc_api::TransactionProvenance, bc_api::BcError> {
-    let bc_api::commands::TransactionProvenanceArgs { id } = args;
-    let tx_id = id
-        .parse::<bc_models::TransactionId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
-    let summary = state.sources.summary(&tx_id).await?;
-    let resolver = bc_core::AccountResolver::load(&state.accounts).await?;
-    Ok(bc_api::TransactionProvenance::from_summary(
-        &summary, &resolver,
-    ))
+impl Handle<bc_api::commands::TransactionProvenance> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::TransactionProvenanceArgs,
+    ) -> Result<bc_api::TransactionProvenance, bc_api::BcError> {
+        let bc_api::commands::TransactionProvenanceArgs { id } = args;
+        let tx_id = id
+            .parse::<bc_models::TransactionId>()
+            .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
+        let summary = self.sources.summary(&tx_id).await?;
+        let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
+        Ok(bc_api::TransactionProvenance::from_summary(
+            &summary, &resolver,
+        ))
+    }
 }
 
 /// Lists rejected statement rows, optionally for one account, naming each
@@ -78,18 +79,20 @@ pub async fn transaction_provenance(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable account id.
-pub async fn list_rejected_sources(
-    state: &AppState,
-    args: bc_api::commands::ListRejectedSourcesArgs,
-) -> Result<Vec<bc_api::RejectedRow>, bc_api::BcError> {
-    let bc_api::commands::ListRejectedSourcesArgs { account } = args;
-    let account_id = account.as_deref().map(parse_account_id).transpose()?;
-    let rows = state.sources.rejected(account_id.as_ref()).await?;
-    let resolver = bc_core::AccountResolver::load(&state.accounts).await?;
-    Ok(rows
-        .iter()
-        .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
-        .collect())
+impl Handle<bc_api::commands::ListRejectedSources> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ListRejectedSourcesArgs,
+    ) -> Result<Vec<bc_api::RejectedRow>, bc_api::BcError> {
+        let bc_api::commands::ListRejectedSourcesArgs { account } = args;
+        let account_id = account.as_deref().map(parse_account_id).transpose()?;
+        let rows = self.sources.rejected(account_id.as_ref()).await?;
+        let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
+        Ok(rows
+            .iter()
+            .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
+            .collect())
+    }
 }
 
 /// Releases rejected statement rows, returning how many references were released.
@@ -101,22 +104,25 @@ pub async fn list_rejected_sources(
 /// a leg of a deleted transaction. Returns [`bc_api::BcError::NotFound`] for
 /// an unknown reference and for a transaction id with no rejected rows,
 /// including a live transaction's id. No target is released on error.
-pub async fn release_rejected_sources(
-    state: &AppState,
-    args: bc_api::commands::ReleaseRejectedSourcesArgs,
-) -> Result<u64, bc_api::BcError> {
-    let bc_api::commands::ReleaseRejectedSourcesArgs { targets } = args;
-    let parsed = targets
-        .iter()
-        .map(|raw| raw.parse::<bc_core::ReleaseTarget>())
-        .collect::<Result<Vec<_>, _>>()?;
-    let released = state.sources.release(&parsed).await?;
-    Ok(to_u64(released))
+impl Handle<bc_api::commands::ReleaseRejectedSources> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::ReleaseRejectedSourcesArgs,
+    ) -> Result<u64, bc_api::BcError> {
+        let bc_api::commands::ReleaseRejectedSourcesArgs { targets } = args;
+        let parsed = targets
+            .iter()
+            .map(|raw| raw.parse::<bc_core::ReleaseTarget>())
+            .collect::<Result<Vec<_>, _>>()?;
+        let released = self.sources.release(&parsed).await?;
+        Ok(to_u64(released))
+    }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::Command as _;
     use bc_api::commands;
     use bc_models::AccountType;
     use bc_models::Amount;
@@ -257,7 +263,7 @@ mod tests {
         /// Deletes the transaction, keeping or forgetting its provenance.
         async fn delete(&self, forget_provenance: bool) -> bc_api::DeleteOutcome {
             self.call(
-                commands::DELETE_TRANSACTION,
+                commands::DeleteTransaction::NAME,
                 json!({ "id": self.tx.to_string(), "forget_provenance": forget_provenance }),
             )
             .await
@@ -266,7 +272,7 @@ mod tests {
         /// Lists rejected rows, optionally for one account.
         async fn rejected(&self, account: Option<&AccountId>) -> Vec<bc_api::RejectedRow> {
             self.call(
-                commands::LIST_REJECTED_SOURCES,
+                commands::ListRejectedSources::NAME,
                 json!({ "account": account.map(ToString::to_string) }),
             )
             .await
@@ -278,7 +284,7 @@ mod tests {
         let ledger = ledger().await;
         let provenance: bc_api::TransactionProvenance = ledger
             .call(
-                commands::TRANSACTION_PROVENANCE,
+                commands::TransactionProvenance::NAME,
                 json!({ "id": ledger.tx.to_string() }),
             )
             .await;
@@ -291,7 +297,7 @@ mod tests {
         ledger.import_every_leg().await;
         let provenance: bc_api::TransactionProvenance = ledger
             .call(
-                commands::TRANSACTION_PROVENANCE,
+                commands::TransactionProvenance::NAME,
                 json!({ "id": ledger.tx.to_string() }),
             )
             .await;

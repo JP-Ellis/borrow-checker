@@ -1,18 +1,22 @@
-//! Command bodies, one sub-module per domain; [`crate::dispatch`] routes names
-//! to them.
+//! Command bodies, one sub-module per domain.
 //!
-//! All commands return `Result<T, bc_api::BcError>` where `T` is a type from
-//! `bc_api`; `bc-ui` never sees `bc-core` types.
+//! Each body is the [`Handle`](crate::Handle) impl of one command in
+//! [`bc_api::commands`]. Outputs are `bc_api` types, so no client sees a
+//! `bc-core` type.
+#![expect(
+    clippy::unused_async_trait_impl,
+    reason = "`Handle::handle` is async for every command, and some bodies await nothing"
+)]
 
-pub mod accounts;
-pub mod backup;
-pub mod budget;
-pub mod commodities;
-pub mod import;
-pub mod metadata;
-pub mod plugins;
-pub mod query;
-pub mod settings;
-pub mod sources;
-pub mod tags;
-pub mod transfers;
+pub(crate) mod accounts;
+pub(crate) mod backup;
+pub(crate) mod budget;
+pub(crate) mod commodities;
+pub(crate) mod import;
+pub(crate) mod metadata;
+pub(crate) mod plugins;
+pub(crate) mod query;
+pub(crate) mod settings;
+pub(crate) mod sources;
+pub(crate) mod tags;
+pub(crate) mod transfers;
