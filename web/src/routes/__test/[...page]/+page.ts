@@ -14,7 +14,10 @@ interface QaPage {
 export const load: PageLoad<QaPage> = async ({ params }) => {
   if (__QA__) {
     const pages = import.meta.glob<{ default: Component }>('/src/routes/__test/pages/**/*.svelte');
-    const page = pages[`/src/routes/__test/pages/${params.page || 'index'}.svelte`];
+    const path = `/src/routes/__test/pages/${params.page || 'index'}`;
+    // SvelteKit warns about a file named `page.svelte` or `error.svelte`, so
+    // those paths are an `index.svelte` in a directory.
+    const page = pages[`${path}.svelte`] ?? pages[`${path}/index.svelte`];
     if (page !== undefined) {
       const [shell, content] = await Promise.all([import('../Shell.svelte'), page()]);
       return { Shell: shell.default, Content: content.default };
