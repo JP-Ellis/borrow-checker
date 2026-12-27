@@ -3,6 +3,11 @@ import CardIndex from '../CardIndex.svelte';
 
 const CARDS = [
   {
+    title: 'AccountLifecycle',
+    path: '/__test/component/account-lifecycle',
+    description: 'Close and archive previews: cascade, balances, late postings, failures.',
+  },
+  {
     title: 'AccountPicker',
     path: '/__test/component/account-picker',
     description: 'Account autocomplete with substring filtering.',
