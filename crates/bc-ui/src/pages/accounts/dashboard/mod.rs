@@ -6,6 +6,7 @@ pub(crate) mod header;
 mod meta;
 
 use bc_api::AccountNode;
+use bc_wasm::query::sparkline_buckets;
 use header::AccountHeader;
 use leptos::prelude::*;
 use stylance::import_style;
@@ -59,7 +60,7 @@ pub fn AccountDashboard(
     #[prop(optional)]
     data_version: Option<ReadSignal<u32>>,
     /// Page-level display window (read-only; the register's `WindowNav` writes it).
-    window: Signal<crate::components::period_nav::DisplayWindow>,
+    window: Signal<bc_wasm::period::DisplayWindow>,
     /// `true` while `stats` still describes a previous window; rendered as
     /// `aria-busy` so assistive tech and the e2e suite can tell stale figures
     /// from settled ones.
@@ -82,9 +83,9 @@ pub fn AccountDashboard(
         let win = window.get();
         let first_activity = stats.get().and_then(|s| s.first_activity);
         let today = jiff::ZonedDateTime::now().date();
-        filter_store.filter.with(|f| {
-            crate::pages::accounts::query::sparkline_bucketing(f, &win, first_activity, today)
-        })
+        filter_store
+            .filter
+            .with(|f| sparkline_buckets(&f.query, &win, first_activity, today))
     });
 
     // Whether the filter contributes a membership dimension — the same notion
@@ -93,7 +94,7 @@ pub fn AccountDashboard(
     let filter_is_active = Signal::derive(move || {
         filter_store
             .filter
-            .with(crate::pages::accounts::query::filter_has_non_date_dim)
+            .with(|f| bc_wasm::query::facts(&f.query).membership.is_some())
     });
 
     let own_code = node.balance.as_ref().map(|b| b.currency_code.clone());
@@ -108,8 +109,7 @@ pub fn AccountDashboard(
 
     let sparkline_resource = LocalResource::new(move || {
         let id = sparkline_account_id.clone();
-        let (bucket, count, span_end) = bucketing.get();
-        let as_of = span_end.saturating_sub(jiff::Span::new().days(1_i32));
+        let buckets = bucketing.get();
         // Membership: the query without its top-level dates, which the
         // bucketing window applies; `None` when nothing else remains.
         let membership = filter_store
@@ -121,16 +121,16 @@ pub fn AccountDashboard(
         let rollup_on = include_descendants.get();
         let commodity = sparkline_currency.get();
         async move {
-            if count == 0 {
+            if buckets.count == 0 {
                 return Ok(vec![]);
             }
             crate::client::get_account_sparkline(
                 &id,
                 commodity.as_deref(),
                 rollup_on,
-                bucket,
-                count,
-                as_of,
+                buckets.period,
+                buckets.count,
+                buckets.as_of,
                 membership.as_ref(),
             )
             .await
@@ -240,8 +240,7 @@ pub fn AccountDashboard(
             <div class=style::stat_row>
                 {move || {
                     let stats = stats.get();
-                    let window_label = window
-                        .with(crate::components::period_nav::DisplayWindow::label);
+                    let window_label = window.with(bc_wasm::period::DisplayWindow::label);
                     let (inflow_str, outflow_str, internal_str, tx_count_str) = stats
                         .as_ref()
                         .map_or_else(
@@ -304,7 +303,8 @@ pub fn AccountDashboard(
             </div>
 
             {move || {
-                let (bucket, n, _) = bucketing.get();
+                let buckets = bucketing.get();
+                let n = buckets.count;
                 let points = match sparkline_resource.get() {
                     Some(Ok(pts)) => pts,
                     Some(Err(ref e)) => {
@@ -317,7 +317,7 @@ pub fn AccountDashboard(
                 let title = if n == 0 {
                     format!("Cash Flow (Empty Range{marker})")
                 } else {
-                    let unit = match bucket {
+                    let unit = match buckets.period {
                         bc_api::Period::Daily => "Days",
                         bc_api::Period::Weekly => "Weeks",
                         bc_api::Period::Monthly => "Months",

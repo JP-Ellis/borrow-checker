@@ -2,10 +2,10 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use bc_wasm::period::DisplayWindow;
 use bc_wasm::period::window_containing;
 use leptos::prelude::*;
 
-use crate::components::period_nav::DisplayWindow;
 use crate::components::toast::ToastAction;
 use crate::components::toast::ToastKind;
 use crate::components::toast::ToastStore;

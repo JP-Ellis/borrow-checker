@@ -1,4 +1,4 @@
-//! Shared period navigation: the display window and the period stepper component.
+//! Shared period navigation: the granularity options and the period stepper component.
 #![cfg_attr(
     not(target_arch = "wasm32"),
     expect(
@@ -9,10 +9,14 @@
 
 use bc_api::Period;
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::period::DisplayWindow;
+#[cfg(target_arch = "wasm32")]
 use bc_wasm::period::step_window;
+#[cfg(target_arch = "wasm32")]
 use bc_wasm::period::window_containing;
+#[cfg(target_arch = "wasm32")]
 use bc_wasm::period::window_label;
-use jiff::Span;
+#[cfg(target_arch = "wasm32")]
 use jiff::civil::Date;
 #[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
@@ -27,111 +31,6 @@ use crate::url_state::History;
 
 #[cfg(target_arch = "wasm32")]
 import_style!(style, "period_nav.module.scss");
-
-/// Returns `true` when `date` falls outside the window that starts at
-/// `window_start` for the given `period`.
-///
-/// A date is inside the window when its enclosing window start (per
-/// [`window_containing`]) equals `window_start`; otherwise it is outside.
-///
-/// # Arguments
-///
-/// * `period` - The period granularity defining window boundaries.
-/// * `window_start` - The first day of the currently-displayed window.
-/// * `date` - The date to test.
-///
-/// # Returns
-///
-/// `true` if `date` is not within the window beginning at `window_start`.
-#[must_use = "returns whether `date` lies outside the window"]
-#[inline]
-pub fn is_outside_window(
-    period: &Period,
-    window_start: jiff::civil::Date,
-    date: jiff::civil::Date,
-) -> bool {
-    window_containing(period, date) != window_start
-}
-
-// MARK: DisplayWindow
-
-/// The register's display window: every transaction, or one calendar period.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DisplayWindow {
-    /// No date bound; the whole ledger.
-    AllTime,
-    /// The period of `period` granularity that begins at `start`.
-    Period {
-        /// Granularity.
-        period: Period,
-        /// First day of the window.
-        start: Date,
-    },
-}
-
-impl DisplayWindow {
-    /// Half-open `[from, until)` date bounds; both `None` for all time.
-    #[must_use = "returns the window's half-open date bounds"]
-    pub fn bounds(&self) -> (Option<Date>, Option<Date>) {
-        match self {
-            Self::AllTime => (None, None),
-            Self::Period { period, start } => (Some(*start), Some(period.advance(*start))),
-        }
-    }
-
-    /// `true` when `date` falls inside the window (always, for all time).
-    #[must_use = "returns whether `date` falls inside the window"]
-    pub fn contains(&self, date: Date) -> bool {
-        match self {
-            Self::AllTime => true,
-            Self::Period { period, start } => !is_outside_window(period, *start, date),
-        }
-    }
-
-    /// The calendar year the window lies in, or `None` when it spans two years
-    /// or is all time. A date inside that year can omit its year.
-    #[must_use = "returns the single calendar year of the window, if any"]
-    pub fn year(&self) -> Option<i16> {
-        match self {
-            Self::AllTime => None,
-            Self::Period { period, start } => {
-                let last = period
-                    .advance(*start)
-                    .saturating_sub(Span::new().days(1_i64));
-                (start.year() == last.year()).then_some(start.year())
-            }
-        }
-    }
-
-    /// Human-readable label: `"all time"` or the period's [`window_label`].
-    #[must_use = "returns the window's label without displaying it"]
-    pub fn label(&self) -> String {
-        match self {
-            Self::AllTime => "all time".to_owned(),
-            Self::Period { period, start } => window_label(period, *start),
-        }
-    }
-
-    /// The granularity, or `None` for all time.
-    #[must_use = "returns the window's granularity, unless it is all time"]
-    pub fn period(&self) -> Option<&Period> {
-        match self {
-            Self::AllTime => None,
-            Self::Period { period, .. } => Some(period),
-        }
-    }
-
-    /// The granularity to re-anchor on when `date` is not on screen: `None`
-    /// for all time (everything is on screen) or when the period window
-    /// already contains `date`.
-    #[must_use = "returns the granularity to re-anchor on, without moving"]
-    pub fn period_excluding(&self, date: Date) -> Option<&Period> {
-        if self.contains(date) {
-            return None;
-        }
-        self.period()
-    }
-}
 
 // MARK: Component
 
@@ -494,8 +393,8 @@ pub mod qa;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use jiff::civil::Date;
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
 
     use super::*;
 
@@ -539,127 +438,6 @@ mod tests {
         assert_eq!(
             period_from_str("fortnightly", PeriodDefaults::FALLBACK),
             None
-        );
-    }
-
-    // MARK: DisplayWindow::year
-
-    #[rstest]
-    #[case::all_time(DisplayWindow::AllTime, None)]
-    #[case::month(
-        DisplayWindow::Period { period: Period::Monthly, start: Date::constant(2025, 12, 1) },
-        Some(2025)
-    )]
-    #[case::calendar_year(
-        DisplayWindow::Period { period: Period::CalendarYear, start: Date::constant(2025, 1, 1) },
-        Some(2025)
-    )]
-    #[case::week_across_new_year(
-        DisplayWindow::Period { period: Period::Weekly, start: Date::constant(2025, 12, 29) },
-        None
-    )]
-    #[case::financial_year(
-        DisplayWindow::Period {
-            period: Period::FinancialYear { start_month: 7, start_day: 1 },
-            start: Date::constant(2025, 7, 1),
-        },
-        None
-    )]
-    fn display_window_year_is_set_only_within_one_calendar_year(
-        #[case] window: DisplayWindow,
-        #[case] expected: Option<i16>,
-    ) {
-        assert_eq!(window.year(), expected);
-    }
-
-    // MARK: is_outside_window
-
-    #[rstest]
-    // Monthly window starting 2026-06-01.
-    #[case(Date::constant(2026, 6, 1), Date::constant(2026, 6, 15), false)] /* inside */
-    #[case(Date::constant(2026, 6, 1), Date::constant(2026, 6, 1), false)] /* first day inside */
-    #[case(Date::constant(2026, 6, 1), Date::constant(2026, 6, 30), false)] /* last day inside */
-    #[case(Date::constant(2026, 6, 1), Date::constant(2026, 5, 31), true)] /* day before */
-    #[case(Date::constant(2026, 6, 1), Date::constant(2026, 7, 1), true)] /* day after (exclusive end) */
-    fn is_outside_window_monthly(
-        #[case] window_start: Date,
-        #[case] date: Date,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(
-            is_outside_window(&Period::Monthly, window_start, date),
-            expected
-        );
-    }
-
-    #[rstest]
-    // Calendar-year window starting 2025-01-01.
-    #[case(Date::constant(2025, 1, 1), Date::constant(2025, 12, 31), false)] /* inside */
-    #[case(Date::constant(2025, 1, 1), Date::constant(2026, 1, 1), true)] /* next year */
-    #[case(Date::constant(2025, 1, 1), Date::constant(2024, 12, 31), true)] /* prev year */
-    fn is_outside_window_calendar_year(
-        #[case] window_start: Date,
-        #[case] date: Date,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(
-            is_outside_window(&Period::CalendarYear, window_start, date),
-            expected
-        );
-    }
-
-    // MARK: DisplayWindow
-
-    #[test]
-    fn all_time_has_no_bounds_and_contains_everything() {
-        let w = DisplayWindow::AllTime;
-        assert_eq!(w.bounds(), (None, None));
-        assert!(w.contains(Date::constant(1990, 1, 1)));
-        assert_eq!(w.label(), "all time");
-        assert_eq!(w.period(), None);
-    }
-
-    #[test]
-    fn period_window_bounds_are_half_open() {
-        let w = DisplayWindow::Period {
-            period: Period::Monthly,
-            start: Date::constant(2026, 6, 1),
-        };
-        assert_eq!(
-            w.bounds(),
-            (
-                Some(Date::constant(2026, 6, 1)),
-                Some(Date::constant(2026, 7, 1))
-            )
-        );
-        assert!(w.contains(Date::constant(2026, 6, 30)));
-        assert!(!w.contains(Date::constant(2026, 7, 1)));
-        assert_eq!(w.label(), "June 2026");
-        assert_eq!(w.period(), Some(&Period::Monthly));
-    }
-
-    #[test]
-    fn all_time_never_excludes_a_date() {
-        let w = DisplayWindow::AllTime;
-        assert_eq!(w.period_excluding(Date::constant(1990, 1, 1)), None);
-        assert_eq!(w.period_excluding(Date::constant(2099, 12, 31)), None);
-    }
-
-    #[test]
-    fn period_window_excludes_dates_outside_its_half_open_range() {
-        let w = DisplayWindow::Period {
-            period: Period::Monthly,
-            start: Date::constant(2026, 6, 1),
-        };
-        assert_eq!(w.period_excluding(Date::constant(2026, 6, 1)), None);
-        assert_eq!(w.period_excluding(Date::constant(2026, 6, 30)), None);
-        assert_eq!(
-            w.period_excluding(Date::constant(2026, 5, 31)),
-            Some(&Period::Monthly)
-        );
-        assert_eq!(
-            w.period_excluding(Date::constant(2026, 7, 1)),
-            Some(&Period::Monthly)
         );
     }
 }

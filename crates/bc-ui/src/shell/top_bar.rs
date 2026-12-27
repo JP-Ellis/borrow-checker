@@ -94,7 +94,9 @@ pub fn TopBar(
     let overflow_active = move || overflow.iter().any(|&(_, href)| is_active(href));
 
     let filter_count = Signal::derive(move || {
-        crate::filter_ctx::chips_from_filter::<Snapshot>(&store.filter.get(), None).len()
+        store
+            .filter
+            .with(|f| bc_wasm::query::chips::<Snapshot>(&f.query, None).len())
     });
 
     view! {

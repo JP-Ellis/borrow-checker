@@ -12,6 +12,8 @@
 pub mod qa;
 
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::query::severity_name;
+#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -25,8 +27,6 @@ use crate::components::chip::ChipRow;
 use crate::filter_ctx::Edit;
 #[cfg(target_arch = "wasm32")]
 use crate::shell::palette::mark_class;
-#[cfg(target_arch = "wasm32")]
-use crate::shell::palette::model::severity_name;
 
 import_style!(
     #[cfg_attr(
@@ -65,7 +65,7 @@ pub fn FilterChips(
         let current = store.filter.get();
         catalog
             .snapshot
-            .with(|snapshot| crate::filter_ctx::chips_from_filter(&current, snapshot.as_ref()))
+            .with(|snapshot| bc_wasm::query::chips(&current.query, snapshot.as_ref()))
     });
 
     view! {

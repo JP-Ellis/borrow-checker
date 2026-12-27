@@ -1,9 +1,9 @@
 //! QA showcase for the shared [`PeriodNav`] and
 //! [`WindowNav`] components.
 
+use bc_wasm::period::DisplayWindow;
 use leptos::prelude::*;
 
-use super::DisplayWindow;
 use super::PeriodNav;
 use super::WindowNav;
 use crate::period_defaults::PeriodDefaults;

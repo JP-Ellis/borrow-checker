@@ -1,215 +1,7 @@
-//! Global filter store: the active Filter, and what a palette commit does to it.
-//! Chips and query edits are pure: each chip is one top-level conjunct of the
-//! query text.
+//! Global filter store: the active filter, and what the palette opens on.
 
-use std::collections::HashMap;
-
-use bc_api::Filter;
-use bc_query::Catalog;
-use bc_query::Diagnostic;
-use bc_query::Expr;
-use bc_query::Severity;
-use bc_query::Span;
-use bc_query::ast::Criterion;
-use bc_query::catalog::shortest_endings;
-use bc_query::filter::Pred;
-use bc_query::filter::ResolvedExpr;
-use bc_query::filter::TagPred;
-use bc_query::print;
-use bc_query::resolve;
-use bc_query::shape;
-use bc_query::value_text;
-
-/// The filter's query as an expression; `None` when blank or unparsable.
-///
-/// # Arguments
-///
-/// * `filter` - The active filter.
-#[must_use = "returns the parsed query, `None` when it is blank or unparsable"]
-pub fn query_expr(filter: &Filter) -> Option<Expr> {
-    let text = filter.query.trim();
-    if text.is_empty() {
-        return None;
-    }
-    bc_query::parse(text).ok()
-}
-
-/// One top-level conjunct of the query, rendered as a chip.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chip {
-    /// Stable key for the `<For>` list.
-    pub key: String,
-    /// What the chip shows: a path term's shortest unique ending, else the
-    /// conjunct's canonical text.
-    pub label: String,
-    /// Hover text: the full path when the label shortens it, then every
-    /// problem a resolve finds in the conjunct.
-    pub title: Option<String>,
-    /// The conjunct's canonical text, which editing opens and dismissing removes.
-    pub text: String,
-    /// The worst error or warning in the conjunct.
-    pub severity: Option<Severity>,
-}
-
-/// Every account's and tag's shortest unique ending, keyed by id.
-struct Endings {
-    /// Account endings.
-    accounts: HashMap<String, String>,
-    /// Tag endings.
-    tags: HashMap<String, String>,
-}
-
-impl Endings {
-    /// The endings for `catalog`.
-    fn new<C>(catalog: &C) -> Self
-    where
-        C: Catalog,
-    {
-        Self {
-            accounts: shortest_endings(catalog.accounts()),
-            tags: shortest_endings(catalog.tags()),
-        }
-    }
-}
-
-/// One chip per top-level conjunct of the stored query.
-///
-/// With a catalog, path terms show their shortest unique ending, and each chip
-/// carries the problems a resolve finds in its conjunct. Before the catalog
-/// loads, chips show their canonical text with no severity.
-///
-/// # Arguments
-///
-/// * `filter` - The active filter.
-/// * `catalog` - The query catalog, once loaded.
-#[must_use = "builds the chips for the stored query without changing the filter"]
-pub fn chips_from_filter<C>(filter: &Filter, catalog: Option<&C>) -> Vec<Chip>
-where
-    C: Catalog,
-{
-    let Some(expr) = query_expr(filter) else {
-        return Vec::new();
-    };
-    let diagnostics: Vec<Diagnostic> = catalog.map_or_default(|c| resolve(&expr, c).diagnostics);
-    let endings = catalog.map(Endings::new);
-    shape::conjuncts(&expr)
-        .into_iter()
-        .enumerate()
-        .map(|(index, conjunct)| {
-            let text = print(conjunct);
-            let mine: Vec<&Diagnostic> = diagnostics
-                .iter()
-                .filter(|d| touches(conjunct.span(), d.span))
-                .collect();
-            let severity = mine
-                .iter()
-                .map(|d| d.severity)
-                .filter(|s| *s != Severity::Hint)
-                .min_by_key(|s| s.rank());
-            let (label, full) = catalog
-                .zip(endings.as_ref())
-                .and_then(|(c, e)| path_labels(conjunct, c, e))
-                .unwrap_or_else(|| (text.clone(), text.clone()));
-            let mut lines: Vec<String> = Vec::new();
-            if full != label {
-                lines.push(full);
-            }
-            lines.extend(mine.iter().map(|d| d.message.clone()));
-            Chip {
-                key: format!("{index}:{text}"),
-                label,
-                title: (!lines.is_empty()).then(|| lines.join("\n")),
-                text,
-                severity,
-            }
-        })
-        .collect()
-}
-
-/// Whether diagnostic `span` starts or ends inside `conjunct`.
-///
-/// A contradiction between two conjuncts spans everything between them, so it
-/// marks its two ends and spares the conjuncts it merely covers.
-fn touches(conjunct: Span, span: Span) -> bool {
-    let starts_inside = conjunct.start <= span.start && span.start < conjunct.end;
-    let ends_inside =
-        span.end > span.start && conjunct.start < span.end && span.end <= conjunct.end;
-    starts_inside || ends_inside
-}
-
-/// The short and full labels of a conjunct made only of path terms, joined by
-/// `or`; `None` for any other conjunct.
-fn path_labels<C>(conjunct: &Expr, catalog: &C, endings: &Endings) -> Option<(String, String)>
-where
-    C: Catalog,
-{
-    let parts: Vec<&Expr> = match conjunct {
-        Expr::Or(items, _) => items.iter().collect(),
-        Expr::And(..) | Expr::Not(..) | Expr::Term(_) | Expr::Word(_) => vec![conjunct],
-    };
-    let labels = parts
-        .into_iter()
-        .map(|part| path_label(part, catalog, endings))
-        .collect::<Option<Vec<(String, String)>>>()?;
-    let short: Vec<&str> = labels.iter().map(|(s, _)| s.as_str()).collect();
-    let full: Vec<&str> = labels.iter().map(|(_, f)| f.as_str()).collect();
-    Some((short.join(" or "), full.join(" or ")))
-}
-
-/// A built-in `account:` or `tag:` term's short and full label; `None` for
-/// any other expression, or one that does not resolve.
-fn path_label<C>(part: &Expr, catalog: &C, endings: &Endings) -> Option<(String, String)>
-where
-    C: Catalog,
-{
-    let Expr::Term(term) = part else {
-        return None;
-    };
-    let Criterion::Compare { op, .. } = &term.criterion else {
-        return None;
-    };
-    if term.field.meta {
-        return None;
-    }
-    let Some(ResolvedExpr::Pred(pred)) = resolve(part, catalog).expr else {
-        return None;
-    };
-    let (field, entries, ends, id) = if let Pred::Account { id, .. } = &pred {
-        ("account", catalog.accounts(), &endings.accounts, id)
-    } else if let Pred::Tag(TagPred::Tag { id, .. }) = &pred {
-        ("tag", catalog.tags(), &endings.tags, id)
-    } else {
-        return None;
-    };
-    let entry = entries.iter().find(|e| &e.id == id)?;
-    let ending = ends.get(id)?;
-    let op_text = op.as_str();
-    Some((
-        format!("{field}:{op_text}{}", value_text(ending)),
-        format!("{field}:{op_text}{}", value_text(&entry.display())),
-    ))
-}
-
-/// A server's query error as one sentence, quoting the text each problem
-/// concerns.
-///
-/// # Arguments
-///
-/// * `query` - The query the server received.
-/// * `problems` - Its problems, with byte spans into `query`.
-#[must_use = "formats the problems as a sentence without displaying it"]
-pub fn query_failure(query: &str, problems: &[bc_api::QueryProblem]) -> String {
-    let parts: Vec<String> = problems
-        .iter()
-        .map(
-            |p| match query.get(p.start..p.end).filter(|s| !s.trim().is_empty()) {
-                Some(text) => format!("{} (at \u{201c}{text}\u{201d})", p.message),
-                None => p.message.clone(),
-            },
-        )
-        .collect();
-    format!("The filter didn\u{2019}t run: {}.", parts.join("; "))
-}
+use bc_wasm::query::EditTarget;
+use bc_wasm::query::failure as query_failure;
 
 /// A failed load as one sentence: a query error names its spans; any other
 /// error follows `prefix`.
@@ -226,24 +18,6 @@ pub fn load_error_text(prefix: &str, error: &bc_api::BcError, query: &str) -> St
     } else {
         format!("{prefix}: {error}")
     }
-}
-
-/// `filter` with its query replaced by `expr` (blank for `None`).
-fn with_query(filter: &Filter, expr: Option<&Expr>) -> Filter {
-    let mut out = filter.clone();
-    out.query = expr.map_or_default(print);
-    out
-}
-
-/// Where a palette commit lands in the stored query.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EditTarget {
-    /// Joined onto the stored query by `and`.
-    Append,
-    /// In place of the top-level conjunct printed as this text.
-    Conjunct(String),
-    /// In place of the whole stored query.
-    Whole,
 }
 
 /// What the palette opens on: its starting text and where a commit lands.
@@ -292,63 +66,22 @@ impl Edit {
     }
 }
 
-/// `filter` after a palette commit of `expr` to `target`; `None` is blank text.
-///
-/// An append ANDs `expr` on, so an `or` prints in brackets among other
-/// conjuncts, and a blank append changes nothing. A conjunct edit replaces that
-/// conjunct in place, and a blank one removes it. A whole edit replaces
-/// everything.
-///
-/// # Arguments
-///
-/// * `filter` - The active filter.
-/// * `target` - Where the commit lands.
-/// * `expr` - The committed query, `None` when the text was blank.
-#[must_use = "returns the committed filter and leaves the original unmodified"]
-pub fn commit(filter: &Filter, target: &EditTarget, expr: Option<Expr>) -> Filter {
-    let stored = query_expr(filter);
-    let next = match target {
-        EditTarget::Append => match expr {
-            Some(add) => Some(shape::and_onto(stored.as_ref(), add)),
-            None => stored,
-        },
-        EditTarget::Conjunct(old) => match stored {
-            Some(base) => shape::replace_conjunct(&base, old, expr),
-            None => expr,
-        },
-        EditTarget::Whole => expr,
-    };
-    with_query(filter, next.as_ref())
-}
-
-/// `filter` without the top-level conjunct printed as `target`.
-///
-/// # Arguments
-///
-/// * `filter` - The active filter.
-/// * `target` - The conjunct's canonical text.
-#[must_use = "returns a filter without the conjunct; the original is unmodified"]
-pub fn remove_conjunct(filter: &Filter, target: &str) -> Filter {
-    let kept = query_expr(filter).and_then(|expr| shape::remove(&expr, target));
-    with_query(filter, kept.as_ref())
-}
-
 /// Signal-backed pieces of the filter store; kept in a submodule so only its
 /// `RwSignal`/`provide_context` internals are gated on `wasm32`, while the
-/// pure chip and query helpers above stay natively testable.
+/// text helpers above stay natively testable.
 #[cfg(target_arch = "wasm32")]
 #[expect(
     clippy::inline_modules,
-    reason = "gating one submodule keeps the pure chip helpers above natively testable"
+    reason = "gating one submodule keeps the text helpers above natively testable"
 )]
 mod wasm {
+    use bc_wasm::period::DisplayWindow;
+    use bc_wasm::query::remove_conjunct;
     use leptos::prelude::*;
     use leptos_router::NavigateOptions;
     use leptos_router::hooks::use_location;
     use leptos_router::hooks::use_navigate;
 
-    use super::remove_conjunct;
-    use crate::components::period_nav::DisplayWindow;
     use crate::period_defaults::use_period_defaults;
     use crate::url_state::History;
     use crate::url_state::UrlState;
@@ -510,8 +243,10 @@ mod wasm {
         ///
         /// * `target` - The chip's `text`.
         pub fn remove_chip(&self, target: &str) {
-            let next = self.filter.with_untracked(|f| remove_conjunct(f, target));
-            self.set_query(next.query, History::Push);
+            let next = self
+                .filter
+                .with_untracked(|f| remove_conjunct(&f.query, target));
+            self.set_query(next, History::Push);
         }
 
         /// `path` with the current query string, so a link keeps the filter
@@ -627,190 +362,12 @@ pub use wasm::use_palette_opener;
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::BcError;
-    use bc_api::Filter;
     use bc_api::QueryProblem;
-    use bc_query::Severity;
-    use bc_query::catalog::MetaKey;
-    use bc_query::catalog::MetaType;
-    use bc_query::catalog::PathEntry;
-    use bc_query::catalog::Snapshot;
-    use bc_query::parse;
+    use bc_wasm::query::EditTarget;
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
 
-    use super::Chip;
     use super::Edit;
-    use super::EditTarget;
-    use super::chips_from_filter;
-    use super::commit;
     use super::load_error_text;
-    use super::query_failure;
-    use super::remove_conjunct;
-
-    fn filter(query: &str) -> Filter {
-        Filter::new(query, None, None)
-    }
-
-    /// An invented ledger.
-    fn catalog() -> Snapshot {
-        Snapshot::new(
-            vec![
-                PathEntry::new("a1", ["Expenses", "Food"]),
-                PathEntry::new("a2", ["Expenses", "Food", "Groceries"]),
-                PathEntry::new("a3", ["Income", "Food"]),
-                PathEntry::new("a4", ["Assets", "Bank"]),
-                PathEntry::new("a5", ["Liabilities", "Credit Card"]),
-            ],
-            vec![
-                PathEntry::new("t1", ["me"]),
-                PathEntry::new("t3", ["institution"]),
-                PathEntry::new("t4", ["institution", "bank-a"]),
-            ],
-            Vec::new(),
-            vec![MetaKey::new("km", MetaType::Number, 2)],
-        )
-    }
-
-    /// The chips for `query` against the fixture catalog.
-    fn chips(query: &str) -> Vec<Chip> {
-        chips_from_filter(&filter(query), Some(&catalog()))
-    }
-
-    #[test]
-    fn a_blank_or_unparsable_query_has_no_chips() {
-        assert_eq!(chips(""), []);
-        assert_eq!(chips("(open"), []);
-    }
-
-    #[test]
-    fn each_top_level_conjunct_is_a_chip_carrying_its_text() {
-        let got = chips("tag:me (coffee or tea) -status:flagged");
-        let texts: Vec<&str> = got.iter().map(|c| c.text.as_str()).collect();
-        assert_eq!(texts, vec!["tag:me", "coffee or tea", "-status:flagged"]);
-        assert_eq!(got.get(1).map(|c| c.key.as_str()), Some("1:coffee or tea"));
-    }
-
-    #[rstest]
-    #[case(
-        "account:Expenses:Food:Groceries",
-        "account:Groceries",
-        Some("account:Expenses:Food:Groceries")
-    )]
-    #[case("account:=Assets:Bank", "account:=Bank", Some("account:=Assets:Bank"))]
-    #[case("account:Expenses:Food", "account:Expenses:Food", None)]
-    #[case("tag:institution:bank-a", "tag:bank-a", Some("tag:institution:bank-a"))]
-    #[case(
-        "account:\"Liabilities:Credit Card\"",
-        "account:\"Credit Card\"",
-        Some("account:\"Liabilities:Credit Card\"")
-    )]
-    #[case(
-        "(account:Assets:Bank or account:Groceries)",
-        "account:Bank or account:Groceries",
-        Some("account:Assets:Bank or account:Expenses:Food:Groceries")
-    )]
-    #[case("coffee", "coffee", None)]
-    #[case(
-        "@km:>1 x",
-        "@km:>1",
-        Some("2 values of '@km' are not numbers and were not compared")
-    )]
-    fn path_chips_show_the_shortest_ending(
-        #[case] query: &str,
-        #[case] label: &str,
-        #[case] title: Option<&str>,
-    ) {
-        let first = chips(query).into_iter().next().expect("a chip");
-        assert_eq!(
-            (first.label.as_str(), first.title.as_deref()),
-            (label, title)
-        );
-    }
-
-    #[test]
-    fn before_the_catalog_loads_chips_show_their_text_only() {
-        let got = chips_from_filter::<Snapshot>(&filter("account:Expenses:Food:Groceries"), None);
-        assert_eq!(
-            got,
-            vec![Chip {
-                key: "0:account:Expenses:Food:Groceries".to_owned(),
-                label: "account:Expenses:Food:Groceries".to_owned(),
-                title: None,
-                text: "account:Expenses:Food:Groceries".to_owned(),
-                severity: None,
-            }]
-        );
-    }
-
-    #[test]
-    fn a_chip_the_catalog_no_longer_resolves_shows_the_error() {
-        let got = chips("account:Assets:Gone status:reconciled");
-        assert_eq!(
-            got.iter().map(|c| c.severity).collect::<Vec<_>>(),
-            vec![Some(Severity::Error), None]
-        );
-        assert!(
-            got.first()
-                .and_then(|c| c.title.as_deref())
-                .is_some_and(|t| t.contains("no account matches 'Assets:Gone'")),
-            "{got:?}"
-        );
-    }
-
-    #[rstest]
-    #[case("status:reconciled tag:me status:flagged")]
-    #[case("account:Assets:Bank tag:me account:Expenses:Food")]
-    fn a_contradiction_marks_both_ends_and_spares_the_middle(#[case] query: &str) {
-        let got = chips(query);
-        assert_eq!(
-            got.iter().map(|c| c.severity).collect::<Vec<_>>(),
-            vec![Some(Severity::Warning), None, Some(Severity::Warning)]
-        );
-    }
-
-    #[test]
-    fn an_unknown_field_chip_carries_its_warning() {
-        let got = chips("acount:x status:reconciled"); // spellchecker:disable-line
-        assert_eq!(
-            got.iter().map(|c| c.severity).collect::<Vec<_>>(),
-            vec![Some(Severity::Warning), None]
-        );
-        assert!(
-            got.first()
-                .and_then(|c| c.title.as_deref())
-                .is_some_and(|t| t.contains("is ignored")),
-            "{got:?}"
-        );
-    }
-
-    #[test]
-    fn a_hint_shows_on_hover_without_a_severity() {
-        let first = chips("-account:Assets:Bank")
-            .into_iter()
-            .next()
-            .expect("a chip");
-        assert_eq!(first.severity, None);
-        assert!(
-            first.title.as_deref().is_some_and(|t| t.contains("-any:(")),
-            "{first:?}"
-        );
-    }
-
-    #[test]
-    fn a_query_failure_quotes_each_span() {
-        assert_eq!(
-            query_failure(
-                "@pyee:x (open",
-                &[
-                    QueryProblem::new("unknown key '@pyee'", 0, 5),
-                    QueryProblem::new("unclosed '('", 8, 9),
-                    QueryProblem::new("somewhere", 99, 120),
-                ]
-            ),
-            "The filter didn\u{2019}t run: unknown key '@pyee' (at \u{201c}@pyee\u{201d}); \
-             unclosed '(' (at \u{201c}(\u{201d}); somewhere."
-        );
-    }
 
     #[test]
     fn a_load_error_names_query_problems_and_keeps_others() {
@@ -824,40 +381,6 @@ mod tests {
             load_error_text("Couldn't load transactions", &other, "@pyee:x"),
             format!("Couldn't load transactions: {other}")
         );
-    }
-
-    #[rstest]
-    #[case("tag:me", EditTarget::Append, Some("coffee"), "tag:me coffee")]
-    #[case("tag:me", EditTarget::Append, Some("a or b"), "tag:me (a or b)")]
-    #[case("", EditTarget::Append, Some("a or b"), "a or b")]
-    #[case("tag:me", EditTarget::Append, Some("tag:me"), "tag:me")]
-    #[case("tag:me", EditTarget::Append, None, "tag:me")]
-    #[case("a (b or c) d", EditTarget::Conjunct("b or c".to_owned()), Some("x"), "a x d")]
-    #[case("a (b or c) d", EditTarget::Conjunct("d".to_owned()), None, "a (b or c)")]
-    #[case("a (b or c) d", EditTarget::Conjunct("gone".to_owned()), Some("x"), "a (b or c) d x")]
-    #[case("", EditTarget::Conjunct("gone".to_owned()), Some("x"), "x")]
-    #[case("a b", EditTarget::Whole, Some("x y"), "x y")]
-    #[case("a b", EditTarget::Whole, None, "")]
-    fn commits_land_where_the_edit_points(
-        #[case] stored: &str,
-        #[case] target: EditTarget,
-        #[case] typed: Option<&str>,
-        #[case] expected: &str,
-    ) {
-        let next = commit(
-            &filter(stored),
-            &target,
-            typed.map(|text| parse(text).expect("parses")),
-        );
-        assert_eq!(next.query, expected);
-    }
-
-    #[test]
-    fn dismissing_a_chip_removes_its_conjunct() {
-        let one_left = remove_conjunct(&filter("(tag:recurring or tag:work) tea"), "tea");
-        assert_eq!(one_left.query, "tag:recurring or tag:work");
-        let none_left = remove_conjunct(&one_left, "tag:recurring or tag:work");
-        assert_eq!(none_left.query, "");
     }
 
     #[test]

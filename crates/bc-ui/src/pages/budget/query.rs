@@ -1,10 +1,7 @@
 //! Pure filter-shaping helpers for the budget page (native-testable).
 
 use bc_api::Filter;
-use bc_query::print;
-use bc_query::shape;
-
-use crate::filter_ctx::query_expr;
+use bc_wasm::query::facts;
 
 /// The filter the budget sends: the query without its top-level `date` and
 /// balance-`status` conjuncts, and no window (budgets follow `PeriodNav`).
@@ -14,8 +11,7 @@ use crate::filter_ctx::query_expr;
 /// * `user` - The active global filter.
 #[must_use = "returns a new budget filter and leaves `user` unmodified"]
 pub fn budget_effective_filter(user: &Filter) -> Filter {
-    let kept = query_expr(user).and_then(|expr| shape::budget_query(&expr).kept);
-    Filter::new(kept.map_or_default(|expr| print(&expr)), None, None)
+    Filter::new(facts(&user.query).budget.query, None, None)
 }
 
 /// The inert-filter hint, or `None` when nothing is inert.
@@ -25,7 +21,7 @@ pub fn budget_effective_filter(user: &Filter) -> Filter {
 /// * `filter` - The active global filter.
 #[must_use = "returns the hint to show; this function displays nothing"]
 pub fn inert_hint(filter: &Filter) -> Option<String> {
-    let split = shape::budget_query(&query_expr(filter)?);
+    let split = facts(&filter.query).budget;
     let mut sentences: Vec<String> = Vec::new();
     if !split.stripped.is_empty() {
         sentences.push(format!(
@@ -46,22 +42,19 @@ pub fn inert_hint(filter: &Filter) -> Option<String> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::Filter;
+    use jiff::civil::Date;
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
 
     use super::budget_effective_filter;
     use super::inert_hint;
 
-    #[rstest]
-    #[case("date:>=2026-06-01 rent", "rent")]
-    #[case("status:unbalanced rent", "rent")]
-    #[case("date:2026", "")]
-    #[case("rent or date:2026", "rent or date:2026")]
-    #[case("rent (x date:2026)", "rent x")]
-    #[case("status:reconciled", "status:reconciled")]
-    fn strips_top_level_inert_terms(#[case] query: &str, #[case] sent: &str) {
-        let eff = budget_effective_filter(&Filter::new(query, None, None));
-        assert_eq!(eff, Filter::new(sent, None, None));
+    #[test]
+    fn the_sent_filter_drops_inert_terms_and_the_window() {
+        let user = Filter::new("date:2026 rent", Some(Date::constant(2026, 6, 1)), None);
+        assert_eq!(
+            budget_effective_filter(&user),
+            Filter::new("rent", None, None)
+        );
     }
 
     #[test]

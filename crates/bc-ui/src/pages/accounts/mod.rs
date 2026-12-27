@@ -28,6 +28,8 @@ use core::time::Duration;
 #[cfg(target_arch = "wasm32")]
 use bc_api::BcError;
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::period::DisplayWindow;
+#[cfg(target_arch = "wasm32")]
 use components::sidebar::AccountSidebar;
 #[cfg(target_arch = "wasm32")]
 use components::sticky_bar::StickyAccountBar;
@@ -46,8 +48,6 @@ use leptos_router::hooks::use_params_map;
 #[cfg(target_arch = "wasm32")]
 use stylance::import_style;
 
-#[cfg(target_arch = "wasm32")]
-use crate::components::period_nav::DisplayWindow;
 #[cfg(target_arch = "wasm32")]
 use crate::components::toast::ToastAction;
 #[cfg(target_arch = "wasm32")]

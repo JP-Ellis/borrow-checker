@@ -22,6 +22,16 @@ use bc_query::suggest::StoredValue as StoredText;
 #[cfg(target_arch = "wasm32")]
 use bc_query::suggest::SuggestionKind;
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::offsets::to_byte;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::offsets::to_utf16;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::query::EditTarget;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::query::commit as commit_query;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::query::severity_name;
+#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
@@ -34,8 +44,6 @@ use stylance::import_style;
 use crate::components::account_picker::AccountPathLabel;
 #[cfg(target_arch = "wasm32")]
 use crate::filter_ctx::Edit;
-#[cfg(target_arch = "wasm32")]
-use crate::filter_ctx::EditTarget;
 #[cfg(target_arch = "wasm32")]
 use crate::url_state::History;
 
@@ -220,7 +228,7 @@ pub fn CommandPalette(
         if let Some(input) = input_ref.get_untracked() {
             let value = input.value();
             let units = input.selection_start().ok().flatten().unwrap_or(0);
-            let at = model::utf16_to_byte(&value, usize::try_from(units).unwrap_or(usize::MAX));
+            let at = to_byte(&value, usize::try_from(units).unwrap_or(usize::MAX));
             if at != cursor.get_untracked() {
                 let spans = move || analysis.with_untracked(|a| (a.replace, a.typed));
                 let before = spans();
@@ -237,7 +245,7 @@ pub fn CommandPalette(
     let place = move |next: String, at: usize| {
         if let Some(input) = input_ref.get_untracked() {
             input.set_value(&next);
-            let unit = u32::try_from(model::byte_to_utf16(&next, at)).unwrap_or(u32::MAX);
+            let unit = u32::try_from(to_utf16(&next, at)).unwrap_or(u32::MAX);
             #[expect(
                 clippy::let_underscore_must_use,
                 clippy::let_underscore_untyped,
@@ -263,8 +271,8 @@ pub fn CommandPalette(
         }
         let next = store
             .filter
-            .with_untracked(|f| crate::filter_ctx::commit(f, &landing, expr));
-        store.set_query(next.query, History::Push);
+            .with_untracked(|f| commit_query(&f.query, &landing, expr));
+        store.set_query(next, History::Push);
         match landing {
             EditTarget::Append => place(String::new(), 0),
             EditTarget::Conjunct(_) | EditTarget::Whole => on_close.run(()),
@@ -302,7 +310,7 @@ pub fn CommandPalette(
             && let Some(input) = input_ref.get()
         {
             let value = text.get_untracked();
-            let unit = u32::try_from(model::byte_to_utf16(&value, value.len())).unwrap_or(u32::MAX);
+            let unit = u32::try_from(to_utf16(&value, value.len())).unwrap_or(u32::MAX);
             #[expect(
                 clippy::let_underscore_must_use,
                 clippy::let_underscore_untyped,
@@ -405,7 +413,7 @@ pub fn CommandPalette(
                                                     <span
                                                         class=class
                                                         data-kind=segment.kind.map(model::kind_name)
-                                                        data-mark=segment.mark.map(model::severity_name)
+                                                        data-mark=segment.mark.map(severity_name)
                                                     >
                                                         {segment.text.clone()}
                                                     </span>
@@ -455,7 +463,7 @@ pub fn CommandPalette(
                                             view! {
                                                 <div
                                                     class=hint_class(line.severity)
-                                                    data-severity=line.severity.map(model::severity_name)
+                                                    data-severity=line.severity.map(severity_name)
                                                 >
                                                     {line.text.clone()}
                                                 </div>
