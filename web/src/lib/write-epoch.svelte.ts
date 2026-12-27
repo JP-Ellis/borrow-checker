@@ -1,4 +1,4 @@
-import { untrack } from 'svelte';
+import { createContext, untrack } from 'svelte';
 
 /**
  * A count of writes made outside the page on screen, such as the shell's
@@ -16,3 +16,5 @@ export class WriteEpoch {
     this.#value = untrack(() => this.#value) + 1;
   }
 }
+
+export const [useWriteEpoch, provideWriteEpoch] = createContext<WriteEpoch>();

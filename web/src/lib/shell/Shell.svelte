@@ -34,6 +34,7 @@ import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { metaKeyStore, provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import TopBar from './TopBar.svelte';
@@ -52,6 +53,7 @@ const { periodDefaults } = provideSettings(untrack(() => settingsStore(settings)
 provideCurrencies(currencyStore());
 provideMetaKeys(metaKeyStore());
 provideCatalog(catalogStore());
+provideWriteEpoch(new WriteEpoch());
 const toasts = provideToasts(new ToastStore());
 const filter = provideFilter(
   new FilterStore(
