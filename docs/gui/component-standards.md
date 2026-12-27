@@ -130,7 +130,6 @@ Check WASM-specifically:
 
 ```sh
 cargo clippy -p bc-ui --target wasm32-unknown-unknown -- -D warnings
-cargo clippy -p bc-ui --target wasm32-unknown-unknown --features http -- -D warnings
 ```
 
 ## Leptos Traps
