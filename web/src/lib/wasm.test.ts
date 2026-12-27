@@ -7,19 +7,26 @@ import type {
   DecimalString,
   MetaEntryDto,
   Period,
+  QueryCatalog,
 } from '#lib/api/generated/contract.ts';
 import {
+  acceptSuggestion,
+  analysePalette,
+  CatalogHandle,
   type CostDraft,
   costDraft,
   costText,
   type DisplayMeta,
   defaultSpread,
+  type EnterOutcome,
+  enterPalette,
   formatAmount,
   type LegDraft,
   legText,
   liftCostBlock,
   metaText,
   type Notation,
+  type PaletteInput,
   periodWindow,
   quoteText,
   type SettledLeg,
@@ -214,4 +221,76 @@ test('settleMeta returns what is wrong with a row', () => {
     key_error: "a metadata key may only contain letters, digits, '_' and '-', found ' '",
     value_error: 'not a date',
   });
+});
+
+const CATALOG: QueryCatalog = {
+  accounts: [{ id: 'a1', path: ['Expenses', 'Food', 'Groceries'] }],
+  tags: [],
+  commodities: [],
+  meta_keys: [{ key: 'payee', ty: 'text', mismatched: 0 }],
+  archived: [],
+};
+
+/** The palette holding `marked` without its `|`, which stands at the caret. */
+function typed(marked: string, input: Partial<PaletteInput> = {}): PaletteInput {
+  return {
+    text: marked.replace('|', ''),
+    cursor: marked.indexOf('|'),
+    catalog_failed: false,
+    today: '2026-10-04',
+    stored: null,
+    ...input,
+  };
+}
+
+/** `placed` with a `|` at its caret. */
+const marked = ({ text, cursor }: { text: string; cursor: number }) =>
+  `${text.slice(0, cursor)}|${text.slice(cursor)}`;
+
+test('analysePalette counts the offsets of a text as a string does', () => {
+  const stored = { key: 'payee', needle: '', values: [{ value: 'Example Cafe', count: 3 }] };
+  const input = typed('😀 @payee:ca| x', { stored });
+
+  const view = analysePalette(input, new CatalogHandle(CATALOG));
+
+  expect(input.text.slice(view.typed.start, view.typed.end)).toBe('ca');
+  expect(view.segments.map((s) => [s.kind, s.text])).toEqual([
+    ['text', '😀'],
+    [null, ' '],
+    ['key', '@payee:'],
+    ['value', 'ca'],
+    [null, ' '],
+    ['text', 'x'],
+  ]);
+  expect(view.lookup).toEqual({ key: 'payee', needle: 'ca' });
+  expect(view.suggestions).toEqual([
+    { insert: '"Example Cafe"', label: 'Example Cafe', detail: '3 uses', is_account: false },
+  ]);
+});
+
+test('analysePalette says whether the catalog is late or lost', () => {
+  const hints = (catalog_failed: boolean) =>
+    analysePalette(typed('account:Food|', { catalog_failed }), null).hints;
+  expect(hints(false)).toEqual([
+    { severity: 'hint', text: expect.stringMatching(/^Still loading/) },
+  ]);
+  expect(hints(true)).toEqual([
+    { severity: 'hint', text: expect.stringMatching(/^Couldn't load/) },
+  ]);
+});
+
+test('acceptSuggestion places the caret after the insert', () => {
+  const catalog = new CatalogHandle(CATALOG);
+  const input = typed('😀 account:Gro|c x');
+  const placed = acceptSuggestion(input, catalog, 0);
+  expect(placed && marked(placed)).toBe('😀 account:Groceries| x');
+  expect(acceptSuggestion(input, catalog, 9)).toBeNull();
+});
+
+test.each<[string, string, EnterOutcome]>([
+  ['commits a query', 'account:groc|', { commit: 'account:Groceries' }],
+  ['commits a blank input as blank', ' |', { commit: '' }],
+  ['keeps a query with an error', '😀 (x|', { edit: { text: '😀 (x', cursor: 5 } }],
+])('enterPalette %s', (_, text, expected) => {
+  expect(enterPalette(typed(text), new CatalogHandle(CATALOG), 0)).toEqual(expected);
 });

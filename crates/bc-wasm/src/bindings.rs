@@ -13,12 +13,17 @@ use bc_api::CommodityInfo;
 use bc_api::Cost;
 use bc_api::MetaEntryDto;
 use bc_api::MetaKeyDefDto;
+use bc_api::MetaValueCount;
 use bc_api::MetaValueDto;
 use bc_api::Period;
 use bc_api::QueryCatalog;
 use bc_api::QueryProblem;
 use bc_api::Quote;
+use bc_query::Span;
 use bc_query::catalog::Snapshot;
+use bc_query::print;
+use bc_query::suggest::StoredValue;
+use bc_query::suggest::SuggestionKind;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -42,6 +47,13 @@ use crate::meta::MetaDraft;
 use crate::meta::SettledMeta;
 use crate::money;
 use crate::money::DisplayMeta;
+use crate::offsets::to_byte;
+use crate::offsets::to_utf16;
+use crate::palette;
+use crate::palette::HintLine;
+use crate::palette::Load;
+use crate::palette::Segment;
+use crate::palette::ValueReply;
 use crate::period;
 use crate::period::DisplayWindow;
 use crate::query;
@@ -62,6 +74,7 @@ const CONTRACT_TYPES: &str = r#"import type {
   MetaEntryDto,
   MetaKeyDefDto,
   MetaTypeDto,
+  MetaValueCount,
   MetaValueDto,
   Period,
   QueryCatalog,
@@ -523,4 +536,252 @@ pub fn sparkline_buckets(
     let first = first_activity.map(|text| date(&text)).transpose()?;
     let buckets = query::sparkline_buckets(query, &window.to_rust()?, first, date(today)?);
     Ok(buckets.into_ts()?)
+}
+
+// MARK: Palette
+
+/// The palette's text and caret, and the facts its suggestions come from.
+#[derive(Debug, Deserialize, Tsify)]
+pub struct PaletteInput {
+    /// The input's text.
+    text: String,
+    /// The caret.
+    cursor: usize,
+    /// Whether the latest catalog load failed. With no catalog, a hint says so.
+    catalog_failed: bool,
+    /// The day that period suggestions start from.
+    #[tsify(type = "IsoDate")]
+    today: Date,
+    /// The last values fetched for a `lookup`, however old.
+    #[tsify(type = "StoredValues | null")]
+    stored: Option<StoredValues>,
+}
+
+/// The values `metadata_values` returned for a [`ValueLookup`].
+#[derive(Debug, Deserialize, Tsify)]
+pub struct StoredValues {
+    /// The key fetched.
+    key: String,
+    /// The needle fetched with.
+    needle: String,
+    /// The values, in the server's order.
+    #[tsify(type = "readonly MetaValueCount[]")]
+    values: Vec<MetaValueCount>,
+}
+
+/// Everything the palette shows for one text and caret.
+#[derive(Debug, Serialize, Tsify)]
+pub struct PaletteView {
+    /// The input, split into styled runs.
+    segments: Vec<Segment>,
+    /// The hint area, errors first.
+    hints: Vec<HintLine>,
+    /// The dropdown, best first.
+    suggestions: Vec<SuggestionRow>,
+    /// The token under the caret.
+    replace: TextRange,
+    /// The part of `replace` before the caret, which the suggestions match.
+    typed: TextRange,
+    /// The stored values the dropdown wants, when the caret sits in a text
+    /// key's value.
+    #[tsify(type = "ValueLookup | null")]
+    lookup: Option<ValueLookup>,
+}
+
+/// One dropdown row.
+#[derive(Debug, Serialize, Tsify)]
+pub struct SuggestionRow {
+    /// The text it inserts.
+    insert: String,
+    /// What the row shows.
+    label: String,
+    /// A short description beside the label; may be empty.
+    detail: String,
+    /// Whether `label` is an account's full path.
+    is_account: bool,
+}
+
+/// A half-open range of a text, as `String.slice` takes it.
+#[derive(Debug, Serialize, Tsify)]
+pub struct TextRange {
+    /// The first unit.
+    start: usize,
+    /// The unit after the last.
+    end: usize,
+}
+
+/// A text key whose stored values the dropdown wants.
+#[derive(Debug, Serialize, Tsify)]
+pub struct ValueLookup {
+    /// The key.
+    key: String,
+    /// The text each value must contain.
+    needle: String,
+}
+
+/// A text for the input, and where its caret goes.
+#[derive(Debug, Serialize, Tsify)]
+pub struct PlacedText {
+    /// The text.
+    text: String,
+    /// The caret.
+    cursor: usize,
+}
+
+/// What Enter does.
+#[derive(Debug, Serialize, Tsify)]
+#[serde(rename_all = "snake_case")]
+pub enum EnterOutcome {
+    /// Pass this query to `commitQuery`; empty when the input is blank.
+    Commit(String),
+    /// Keep editing this text.
+    Edit(PlacedText),
+}
+
+impl TextRange {
+    /// The range of `text` that `span` covers.
+    fn new(text: &str, span: Span) -> Self {
+        Self {
+            start: to_utf16(text, span.start),
+            end: to_utf16(text, span.end),
+        }
+    }
+}
+
+impl PlacedText {
+    /// `text` with the caret at byte `at`.
+    fn new(text: String, at: usize) -> Self {
+        Self {
+            cursor: to_utf16(&text, at),
+            text,
+        }
+    }
+}
+
+/// A [`PaletteInput`] and its catalog, as [`palette`] takes them.
+struct PaletteState {
+    /// The input's text.
+    text: String,
+    /// The caret's byte offset.
+    cursor: usize,
+    /// The catalog; empty when `load` is not `Ready`.
+    catalog: Rc<Snapshot>,
+    /// Whether `catalog` is the ledger's own.
+    load: Load,
+    /// The day that period suggestions start from.
+    today: Date,
+    /// The last values fetched.
+    reply: Option<ValueReply>,
+}
+
+impl PaletteState {
+    /// Reads the arguments every palette function takes.
+    fn new(input: &Ts<PaletteInput>, catalog: Option<CatalogRef>) -> Result<Self, JsValue> {
+        let read = input.to_rust().map_err(JsError::from)?;
+        let shared = catalog.map(|handle| handle.share()).transpose()?;
+        Ok(Self {
+            cursor: to_byte(&read.text, read.cursor),
+            text: read.text,
+            load: Load::from_store(shared.is_some(), read.catalog_failed),
+            catalog: shared.map_or_default(|handle| handle.0),
+            today: read.today,
+            reply: read.stored.map(|stored| ValueReply {
+                key: stored.key,
+                needle: stored.needle,
+                values: stored.values.into_iter().map(StoredValue::from).collect(),
+            }),
+        })
+    }
+
+    /// The analysis of the text at its caret.
+    fn analyse(&self) -> palette::Analysis {
+        palette::analyse(
+            &self.text,
+            self.cursor,
+            self.catalog.as_ref(),
+            self.load,
+            self.today,
+            self.reply.as_ref(),
+        )
+    }
+}
+
+/// What the palette shows for `input`.
+///
+/// Every offset the palette functions take or return counts UTF-16 units, as
+/// the DOM does.
+#[wasm_bindgen(js_name = analysePalette)]
+pub fn analyse_palette(
+    input: &Ts<PaletteInput>,
+    #[wasm_bindgen(unchecked_param_type = "CatalogHandle | null")] catalog: Option<CatalogRef>,
+) -> Result<Ts<PaletteView>, JsValue> {
+    let state = PaletteState::new(input, catalog)?;
+    let analysis = state.analyse();
+    let view = PaletteView {
+        segments: analysis.segments,
+        hints: analysis.hints,
+        suggestions: analysis
+            .suggestions
+            .into_iter()
+            .map(|suggestion| SuggestionRow {
+                insert: suggestion.insert,
+                label: suggestion.label,
+                detail: suggestion.detail,
+                is_account: suggestion.kind == SuggestionKind::Account,
+            })
+            .collect(),
+        replace: TextRange::new(&state.text, analysis.replace),
+        typed: TextRange::new(&state.text, analysis.typed),
+        lookup: analysis.lookup.map(|query| ValueLookup {
+            key: query.key,
+            needle: query.needle,
+        }),
+    };
+    Ok(view.into_ts().map_err(JsError::from)?)
+}
+
+/// The input once the suggestion at `index` is inserted.
+///
+/// `null` when `analysePalette` offers no such suggestion for `input`.
+#[wasm_bindgen(js_name = acceptSuggestion, unchecked_return_type = "PlacedText | null")]
+pub fn accept_suggestion(
+    input: &Ts<PaletteInput>,
+    #[wasm_bindgen(unchecked_param_type = "CatalogHandle | null")] catalog: Option<CatalogRef>,
+    index: usize,
+) -> Result<JsValue, JsValue> {
+    let state = PaletteState::new(input, catalog)?;
+    let analysis = state.analyse();
+    let accepted = analysis.suggestions.get(index).and_then(|suggestion| {
+        palette::accept(&state.text, analysis.span_for(suggestion), suggestion)
+    });
+    match accepted {
+        Some((text, at)) => Ok(PlacedText::new(text, at)
+            .into_ts()
+            .map_err(JsError::from)?
+            .into()),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+/// What Enter does with the suggestion at `selected` highlighted.
+#[wasm_bindgen(js_name = enterPalette)]
+pub fn enter_palette(
+    input: &Ts<PaletteInput>,
+    #[wasm_bindgen(unchecked_param_type = "CatalogHandle | null")] catalog: Option<CatalogRef>,
+    selected: usize,
+) -> Result<Ts<EnterOutcome>, JsValue> {
+    let state = PaletteState::new(input, catalog)?;
+    let outcome = match palette::enter(
+        &state.text,
+        state.cursor,
+        Some(selected),
+        state.catalog.as_ref(),
+        state.load,
+        state.today,
+        state.reply.as_ref(),
+    ) {
+        palette::Enter::Commit(expr) => EnterOutcome::Commit(expr.as_ref().map_or_default(print)),
+        palette::Enter::Edit(text, at) => EnterOutcome::Edit(PlacedText::new(text, at)),
+    };
+    Ok(outcome.into_ts().map_err(JsError::from)?)
 }
