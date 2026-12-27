@@ -59,7 +59,7 @@ pub fn BalanceCellView(
                 &amount.currency_code,
                 &currencies.get(),
             );
-            let text = crate::components::num::format_amount(&amount.value, &meta);
+            let text = bc_wasm::intl::format_amount(&amount.value, &meta);
             let g = geometry::bar_geometry(amount.value, lo, hi);
             let sign_class = match amount.value.cmp(&Decimal::ZERO) {
                 core::cmp::Ordering::Greater => style::positive,

@@ -12,6 +12,8 @@ use core::cmp::Ordering;
 use core::sync::atomic::AtomicUsize;
 
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::intl::format_unsigned_positive;
+#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::web_sys;
@@ -19,9 +21,6 @@ use leptos::web_sys;
 use rust_decimal::prelude::ToPrimitive as _;
 #[cfg(target_arch = "wasm32")]
 use stylance::import_style;
-
-#[cfg(target_arch = "wasm32")]
-use crate::components::num::format_unsigned_positive;
 
 #[cfg(target_arch = "wasm32")]
 import_style!(style, "sparkline.module.scss");

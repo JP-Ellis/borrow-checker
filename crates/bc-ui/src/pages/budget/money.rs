@@ -2,9 +2,9 @@
 
 use bc_api::Amount;
 use bc_api::CommodityInfo;
+use bc_wasm::intl::format_unsigned_positive;
+use bc_wasm::money::DisplayMeta;
 
-use crate::components::num::format_unsigned_positive;
-use crate::components::num::meta::DisplayMeta;
 use crate::components::num::meta::display_meta_for;
 
 /// Formats `amount` at its commodity's display precision, marking only negatives.

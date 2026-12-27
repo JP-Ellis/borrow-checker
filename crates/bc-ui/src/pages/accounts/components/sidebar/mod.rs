@@ -282,7 +282,7 @@ fn SidebarRow(
                     let meta = currencies.with(|known| {
                         crate::components::num::meta::display_meta_for(&b.currency_code, known)
                     });
-                    crate::components::num::format_compact(&b.value, &meta)
+                    bc_wasm::intl::format_compact(&b.value, &meta)
                 },
             )
         })

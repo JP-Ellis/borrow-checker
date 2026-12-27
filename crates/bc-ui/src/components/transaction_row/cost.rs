@@ -5,9 +5,8 @@ use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_api::Cost;
 use bc_api::Quote;
+use bc_wasm::money::parse_marked_amount;
 use jiff::civil::Date;
-
-use crate::components::transaction_row::editable::parse_marked_amount;
 
 /// The cost editor's string buffers, one per input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

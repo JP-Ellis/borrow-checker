@@ -1,6 +1,7 @@
 //! Posting lines and list for the expanded transaction detail.
 
 use bc_api::AccountRef;
+use bc_wasm::intl::format_amount;
 use jiff::civil::Date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
@@ -12,7 +13,6 @@ use crate::components::account_picker::AccountPicker;
 use crate::components::chip::Chip;
 use crate::components::meta_editor::MetaEditor;
 use crate::components::meta_editor::model::MetaRow;
-use crate::components::num::format_amount;
 use crate::components::num::meta::display_meta_for;
 use crate::components::tag_picker::TagPicker;
 use crate::components::transaction_row::cost::CostBuffers;

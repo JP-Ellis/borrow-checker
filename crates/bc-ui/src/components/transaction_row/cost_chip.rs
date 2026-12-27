@@ -1,13 +1,13 @@
 //! The cost chip on a posting row and its inline editor.
 
 use bc_api::Amount;
+use bc_wasm::intl::format_amount;
 use leptos::prelude::*;
 use leptos::web_sys;
 
 use super::style;
 use crate::components::ChipVariant;
 use crate::components::chip::Chip;
-use crate::components::num::format_amount;
 use crate::components::num::meta::display_meta_for;
 use crate::components::transaction_row::cost::CostBuffers;
 use crate::components::transaction_row::cost::cost_chip_text;

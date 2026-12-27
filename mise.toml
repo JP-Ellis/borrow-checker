@@ -221,8 +221,8 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = [
     "cargo clippy --workspace --all-targets --all-features -- -D warnings",
     "cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets -- -D warnings",
-    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
-    "cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings",
+    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings",
+    "cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings",
     "cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings",
     { task = "gen:api", args = ["--check"] },
   ]
@@ -241,14 +241,14 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
 {% if usage.fix %}
   cargo clippy --workspace --all-targets --all-features --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets --fix --allow-staged --allow-dirty -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
-  cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 --fix --allow-staged --allow-dirty -- -D warnings
   mise run gen:api
 {% else %}
   cargo clippy --workspace --all-targets -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
-  cargo clippy -p bc-api -p bc-query -p bc-ui --target wasm32-unknown-unknown -- -D warnings
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings
   mise run gen:api --check
 {% endif %}

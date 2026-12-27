@@ -697,6 +697,7 @@ dependencies = [
  "bc-expr",
  "bc-models",
  "bc-query",
+ "bc-wasm",
  "console_error_panic_hook",
  "insta",
  "jiff",
@@ -715,6 +716,20 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "bc-wasm"
+version = "0.1.0"
+dependencies = [
+ "bc-api",
+ "bc-query",
+ "js-sys",
+ "pretty_assertions",
+ "rstest",
+ "rust_decimal",
+ "rust_decimal_macros",
+ "wasm-bindgen",
 ]
 
 [[package]]

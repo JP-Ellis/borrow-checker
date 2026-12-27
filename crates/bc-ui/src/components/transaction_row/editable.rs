@@ -24,17 +24,16 @@ use bc_api::Quote;
 use bc_api::Reconciliation;
 use bc_api::TagInfo;
 use bc_api::Transaction;
-use bc_query::currency::MarkerError;
-use bc_query::currency::resolve_marker;
-use bc_query::currency::split_marked_amount;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::intl::format_amount;
+use bc_wasm::money::leading_marker_guess;
+use bc_wasm::money::parse_marked_amount;
 use rust_decimal::Decimal;
 
 use crate::components::meta_editor::model::MetaRow;
 use crate::components::meta_editor::model::emit_rows;
 use crate::components::meta_editor::model::push_blank_row;
 use crate::components::meta_editor::model::rows_from_entries;
-#[cfg(target_arch = "wasm32")]
-use crate::components::num::format_amount;
 #[cfg(target_arch = "wasm32")]
 use crate::components::num::meta::display_meta_for;
 use crate::components::transaction_row::cost::lift_cost_block;
@@ -609,83 +608,6 @@ pub fn parse_leg(currencies: &[CommodityInfo], input: &str) -> Result<ParsedLeg,
         }
     };
     Ok(ParsedLeg { value, code, price })
-}
-
-/// Guesses the marker a caller was attempting when [`split_marked_amount`]
-/// gives up entirely (`MarkerError::Missing`): the run of non-numeric
-/// characters leading the (optionally signed) input, if any.
-///
-/// `split_marked_amount` only accepts a glued marker immediately followed by
-/// a number, so a *registered* marker typed alone (`"AAPL"`, mid-edit, no
-/// amount yet) falls through to `Missing` exactly like a *genuinely
-/// unregistered* one (`"X$6.37"`) — this only extracts the candidate text;
-/// [`parse_marked_amount`] then runs it back through [`resolve_marker`] to
-/// tell the two apart. A bare number (`6.37`) has no such prefix.
-fn leading_marker_guess(input: &str) -> Option<&str> {
-    let trimmed = input.trim();
-    let unsigned = trimmed.trim_prefix(['-', '+']);
-    let end = unsigned
-        .char_indices()
-        .find(|&(_, c)| c.is_ascii_digit() || c == '.')
-        .map_or(unsigned.len(), |(i, _)| i);
-    #[expect(
-        clippy::string_slice,
-        reason = "`end` is a char boundary: either `unsigned.len()` or the byte index of an ASCII digit/dot"
-    )]
-    let prefix = unsigned[..end].trim();
-    if prefix.is_empty() {
-        None
-    } else {
-        Some(prefix)
-    }
-}
-
-/// Parses one marked amount into `(value, canonical_code)`.
-///
-/// Shared by the amount box (units and price) and the cost chip's basis, so
-/// every field that takes a marked amount reports the same messages.
-///
-/// # Arguments
-///
-/// * `currencies` - The set of known commodities used to resolve markers.
-/// * `input` - The raw text, e.g. `A$105` or `AUD 105`.
-///
-/// # Returns
-///
-/// The value and the canonical currency code.
-///
-/// # Errors
-///
-/// A message naming the missing, unknown or ambiguous marker, `empty
-/// amount`, or the decimal parse failure.
-pub fn parse_marked_amount(
-    currencies: &[CommodityInfo],
-    input: &str,
-) -> Result<(Decimal, String), String> {
-    let (number, code) = split_marked_amount(currencies, input).map_err(|e| match e {
-        MarkerError::Missing => {
-            // `split_marked_amount` gave up on the whole input, not just a
-            // marker — check whether it merely lacks an amount (a registered
-            // marker typed alone) before naming a bad marker.
-            match leading_marker_guess(input).map(|m| resolve_marker(currencies, m)) {
-                Some(Err(MarkerError::Unknown(m))) => format!("unknown currency '{m}'"),
-                None | Some(Ok(_) | Err(MarkerError::Missing | MarkerError::Ambiguous(_))) => {
-                    "amount needs a currency (e.g. A$100)".to_owned()
-                }
-            }
-        }
-        MarkerError::Unknown(m) => format!("unknown currency '{m}'"),
-        MarkerError::Ambiguous(m) => format!("ambiguous currency '{m}'"),
-    })?;
-    let cleaned: String = number
-        .chars()
-        .filter(|c| *c != ',' && !c.is_whitespace())
-        .collect();
-    if cleaned.is_empty() {
-        return Err("empty amount".to_owned());
-    }
-    let value = cleaned.parse::<Decimal>().map_err(|e| e.to_string())?;
-    Ok((value, code))
 }
 
 /// Weighs a working-buffer leg for balancing: cost beats price beats units.

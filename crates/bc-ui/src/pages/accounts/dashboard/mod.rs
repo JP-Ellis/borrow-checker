@@ -147,7 +147,7 @@ pub fn AccountDashboard(
         let cur = currencies.get();
         let fmt = |a: &bc_api::Amount| {
             let meta = crate::components::num::meta::display_meta_for(&a.currency_code, &cur);
-            crate::components::num::format_amount(&a.value, &meta)
+            bc_wasm::intl::format_amount(&a.value, &meta)
         };
         match stats {
             None => (
@@ -252,7 +252,7 @@ pub fn AccountDashboard(
                                     &currencies.get(),
                                 );
                                 let magnitude = |value: &rust_decimal::Decimal| {
-                                    crate::components::num::format_unsigned_positive(value, &meta)
+                                    bc_wasm::intl::format_unsigned_positive(value, &meta)
                                 };
                                 let internal = (!s.internal.value.is_zero())
                                     .then(|| magnitude(&s.internal.value));

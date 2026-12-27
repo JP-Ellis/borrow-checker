@@ -19,6 +19,7 @@ members = [
   "crates/bc-server",
   "crates/bc-service",
   "crates/bc-ui",
+  "crates/bc-wasm",
   "plugins/beancount",
   "plugins/csv",
   "plugins/ledger",
@@ -46,6 +47,7 @@ members = [
   bc-sdk = { path = "crates/bc-sdk" }
   bc-sdk-macros = { path = "crates/bc-sdk-macros" }
   bc-service = { path = "crates/bc-service" }
+  bc-wasm = { path = "crates/bc-wasm" }
 
   # External — shared across crates
   assert_cmd = "2"

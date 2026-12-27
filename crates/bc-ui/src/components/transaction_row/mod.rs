@@ -487,10 +487,7 @@ pub fn TransactionRow(
                 .map(|(a, sign)| {
                     let meta =
                         crate::components::num::meta::display_meta_for(&a.currency_code, &store);
-                    (
-                        crate::components::num::format_amount(&a.value, &meta),
-                        *sign,
-                    )
+                    (bc_wasm::intl::format_amount(&a.value, &meta), *sign)
                 })
                 .collect::<Vec<_>>()
         })
@@ -503,7 +500,7 @@ pub fn TransactionRow(
                     &currencies.get(),
                 );
                 crate::components::transaction_row::cost::quote_text(q, |a| {
-                    crate::components::num::format_amount(&a.value, &meta)
+                    bc_wasm::intl::format_amount(&a.value, &meta)
                 })
             })
         })
