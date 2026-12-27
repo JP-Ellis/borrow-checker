@@ -8,8 +8,8 @@ export function searchParams(page: Page): URLSearchParams {
 
 /**
  * Opens Accounts → `name` through the top bar and the sidebar, from any page
- * of the loaded app. It goes by way of the bare `/accounts` route, which
- * remounts the Accounts page, so the account opens in all time.
+ * of the loaded app. The account opens in the window the URL already carries,
+ * which is all time on a freshly loaded app.
  *
  * The router writes the address bar only once the new route has rendered, so
  * each step waits for the exact path it expects. The last wait also catches a
