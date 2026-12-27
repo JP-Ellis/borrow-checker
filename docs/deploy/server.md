@@ -36,12 +36,11 @@ BC_DB__PATH=~/ledger.db borrow-checker-server
 `--db-path` after `server` fails with an "unexpected argument" error. Every
 argument after `server` passes unchanged to `borrow-checker-server`.
 
-Only one BorrowChecker process may hold a database open at a time. The
-desktop app and the web server must never run against the same database at
-once. Each takes a `<db file name>.lock` file beside the database. Whichever
-one starts second waits briefly, then fails.
+Only one server may run against a database at a time. It locks a
+`<db file name>.lock` file beside the database. A second server waits briefly
+for the lock, then fails.
 
-`borrow-checker restore` refuses the same way while either runs. Stop the
+`borrow-checker restore` refuses at once while the server runs. Stop the
 server first.
 
 ## Request checks
