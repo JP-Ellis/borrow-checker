@@ -7,10 +7,12 @@ import {
   mirrorEntry,
   parseSearch,
   restoreMessage,
+  searchOf,
   shouldReplay,
   toSearch,
   transactionLinkState,
   type UrlState,
+  withoutTx,
 } from '#lib/url-state.ts';
 
 const ALL_TIME: DisplayWindow = { kind: 'all_time' };
@@ -214,4 +216,18 @@ test.each([
   ],
 ])('restoreMessage names %s', (_, restored, expected) => {
   expect(restoreMessage(restored)).toBe(expected);
+});
+
+test('withoutTx keeps everything else', () => {
+  const search = '?q=x&period=monthly&start=2026-03-01&tx=abc&profile=mock-bank';
+  expect(toSearch(withoutTx(parseSearch(search, FALLBACK).state))).toBe(
+    '?q=x&period=monthly&start=2026-03-01&profile=mock-bank',
+  );
+});
+
+test.each([
+  ['/accounts/7?q=x', 'q=x'],
+  ['/accounts/7', ''],
+])('searchOf reads %s', (location, expected) => {
+  expect(searchOf(location)).toBe(expected);
 });
