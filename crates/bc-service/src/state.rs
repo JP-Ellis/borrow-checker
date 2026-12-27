@@ -10,8 +10,8 @@ use bc_api::Command;
 use bc_api::Reply;
 
 use crate::Handle;
-use crate::commands::backup::restore_marker_path;
 use crate::commands::plugins::load_plugin_registry;
+use crate::pending_restore;
 
 /// How long [`AppState::open`] waits for another process to release the lock.
 ///
@@ -153,7 +153,11 @@ impl AppState {
         let internal = |e: &dyn core::fmt::Display| bc_api::BcError::Internal(e.to_string());
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let lock = acquire_lock(&db_path).await.map_err(|e| internal(&e))?;
-        apply_pending_restore(&db_path).await;
+        // A failed restore leaves the database as it was, so the server still
+        // starts on it.
+        if let Err(e) = pending_restore::apply(&db_path).await {
+            tracing::error!(error = %e, "starting without the pending restore");
+        }
 
         let b = settings.backup();
         let policy = bc_core::BackupPolicy::new(
@@ -289,54 +293,6 @@ async fn acquire_lock(db_path: &Path) -> bc_core::BcResult<bc_core::DbLock> {
     }
 }
 
-/// Applies a pending restore marker before any database connection is opened.
-///
-/// Any failure here must NOT abort startup: startup continues with the intact
-/// original database either way. The swap is atomic, so the marker is kept on
-/// swap failure and the next launch retries; it is removed only after a
-/// successful swap, or when it is unreadable (nothing usable can be done with
-/// it). The pre-restore safety snapshot remains for manual recovery.
-///
-/// # Arguments
-///
-/// * `db_path` - Path of the live database file to swap the candidate in over.
-async fn apply_pending_restore(db_path: &Path) {
-    let marker = restore_marker_path(db_path);
-    if !marker.exists() {
-        return;
-    }
-    let candidate = match std::fs::read_to_string(&marker) {
-        Ok(candidate) => candidate,
-        Err(read_err) => {
-            tracing::warn!(
-                error = %read_err,
-                "failed to read restore marker; removing it and keeping existing database"
-            );
-            if let Err(rm_err) = std::fs::remove_file(&marker) {
-                tracing::warn!(error = %rm_err, "failed to remove unreadable restore marker");
-            }
-            return;
-        }
-    };
-    match bc_core::BackupService::swap_in(Path::new(candidate.trim()), db_path).await {
-        Ok(()) => {
-            if let Err(rm_err) = std::fs::remove_file(&marker) {
-                tracing::warn!(
-                    error = %rm_err,
-                    "failed to remove restore marker after successful swap"
-                );
-            }
-        }
-        Err(swap_err) => {
-            tracing::warn!(
-                error = %swap_err,
-                "failed to swap in restore candidate; keeping existing \
-                 database and retaining marker to retry next launch"
-            );
-        }
-    }
-}
-
 /// Resolves the database path from `settings` and creates its directory.
 ///
 /// # Arguments
@@ -466,6 +422,66 @@ mod tests {
                 .expect("list")
                 .value,
             Vec::new()
+        );
+    }
+
+    /// Creates the asset account `name`.
+    async fn create_account(state: &AppState, name: &str) {
+        state
+            .accounts
+            .create()
+            .name(name)
+            .account_type(bc_models::AccountType::Asset)
+            .call()
+            .await
+            .expect("create account");
+    }
+
+    /// The names of every account, sorted.
+    async fn account_names(state: &AppState) -> Vec<String> {
+        let accounts = state.accounts.list_all().await.expect("list accounts");
+        let mut names: Vec<String> = accounts.iter().map(|a| a.name().to_owned()).collect();
+        names.sort();
+        names
+    }
+
+    /// A ledger holding `InBackup` and `AfterBackup`, and the path of a backup
+    /// taken between the two.
+    async fn ledger_with_backup(dir: &tempfile::TempDir) -> PathBuf {
+        let state = AppState::open(&settings_in(dir)).await.expect("open");
+        create_account(&state, "InBackup").await;
+        let backup = state
+            .backup
+            .backup(bc_core::BackupKind::Manual, None)
+            .await
+            .expect("backup");
+        create_account(&state, "AfterBackup").await;
+        state.close().await;
+        backup.path
+    }
+
+    #[tokio::test]
+    async fn a_restore_that_failed_never_replaces_later_writes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let unmounted = dir.path().join("unmounted.sqlite");
+        std::fs::rename(&backup, &unmounted).expect("move the backup away");
+        std::fs::write(
+            dir.path().join("ledger.db.restore-pending"),
+            backup.to_str().expect("utf8"),
+        )
+        .expect("write marker");
+
+        let state = AppState::open(&settings_in(&dir)).await.expect("open");
+        create_account(&state, "AfterFailure").await;
+        state.close().await;
+        drop(state);
+        std::fs::rename(&unmounted, &backup).expect("bring the backup back");
+        let restarted = AppState::open(&settings_in(&dir)).await.expect("reopen");
+
+        assert_eq!(
+            account_names(&restarted).await,
+            ["AfterBackup", "AfterFailure", "InBackup"]
         );
     }
 }

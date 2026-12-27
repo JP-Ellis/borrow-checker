@@ -9,6 +9,7 @@
 pub(crate) mod api;
 mod commands;
 mod dispatch;
+mod pending_restore;
 mod restore;
 mod state;
 

@@ -104,6 +104,9 @@ A restore from the web UI exits the server with status 75.
 `Restart=always` restarts the server after any exit, status 75 included. The
 new process swaps the backup in on startup.
 
+If the swap fails, for example because the backup file has gone, the server
+logs the error, cancels the restore and starts on the unchanged ledger.
+
 The page waits for the server to answer, then reloads. Without a supervisor
 such as systemd, a restore leaves the server stopped. Start it again to
 apply the restore. After a minute the page says the server has not come
