@@ -8,21 +8,19 @@
 | Crate | Compile target | Role |
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
-| `bc-ipc` | native + WASM | Shared serde types. Zero native-only deps. Defines `BcError`. |
+| `bc-ipc` | native + WASM | Shared serde types and the WASM HTTP client. Zero native-only deps. Defines `BcError`. |
 | `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend. Depends only on `bc-ipc`, `bc-expr` and `bc-query`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
-| `bc-service` | native | Command bodies and `dispatch`, shared by every host. |
-| `bc-app` | native | Tauri host; one `rpc` command over `bc_service::dispatch`. |
-| `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the `bc-ui` HTTP bundle. |
+| `bc-service` | native | Command bodies and `dispatch`. |
+| `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |
 | `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-ui`. |
 
-`bc-ui` targets `wasm32-unknown-unknown` (Tauri's browser webview), so any crate with
+`bc-ui` targets `wasm32-unknown-unknown` (the browser), so any crate with
 native-only dependencies — including `bc-core` and `bc-models` — will fail to compile into it.
-`bc-ipc` is the WASM-safe data layer that carries types across the IPC boundary.
+`bc-ipc` is the WASM-safe data layer that carries types between the browser and the server.
 
-Note: `wasm32-unknown-unknown` is the correct target for Leptos running in Tauri's embedded
-webview (a browser context). The `wasm32-wasip2` target used elsewhere in the workspace is for
-the plugin system (Wasmtime runtime) — a different deployment environment.
+The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin system
+(Wasmtime runtime), a different deployment environment.
 
 ## IPC Boundary Rules
 
@@ -44,42 +42,22 @@ the plugin system (Wasmtime runtime) — a different deployment environment.
 
 ## Build Pipeline
 
-**Development** — run from `crates/bc-app/`:
-
-```sh
-cargo tauri dev
-```
-
-Tauri runs `stylance --watch . & trunk serve` from `crates/bc-ui` as `beforeDevCommand`.
-Trunk rebuilds the WASM on file change and serves at `http://localhost:1420`.
-
-**Production** — run from `crates/bc-app/`:
-
-```sh
-cargo tauri build
-```
-
-Tauri runs `stylance` and then `trunk build` in `crates/bc-ui` (see
-`crates/bc-app/Tauri.toml`).
-Output goes to `crates/bc-ui/dist/`.
-
-**WASM-only check** (no Tauri system libraries required), for each transport:
-
-```sh
-cargo clippy -p bc-ui --target wasm32-unknown-unknown
-cargo clippy -p bc-ui --target wasm32-unknown-unknown --features http
-```
-
-**Web server build** — `mise run build:server` builds the `http`-featured
-`bc-ui` bundle into `crates/bc-ui/dist-web/`, then builds
-`borrow-checker-server`, which embeds that bundle at compile time via
-`rust-embed`. The web bundle must exist before the server binary compiles.
-
-**Web dev loop** — `mise run dev:web` runs the server against the dev
+**Development** — `mise run dev:web` runs the server against the dev
 database with Trunk hot-reloading the bundle in front of it. Trunk listens on
 `127.0.0.1:1421` by default; `--address` and `--port` change that, and
 `--address 0.0.0.0` serves the LAN. The server stays on loopback behind
 Trunk's proxy.
+
+**Release** — `mise run build:server` runs `stylance`, builds the `bc-ui`
+bundle into `crates/bc-ui/dist-web/`, then builds
+`borrow-checker-server`, which embeds that bundle at compile time via
+`rust-embed`. The bundle must exist before the server binary compiles.
+
+**WASM-only check:**
+
+```sh
+cargo clippy -p bc-ui --target wasm32-unknown-unknown
+```
 
 ### CSS Build Pipeline
 
@@ -87,7 +65,7 @@ Global styles compile from `crates/bc-ui/style/main.scss` via Trunk's built-in S
 
 Component `.module.scss` files are processed separately by `stylance-cli`, which generates hash-scoped class names and bundles output into `style/bundle.scss`. Both outputs are linked from `index.html`; they are independent pipelines.
 
-In dev mode, `stylance --watch` and `trunk serve` run concurrently (see `Tauri.toml`). Trunk's file watcher handles hot-reload for `main.scss` changes; Stylance's watcher handles module changes.
+In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev:web` task in `mise.toml`). Trunk's file watcher handles hot-reload for `main.scss` changes; Stylance's watcher handles module changes.
 
 ## Command Conventions
 
@@ -96,8 +74,7 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see `Tauri.t
 - A new command needs a name in `bc_ipc::commands` (and in `ALL`), an `Args`
   struct if it takes arguments, a dispatch arm in `bc_service::dispatch`, and
   a client wrapper
-- `bc-app` registers one Tauri command, `rpc`, and `bc-server` routes
-  `POST /rpc/{cmd}`; both forward to `bc_service::dispatch`
+- `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`
 
 ## Settings → Backup Panel
 
@@ -163,12 +140,6 @@ moves the window to cover its date (the month holding it when the window is all 
 expands its row. Every other URL write drops `tx`, so it opens once. Warnings
 from a "View" toast travel beside it in `PendingWarnings`
 (`crates/bc-ui/src/pending_warnings.rs`), never in the URL.
-
-## Feature Flag Matrix
-
-| Feature | Crate | Activates |
-| ------- | -------- | ----------------------------------------------- |
-| `http` | `bc-ui` → `bc-ipc` | HTTP transport to `bc-server` |
 
 ## Error Propagation
 

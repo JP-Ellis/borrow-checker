@@ -16,7 +16,7 @@ BorrowChecker is a distributable, open-source personal finance application writt
 - No lock-in: data is always exportable to open formats
 - Plain-text compatibility: ledger and beancount files are first-class citizens
 - Extensible: a WASM plugin system lets the community add importers, processors, and reports
-- Multiple surfaces: CLI for scripting and automation, Tauri GUI for interactive use, and a self-hosted web server for the same GUI in a browser
+- Multiple surfaces: CLI for scripting and automation, and a self-hosted web server whose UI runs in any browser
 
 ______________________________________________________________________
 
@@ -31,7 +31,7 @@ ______________________________________________________________________
 - Fortnightly and financial-year periods as first-class budget intervals
 - WASM plugin system with explicit ABI versioning and a graceful deprecation/grace-period policy
 - Transaction processor pipeline (generalisation of categorisation)
-- CLI, Tauri GUI and web server as the primary surfaces
+- CLI and self-hosted web UI as the primary surfaces
 - Structured CLI output (`--json`) for scripting and automation
 
 ## 3. Non-Goals (v1)
@@ -63,10 +63,9 @@ borrow-checker/
 │   ├── bc-sdk-macros/          # proc-macro support for bc-sdk
 │   ├── bc-seed/                # seeded E2E fixture and synthetic benchmark ledgers
 │   ├── bc-cli/                 # CLI binary
-│   ├── bc-ipc/                 # serde wire contract between the GUI hosts and bc-ui
-│   ├── bc-service/             # GUI command bodies, shared by bc-app and bc-server
+│   ├── bc-ipc/                 # serde wire contract between bc-server and bc-ui
+│   ├── bc-service/             # web UI command bodies, dispatched by name
 │   ├── bc-ui/                  # Leptos frontend (WASM)
-│   ├── bc-app/                 # Tauri GUI
 │   └── bc-server/              # web server: bc-ui and the RPC commands over HTTP
 └── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
 ```
@@ -77,11 +76,11 @@ borrow-checker/
 
 - `bc-models` has no internal dependencies — it is the shared vocabulary for the whole workspace
 - `bc-core` depends on `bc-models`; `bc-cli` and `bc-service` depend on `bc-core`
-- `bc-app` and `bc-server` are hosts over `bc-service`; each forwards a GUI command to `bc_service::dispatch`
+- `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch`
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
 - `bc-sdk` is standalone — plugin authors only need it, not the full workspace
-- `bc-ipc` is the serde wire contract between the hosts (`bc-app`, `bc-server`) and `bc-ui` (WASM). Its `http` feature selects the transport: Tauri `invoke` without it, `fetch` to `bc-server` with it. It stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-ipc` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `ipc` feature, not in `bc-ipc`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `ipc` feature.
+- `bc-ipc` is the serde wire contract between `bc-server` and `bc-ui` (WASM), and holds the `fetch` client that `bc-ui` calls. It stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-ipc` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `ipc` feature, not in `bc-ipc`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `ipc` feature.
 - `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `ipc` feature reads currency markers from `bc-ipc`'s `CommodityInfo`.
 
 ### 4.2 Core Engine (`bc-core`)
@@ -327,12 +326,11 @@ and `start` snaps to its period.
 
 **A cold start replays the last location.** The shell mirrors every location to
 `localStorage` (`bc.last_location`, written by `crates/bc-ui/src/shell.rs`).
-When a tab's first load lands at bare `/`, as a Tauri restart always does, it
-replaces that entry with the saved location. A restored query or window raises
-an Info toast with **Clear**; a reload, a link or back/forward restores
-silently. `localStorage` is shared across tabs, so a `sessionStorage` mark
-(`bc.tab_seen`) tells a reload from a first load. The debug `/__test` routes are
-never mirrored or replayed.
+When a tab's first load lands at bare `/`, it replaces that entry with the
+saved location. A restored query or window raises an Info toast with
+**Clear**; a reload, a link or back/forward restores silently. `localStorage`
+is shared across tabs, so a `sessionStorage` mark (`bc.tab_seen`) tells a reload
+from a first load. The debug `/__test` routes are never mirrored or replayed.
 
 **The query never prunes.** `Service::search` returns whole transactions
 annotated with which legs matched (`MatchedTransaction { transaction, matched_postings }`),
@@ -393,7 +391,7 @@ Snapshots are taken via SQLite `VACUUM INTO` to a temp file, then atomically ren
 
 **Delete and rekey.** `backup delete <file-name>` (and the GUI's per-row delete) removes one backup from the open ledger's pool; it accepts only a bare `{stamp}.{kind}.sqlite` name, so nothing outside the pool is reachable. `backup list` shows the pool. A hand-made copy of a database file carries its source's ledger ID and shares its pool; run `backup rekey` on the copy to give it a fresh ID. Rekey refuses while another process holds the database, and moves no files.
 
-**Restore** validates the candidate first (copy to a temp directory, open it — which runs migrations — and run a sentinel query), then takes a `pre-restore` safety snapshot, then swaps the candidate in: the CLI closes the pool and swaps in-process; the GUI writes a restore-marker beside the database and relaunches, applying the swap at startup before any connection is opened. The swap copies the candidate to a temp file, stamps the open database's ledger ID into it (migrating a candidate that has no `meta` table), clears stale `-wal`/`-shm` sidecars left by the replaced database and installs the copy by atomic rename, so an interrupted restore leaves the live database untouched rather than corrupted.
+**Restore** validates the candidate first (copy to a temp directory, open it — which runs migrations — and run a sentinel query), then takes a `pre-restore` safety snapshot, then swaps the candidate in: the CLI closes the pool and swaps in-process; the web UI has the server write a restore-marker beside the database and exit, and the next start applies the swap before any connection is opened. The swap copies the candidate to a temp file, stamps the open database's ledger ID into it (migrating a candidate that has no `meta` table), clears stale `-wal`/`-shm` sidecars left by the replaced database and installs the copy by atomic rename, so an interrupted restore leaves the live database untouched rather than corrupted.
 
 ### 4.7 Configuration (`bc-config`)
 
@@ -674,9 +672,9 @@ fn generate(query: ReportQuery, data: ReportData) -> ReportOutput
 
 The host provides data; the plugin aggregates and shapes it. Chart rendering stays in the frontend — plugins return data, not pixels.
 
-**Phase 4 — UI Extensions (Milestone 10, Tauri only)**
+**Phase 4 — UI Extensions (Milestone 10, web UI only)**
 
-Plugins declare named pages. Tauri loads them as panels; plugin icons are auto-registered in the navigation rail. Requires Phase 3 to be meaningful.
+Plugins declare named pages. The web UI loads them as panels; plugin icons are auto-registered in the navigation rail. Requires Phase 3 to be meaningful.
 
 ______________________________________________________________________
 
@@ -832,9 +830,11 @@ of use.
 
 All commands support `--json` for structured output. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
 
-Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are exposed as CLI commands over the same `bc-core` service the GUI uses.
+Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are exposed as CLI commands over the same `bc-core` service the web UI uses.
 
-### 8.2 Tauri GUI (`bc-app`)
+### 8.2 Web UI (`bc-ui`, `bc-server`)
+
+`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}`. It has no authentication; see `docs/deploy/server.md`.
 
 Layout: **icon rail + context-sensitive content**.
 
@@ -862,7 +862,7 @@ ______________________________________________________________________
 | 5 | Budgeting (account-anchored budgets, tag-filtered sub-budgets, allocation, all periods) | 1 |
 | 5A | Illiquid asset tracking (valuations, depreciation, loan terms) | 1, 5 |
 | 6 | Plugin Phase 1: Importers | 2, 3 |
-| 7 | Tauri GUI (`bc-app`) | 1, 2, 5 |
+| 7 | Web UI (`bc-ui`, `bc-server`) | 1, 2, 5 |
 | 8 | Plugin Phase 2: Transaction Processors | 6 |
 | 9 | Plugin Phase 3: Report Generators | 8 |
 | 10 | Plugin Phase 4: UI Extensions | 7, 9 |
@@ -877,7 +877,7 @@ ______________________________________________________________________
 | Storage | SQLite via `sqlx` | Portable, zero-server, fast for single-user workloads |
 | Event log | Append-only SQLite table | Audit trail, undo/redo, future sync without full CQRS overhead |
 | WASM runtime | wasmtime + WIT / `wit-bindgen` | Component-model interfaces; WASI preopens let importers read their own files |
-| GUI framework | Tauri + Leptos (WASM) | Rust-native, small binary, real DOM for accessibility and charting |
+| UI framework | Leptos (WASM), served by `bc-server` | Shares Rust types with the backend; real DOM for accessibility and charting |
 | Filter exactness | Coarse in SQL, exact in Rust | SQL magnitude comparison cannot respect commodity; the superset is narrowed by the query engine's `Matcher` |
 | Transaction admission | Permissive; balance is a derived flag | One-sided imports are the normal case and must persist to be categorised |
 | Plugin ABI versioning | Integer ABI + N+2 grace period | Simple, explicit, protects the community ecosystem |

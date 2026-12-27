@@ -6,7 +6,7 @@ repository.
 ## Commands
 
 Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
-`coverage`, `dev:app`, `test:e2e`, `dev:web`, `test:web`, `test:qa`, `build:server`.
+`coverage`, `dev:web`, `test:web`, `test:qa`, `build:server`.
 
 **Check `bc-ui` on `--target wasm32-unknown-unknown`.** Many `web-sys` and
 `js-sys` APIs are absent on native, so a native pass proves nothing.
@@ -17,11 +17,11 @@ debug profile that cost dominates a loop over a hundred accounts.
 
 ## `bc-ipc` and the `models` feature
 
-`bc-ipc` is the serde contract between the hosts (`bc-app`, `bc-server`) and
-`bc-ui` (WASM). Command bodies live in `bc-service`; each host forwards to
-`bc_service::dispatch`. DTO↔domain conversions live in the crate that owns the
-non-IPC side, as
-`From`/`TryFrom` (the orphan rule forbids hosting them in `bc-app`).
+`bc-ipc` is the serde contract between `bc-server` and `bc-ui` (WASM), and
+holds the HTTP client `bc-ui` calls. Command bodies live in `bc-service`;
+`bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. DTO↔domain
+conversions live in the crate that owns the non-IPC side, as `From`/`TryFrom`
+(the orphan rule forbids hosting them in `bc-service`).
 `bc-models`-facing impls sit behind the optional `bc-ipc/models` feature, and
 `bc-core`, `bc-config`, `bc-plugins` and `bc-query` each gain an `ipc` feature
 for theirs,
@@ -72,9 +72,9 @@ financial behaviour.
 
 **Debug `bc-ui` builds erase view types.** `mise.toml` sets
 `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--cfg erase_components"`, which
-takes a debug build from about 20 minutes to under a minute. `build:app` and
-`build:server` clear it for release, and `lint` checks both builds. In an
-interactive shell the `cargo` shim re-applies it, so
+takes a debug build from about 20 minutes to under a minute. `build:server`
+clears it for release, and `lint` checks both builds. In an interactive shell
+the `cargo` shim re-applies it, so
 `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo …` still builds erased;
 clear it inside `mise exec` instead.
 
@@ -98,10 +98,6 @@ non-compiling intermediate commit in a multi-crate migration takes
 
 **Amounts are TEXT decimal strings, so SQLite cannot sum them.** `SUM` returns
 a `real`. Every balance aggregation stays in Rust `rust_decimal`.
-
-**`bc-ui` has two transports.** Without features it talks to Tauri;
-`--features http` talks to `bc-server`. Lint both on
-`wasm32-unknown-unknown`.
 
 ## Design principles
 

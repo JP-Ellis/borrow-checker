@@ -1,4 +1,4 @@
-# Desktop GUI — Development Guide
+# Web UI — Development Guide
 
 ## Prerequisites
 
@@ -8,69 +8,55 @@ Install all tooling via [mise](https://mise.jdx.dev/):
 mise install
 ```
 
-This installs the Rust toolchain (stable + nightly fmt), `trunk`, `tauri-cli`, and
-all other required tools declared in `mise.toml`.
+This installs the Rust toolchain, `trunk`, `stylance` and all other required
+tools declared in `mise.toml`.
 
 ## Running in development mode
 
 ```sh
-mise run dev:app
+mise run dev:web
 ```
 
-This starts two processes inside `crates/bc-ui/`:
+This seeds `.dev-db/borrow-checker.db` if it is absent, then runs three
+processes:
 
+- **`borrow-checker-server`** (background) — answers `/rpc` on
+  `127.0.0.1:7171` from the dev database.
 - **`stylance --watch`** (background) — watches `*.module.scss` files and regenerates
   `style/bundle.scss` on each change, enabling CSS-only hot-reload without a full WASM
   rebuild.
 - **`trunk serve`** (foreground) — compiles the Leptos WASM bundle, watches for Rust
-  source changes, and hot-reloads the Tauri webview on `http://localhost:1420`.
+  source changes, and hot-reloads the page. It proxies `/rpc` to the server.
 
-Tauri launches the application window once the dev server is ready.
+Open `http://127.0.0.1:1421`. `--port` changes the port, and
+`--address 0.0.0.0` serves the LAN. To reseed the database, stop the task,
+delete `.dev-db/` and run it again.
+
+A change to the server's own crates needs the task restarted.
 
 ### Styles
 
 Global styles are authored in `crates/bc-ui/style/main.scss` and compiled by Trunk automatically — no separate `sass` command needed. Add new global partials by `@use`-ing them in `main.scss`.
 
-Component styles use Stylance (`.module.scss` files). The `stylance --watch` process (started by `mise run dev:app`) recompiles `style/bundle.scss` on change.
+Component styles use Stylance (`.module.scss` files). The `stylance --watch` process (started by `mise run dev:web`) recompiles `style/bundle.scss` on change.
 
 To test dark mode during development, add `data-theme="dark"` to the `<html>` element in `index.html` temporarily.
 
-## Building a release bundle
+## Building a release
 
 ```sh
-mise run build:app
+mise run build:server
 ```
 
-Compiles the Leptos frontend for release, then bundles the Tauri native
-application. Output lands in
-`crates/bc-app/target/release/bundle/`.
-
-Bundling is disabled by default (`bundle.active = false` in `Tauri.toml`)
-for development convenience; set it to `true` before a release build.
-
-## Regenerating Tauri schemas
-
-The `crates/bc-app/gen/schemas/` directory contains ACL manifests and JSON
-Schemas used for IDE completion. They are regenerated automatically by
-`cargo build -p bc-app` whenever `build.rs` runs. See
-[`crates/bc-app/gen/README.md`](../../crates/bc-app/gen/README.md) for details.
-
-## Regenerating icons
-
-`crates/bc-app/icons/icon.svg` is the source of truth for the app icon. All
-derived formats (PNG sizes, ICO, ICNS) are generated artefacts and gitignored.
-They are regenerated automatically as a dependency of `dev:app` and
-`build:app`, or can be run explicitly:
-
-```sh
-mise run //crates/bc-app:gen:icons
-```
+Compiles the Leptos frontend for release into `crates/bc-ui/dist-web/`, then
+builds `target/release/borrow-checker-server` with that bundle embedded.
+[Run the web server](../deploy/server.md) covers installing it.
 
 ## Headless component screenshots
 
 Component QA routes under `/__test/component/*` are compiled in under
 `debug_assertions` and render from seeded fixtures with no IPC, so they can be
-screenshotted without the Tauri backend.
+screenshotted without a server.
 
 1. **Regenerate the Stylance bundle first.** `style/bundle.scss` is generated and
    gitignored, so a fresh checkout has a stale copy missing any newly-added
@@ -100,13 +86,10 @@ When a screenshot looks wrong, check whether the class is applied but the rule
 is absent (`getComputedStyle` in `page.evaluate`) — a correct class with a
 transparent computed background means the bundle is stale, so return to step 1.
 
-**Limitation: components that call IPC on mount cannot be tested interactively
-this way.** With no Tauri backend, `tauri-sys` fails to deserialise the error,
-panics, and halts the whole WASM reactive runtime. The initial synchronous
-render still completes, so *static layout* screenshots remain valid — but
-nothing is reactive afterwards. Capture `pageerror` to detect it: an
-`unreachable` paired with a `tauri-sys` panic is this, not a real bug. Use the
-e2e suite for interactive verification of such components.
+**Limitation: components that call the server on mount show its errors this
+way.** With no server behind `trunk serve`, every `/rpc` call fails and the
+component renders its error state. Use `mise run dev:web`, which serves the
+same `/__test` routes with a server behind them, or the browser suite.
 
 `mise run test:qa` checks every QA route automatically: APCA contrast floors
 for the colour tokens, and layout (page overflow, clipped text, content cut
@@ -115,6 +98,5 @@ themes. See `e2e/CLAUDE.md`.
 
 ## Notes
 
-- The `crates/bc-ui/Trunk.toml` fixes the dev server port at **1420** and
-  tells Trunk to ignore changes under `crates/bc-app/` to avoid recompile
-  loops.
+- `crates/bc-ui/Trunk.toml` fixes the port of a bare `trunk serve` at
+  **1420**. `mise run dev:web` listens on **1421**.
