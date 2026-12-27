@@ -49,6 +49,7 @@ pub use metadata::DeleteMetadataKeyArgs;
 pub use metadata::RegisterMetadataKeyArgs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+pub use transaction::AmendTransactionArgs;
 pub use transaction::RecordTransactionArgs;
 use ts_rs::TS;
 
@@ -178,6 +179,15 @@ registry! {
     ///
     /// Nothing is written, tags included, when any check fails.
     RecordTransaction = "record_transaction", RecordTransactionArgs => crate::RecordedTransaction;
+
+    /// Changes parts of a stored transaction, with accounts, tags, metadata and
+    /// postings named as typed.
+    ///
+    /// Whatever no change names is kept. Nothing is written, tags included,
+    /// when any check fails. The write is refused with a conflict when the
+    /// transaction changed since the command read it. Tags the command created
+    /// by then stay, and the error names them.
+    AmendTransaction = "amend_transaction", AmendTransactionArgs => crate::AmendedTransaction;
 
     /// Applies a desired transaction state (edit in place).
     EditTransaction = "edit_transaction", EditTransactionArgs => ();

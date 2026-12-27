@@ -199,6 +199,27 @@ export type AmendBudgetArgs = {
   patch: BudgetPatch,
 };
 
+/** Arguments for the `amend_transaction` command. */
+export type AmendTransactionArgs = {
+  /** The transaction to change. */
+  target: TransactionTarget,
+  /** Changes to the transaction itself. */
+  changes: TransactionChanges,
+  /**
+   * Changes to its postings, applied in order. Each selector reads the
+   * postings as stored, and one posting may be named once.
+   */
+  postings: Array<PostingStep>,
+};
+
+/** What `amend_transaction` wrote. */
+export type AmendedTransaction = {
+  /** The transaction as stored. */
+  transaction: Transaction,
+  /** The tag paths the call created, sorted. */
+  created_tags: Array<string>,
+};
+
 /** One scheduled loan repayment. */
 export type AmortizationPayment = {
   /** Sequential payment number, starting at 1. */
@@ -1857,6 +1878,40 @@ export type Posting = {
  */
 export type PostingAmount = { "Stored": Amount } | { "Derived": Array<Amount> } | "Ambiguous";
 
+/**
+ * Changes to one stored posting; an absent field is left unchanged.
+ *
+ * A field that can be cleared, a double option in Rust, is `null` on the wire
+ * to clear it.
+ */
+export type PostingChanges = {
+  /** New account, by ID or colon path. */
+  account?: string,
+  /** New amount. */
+  amount?: Amount,
+  /** New price; `null` clears it. */
+  price?: Quote | null,
+  /**
+   * New cost basis, which keeps the stored lot date and label; `null`
+   * clears the cost with both.
+   */
+  cost?: Quote | null,
+  /** New lot date. The posting must have a cost, stored or given here. */
+  lot_date?: IsoDate,
+  /** New lot label. The posting must have a cost, stored or given here. */
+  lot_label?: string,
+  /** New accrual spread; `null` clears it. */
+  spread?: Spread | null,
+  /** Metadata to write, as for [`TransactionChanges::set_metadata`]. */
+  set_metadata?: Array<TypedMeta>,
+  /** Metadata keys to remove, with every entry under each. */
+  clear_metadata?: Array<string>,
+  /** Tags to add, each by ID or path. A path naming no tag creates it. */
+  add_tags?: Array<string>,
+  /** Tags to remove, each by ID or path. A path naming no tag is ignored. */
+  remove_tags?: Array<string>,
+};
+
 /** A posting to write. */
 export type PostingDraft = {
   /** The account, by ID or colon path such as `Assets:Bank`. */
@@ -1874,6 +1929,36 @@ export type PostingDraft = {
   /** Tags, each by ID or path. A path naming no tag creates it. */
   tags: Array<string>,
 };
+
+/** Names one posting of the transaction as stored. */
+export type PostingSelector =
+  | { "kind": "named",
+    /** A posting ID, or an account by ID or colon path. */
+    name: string,
+  }
+  | { "kind": "account_amount",
+    /** The account, by ID or colon path. */
+    account: string,
+    /** The posting's stated amount. */
+    amount: Amount,
+  };
+
+/** One change to a transaction's postings. */
+export type PostingStep =
+  | { "kind": "add",
+    /** The posting to add. */
+    posting: PostingDraft,
+  }
+  | { "kind": "set",
+    /** The posting to change. */
+    posting: PostingSelector,
+    /** What changes; the rest is kept. */
+    changes: PostingChanges,
+  }
+  | { "kind": "remove",
+    /** The posting to remove. */
+    posting: PostingSelector,
+  };
 
 /** Arguments for the `preview_archive_account` command. */
 export type PreviewArchiveAccountArgs = {
@@ -2463,6 +2548,25 @@ export type Transaction = {
   reverses: string | null,
 };
 
+/** Changes to the transaction itself; an absent field is left unchanged. */
+export type TransactionChanges = {
+  /** New date. */
+  date?: IsoDate,
+  /** New description. */
+  description?: string,
+  /**
+   * Metadata to write. The entries under a key replace every stored entry
+   * under it, where the first one stood. A new key goes last.
+   */
+  set_metadata?: Array<TypedMeta>,
+  /** Metadata keys to remove, with every entry under each. */
+  clear_metadata?: Array<string>,
+  /** Tags to add, each by ID or path. A path naming no tag creates it. */
+  add_tags?: Array<string>,
+  /** Tags to remove, each by ID or path. A path naming no tag is ignored. */
+  remove_tags?: Array<string>,
+};
+
 /** How much import provenance a transaction carries. */
 export type TransactionProvenance = {
   /** Imported legs attached to the transaction, one reference each. */
@@ -2479,6 +2583,21 @@ export type TransactionProvenanceArgs = {
   /** Transaction ID. */
   id: string,
 };
+
+/** Names one stored transaction. */
+export type TransactionTarget =
+  | { "kind": "id",
+    /** The transaction ID. */
+    id: string,
+  }
+  | { "kind": "find",
+    /** The account, by ID or colon path. Its sub-accounts do not count. */
+    account: string,
+    /** The transaction's date. */
+    date: IsoDate,
+    /** The signed amount of that posting, in any commodity. */
+    amount?: DecimalString,
+  };
 
 /** A proposed transfer pair surfaced to the UI for one-click confirmation. */
 export type TransferSuggestion = {
@@ -2601,7 +2720,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * All but the last two mirror `bc_core::Warning`'s variants.
+ * All but the last three mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -2619,7 +2738,8 @@ export type WarningKind =
   | "balance_drift"
   | "declaration_not_applied"
   | "tag_created"
-  | "metadata_mismatch";
+  | "metadata_mismatch"
+  | "imported_posting_removed";
 
 /**
  * The intersection of a revision's reign with a display window.
@@ -2649,6 +2769,16 @@ export interface Commands {
    * revision.
    */
   amend_budget: { args: AmendBudgetArgs; output: BudgetInfo };
+  /**
+   * Changes parts of a stored transaction, with accounts, tags, metadata and
+   * postings named as typed.
+   *
+   * Whatever no change names is kept. Nothing is written, tags included,
+   * when any check fails. The write is refused with a conflict when the
+   * transaction changed since the command read it. Tags the command created
+   * by then stay, and the error names them.
+   */
+  amend_transaction: { args: AmendTransactionArgs; output: AmendedTransaction };
   /**
    * Computes a loan's repayments from its latest terms and the current
    * balances of its offset accounts.

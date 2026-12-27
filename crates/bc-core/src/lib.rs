@@ -197,6 +197,7 @@ pub use tag::Service as TagService;
 pub use transaction::DeleteMode;
 pub use transaction::DeleteOutcome;
 pub use transaction::Service as TransactionService;
+pub use transaction::refuse_reversal_edit;
 pub use transaction::validate_postings;
 pub use transfer::Service as TransferService;
 pub use transfer::TransferSuggestion;

@@ -1,4 +1,4 @@
-//! Text form of a posting leg in messages and `transaction list`, in
+//! Text form of a posting leg in messages and transaction tables, in
 //! Beancount form: `2 AAPL {105 AUD, 2024-03-01, "lot-a"} @ 150 AUD`.
 
 use bc_api::Amount;
@@ -34,7 +34,7 @@ pub fn render_leg(amount: &Amount, cost: Option<&Cost>, price: Option<&Quote>) -
     out
 }
 
-/// `VALUE CODE`, as `tx list` has always printed an amount.
+/// `VALUE CODE`, with the value at its stored scale.
 fn render_amount(amount: &Amount) -> String {
     format!("{} {}", amount.value, amount.currency_code)
 }

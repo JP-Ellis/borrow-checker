@@ -44,7 +44,10 @@ use bc_api::MetadataKeyUsage;
 use bc_api::MetadataUsage;
 use bc_api::Period;
 use bc_api::PostingAmount;
+use bc_api::PostingChanges;
 use bc_api::PostingDraft;
+use bc_api::PostingSelector;
+use bc_api::PostingStep;
 use bc_api::PreviewResult;
 use bc_api::QueryProblem;
 use bc_api::Quote;
@@ -55,6 +58,8 @@ use bc_api::RowFateInfo;
 use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
 use bc_api::Spread;
+use bc_api::TransactionChanges;
+use bc_api::TransactionTarget;
 use bc_api::TypedMeta;
 use bc_api::UncheckedReasonInfo;
 use bc_api::ValuationSource;
@@ -257,6 +262,7 @@ fn transactions(samples: &mut Samples) {
             PostingDraft::builder().account("Assets:Cash").build(),
         ],
     });
+    amendments(samples);
     let leg = RejectedLeg::new(
         "source_ref_1".to_owned(),
         "Assets:Cash".to_owned(),
@@ -271,6 +277,77 @@ fn transactions(samples: &mut Samples) {
     samples.add(&RejectedRow::Transaction {
         deleted_transaction_id: "transaction_2".to_owned(),
         legs: vec![leg],
+    });
+}
+
+/// Changes to a stored transaction, each clearable field absent, `null` and set.
+fn amendments(samples: &mut Samples) {
+    let named = || PostingSelector::Named {
+        name: "Expenses:Food".to_owned(),
+    };
+    samples.add(&commands::AmendTransactionArgs {
+        target: TransactionTarget::Id {
+            id: "transaction_1".to_owned(),
+        },
+        changes: TransactionChanges::default(),
+        postings: vec![
+            PostingStep::Set {
+                posting: named(),
+                changes: PostingChanges::default(),
+            },
+            PostingStep::Remove { posting: named() },
+        ],
+    });
+    samples.add(&commands::AmendTransactionArgs {
+        target: TransactionTarget::Find {
+            account: "Assets:Cash".to_owned(),
+            date: DATE,
+            amount: None,
+        },
+        changes: TransactionChanges::builder()
+            .date(DATE)
+            .description("Supermarket")
+            .set_metadata(vec![TypedMeta::new("payee", "Supermarket")])
+            .clear_metadata(vec!["note".to_owned()])
+            .add_tags(vec!["trip:example".to_owned()])
+            .remove_tags(vec!["trip:other".to_owned()])
+            .build(),
+        postings: vec![PostingStep::Set {
+            posting: PostingSelector::AccountAmount {
+                account: "Expenses:Food".to_owned(),
+                amount: amount(),
+            },
+            changes: PostingChanges::builder()
+                .price(None)
+                .cost(None)
+                .spread(None)
+                .build(),
+        }],
+    });
+    samples.add(&commands::AmendTransactionArgs {
+        target: TransactionTarget::Find {
+            account: "Assets:Cash".to_owned(),
+            date: DATE,
+            amount: Some(amount().value),
+        },
+        changes: TransactionChanges::default(),
+        postings: vec![
+            PostingStep::Add {
+                posting: PostingDraft::builder().account("Assets:Cash").build(),
+            },
+            PostingStep::Set {
+                posting: named(),
+                changes: PostingChanges::builder()
+                    .account("Expenses:Household")
+                    .amount(amount())
+                    .price(Some(Quote::PerUnit(amount())))
+                    .cost(Some(Quote::Total(amount())))
+                    .lot_date(DATE)
+                    .lot_label("lot-a")
+                    .spread(Some(Spread::new(DATE, DATE)))
+                    .build(),
+            },
+        ],
     });
 }
 
