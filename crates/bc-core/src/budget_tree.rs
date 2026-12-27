@@ -452,6 +452,9 @@ impl BudgetTreeService {
 
     /// Loads every active budget and values its postings in the window.
     ///
+    /// The accounts include archived ones: archiving an account hides it from
+    /// lists, while its budget and its postings still count.
+    ///
     /// Each budget gets its governing revision, window-effective target,
     /// `unvalued` and `has_mixed_period` from its status, its valued
     /// postings, and its [`Scope`]: the account chain from the type root and
@@ -463,8 +466,8 @@ impl BudgetTreeService {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::BcError::NotFound`] when a budget's account is not
-    /// active, or [`crate::BcError`] on database or data parse failure.
+    /// Returns [`crate::BcError::NotFound`] when a budget's account does not
+    /// exist, or [`crate::BcError`] on database or data parse failure.
     async fn load(
         &self,
         display_period: &Period,
@@ -479,7 +482,7 @@ impl BudgetTreeService {
         let engine = BudgetStatusEngine::new(self.pool.clone(), Arc::clone(&self.fx));
         let accounts: HashMap<AccountId, bc_models::Account> =
             crate::account::Service::new(self.pool.clone())
-                .list_active()
+                .list_all()
                 .await?
                 .into_iter()
                 .map(|a| (a.id().clone(), a))
@@ -1450,7 +1453,7 @@ struct Built {
 struct Assembler<'a> {
     /// The budgets.
     loaded: &'a [Loaded],
-    /// Active accounts by id.
+    /// Every account by id, archived included.
     accounts: &'a HashMap<AccountId, bc_models::Account>,
     /// Each matched stretch's owner.
     owners: &'a HashMap<Claim, Owner>,
@@ -2429,6 +2432,41 @@ mod tests {
                 .expect("overview")
                 .0
         }
+    }
+
+    // MARK: Archived accounts
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_archived_account_keeps_its_budget_and_unbudgeted_rows(pool: SqlitePool) {
+        let mut ledger = Ledger::new(&pool).await;
+        ledger.limit("Expenses:Groceries", None, dec!(200)).await;
+        ledger.limit("Expenses:Gym", None, dec!(100)).await;
+        ledger.post("Expenses:Groceries", dec!(40), &[]).await;
+        ledger.post("Expenses:Gym", dec!(60), &[]).await;
+        ledger.post("Expenses:Parking", dec!(30), &[]).await;
+        for path in ["Expenses:Gym", "Expenses:Parking"] {
+            let id = ledger.account(path).await;
+            AccountService::new(pool.clone())
+                .archive(&id, crate::Cascade::Reject)
+                .await
+                .expect("archive");
+        }
+
+        let overview = ledger.overview(None, AFTER_2026).await;
+
+        let figures: Vec<String> = every(&overview.nodes)
+            .into_iter()
+            .map(|n| format!("{}: {}", n.label, show_figure(n.actual.as_ref())))
+            .collect();
+        assert_eq!(
+            figures,
+            [
+                "Expenses: 130 AUD",
+                "Groceries: 40 AUD",
+                "Gym: 60 AUD",
+                "↳ unbudgeted: 30 AUD",
+            ]
+        );
     }
 
     // MARK: Walking
