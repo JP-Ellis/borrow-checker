@@ -148,7 +148,8 @@ fn sample_stats_filtered() -> bc_api::AccountStats {
 /// renders Calendar year to exercise the "Last 12 Months" title path.
 ///
 /// Note: the sparkline resource always resolves to an error in this QA harness
-/// because there is no real API connection, so the trend chart renders empty.
+/// because there is no real API connection, so an error banner takes the
+/// chart's place.
 /// `stats` is supplied directly (no resource) so the balance headline and stat
 /// cards render sample data; the second section also exercises the muted
 /// real-balance path.

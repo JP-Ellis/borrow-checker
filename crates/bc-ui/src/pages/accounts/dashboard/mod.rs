@@ -11,11 +11,13 @@ use header::AccountHeader;
 use leptos::prelude::*;
 use stylance::import_style;
 
+use crate::components::error_banner::ErrorBanner;
 use crate::components::sparkline::Sparkline;
 use crate::components::sparkline::Title;
 use crate::components::stat_card::StatCard;
 use crate::components::stat_card::StatCards;
 use crate::components::stat_card::StatTone;
+use crate::filter_ctx::load_error_text;
 
 import_style!(style, "dashboard.module.scss");
 
@@ -32,6 +34,7 @@ import_style!(style, "dashboard.module.scss");
 /// * `has_children` - Whether the account has sub-accounts to roll up.
 /// * `stats` - Resolved account statistics (filtered when a filter is active; carries
 ///   the real opening/closing for a muted reference).
+/// * `stats_error` - Why the statistics did not load, shown above the balance.
 /// * `data_version` - Optional monotonic counter; when it changes, the sparkline re-fetches.
 /// * `window` - Page-level display window (read-only; the register's `WindowNav` writes it).
 /// * `busy` - `true` while `stats` still describes a previous window.
@@ -55,6 +58,9 @@ pub fn AccountDashboard(
     /// Resolved account statistics (filtered when a filter is active; carries
     /// the real opening/closing for a muted reference).
     stats: Signal<Option<bc_api::AccountStats>>,
+    /// Why the statistics did not load, shown above the balance.
+    #[prop(optional, into)]
+    stats_error: Signal<Option<String>>,
     /// Monotonic counter bumped by the parent after any successful mutation.
     /// The sparkline LocalResource re-fetches whenever this changes.
     #[prop(optional)]
@@ -134,6 +140,11 @@ pub fn AccountDashboard(
                 membership.as_ref(),
             )
             .await
+            .map_err(|e| {
+                leptos::logging::warn!("sparkline fetch failed: {e:?}");
+                let query = membership.as_ref().map_or("", |f| f.query.as_str());
+                load_error_text("Couldn't load the cash flow", &e, query)
+            })
         }
     });
 
@@ -206,6 +217,18 @@ pub fn AccountDashboard(
             </Show>
 
             <AccountHeader node detail=Signal::derive(move || detail.get()) on_change=changed />
+
+            {move || {
+                stats_error
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <div class=style::stat_row>
+                                <ErrorBanner message=message />
+                            </div>
+                        }
+                    })
+            }}
 
             <div class=style::balance_row>
                 <span class=style::balance data-testid="dashboard-balance">
@@ -307,9 +330,13 @@ pub fn AccountDashboard(
                 let n = buckets.count;
                 let points = match sparkline_resource.get() {
                     Some(Ok(pts)) => pts,
-                    Some(Err(ref e)) => {
-                        leptos::logging::warn!("sparkline fetch failed: {e:?}");
-                        vec![]
+                    Some(Err(message)) => {
+                        return view! {
+                            <div data-testid="dashboard-sparkline">
+                                <ErrorBanner message=message />
+                            </div>
+                        }
+                            .into_any();
                     }
                     None => vec![],
                 };
@@ -337,6 +364,7 @@ pub fn AccountDashboard(
                         </Sparkline>
                     </div>
                 }
+                    .into_any()
             }}
         </div>
     }

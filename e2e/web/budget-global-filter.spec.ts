@@ -1,7 +1,8 @@
 /**
  * The budget page under the app-wide filter. A text term recomputes each
  * budget's spend. A date term does nothing, since the page's own period sets
- * the dates, and a hint says so.
+ * the dates, and a hint says so. A query that does not parse shows an error
+ * and no figures.
  *
  * Last month's three Groceries transactions total A$305.00 in the seed. The
  * one of A$110.00 alone has "fortnightly" in its description.
@@ -39,4 +40,11 @@ test('a date filter shows a hint that budgets ignore it', async ({ page }) => {
 
   await page.getByRole('button', { name: `remove ${term} filter` }).click();
   await expect(hint).toHaveCount(0);
+});
+
+test('a query that does not parse shows an error and no figures', async ({ page }) => {
+  await page.goto(`/budget?q=${encodeURIComponent('(open')}`);
+  await expect(page.getByText('The filter didn’t run: unclosed \'(\' (at “(”).')).toBeVisible();
+  await expect(budgetTree(page)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('A$');
 });
