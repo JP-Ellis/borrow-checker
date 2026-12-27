@@ -1,8 +1,8 @@
 //! Pure bar geometry for [`super`]: where the zero line sits and which span the
 //! bar fills, as percentages of the cell width.
 
+use bc_wasm::money::fraction;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive as _;
 
 /// Percentages of the cell width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,8 +45,8 @@ pub struct BarGeometry {
     reason = "this module is the geometry namespace; the function computes the bar geometry itself"
 )]
 pub fn bar_geometry(value: Decimal, lo: Decimal, hi: Decimal) -> BarGeometry {
-    let span = hi.saturating_sub(lo).to_f64().unwrap_or(0.0_f64);
-    if span <= 0.0_f64 {
+    let span = hi.saturating_sub(lo);
+    if span <= Decimal::ZERO {
         return BarGeometry {
             zero_pct: 0.0_f64,
             left_pct: 0.0_f64,
@@ -54,7 +54,7 @@ pub fn bar_geometry(value: Decimal, lo: Decimal, hi: Decimal) -> BarGeometry {
         };
     }
     let pct =
-        |d: Decimal| (d.to_f64().unwrap_or(0.0_f64) / span * 100.0_f64).clamp(0.0_f64, 100.0_f64);
+        |d: Decimal| (fraction(d, span).unwrap_or(0.0_f64) * 100.0_f64).clamp(0.0_f64, 100.0_f64);
     let zero_pct = pct(lo.saturating_mul(Decimal::NEGATIVE_ONE));
     let magnitude = pct(value.abs());
     let (left_pct, width_pct) = if value >= Decimal::ZERO {
