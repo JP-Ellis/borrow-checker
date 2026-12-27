@@ -1148,9 +1148,9 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
         args: bc_api::commands::ReverseTransactionArgs,
     ) -> Result<Reply<String>, bc_api::BcError> {
         let bc_api::commands::ReverseTransactionArgs { id } = args;
-        let tx_id = id
-            .parse::<bc_models::TransactionId>()
-            .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
+        let tx_id = id.parse::<bc_models::TransactionId>().map_err(|e| {
+            bc_api::BcError::Validation(format!("invalid transaction ID '{id}': {e}"))
+        })?;
 
         let reversal_id = self.transactions.reverse(&tx_id).await?;
 

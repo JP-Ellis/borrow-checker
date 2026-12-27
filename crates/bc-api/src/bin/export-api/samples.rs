@@ -44,6 +44,7 @@ use bc_api::MetadataKeyUsage;
 use bc_api::MetadataUsage;
 use bc_api::Period;
 use bc_api::PostingAmount;
+use bc_api::PostingDraft;
 use bc_api::PreviewResult;
 use bc_api::QueryProblem;
 use bc_api::Quote;
@@ -53,6 +54,8 @@ use bc_api::Reply;
 use bc_api::RowFateInfo;
 use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
+use bc_api::Spread;
+use bc_api::TypedMeta;
 use bc_api::UncheckedReasonInfo;
 use bc_api::ValuationSource;
 use bc_api::Warning;
@@ -240,6 +243,20 @@ fn transactions(samples: &mut Samples) {
     samples.add(&MetaValueDto::Date(DATE));
     samples.add(&MetaValueDto::Timestamp(jiff::Timestamp::UNIX_EPOCH));
     samples.add(&MetaValueDto::Amount(amount()));
+    samples.add(&commands::RecordTransactionArgs {
+        date: DATE,
+        description: "Supermarket".to_owned(),
+        metadata: vec![TypedMeta::new("payee", "Supermarket")],
+        tags: vec!["trip:example".to_owned()],
+        postings: vec![
+            PostingDraft::builder()
+                .account("Expenses:Food")
+                .amount(amount())
+                .spread(Spread::new(DATE, DATE))
+                .build(),
+            PostingDraft::builder().account("Assets:Cash").build(),
+        ],
+    });
     let leg = RejectedLeg::new(
         "source_ref_1".to_owned(),
         "Assets:Cash".to_owned(),

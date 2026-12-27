@@ -35,8 +35,6 @@ pub struct AppContext {
     pub fx: std::sync::Arc<dyn bc_core::FxRateService>,
     /// Tag service.
     pub tags: bc_core::TagService,
-    /// Metadata key registry.
-    pub metadata: bc_core::MetadataService,
     /// Backup service (snapshot + restore + rotation).
     pub backup: std::sync::Arc<bc_core::BackupService>,
     /// Import batch provenance service.
@@ -89,7 +87,6 @@ impl AppContext {
             profiles: core.profiles,
             fx: core.fx,
             tags: core.tags,
-            metadata: core.metadata,
             backup: core.backup,
             batches: core.batches,
             engine: core.engine,

@@ -45,8 +45,9 @@ test.beforeEach(({ app }) => {
   app.cli('account', 'create', ACCOUNT, '--opened-on', '2026-01-01');
   app.cli('profile', 'create', '--name', PROFILE, '--importer', 'csv', '--config', config);
   app.cli('import', 'run', '--profile', PROFILE);
-  const transactions = JSON.parse(app.cli('transaction', 'list', '--json')) as { id: string; description: string }[];
-  const deleted = transactions.find((tx) => tx.description === DELETED);
+  const listed = JSON.parse(app.cli('transaction', 'list', '--json')) as
+    { value: { transaction: { id: string; description: string } }[] };
+  const deleted = listed.value.map((row) => row.transaction).find((tx) => tx.description === DELETED);
   if (!deleted) throw new Error(`the import booked no ${DELETED} transaction`);
   app.cli('transaction', 'delete', deleted.id);
 });

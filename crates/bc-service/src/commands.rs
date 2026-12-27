@@ -17,6 +17,7 @@ pub(crate) mod import;
 pub(crate) mod metadata;
 pub(crate) mod plugins;
 pub(crate) mod query;
+pub(crate) mod record;
 pub(crate) mod settings;
 pub(crate) mod sources;
 pub(crate) mod tags;

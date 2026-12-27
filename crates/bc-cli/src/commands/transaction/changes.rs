@@ -2,6 +2,9 @@
 
 use core::str::FromStr as _;
 
+use bc_api::PostingDraft;
+use bc_api::Spread;
+use bc_api::TypedMeta;
 use bc_models::MetaKey;
 use jiff::civil::Date;
 
@@ -272,6 +275,43 @@ pub(super) fn cost_of(
             .maybe_label(label)
             .build(),
     ))
+}
+
+/// Converts typed `--meta` entries to the form the service takes.
+pub(super) fn typed_meta(meta: Vec<(MetaKey, String)>) -> Vec<TypedMeta> {
+    meta.into_iter()
+        .map(|(key, value)| TypedMeta::new(key.as_str(), value))
+        .collect()
+}
+
+/// Builds the draft of a new leg on `account` from what its flags state.
+///
+/// # Arguments
+///
+/// * `account` - The account as typed.
+/// * `amount` - The amount, `None` when elided.
+/// * `changes` - The leg's modifiers.
+/// * `context` - The scope, for messages.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] when a lot date or label has no cost.
+pub(super) fn draft(
+    account: &str,
+    amount: Option<&bc_models::Amount>,
+    changes: Changes,
+    context: &str,
+) -> CliResult<PostingDraft> {
+    let cost = cost_of(None, &changes, context)?;
+    Ok(PostingDraft::builder()
+        .account(account)
+        .maybe_amount(amount.map(Into::into))
+        .maybe_cost(cost.as_ref().map(Into::into))
+        .maybe_price(changes.price.as_ref().map(Into::into))
+        .maybe_spread(changes.spread.map(|(from, until)| Spread::new(from, until)))
+        .metadata(typed_meta(changes.meta))
+        .tags(changes.tags)
+        .build())
 }
 
 /// Builds a new leg on `account` from `resolved`.
