@@ -246,6 +246,46 @@ pub enum ParseError {
     },
 }
 
+/// Reports whether two tag names, or two whole tag paths, name the same tag.
+///
+/// This is the single definition of tag name equality: every lookup, creation
+/// and rename routes through it. Matching is case-insensitive because a tag is
+/// an identifier the user types ad hoc — into a filter box or a CLI flag — so
+/// `person:Alpha` and `person:alpha` naming two different tags would be noise.
+/// Accounts deliberately differ: `bc_core::AccountPath` matches exactly,
+/// because Beancount capitalises its roots and is itself case-sensitive, so
+/// folding there would invent ambiguity rather than remove it.
+///
+/// The fold is computed in Rust rather than delegated to SQLite's `NOCASE`, so
+/// it reaches non-ASCII letters that `NOCASE` leaves alone — `ÉPÉRGNE` and
+/// `épérgne` are the same tag. It is Rust's lowercase mapping, not full Unicode
+/// case folding: `STRASSE` and `straße` stay distinct. The `COLLATE NOCASE` on
+/// `idx_tags_sibling_unique` is a database backstop against direct SQL, not the
+/// rule.
+///
+/// # Arguments
+///
+/// * `a` - One name or path.
+/// * `b` - The other name or path.
+///
+/// # Returns
+///
+/// `true` when the two differ only by case.
+///
+/// # Example
+///
+/// ```
+/// assert!(bc_models::tag_names_match("Person:Alice", "person:alice"));
+/// assert!(!bc_models::tag_names_match("person", "people"));
+/// ```
+#[inline]
+#[must_use = "returns whether the names match and changes nothing"]
+pub fn names_match(a: &str, b: &str) -> bool {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .eq(b.chars().flat_map(char::to_lowercase))
+}
+
 /// A hierarchical tag expressed as an ordered sequence of non-empty segments.
 ///
 /// The canonical display form joins segments with `:`, so `["institution", "commbank"]`

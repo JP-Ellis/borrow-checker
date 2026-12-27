@@ -174,6 +174,7 @@ pub use tag::Path as TagPath;
 pub use tag::Tag;
 pub use tag::TagBuilder;
 pub use tag::TagId;
+pub use tag::names_match as tag_names_match;
 pub use transaction::Cost;
 pub use transaction::CostBuilder;
 pub use transaction::Posting;

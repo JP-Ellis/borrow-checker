@@ -6,6 +6,7 @@ use bc_models::Tag;
 use bc_models::TagForest;
 use bc_models::TagId;
 use bc_models::TagPath;
+use bc_models::tag_names_match;
 use jiff::Timestamp;
 use sqlx::SqlitePool;
 
@@ -267,7 +268,9 @@ impl Service {
             for segment in path.segments() {
                 let found = known
                     .iter()
-                    .find(|t| eq_name(t.name(), segment) && t.parent_id() == parent.as_ref())
+                    .find(|t| {
+                        tag_names_match(t.name(), segment) && t.parent_id() == parent.as_ref()
+                    })
                     .map(|t| t.id().clone());
 
                 let id = if let Some(id) = found {
@@ -322,7 +325,7 @@ impl Service {
     /// creating only the missing segments. This is the single-path form of
     /// [`Self::create_paths`], which does the work.
     ///
-    /// Segment names match case-insensitively (see `eq_name`), so requesting
+    /// Segment names match case-insensitively (see `tag_names_match`), so requesting
     /// `person:Alpha` when `person:alpha` exists returns the existing tag rather
     /// than forking a second one. This is what keeps two siblings from ever
     /// differing only by case, which in turn is what makes case-folded
@@ -390,7 +393,7 @@ impl Service {
     /// # Errors
     ///
     /// Returns [`BcError::NotFound`] if the tag does not exist; [`BcError::InvalidInput`]
-    /// if a sibling already has `new_name`, matching case-insensitively (see `eq_name`)
+    /// if a sibling already has `new_name`, matching case-insensitively (see `tag_names_match`)
     /// — renaming never merges into that sibling; [`BcError::Database`] on update
     /// failure.
     #[inline]
@@ -401,7 +404,9 @@ impl Service {
             .ok_or_else(|| BcError::NotFound(format!("tag '{id}'")))?;
         let known = self.list().await?;
         let clash = known.iter().any(|t| {
-            t.id() != id && t.parent_id() == current.parent_id() && eq_name(t.name(), new_name)
+            t.id() != id
+                && t.parent_id() == current.parent_id()
+                && tag_names_match(t.name(), new_name)
         });
         if clash {
             return Err(BcError::InvalidInput(format!(
@@ -525,42 +530,10 @@ fn resolve_path_in(tags: &[Tag], path: &TagPath) -> Option<TagId> {
     for segment in path.segments() {
         let found = tags
             .iter()
-            .find(|t| eq_name(t.name(), segment) && t.parent_id() == parent.as_ref())?;
+            .find(|t| tag_names_match(t.name(), segment) && t.parent_id() == parent.as_ref())?;
         parent = Some(found.id().clone());
     }
     parent
-}
-
-/// Reports whether two tag name segments name the same tag.
-///
-/// This is the single definition of tag name equality: every lookup, creation
-/// and rename in this module routes through it. Matching is case-insensitive
-/// because a tag is an identifier the user types ad hoc — into a filter box or
-/// a CLI flag — so `person:Alpha` and `person:alpha` naming two different tags
-/// would be noise. Accounts deliberately differ: [`crate::AccountPath`] matches
-/// exactly, because Beancount capitalises its roots and is itself
-/// case-sensitive, so folding there would invent ambiguity rather than remove
-/// it.
-///
-/// The fold is computed in Rust rather than delegated to SQLite's `NOCASE`, so
-/// it reaches non-ASCII letters that `NOCASE` leaves alone — `ÉPÉRGNE` and
-/// `épérgne` are the same tag. It is Rust's lowercase mapping, not full Unicode
-/// case folding: `STRASSE` and `straße` stay distinct. The `COLLATE NOCASE` on
-/// `idx_tags_sibling_unique` is a database backstop against direct SQL, not the
-/// rule.
-///
-/// # Arguments
-///
-/// * `a` - One name segment.
-/// * `b` - The other name segment.
-///
-/// # Returns
-///
-/// `true` when the segments differ only by case.
-fn eq_name(a: &str, b: &str) -> bool {
-    a.chars()
-        .flat_map(char::to_lowercase)
-        .eq(b.chars().flat_map(char::to_lowercase))
 }
 
 /// Inserts account↔tag membership rows on the given connection.
