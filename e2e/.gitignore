@@ -1,6 +1,4 @@
 node_modules/
-logs/
-.linux-cache/
 fixtures/
 package-lock.json
 test-results/

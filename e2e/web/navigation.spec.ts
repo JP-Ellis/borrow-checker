@@ -14,6 +14,7 @@ const ROUTES = [
 
 test('every top-bar link opens its page inside the shell', async ({ page }) => {
   await page.goto('/');
+  await expect(page).toHaveTitle('borrow-checker');
   const nav = page.getByRole('navigation', { name: 'main navigation' });
   for (const [name] of ROUTES) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();

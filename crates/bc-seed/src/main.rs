@@ -185,8 +185,7 @@ mod tests {
 
     #[test]
     fn bare_invocation_still_seeds_the_fixture() {
-        // e2e/wdio.conf.ts's onPrepare and e2e/mise.toml's test:web invoke exactly this form.
-        // It must not break.
+        // The `web:prepare` task in e2e/mise.toml invokes exactly this form.
         let args = Args::parse_from(["bc-seed", "--db-path", "/tmp/x.db", "--force"]);
         assert!(args.force);
         assert!(
