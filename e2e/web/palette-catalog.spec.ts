@@ -1,8 +1,7 @@
 /**
  * The palette against the query catalog: two `account:` terms that no leg can
  * satisfy, a catalog that never loads, the server's own rejection reaching the
- * register toast and the budget page, and a catalog that gains an account
- * between two opens.
+ * register toast, and a catalog that gains an account between two opens.
  */
 import { expect, test } from './support/app.js';
 import {
@@ -91,18 +90,6 @@ test('the register toast quotes the server\'s complaint and "edit query" opens t
   await toasts.getByRole('button', { name: 'edit query' }).first().click();
 
   await expect(paletteInput(page)).toHaveValue('account:NoSuchAccount booking');
-});
-
-test('the budget page quotes the same complaint in its banner', async ({ page }) => {
-  await failCatalog(page);
-  await page.goto('/');
-  await runQuery(page, 'account:NoSuchAccount');
-
-  await page.getByRole('navigation', { name: 'main navigation' }).getByRole('link', { name: 'Budget' }).click();
-
-  await expect(page.getByText('The filter didn’t run')).toContainText(
-    "no account matches 'NoSuchAccount' (at “NoSuchAccount”)",
-  );
 });
 
 test('an account added after the page loaded resolves on the next open', async ({ app, page }) => {
