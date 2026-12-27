@@ -20,7 +20,7 @@ provideFilter(
     FALLBACK_PERIOD_DEFAULTS,
   ),
 );
-const view = provideBudgetView(new BudgetView());
+provideBudgetView(new BudgetView());
 
 const food = budgetNode('Food', { account_id: 'food', target: amount('800.00') });
 const tagged = { id: 't-anna', path: 'person:anna' };
@@ -30,28 +30,28 @@ const CASES: readonly [caption: string, row: Row][] = [
   [
     'on track',
     {
-      node: spentNode('Groceries', '416.00', '800.00', { verdict: 'good', ratio: decimal('0.52') }),
+      node: spentNode('Groceries', '416.00', '800.00', { verdict: 'good' }),
       parent: food,
     },
   ],
   [
     'near its limit',
     {
-      node: spentNode('Dining', '680.00', '800.00', { verdict: 'warn', ratio: decimal('0.85') }),
+      node: spentNode('Dining', '680.00', '800.00', { verdict: 'warn' }),
       parent: food,
     },
   ],
   [
     'over its limit',
     {
-      node: spentNode('Transport', '960.00', '800.00', { verdict: 'bad', ratio: decimal('1.2') }),
+      node: spentNode('Transport', '960.00', '800.00', { verdict: 'bad' }),
       parent: food,
     },
   ],
   [
     'nothing spent',
     {
-      node: spentNode('Entertainment', '0.00', '500.00', { verdict: 'good', ratio: decimal('0') }),
+      node: spentNode('Entertainment', '0.00', '500.00', { verdict: 'good' }),
       parent: food,
     },
   ],
@@ -139,7 +139,6 @@ const CASES: readonly [caption: string, row: Row][] = [
 </script>
 
 <div class="showcase">
-  <label><input type="checkbox" bind:checked={view.percentages}> % target</label>
   {#each CASES as [caption, row] (caption)}
     <Specimen {caption}>
       <BudgetRow {...row} depth={row.parent === null ? 0 : 1} elapsed={decimal('0.6')} />

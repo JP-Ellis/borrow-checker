@@ -233,15 +233,6 @@ pub fn compare_decimals(
     Ok(sign(decimal(a)?.cmp(&decimal(b)?)))
 }
 
-/// A ratio as a whole percentage, or an en dash for `null`.
-#[wasm_bindgen(js_name = formatPercent)]
-pub fn format_percent(
-    #[wasm_bindgen(unchecked_param_type = "DecimalString | null")] ratio: Option<String>,
-) -> Result<String, JsError> {
-    let parsed = ratio.map(|text| decimal(&text)).transpose()?;
-    Ok(money::format_percent(parsed))
-}
-
 /// `part / whole` as a number, for a CSS width or position only.
 ///
 /// `null` when `whole` is zero or the ratio is out of range.

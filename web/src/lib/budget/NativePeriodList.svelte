@@ -2,11 +2,9 @@
 import type { NativePeriodRow } from '#lib/api/generated/contract.ts';
 import StatusPill from '#lib/components/StatusPill.svelte';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
-import { formatPercent } from '#lib/wasm.ts';
 import { fill } from './bar.ts';
 import type { Loaded } from './requests.svelte.ts';
 import { moneyText, unvaluedLabel, verdictColour } from './text.ts';
-import { useBudgetView } from './view.svelte.ts';
 
 interface Props {
   periods: Loaded<NativePeriodRow[]>;
@@ -17,13 +15,7 @@ interface Props {
 /** A budget's own periods, each in that period's currency. */
 const { periods, depth }: Props = $props();
 
-const view = useBudgetView();
 const currencies = useCurrencies();
-
-function actualText({ spent, effective_target, ratio }: NativePeriodRow): string {
-  if (view.percentages && effective_target !== null) return formatPercent(ratio);
-  return spent === null ? '—' : moneyText(spent, currencies.list);
-}
 </script>
 
 {#if periods.error}
@@ -44,7 +36,7 @@ function actualText({ spent, effective_target, ratio }: NativePeriodRow): string
             style:width={`${fill(period)}%`}
           ></div>
         </div>
-        <span class="amount">{actualText(period)}</span>
+        <span class="amount">{period.spent ? moneyText(period.spent, currencies.list) : '—'}</span>
         <span class="amount"
           >{period.effective_target
             ? moneyText(period.effective_target, currencies.list)

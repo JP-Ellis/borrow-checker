@@ -2,7 +2,6 @@
 import type { BudgetTreeNode, DecimalString } from '#lib/api/generated/contract.ts';
 import StatusPill from '#lib/components/StatusPill.svelte';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
-import { formatPercent } from '#lib/wasm.ts';
 import BudgetDetail from './BudgetDetail.svelte';
 import BudgetRow from './BudgetRow.svelte';
 import { paceAt, segments, TARGET_AT } from './bar.ts';
@@ -60,7 +59,6 @@ const pace = $derived(paceAt(elapsed));
 
 /** Each amount of the actual, or the one text that stands for it. */
 const actual = $derived.by((): readonly string[] => {
-  if (view.percentages) return [formatPercent(node.ratio)];
   if (node.actual === null) return [node.mixed ? 'mixed' : '–'];
   return node.actual.map((amount) => moneyText(amount, currencies.list));
 });

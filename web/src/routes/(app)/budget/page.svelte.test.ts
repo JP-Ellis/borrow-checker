@@ -16,7 +16,6 @@ import {
   budgetOverviewOf,
   budgetRevision,
   budgetSummary,
-  decimal,
   nativePeriod,
   spentNode,
 } from '#lib/testing/budget.ts';
@@ -42,7 +41,6 @@ const groceries = (spent: string) =>
         'Expenses',
         [
           spentNode('Groceries', spent, '400', {
-            ratio: decimal('0.5'),
             verdict: 'warn',
             has_mixed_period: true,
             native_period_label: 'weekly',
@@ -148,7 +146,6 @@ test('a row lists its own periods for the window and filter shown', async () => 
     nativePeriod('2026-06-01', {
       spent: amount('30'),
       effective_target: amount('90'),
-      ratio: decimal('0.333'),
     }),
     nativePeriod('2026-06-08', { spent: amount('70', 'USD'), unvalued: [amount('5.00', 'CHF')] }),
   ];
@@ -164,11 +161,6 @@ test('a row lists its own periods for the window and filter shown', async () => 
       filter: { query: 'rent', date_from: null, date_until: null },
     },
   });
-
-  // A period with no target has no percentage to show.
-  await screen.getByRole('button', { name: '$ value' }).click();
-  await expect.element(tree).toMatchTextContent(/Groceries.*50%.*2026-06-01.*33%/);
-  await expect.element(tree).toMatchTextContent(/2026-06-08.*\$70\.00/);
 });
 
 test('the last budget gone leaves no tree', async () => {
