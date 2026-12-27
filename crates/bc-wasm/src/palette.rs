@@ -1358,11 +1358,10 @@ mod tests {
         let values = (0..60_u64)
             .map(|n| StoredValue::new(format!("Payee{n:02}"), 100 - n))
             .collect();
-        let stored = ValueReply {
-            key: "payee".to_owned(),
-            needle: String::new(),
-            values,
-        };
+        let query = analyse("@payee:", 7, &with_payee(), Load::Ready, TODAY, None)
+            .lookup
+            .expect("the caret is in a text key's value");
+        let stored = ValueReply::new(query, values);
         let inserts = offered("@payee:|", Some(&stored));
         assert_eq!(inserts.len(), SUGGESTION_LIMIT);
         assert_eq!(inserts.first().map(String::as_str), Some("="));
