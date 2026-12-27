@@ -25,7 +25,7 @@ config_roots = [
   version = "1.101",
   components = "llvm-tools,rustfmt,clippy",
   # wasm32-wasip2: plugin system (Wasmtime)
-  # wasm32-unknown-unknown: Leptos frontend (Tauri webview)
+  # wasm32-unknown-unknown: Leptos frontend
   targets = "wasm32-wasip2,wasm32-unknown-unknown",
 }
 
@@ -35,16 +35,12 @@ config_roots = [
 # JS package manager (aube) and runner (aubx)
 "github:endevco/aube" = "2"
 
-"github:leptos-rs/cargo-leptos" = "0.3"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9"
 "github:bram209/leptosfmt" = "0.1.34"
 "aqua:j178/prek" = "0.6.2"
 "github:basro/stylance-rs" = "0.8"
-"aqua:tauri-apps/tauri/cargo-tauri" = "2"
-"cargo:tauri-driver" = "2.0"
 "github:trunk-rs/trunk" = "v0.22.3"
-"npm:esbuild" = "0.28"
 "npm:sass" = "2"
 
 [env]
@@ -158,11 +154,6 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   description = "Run the balance read-path benchmarks"
   run = "cargo bench -p bc-core"
 
-  [tasks."test:e2e"]
-  description = "Run E2E tests (desktop suite; container required on macOS/Windows)"
-  usage = 'flag "--container" help="Run in a locally-built Linux container (needed on macOS/Windows)"'
-  run = "mise run {% if usage.container %}//e2e:container{% else %}//e2e:test{% endif %}"
-
   [tasks."test:web"]
   description = "Run the Playwright browser suite against borrow-checker-server"
   run = "mise run //e2e:test:web"
@@ -174,13 +165,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   # MARK: Quality
 
   [tasks.ci]
-  description = "Run the full CI suite locally (format, lint, prek, tests, E2E, web E2E)"
+  description = "Run the full CI suite locally (format, lint, prek, tests, browser E2E)"
   run = [
     { task = "format" },
     { task = "prek" },
     { task = "lint:full" },
     { task = "test" },
-    { task = "test:e2e" },
     { task = "test:web" },
   ]
 
