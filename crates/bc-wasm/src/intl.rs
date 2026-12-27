@@ -7,7 +7,6 @@ use js_sys::Intl::NumberFormat;
 use js_sys::Object;
 use js_sys::Reflect;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive as _;
 use wasm_bindgen::JsValue;
 
 use crate::money::DisplayMeta;
@@ -32,7 +31,9 @@ fn format_with_symbol(value: &Decimal, meta: &DisplayMeta, notation: Notation) -
     let abs = value.abs();
     let mut abs_scaled = abs;
     abs_scaled.rescale(u32::from(meta.decimals));
-    let js_value = JsValue::from_f64(abs.to_f64().unwrap_or(0.0_f64));
+    // `Intl` formats a decimal string exactly; a JS number would round a long
+    // amount.
+    let js_value = JsValue::from_str(&abs.to_string());
     let d = JsValue::from_f64(f64::from(meta.decimals));
 
     let options = Object::new();
