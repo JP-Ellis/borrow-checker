@@ -9,10 +9,9 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 
 use crate::components::meta_editor::model::first_text_by_key;
+use crate::components::transaction_row::Headline;
 use crate::components::transaction_row::RowPerspective;
 use crate::components::transaction_row::counterpart_names;
-use crate::components::transaction_row::headline_amounts;
-use crate::components::transaction_row::headline_price;
 use crate::components::transaction_row::payee_initial;
 use crate::label::category_label;
 
@@ -66,10 +65,10 @@ pub struct RowView {
     pub initial: char,
     /// Counterpart category label.
     pub category: String,
-    /// Headline amounts from the perspective's focal postings, one per
-    /// commodity, each with its sign; empty renders as `—`.
+    /// Headline amounts, one per commodity, each with its sign; empty renders
+    /// as `—`.
     pub amounts: Vec<(Amount, Sign)>,
-    /// The one focal leg's price, if any.
+    /// The price shown under the amounts, if any.
     pub price: Option<Quote>,
     /// Transaction tag paths.
     pub tags: Vec<String>,
@@ -84,9 +83,9 @@ pub struct RowView {
 }
 
 impl RowView {
-    /// Builds the header for `tx` seen from `perspective`.
+    /// Builds the header for `tx` seen from `perspective`, led by `headline`.
     #[must_use = "returns the header view model; nothing is rendered by this"]
-    pub fn new(tx: &Transaction, perspective: &RowPerspective) -> Self {
+    pub fn new(tx: &Transaction, perspective: &RowPerspective, headline: &Headline) -> Self {
         // `payee` is ordinary metadata; a flagged entry still reads as typed.
         let payee = first_text_by_key(&tx.metadata, "payee").filter(|text| !text.is_empty());
         let (name, name_style) = match payee {
@@ -94,12 +93,10 @@ impl RowView {
             None if !tx.description.is_empty() => (tx.description.clone(), NameStyle::Description),
             None => ("\u{2014}".to_owned(), NameStyle::Payee),
         };
-        let amounts = headline_amounts(tx, perspective)
-            .into_iter()
-            .map(|a| {
-                let sign = Sign::of(a.value);
-                (a, sign)
-            })
+        let amounts = headline
+            .amounts
+            .iter()
+            .map(|a| (a.clone(), Sign::of(a.value)))
             .collect();
         Self {
             date: tx.date,
@@ -107,7 +104,7 @@ impl RowView {
             name,
             name_style,
             category: category_label(&counterpart_names(tx, perspective)),
-            price: headline_price(tx, perspective),
+            price: headline.price.clone(),
             amounts,
             tags: tx.tags.iter().map(|t| t.path.clone()).collect(),
             flagged: tx.reconciliation == Reconciliation::Flagged,
@@ -191,6 +188,7 @@ mod tests {
         let view = RowView::new(
             &tx(description, payee, Reconciliation::Reconciled, pair(), true),
             &checking(),
+            &Headline::default(),
         );
         assert_eq!(
             (view.name.as_str(), view.name_style, view.initial),
@@ -207,7 +205,11 @@ mod tests {
         #[case] flagged: bool,
         #[case] unreconciled: bool,
     ) {
-        let view = RowView::new(&tx("x", None, reconciliation, pair(), true), &checking());
+        let view = RowView::new(
+            &tx("x", None, reconciliation, pair(), true),
+            &checking(),
+            &Headline::default(),
+        );
         assert_eq!((view.flagged, view.unreconciled), (flagged, unreconciled));
     }
 
@@ -221,7 +223,8 @@ mod tests {
         assert_eq!(
             RowView::new(
                 &tx("x", None, Reconciliation::Reconciled, three, true),
-                &checking()
+                &checking(),
+                &Headline::default(),
             )
             .split,
             Some(3)
@@ -229,7 +232,8 @@ mod tests {
         assert_eq!(
             RowView::new(
                 &tx("x", None, Reconciliation::Reconciled, pair(), true),
-                &checking()
+                &checking(),
+                &Headline::default(),
             )
             .split,
             None
@@ -241,33 +245,18 @@ mod tests {
         assert!(
             RowView::new(
                 &tx("x", None, Reconciliation::Reconciled, pair(), false),
-                &checking()
+                &checking(),
+                &Headline::default(),
             )
             .unbalanced
         );
         assert!(
             !RowView::new(
                 &tx("x", None, Reconciliation::Reconciled, pair(), true),
-                &checking()
+                &checking(),
+                &Headline::default(),
             )
             .unbalanced
-        );
-    }
-
-    #[rstest]
-    #[case::outflow("checking", Sign::Negative)]
-    #[case::inflow("groceries", Sign::Positive)]
-    fn sign_follows_the_focal_amount(#[case] focal: &str, #[case] sign: Sign) {
-        let perspective = RowPerspective::Account {
-            account_ids: vec![focal.to_owned()],
-        };
-        let view = RowView::new(
-            &tx("x", None, Reconciliation::Reconciled, pair(), true),
-            &perspective,
-        );
-        assert_eq!(
-            view.amounts.iter().map(|&(_, s)| s).collect::<Vec<_>>(),
-            vec![sign]
         );
     }
 
@@ -284,31 +273,32 @@ mod tests {
         let view = RowView::new(
             &tx("x", None, Reconciliation::Reconciled, three, true),
             &rolled,
+            &Headline::default(),
         );
         assert_eq!(view.category, "checking");
-        assert_eq!(
-            view.amounts,
-            vec![(Amount::new(Decimal::new(1500, 2), "AUD"), Sign::Positive)]
-        );
     }
 
     #[test]
-    fn each_commodity_carries_its_own_sign() {
-        let mut usd = posting("cash-usd", 6500);
-        usd.amount = PostingAmount::Stored(Amount::new(Decimal::new(6500, 2), "USD"));
-        let fx = vec![posting("cash-aud", -10_000), usd];
-        let rolled = RowPerspective::Account {
-            account_ids: vec!["cash-aud".to_owned(), "cash-usd".to_owned()],
+    fn each_amount_carries_its_own_sign() {
+        let headline = Headline {
+            amounts: vec![
+                Amount::new(Decimal::new(-10_000, 2), "AUD"),
+                Amount::new(Decimal::new(6500, 2), "USD"),
+                Amount::new(Decimal::new(0, 2), "NZD"),
+            ],
+            price: None,
         };
         let view = RowView::new(
-            &tx("x", None, Reconciliation::Reconciled, fx, true),
-            &rolled,
+            &tx("x", None, Reconciliation::Reconciled, pair(), true),
+            &checking(),
+            &headline,
         );
         assert_eq!(
             view.amounts,
             vec![
                 (Amount::new(Decimal::new(-10_000, 2), "AUD"), Sign::Negative),
                 (Amount::new(Decimal::new(6500, 2), "USD"), Sign::Positive),
+                (Amount::new(Decimal::new(0, 2), "NZD"), Sign::Zero),
             ]
         );
     }
@@ -318,6 +308,7 @@ mod tests {
         let view = RowView::new(
             &tx("x", None, Reconciliation::Reconciled, pair(), true),
             &checking(),
+            &Headline::default(),
         );
         assert_eq!(view.category, "groceries");
     }
@@ -327,6 +318,7 @@ mod tests {
         let view = RowView::new(
             &tx("x", None, Reconciliation::Reconciled, pair(), true),
             &checking(),
+            &Headline::default(),
         );
         assert_eq!(view.date, Date::constant(2026, 4, 30));
         assert_eq!(view.tags, vec!["food".to_owned()]);

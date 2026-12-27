@@ -23,6 +23,7 @@ use rust_decimal::Decimal;
 
 use crate::BcResult;
 use crate::budget::PostingKey;
+use crate::headline::Headline;
 use crate::residual::Residual;
 use crate::transaction::Service;
 use crate::transaction::TxRow;
@@ -213,6 +214,8 @@ pub struct RegisterRow {
     /// Scope legs that satisfy the query. The scope is a conjunct of a
     /// non-empty query, so every leg off the scope is excluded.
     pub matched_postings: HashSet<PostingId>,
+    /// What the row moved on the scope.
+    pub headline: Headline,
     /// Real scope balance after this row in its focal commodity; `None` when
     /// the row moved several commodities on the scope.
     pub balance_after: Option<Amount>,
@@ -527,7 +530,8 @@ impl Service {
 
     /// Returns one page of the register for `scope`: the transactions in which a
     /// single scope leg satisfies the query, sliced after `cursor`, each row
-    /// carrying the scope's real balance and the filtered running sum after it.
+    /// carrying its headline, the scope's real balance and the filtered running
+    /// sum after it.
     ///
     /// The scope joins a non-empty query as one more per-leg conjunct: a row
     /// belongs when a single scope leg satisfies the query. With no query
@@ -692,9 +696,12 @@ impl Service {
                 let balance_after = focal.map(|c| Amount::new(ledger.balance_after(id, c), c));
                 let filtered_sum_after =
                     focal.and_then(|c| filtered_sum.get(id).map(|v| Amount::new(*v, c)));
+                let headline = Headline::of(&transaction, scope)
+                    .map_err(|e| crate::BcError::BadData(format!("headline of '{id}': {e}")))?;
                 Ok(RegisterRow {
                     transaction,
                     matched_postings,
+                    headline,
                     balance_after,
                     filtered_sum_after,
                 })
@@ -3096,6 +3103,12 @@ mod search_tests {
             .map(|r| r.balance_after.as_ref().expect("focal").value())
             .collect();
         assert_eq!(balances, vec![dec!(30), dec!(30), dec!(10)]);
+        let headlines: Vec<Vec<Amount>> =
+            page.rows.into_iter().map(|r| r.headline.amounts).collect();
+        assert_eq!(
+            headlines,
+            [dec!(0), dec!(20), dec!(10)].map(|value| vec![Amount::new(value, "AUD")])
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]

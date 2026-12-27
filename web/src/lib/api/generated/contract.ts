@@ -1753,6 +1753,16 @@ export type RegisterRow = {
   /** Posting ids of the legs that matched the posting-scoped predicates. */
   matched_postings: Array<string>,
   /**
+   * The net of the scope's legs, one amount per commodity in the order each
+   * first appears. Empty when no leg on the scope carries an amount.
+   */
+  headline: Array<Amount>,
+  /**
+   * The price of the only leg behind `headline`, if there is exactly one
+   * and it carries a price.
+   */
+  headline_price: Quote | null,
+  /**
    * Real scope balance after this transaction, in the row's focal
    * commodity; `None` when the transaction moved two or more commodities on
    * the scope.

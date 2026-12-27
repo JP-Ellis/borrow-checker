@@ -356,7 +356,7 @@ mod tests {
             true,
         );
         let amt = |v: Option<(i64, &str)>| v.map(|(n, c)| Amount::new(Decimal::new(n, 2), c));
-        RegisterRow::new(tx, vec![], amt(real), amt(sum))
+        RegisterRow::new(tx, vec![], vec![], None, amt(real), amt(sum))
     }
 
     fn closed() -> Vec<SaveWarning> {

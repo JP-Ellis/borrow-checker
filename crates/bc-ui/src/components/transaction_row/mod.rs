@@ -24,7 +24,6 @@ use leptos::web_sys;
 use leptos_router::NavigateOptions;
 #[cfg(target_arch = "wasm32")]
 use leptos_router::hooks::use_navigate;
-use rust_decimal::Decimal;
 #[cfg(target_arch = "wasm32")]
 use stylance::import_style;
 
@@ -202,46 +201,31 @@ pub fn format_date_display(date: jiff::civil::Date, context_year: Option<i16>) -
 #[cfg(target_arch = "wasm32")]
 import_style!(pub(crate) style, "row.module.scss");
 
-/// Determines which postings are focal and how the headline amount is derived.
+/// Determines which postings are focal: the view's own, which the Category
+/// column leaves out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum RowPerspective {
-    /// Accounts page: focal postings are those on any of `account_ids`;
-    /// headline is their net sum.
+    /// Accounts page: focal postings are those on any of `account_ids`.
     Account {
         /// The account in view, plus its descendants when the page rolls them
         /// up.
         account_ids: Vec<String>,
     },
-    /// Budget page: focal postings are those the row counted; the headline is
-    /// core's valued sum of them.
+    /// Budget page: focal postings are those the row counted.
     Budget {
         /// IDs of the postings the row counted.
         counted: Vec<String>,
-        /// Their valued sum in the row's commodity, when core could value it.
-        contribution: Option<Amount>,
     },
-    /// Fallback: headline is the one-sided sum of positive postings.
-    Global,
 }
 
-/// Returns the focal postings within `tx`: those on any of `account_ids`.
-///
-/// # Arguments
-///
-/// * `tx` - The transaction to search.
-/// * `account_ids` - The account IDs to match against posting accounts.
-///
-/// # Returns
-///
-/// An iterator over postings whose account ID is in `account_ids`.
-pub fn focal_on_accounts<'a>(
-    tx: &'a Transaction,
-    account_ids: &'a [String],
-) -> impl Iterator<Item = &'a Posting> {
-    tx.postings
-        .iter()
-        .filter(move |p| account_ids.contains(&p.account.id))
+/// The figures a collapsed row leads with, as the server computed them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Headline {
+    /// One amount per commodity; empty renders as `—`.
+    pub amounts: Vec<Amount>,
+    /// The price shown under the amounts, if any.
+    pub price: Option<Quote>,
 }
 
 /// Returns the account names of `tx`'s non-focal postings, the input to the
@@ -250,105 +234,18 @@ pub fn focal_on_accounts<'a>(
 /// # Arguments
 ///
 /// * `tx` - The transaction.
-/// * `perspective` - The row's perspective; [`RowPerspective::Global`] treats
-///   every posting as a counterpart.
+/// * `perspective` - The row's perspective.
 #[must_use = "returns the non-focal account names and changes nothing"]
 pub fn counterpart_names<'a>(tx: &'a Transaction, perspective: &RowPerspective) -> Vec<&'a str> {
     let is_focal = |p: &Posting| match perspective {
         RowPerspective::Account { account_ids } => account_ids.contains(&p.account.id),
-        RowPerspective::Budget { counted, .. } => counted.contains(&p.id),
-        RowPerspective::Global => false,
+        RowPerspective::Budget { counted } => counted.contains(&p.id),
     };
     tx.postings
         .iter()
         .filter(|p| !is_focal(p))
         .map(|p| p.account.name.as_str())
         .collect()
-}
-
-/// Computes the headline amounts for `tx` under `perspective`, netted per
-/// commodity in the order each commodity first appears.
-///
-/// A rolled-up register can see focal legs in several commodities (an FX
-/// transfer between two children, a share purchase in a broker parent); each
-/// commodity gets its own entry. An empty result renders as `—`: no focal
-/// posting carries an amount, or under `Budget` core has no contribution.
-///
-/// # Arguments
-///
-/// * `tx` - The transaction to compute a headline for.
-/// * `perspective` - Determines which postings are focal and how the amount is derived.
-///
-/// # Returns
-///
-/// One [`Amount`] per commodity.
-#[must_use = "returns the netted headline amounts; `tx` is unchanged"]
-pub fn headline_amounts(tx: &Transaction, perspective: &RowPerspective) -> Vec<Amount> {
-    match perspective {
-        RowPerspective::Account { account_ids } => {
-            net_by_commodity(focal_on_accounts(tx, account_ids).flat_map(|p| p.amount.amounts()))
-        }
-        RowPerspective::Budget { contribution, .. } => contribution.iter().cloned().collect(),
-        RowPerspective::Global => net_by_commodity(
-            tx.postings
-                .iter()
-                .filter_map(|p| p.amount.stored())
-                .filter(|a| a.value > Decimal::ZERO),
-        ),
-    }
-}
-
-/// The price annotation to show under the headline amount, if the headline
-/// comes from exactly one leg and that leg carries one.
-///
-/// `Account` looks at the focal legs, `Global` at the positive stored legs
-/// (the same legs `headline_amounts` nets); `Budget` carries core's sum and
-/// has no single price.
-///
-/// # Arguments
-///
-/// * `tx` - The transaction.
-/// * `perspective` - The row's perspective.
-///
-/// # Returns
-///
-/// The one leg's price, or `None`.
-#[must_use = "returns the price to show under the headline, if any"]
-pub fn headline_price(tx: &Transaction, perspective: &RowPerspective) -> Option<Quote> {
-    let mut legs = match perspective {
-        RowPerspective::Account { account_ids } => focal_on_accounts(tx, account_ids)
-            .filter(|p| !p.amount.amounts().is_empty())
-            .collect::<Vec<_>>()
-            .into_iter(),
-        RowPerspective::Global => tx
-            .postings
-            .iter()
-            .filter(|p| p.amount.stored().is_some_and(|a| a.value > Decimal::ZERO))
-            .collect::<Vec<_>>()
-            .into_iter(),
-        RowPerspective::Budget { .. } => return None,
-    };
-    let only = legs.next()?;
-    if legs.next().is_some() {
-        return None;
-    }
-    only.price.clone()
-}
-
-/// Nets `amounts` per commodity, in the order each commodity first appears.
-fn net_by_commodity<'a>(amounts: impl Iterator<Item = &'a Amount>) -> Vec<Amount> {
-    let mut nets: Vec<Amount> = Vec::new();
-    for a in amounts {
-        match nets.iter_mut().find(|n| n.currency_code == a.currency_code) {
-            #[expect(
-                clippy::arithmetic_side_effects,
-                reason = "same-commodity sum within one transaction; overflow not reachable in practice"
-            )]
-            Some(net) => net.value += a.value,
-            None => nets.push(a.clone()),
-        }
-    }
-    nets
 }
 
 /// Renders the Category column cell.
@@ -393,8 +290,9 @@ fn CategoryCell(
 /// # Arguments
 ///
 /// * `tx` - The transaction to render; every header value follows it.
-/// * `perspective` - Determines which postings are focal and how amounts are
-///   derived; every header value follows it.
+/// * `perspective` - Determines which postings are focal; the category follows
+///   it.
+/// * `headline` - The amounts and price the row leads with.
 /// * `matched_postings` - Ids of the filter-matched legs, read once when the
 ///   detail opens.
 /// * `selected` - Whether this row has keyboard focus.
@@ -415,9 +313,12 @@ pub fn TransactionRow(
     /// The transaction to render.
     #[prop(into)]
     tx: Signal<Transaction>,
-    /// Determines which postings are focal and how the headline amount is derived.
+    /// Determines which postings are focal.
     #[prop(into)]
     perspective: Signal<RowPerspective>,
+    /// The amounts and price the row leads with.
+    #[prop(into)]
+    headline: Signal<Headline>,
     /// Whether this row is keyboard-selected.
     #[prop(optional, into)]
     selected: Signal<bool>,
@@ -450,7 +351,7 @@ pub fn TransactionRow(
     #[prop(optional, into)]
     matched_postings: MaybeProp<Vec<String>>,
     /// Running balance for the register's balance column; `None` omits the
-    /// column (budget and global perspectives).
+    /// column (budget perspective).
     #[prop(optional)]
     balance: Option<Signal<Option<crate::components::balance_cell::BalanceCell>>>,
     /// The year the view's period makes obvious; `None` shows every date in
@@ -465,7 +366,9 @@ pub fn TransactionRow(
         None => local_expanded.update(|e| *e = !*e),
     };
 
-    let row_view = Memo::new(move |_| tx.with(|t| perspective.with(|p| RowView::new(t, p))));
+    let row_view = Memo::new(move |_| {
+        tx.with(|t| perspective.with(|p| headline.with(|h| RowView::new(t, p, h))))
+    });
     let currencies = crate::currency_ctx::use_currency_store();
 
     // One line per commodity, each coloured by its own sign.
@@ -1952,7 +1855,6 @@ mod tests {
     use bc_api::Amount;
     use bc_api::Posting;
     use bc_api::PostingAmount;
-    use bc_api::Quote;
     use bc_api::Reconciliation;
     use bc_api::Transaction;
     use jiff::civil::Date;
@@ -1962,8 +1864,6 @@ mod tests {
 
     use super::RowPerspective;
     use super::counterpart_names;
-    use super::headline_amounts;
-    use super::headline_price;
     use super::summarise_tags;
 
     /// Builds a posting; `minor` gives cents for a stored amount, `None` for a
@@ -1977,20 +1877,6 @@ mod tests {
             id,
             AccountRef::new(acct, acct),
             amount,
-            vec![],
-            vec![],
-            None,
-            None,
-        )
-    }
-
-    /// Builds a posting whose amount is derived to a known single-commodity
-    /// residual (mirrors what the backend would compute for a single elided leg).
-    fn derived_posting(id: &str, acct: &str, minor: i64) -> Posting {
-        Posting::new(
-            id,
-            AccountRef::new(acct, acct),
-            PostingAmount::Derived(vec![Amount::new(Decimal::new(minor, 2), "AUD")]),
             vec![],
             vec![],
             None,
@@ -2012,146 +1898,6 @@ mod tests {
         )
     }
 
-    /// Builds a posting whose units carry a price annotation.
-    fn priced(id: &str, acct: &str, units: Decimal, code: &str, price: Quote) -> Posting {
-        Posting::new(
-            id,
-            AccountRef::new(acct, acct),
-            PostingAmount::Stored(Amount::new(units, code)),
-            vec![],
-            vec![],
-            None,
-            None,
-        )
-        .with_price(Some(price))
-    }
-
-    /// Builds a total-price [`Quote`] in AUD cents.
-    fn total_aud(cents: i64) -> Quote {
-        Quote::Total(Amount::new(Decimal::new(cents, 2), "AUD"))
-    }
-
-    #[test]
-    fn account_headline_sums_focal_postings() {
-        let t = tx(vec![
-            posting("a", "checking", Some(-8_420)),
-            posting("b", "groceries", Some(8_420)),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["checking".to_owned()],
-            },
-        );
-        assert_eq!(amt, vec![Amount::new(Decimal::new(-8_420, 2), "AUD")]);
-    }
-
-    #[test]
-    fn account_headline_nets_postings_across_the_rollup_set() {
-        let t = tx(vec![
-            posting("a", "savings", Some(-8_420)),
-            posting("b", "holiday", Some(2_000)),
-            posting("c", "groceries", Some(6_420)),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec![
-                    "offset".to_owned(),
-                    "savings".to_owned(),
-                    "holiday".to_owned(),
-                ],
-            },
-        );
-        assert_eq!(amt, vec![Amount::new(Decimal::new(-6_420, 2), "AUD")]);
-    }
-
-    /// Builds a stored posting in `code`, `minor` in hundredths.
-    fn leg_in(id: &str, acct: &str, minor: i64, code: &str) -> Posting {
-        Posting::new(
-            id,
-            AccountRef::new(acct, acct),
-            PostingAmount::Stored(Amount::new(Decimal::new(minor, 2), code)),
-            vec![],
-            vec![],
-            None,
-            None,
-        )
-    }
-
-    #[test]
-    fn account_headline_nets_each_commodity_separately() {
-        let t = tx(vec![
-            leg_in("a", "cash-aud", -10_000, "AUD"),
-            leg_in("b", "cash-usd", 6_500, "USD"),
-            leg_in("c", "fees", 100, "AUD"),
-            leg_in("d", "cash-aud", 50, "AUD"),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["cash-aud".to_owned(), "cash-usd".to_owned()],
-            },
-        );
-        assert_eq!(
-            amt,
-            vec![
-                Amount::new(Decimal::new(-9_950, 2), "AUD"),
-                Amount::new(Decimal::new(6_500, 2), "USD"),
-            ]
-        );
-    }
-
-    #[test]
-    fn account_headline_shows_every_commodity_of_a_derived_residual() {
-        let residual = Posting::new(
-            "c",
-            AccountRef::new("checking", "checking"),
-            PostingAmount::Derived(vec![
-                Amount::new(Decimal::new(-637, 2), "AUD"),
-                Amount::new(Decimal::new(-400, 2), "USD"),
-            ]),
-            vec![],
-            vec![],
-            None,
-            None,
-        );
-        let t = tx(vec![
-            leg_in("a", "groceries", 637, "AUD"),
-            leg_in("b", "travel", 400, "USD"),
-            residual,
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["checking".to_owned()],
-            },
-        );
-        assert_eq!(
-            amt,
-            vec![
-                Amount::new(Decimal::new(-637, 2), "AUD"),
-                Amount::new(Decimal::new(-400, 2), "USD"),
-            ]
-        );
-    }
-
-    #[test]
-    fn global_headline_nets_positive_legs_per_commodity() {
-        let t = tx(vec![
-            leg_in("a", "brokerage", 1_000, "AAPL"),
-            leg_in("b", "fees", 995, "AUD"),
-            leg_in("c", "checking", -100_995, "AUD"),
-        ]);
-        assert_eq!(
-            headline_amounts(&t, &RowPerspective::Global),
-            vec![
-                Amount::new(Decimal::new(1_000, 2), "AAPL"),
-                Amount::new(Decimal::new(995, 2), "AUD"),
-            ]
-        );
-    }
-
     #[test]
     fn counterparts_exclude_every_account_in_the_rollup_set() {
         let t = tx(vec![
@@ -2170,120 +1916,6 @@ mod tests {
     }
 
     #[test]
-    fn account_headline_unknown_account_is_empty() {
-        let t = tx(vec![posting("a", "checking", Some(-8_420))]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["savings".to_owned()],
-            },
-        );
-        assert_eq!(amt, vec![]);
-    }
-
-    #[test]
-    fn global_headline_sums_positive_legs() {
-        let t = tx(vec![
-            posting("a", "checking", Some(-8_420)),
-            posting("b", "groceries", Some(8_420)),
-        ]);
-        let amt = headline_amounts(&t, &RowPerspective::Global);
-        assert_eq!(amt, vec![Amount::new(Decimal::new(8_420, 2), "AUD")]);
-    }
-
-    #[test]
-    fn headline_price_for_one_priced_focal_leg() {
-        let t = tx(vec![
-            priced("a", "usd", Decimal::new(400, 2), "USD", total_aud(637)),
-            posting("b", "aud", Some(-637)),
-        ]);
-        let usd = RowPerspective::Account {
-            account_ids: vec!["usd".to_owned()],
-        };
-        assert_eq!(headline_price(&t, &usd), Some(total_aud(637)));
-        let aud = RowPerspective::Account {
-            account_ids: vec!["aud".to_owned()],
-        };
-        assert_eq!(headline_price(&t, &aud), None);
-    }
-
-    #[test]
-    fn headline_price_is_none_when_several_legs_sum() {
-        let t = tx(vec![
-            priced("a", "usd", Decimal::new(400, 2), "USD", total_aud(637)),
-            priced("c", "usd", Decimal::new(100, 2), "USD", total_aud(159)),
-            posting("b", "aud", Some(-796)),
-        ]);
-        let usd = RowPerspective::Account {
-            account_ids: vec!["usd".to_owned()],
-        };
-        assert_eq!(headline_price(&t, &usd), None);
-    }
-
-    #[test]
-    fn headline_price_global_uses_the_single_positive_leg() {
-        let t = tx(vec![
-            priced("a", "usd", Decimal::new(400, 2), "USD", total_aud(637)),
-            posting("b", "aud", Some(-637)),
-        ]);
-        assert_eq!(
-            headline_price(&t, &RowPerspective::Global),
-            Some(total_aud(637))
-        );
-        let two_positive = tx(vec![
-            priced("a", "usd", Decimal::new(400, 2), "USD", total_aud(637)),
-            posting("c", "aud", Some(100)),
-            posting("b", "aud", Some(-737)),
-        ]);
-        assert_eq!(headline_price(&two_positive, &RowPerspective::Global), None);
-    }
-
-    #[test]
-    fn headline_price_is_none_when_an_elided_leg_shares_the_account() {
-        let t = tx(vec![
-            priced("a", "usd", Decimal::new(400, 2), "USD", total_aud(637)),
-            derived_posting("c", "usd", 100),
-            posting("b", "aud", Some(-737)),
-        ]);
-        let usd = RowPerspective::Account {
-            account_ids: vec!["usd".to_owned()],
-        };
-        assert_eq!(headline_price(&t, &usd), None);
-    }
-
-    #[test]
-    fn budget_headline_is_core_contribution() {
-        let t = tx(vec![
-            posting("a", "groceries", Some(4_000)),
-            posting("b", "bank", Some(-4_000)),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Budget {
-                counted: vec!["a".to_owned()],
-                contribution: Some(Amount::new(Decimal::new(4_000, 2), "AUD")),
-            },
-        );
-        assert_eq!(amt, vec![Amount::new(Decimal::new(4_000, 2), "AUD")]);
-    }
-
-    #[test]
-    fn budget_headline_without_contribution_is_empty() {
-        let t = tx(vec![
-            posting("a", "groceries", Some(4_000)),
-            posting("b", "bank", Some(-4_000)),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Budget {
-                counted: vec!["a".to_owned()],
-                contribution: None,
-            },
-        );
-        assert_eq!(amt, vec![]);
-    }
-
-    #[test]
     fn budget_counterparts_exclude_counted_postings() {
         let t = tx(vec![
             posting("a", "groceries", Some(4_000)),
@@ -2293,7 +1925,6 @@ mod tests {
             &t,
             &RowPerspective::Budget {
                 counted: vec!["a".to_owned()],
-                contribution: None,
             },
         );
         assert_eq!(names, vec!["bank"]);
@@ -2323,36 +1954,6 @@ mod tests {
             super::format_date_display(jiff::civil::Date::constant(2026, 4, 30), context_year),
             expected
         );
-    }
-
-    #[test]
-    fn account_headline_infers_elided_focal_leg() {
-        let t = tx(vec![
-            posting("a", "groceries", Some(8_420)),
-            derived_posting("b", "checking", -8_420), // elided focal leg
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["checking".to_owned()],
-            },
-        );
-        assert_eq!(amt, vec![Amount::new(Decimal::new(-8_420, 2), "AUD")]);
-    }
-
-    #[test]
-    fn account_headline_ambiguous_elided_is_empty() {
-        let t = tx(vec![
-            posting("a", "checking", None),
-            posting("b", "groceries", None),
-        ]);
-        let amt = headline_amounts(
-            &t,
-            &RowPerspective::Account {
-                account_ids: vec!["checking".to_owned()],
-            },
-        );
-        assert_eq!(amt, vec![]);
     }
 
     #[rstest]

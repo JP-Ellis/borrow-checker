@@ -21,6 +21,7 @@ use stylance::import_style;
 
 use crate::components::status_pill::StatusPill;
 use crate::components::status_pill::Tone;
+use crate::components::transaction_row::Headline;
 use crate::components::transaction_row::RowPerspective;
 use crate::components::transaction_row::TransactionRow;
 use crate::pages::budget::BudgetPageCtx;
@@ -148,7 +149,10 @@ pub fn BudgetDetail(
                                                             tx=row.transaction
                                                             perspective=RowPerspective::Budget {
                                                                 counted: row.counted.clone(),
-                                                                contribution: row.contribution.clone(),
+                                                            }
+                                                            headline=Headline {
+                                                                amounts: row.contribution.clone().into_iter().collect(),
+                                                                price: None,
                                                             }
                                                             on_change=on_change
                                                             context_year=context_year

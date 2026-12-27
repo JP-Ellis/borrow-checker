@@ -185,9 +185,20 @@ pub(crate) fn loaded_register(transactions: Vec<FilteredTransaction>) -> LoadedR
     let rows: Vec<RegisterRow> = transactions
         .into_iter()
         .map(|ft| {
+            // Each sample's viewed account holds one stored leg.
+            let headline = ft
+                .transaction
+                .postings
+                .iter()
+                .find(|p| p.account.id == "cb-smart-access")
+                .and_then(|p| p.amount.stored().cloned())
+                .into_iter()
+                .collect();
             RegisterRow::new(
                 ft.transaction,
                 ft.matched_postings,
+                headline,
+                None,
                 Some(Amount::new(Decimal::new(12_345, 2), "AUD")),
                 None,
             )

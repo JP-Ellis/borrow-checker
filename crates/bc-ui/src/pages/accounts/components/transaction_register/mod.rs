@@ -13,6 +13,7 @@ use wasm_bindgen::JsCast as _;
 use crate::components::balance_cell::BalanceCell;
 use crate::components::toast::ToastAction;
 use crate::components::transaction_row::DetailSource;
+use crate::components::transaction_row::Headline;
 use crate::components::transaction_row::RowPerspective;
 use crate::components::transaction_row::Saved;
 use crate::components::transaction_row::TransactionDetail;
@@ -133,8 +134,8 @@ where
 /// * `register` - Everything loaded so far (rows, total, paging state).
 /// * `on_load_more` - Asks the page for the next page of rows.
 /// * `balance_mode` - What the balance column shows (page-owned, persisted).
-/// * `focal_account_ids` - Accounts whose postings form each row's amount: the
-///   viewed account, plus its descendants when the page rolls them up.
+/// * `focal_account_ids` - Accounts whose postings the Category column leaves
+///   out: the viewed account, plus its descendants when the page rolls them up.
 /// * `on_change` - Optional callback invoked with the mutated row's
 ///   transaction id after any mutation (e.g. reverse), so the parent can
 ///   refresh its transaction list.
@@ -374,7 +375,7 @@ pub fn TransactionRegister(
         }
     };
 
-    // Shared by every row; a rollup toggle recomputes headers in place.
+    // Shared by every row; a rollup toggle recomputes categories in place.
     let perspective = Memo::new(move |_| RowPerspective::Account {
         account_ids: focal_account_ids.get(),
     });
@@ -581,6 +582,24 @@ pub fn TransactionRegister(
                         initial.matched_postings,
                         |row| &row.matched_postings,
                     );
+                    let amounts = row_field(
+                        register,
+                        index,
+                        id.clone(),
+                        initial.headline,
+                        |row| &row.headline,
+                    );
+                    let price = row_field(
+                        register,
+                        index,
+                        id.clone(),
+                        initial.headline_price,
+                        |row| &row.headline_price,
+                    );
+                    let headline = Signal::derive(move || Headline {
+                        amounts: amounts.get(),
+                        price: price.get(),
+                    });
                     let id_sel = id.clone();
                     let id_exp = id.clone();
                     let id_changed = id.clone();
@@ -601,6 +620,7 @@ pub fn TransactionRegister(
                             tx=tx
                             matched_postings=matched
                             perspective=perspective
+                            headline=headline
                             selected=Signal::derive(move || {
                                 focus.selected.with(|s| s.as_deref() == Some(id_sel.as_str()))
                             })

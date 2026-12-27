@@ -1300,6 +1300,12 @@ pub struct RegisterRow {
     pub transaction: Transaction,
     /// Posting ids of the legs that matched the posting-scoped predicates.
     pub matched_postings: Vec<String>,
+    /// The net of the scope's legs, one amount per commodity in the order each
+    /// first appears. Empty when no leg on the scope carries an amount.
+    pub headline: Vec<Amount>,
+    /// The price of the only leg behind `headline`, if there is exactly one
+    /// and it carries a price.
+    pub headline_price: Option<Quote>,
     /// Real scope balance after this transaction, in the row's focal
     /// commodity; `None` when the transaction moved two or more commodities on
     /// the scope.
@@ -1316,6 +1322,8 @@ impl RegisterRow {
     ///
     /// * `transaction` - The matched transaction.
     /// * `matched_postings` - Ids of the matching legs.
+    /// * `headline` - The net of the scope's legs, per commodity.
+    /// * `headline_price` - The price of the only leg behind `headline`.
     /// * `balance_after` - Real scope balance after this row.
     /// * `filtered_sum_after` - Running sum over matching rows.
     #[must_use = "constructs a `RegisterRow` without adding it to a page"]
@@ -1323,12 +1331,16 @@ impl RegisterRow {
     pub fn new(
         transaction: Transaction,
         matched_postings: Vec<String>,
+        headline: Vec<Amount>,
+        headline_price: Option<Quote>,
         balance_after: Option<Amount>,
         filtered_sum_after: Option<Amount>,
     ) -> Self {
         Self {
             transaction,
             matched_postings,
+            headline,
+            headline_price,
             balance_after,
             filtered_sum_after,
         }

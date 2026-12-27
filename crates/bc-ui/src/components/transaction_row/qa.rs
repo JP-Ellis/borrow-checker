@@ -18,6 +18,7 @@ use rust_decimal::Decimal;
 
 use super::DeleteGate;
 use super::DetailSource;
+use super::Headline;
 use super::ReverseGate;
 use super::RowPerspective;
 use super::Saved;
@@ -52,6 +53,14 @@ fn leg(id: &str, acct_id: &str, acct_name: &str, minor: i64) -> Posting {
         None,
         None,
     )
+}
+
+/// Builds a headline of one AUD amount in minor units, without a price.
+fn aud(minor: i64) -> Headline {
+    Headline {
+        amounts: vec![Amount::new(Decimal::new(minor, 2), "AUD")],
+        price: None,
+    }
 }
 
 /// Builds an elided posting whose amount is derived to a single-commodity
@@ -365,6 +374,22 @@ fn fx_tx() -> Transaction {
     )
 }
 
+/// [`fx_tx`] seen from its USD account: the units over their price.
+fn fx_headline() -> Headline {
+    Headline {
+        amounts: vec![Amount::new(Decimal::new(400, 2), "USD")],
+        price: Some(Quote::Total(Amount::new(Decimal::new(637, 2), "AUD"))),
+    }
+}
+
+/// [`lot_tx`] seen from the brokerage account.
+fn lot_headline() -> Headline {
+    Headline {
+        amounts: vec![Amount::new(Decimal::TWO, "AAPL")],
+        price: None,
+    }
+}
+
 /// A lot purchase: 2 AAPL at A$105 each, dated and labelled.
 fn lot_tx() -> Transaction {
     let shares = Posting::new(
@@ -484,6 +509,10 @@ pub fn PostingsListEditQa() -> impl IntoView {
 ///   date, and no Reverse button
 /// - The delete and reverse gates, via [`ActionGatesQa`]
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one QA example per state of the detail"
+)]
 pub fn ExpandedDetailQa() -> impl IntoView {
     let account = |id: &str| RowPerspective::Account {
         account_ids: vec![id.to_owned()],
@@ -498,6 +527,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=balanced_tx()
                 perspective=account("checking")
+                headline=aud(-4_200)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -507,6 +537,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=unbalanced_tx()
                 perspective=account("checking")
+                headline=aud(-5_000)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -516,6 +547,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=spread_same_tx()
                 perspective=account("insurance")
+                headline=aud(30_000)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -525,6 +557,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=spread_diff_tx()
                 perspective=account("insurance")
+                headline=aud(30_000)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -534,6 +567,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=note_tx()
                 perspective=account("checking")
+                headline=aud(-4_200)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -543,6 +577,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=split_tx()
                 perspective=account("checking")
+                headline=aud(-12_000)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -552,6 +587,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=elided_tx()
                 perspective=account("checking")
+                headline=aud(500_000)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -561,6 +597,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=flagged_tx()
                 perspective=account("checking")
+                headline=aud(-8_900)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -570,6 +607,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=fx_tx()
                 perspective=account("cash-usd")
+                headline=fx_headline()
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -579,6 +617,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=lot_tx()
                 perspective=account("brokerage")
+                headline=lot_headline()
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -588,6 +627,7 @@ pub fn ExpandedDetailQa() -> impl IntoView {
             <TransactionRow
                 tx=reversal_tx()
                 perspective=account("checking")
+                headline=aud(4_200)
                 expanded=exp()
                 accounts=qa_accounts()
                 all_tags=qa_tags()
@@ -740,7 +780,7 @@ pub fn ActionGatesQa() -> impl IntoView {
 ///
 /// Covers the Account perspective (balanced, split, unbalanced, single-elided,
 /// priced, costed), the Budget perspective (headline from core's
-/// contribution), the Global perspective, flagged and unreconciled glyphs, and
+/// contribution), flagged and unreconciled glyphs, and
 /// a payee/description-less em-dash row. Also renders all expanded-detail
 /// states via [`ExpandedDetailQa`].
 #[component]
@@ -753,49 +793,61 @@ pub fn TransactionRowQa() -> impl IntoView {
         <div style="container: txlist / inline-size">
             <PostingsListEditQa />
             <h3>"Account — balanced 2-posting"</h3>
-            <TransactionRow tx=balanced_tx() perspective=account("checking") />
+            <TransactionRow tx=balanced_tx() perspective=account("checking") headline=aud(-4_200) />
 
             <h3>"Account — multi-posting split"</h3>
-            <TransactionRow tx=split_tx() perspective=account("checking") />
+            <TransactionRow tx=split_tx() perspective=account("checking") headline=aud(-12_000) />
 
             <h3>"Account — one-sided unbalanced"</h3>
-            <TransactionRow tx=unbalanced_tx() perspective=account("checking") />
+            <TransactionRow
+                tx=unbalanced_tx()
+                perspective=account("checking")
+                headline=aud(-5_000)
+            />
 
             <h3>"Account — single elided leg (auto)"</h3>
-            <TransactionRow tx=elided_tx() perspective=account("checking") />
+            <TransactionRow tx=elided_tx() perspective=account("checking") headline=aud(500_000) />
 
             <h3>"Budget — counted posting with core's contribution"</h3>
             <TransactionRow
                 tx=balanced_tx()
                 perspective=RowPerspective::Budget {
                     counted: vec!["p-2".to_owned()],
-                    contribution: Some(Amount::new(Decimal::new(4_200, 2), "AUD")),
                 }
+                headline=aud(4_200)
             />
 
-            <h3>"Global perspective"</h3>
-            <TransactionRow tx=balanced_tx() perspective=RowPerspective::Global />
-
             <h3>"Flagged"</h3>
-            <TransactionRow tx=flagged_tx() perspective=account("checking") />
+            <TransactionRow tx=flagged_tx() perspective=account("checking") headline=aud(-8_900) />
 
             <h3>"Unreconciled"</h3>
-            <TransactionRow tx=unbalanced_tx() perspective=account("checking") />
+            <TransactionRow
+                tx=unbalanced_tx()
+                perspective=account("checking")
+                headline=aud(-5_000)
+            />
 
             <h3>"Payee-less + description-less (em-dash)"</h3>
-            <TransactionRow tx=nameless_tx() perspective=account("checking") />
+            <TransactionRow tx=nameless_tx() perspective=account("checking") headline=aud(-1_500) />
 
             <h3>"Account — priced leg (USD @@ AUD)"</h3>
-            <TransactionRow tx=fx_tx() perspective=account("cash-usd") />
+            <TransactionRow tx=fx_tx() perspective=account("cash-usd") headline=fx_headline() />
 
             <h3>"Account — costed leg (AAPL {AUD})"</h3>
-            <TransactionRow tx=lot_tx() perspective=account("brokerage") />
+            <TransactionRow tx=lot_tx() perspective=account("brokerage") headline=lot_headline() />
 
             <h3>"Rolled-up — priced leg seen from both accounts (AUD and USD lines)"</h3>
             <TransactionRow
                 tx=fx_tx()
                 perspective=RowPerspective::Account {
                     account_ids: vec!["checking".to_owned(), "cash-usd".to_owned()],
+                }
+                headline=Headline {
+                    amounts: vec![
+                        Amount::new(Decimal::new(400, 2), "USD"),
+                        Amount::new(Decimal::new(-637, 2), "AUD"),
+                    ],
+                    price: None,
                 }
             />
             <ExpandedDetailQa />
