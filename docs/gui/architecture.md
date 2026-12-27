@@ -9,8 +9,9 @@
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
 | `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-expr` and `bc-query`. |
+| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-expr`, `bc-query` and `bc-wasm`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
+| `bc-wasm` | native + WASM | Money formatting, amount parsing and period windows for the browser. A library for `bc-ui`, and a `wasm-bindgen` module for TypeScript. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |
 | `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-ui`. |
@@ -53,10 +54,17 @@ bundle into `crates/bc-ui/dist-web/`, then builds
 `borrow-checker-server`, which embeds that bundle at compile time via
 `rust-embed`. The bundle must exist before the server binary compiles.
 
+**`bc-wasm` for TypeScript** — `mise run build:wasm` runs `wasm-pack` and writes
+the module and its `.d.ts` to `web/src/lib/wasm/`, which is gitignored. The
+`.d.ts` imports contract types from `web/src/lib/api/generated/contract.ts`. The
+task does nothing when no Rust input has changed. A caller initialises the
+module once, with `init()` in the browser or `initSync()` with the file's bytes
+in Node.
+
 **WASM-only check:**
 
 ```sh
-cargo clippy -p bc-ui --target wasm32-unknown-unknown
+cargo clippy -p bc-ui -p bc-wasm --target wasm32-unknown-unknown
 ```
 
 ### CSS Build Pipeline

@@ -6,7 +6,8 @@ repository.
 ## Commands
 
 Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
-`coverage`, `gen:api`, `dev:web`, `test:web`, `test:qa`, `build:server`.
+`coverage`, `gen:api`, `dev:web`, `test:web`, `test:qa`, `build:server`,
+`build:wasm`.
 
 `web/` is the Svelte app that will replace `bc-ui`. Its tasks are `//web:dev`
 (Vite in front of the dev database; `--reseed` replaces it), `//web:build`
@@ -16,8 +17,9 @@ needs `aubx playwright install chromium` once per Playwright version, run from
 `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
 in Node. The global SCSS is compiled from `crates/bc-ui/style/`.
 
-**Check `bc-ui` on `--target wasm32-unknown-unknown`.** Many `web-sys` and
-`js-sys` APIs are absent on native, so a native pass proves nothing.
+**Check `bc-ui` and `bc-wasm` on `--target wasm32-unknown-unknown`.** Many
+`web-sys` and `js-sys` APIs are absent on native, so a native pass proves
+nothing.
 
 **Build `--release` before a bulk CLI run.** Every `borrow-checker` invocation
 opens the database, applies the backup policy and checks migrations; under the
@@ -47,6 +49,20 @@ logic that walks the domain (account paths, tag resolution, `Transaction` and
 `AccountNode` assembly) is a `bc-core` extension trait (`AccountNodeExt`,
 `TransactionExt`, `AuditEntryExt`), which keeps every dependency arrow pointing
 at `bc-api`.
+
+## `bc-wasm`
+
+`bc-wasm` holds the browser logic that must match the server: money formatting,
+amount parsing and period windows. `bc-ui` links it as a Rust library.
+`mise run build:wasm` builds it for the Svelte app into `web/src/lib/wasm/`,
+which is gitignored.
+
+- `money.rs` and `period.rs` compile natively and carry the test tables.
+  `intl.rs` and `bindings.rs` compile only for WASM.
+- `bindings.rs` holds conversions only. A decimal or date crosses as a string,
+  and a contract type is named from `contract.ts`. A failure the user can cause
+  is part of the return value. A thrown error means a bug in the caller.
+- No money value becomes a float. `fraction` returns one, for CSS widths only.
 
 ## Code conventions
 
