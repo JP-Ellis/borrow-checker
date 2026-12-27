@@ -24,9 +24,8 @@ use crate::commands::transfers;
 
 /// Runs command `cmd` with JSON `args` and returns its JSON result.
 ///
-/// Both hosts call this: `bc-app` from its single Tauri command and
-/// `bc-server` from `POST /rpc/{cmd}`. Commands without arguments ignore
-/// `args`.
+/// `bc-server` calls this from `POST /rpc/{cmd}`. Commands without arguments
+/// ignore `args`.
 ///
 /// # Arguments
 ///

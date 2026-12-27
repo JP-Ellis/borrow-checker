@@ -11,7 +11,7 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-# Conversions from bc-core types into bc-ipc DTOs (native/Tauri side only).
+# Conversions from bc-core types into bc-ipc DTOs (native only).
 ipc = ["bc-ipc/models"]
 
 [[bench]]

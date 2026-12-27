@@ -1,7 +1,7 @@
-//! BorrowChecker command layer shared by the desktop app and the web server.
+//! BorrowChecker command layer behind the web server.
 //!
 //! [`AppState::open`] builds the services; [`dispatch`] runs a command by
-//! name. Hosts add only their transport.
+//! name. `bc-server` adds only the HTTP transport.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 

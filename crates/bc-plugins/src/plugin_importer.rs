@@ -311,7 +311,7 @@ impl PluginImporter {
 /// blocking shim calls `Handle::block_on` whenever a Tokio runtime is current.
 /// That panics with "Cannot start a runtime from within a runtime", so a guest
 /// call made from an `async fn` would abort the process. Every caller is async
-/// — the CLI is `#[tokio::main]` and the Tauri app runs on a runtime — so the
+/// — the CLI is `#[tokio::main]` and so is `bc-server` — so the
 /// hop belongs here rather than at each call site.
 ///
 /// # Arguments
