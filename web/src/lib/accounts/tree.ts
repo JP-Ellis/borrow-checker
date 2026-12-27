@@ -57,3 +57,14 @@ export function ancestorsOf(nodes: readonly AccountNode[], id: string): string[]
   }
   return [...seen].slice(1);
 }
+
+/** The ids below `id`, at any depth. A cycle ends the walk. */
+export function descendantsOf(nodes: readonly AccountNode[], id: string): string[] {
+  const children = Map.groupBy(nodes, (node) => node.parent_id);
+  // A `Set` also visits what is added while it is walked.
+  const seen = new Set([id]);
+  for (const parent of seen) {
+    for (const child of children.get(parent) ?? []) seen.add(child.id);
+  }
+  return [...seen].slice(1);
+}

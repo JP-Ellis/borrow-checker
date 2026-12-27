@@ -73,6 +73,11 @@ export class FilterStore {
     this.#navigate(`${path}${toSearch(next)}`, history);
   }
 
+  /** Moves the accounts page's display window. */
+  setWindow(window: DisplayWindow, history: HistoryMode): void {
+    this.set({ ...withoutTx(this.current), window }, history);
+  }
+
   /** Removes the chip whose `text` is `conjunct`. */
   removeChip(conjunct: string): void {
     this.#setQuery(removeConjunct(this.current.query, conjunct));
