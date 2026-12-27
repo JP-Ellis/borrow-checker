@@ -23,6 +23,15 @@ use bc_query::suggest::suggest;
 use bc_query::suggest::text_query;
 use bc_query::suggest::text_values;
 use jiff::civil::Date;
+#[cfg(target_arch = "wasm32")]
+use serde::Serialize;
+#[cfg(target_arch = "wasm32")]
+use serde::Serializer;
+#[cfg(target_arch = "wasm32")]
+use tsify::Tsify;
+
+#[cfg(target_arch = "wasm32")]
+use crate::query::serialize_severity;
 
 /// The hint line for an empty palette.
 const EMPTY_HINT: &str = "Type to search descriptions, or a field: account: tag: @payee: …";
@@ -70,21 +79,37 @@ impl Load {
 
 /// A run of the input drawn in one style.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
 #[non_exhaustive]
 pub struct Segment {
     /// The text.
     pub text: String,
-    /// The token it belongs to; `None` for whitespace.
+    /// The token it belongs to; unset for whitespace.
+    #[cfg_attr(target_arch = "wasm32", serde(serialize_with = "serialize_kind"))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        tsify(
+            type = "\"field\" | \"key\" | \"operator\" | \"value\" | \"text\" | \"keyword\" | \"paren\" | null"
+        )
+    )]
     pub kind: Option<TokenKind>,
     /// The worst underline over it.
+    #[cfg_attr(target_arch = "wasm32", serde(serialize_with = "serialize_severity"))]
+    #[cfg_attr(target_arch = "wasm32", tsify(type = "\"error\" | \"warning\" | null"))]
     pub mark: Option<Severity>,
 }
 
 /// One line of the hint area.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
 #[non_exhaustive]
 pub struct HintLine {
-    /// The diagnostic's severity; `None` for plain guidance.
+    /// The diagnostic's severity; unset for plain guidance.
+    #[cfg_attr(target_arch = "wasm32", serde(serialize_with = "serialize_severity"))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        tsify(type = "\"error\" | \"warning\" | \"hint\" | null")
+    )]
     pub severity: Option<Severity>,
     /// The words.
     pub text: String,
@@ -677,6 +702,20 @@ pub const fn kind_name(kind: TokenKind) -> &'static str {
         TokenKind::Keyword => "keyword",
         TokenKind::Paren => "paren",
     }
+}
+
+/// Writes a token kind as its [`kind_name`].
+#[cfg(target_arch = "wasm32")]
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+fn serialize_kind<S>(kind: &Option<TokenKind>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    kind.map(kind_name).serialize(serializer)
 }
 
 #[cfg(test)]

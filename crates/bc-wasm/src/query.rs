@@ -85,7 +85,10 @@ pub const fn severity_name(severity: Severity) -> &'static str {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde passes the field by reference"
 )]
-fn serialize_severity<S>(severity: &Option<Severity>, serializer: S) -> Result<S::Ok, S::Error>
+pub(crate) fn serialize_severity<S>(
+    severity: &Option<Severity>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
