@@ -259,3 +259,10 @@ test('Escape closes the draft from a field, after any open account menu', async 
   await page.keyboard.press('Escape');
   await expect(root).toHaveCount(0);
 });
+
+test('the account bar offers a new transaction', async ({ page }) => {
+  await page.goto('/');
+  await openAccount(page, 'Checking');
+  // The accessible name carries the visible label, so voice control finds it.
+  await expect(page.getByTestId('add-tx')).toHaveAccessibleName(/^\+ tx/);
+});

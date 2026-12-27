@@ -1,10 +1,13 @@
 /**
  * The account picker's "manage accounts ↗" link, followed from a half-filled
- * new transaction. It opens a new tab, so the draft survives, and an account
- * created there reaches the first tab's picker when the user returns.
+ * new transaction and from a register row's editor. It opens a new tab, so the
+ * draft survives, and an account created there reaches the first tab's picker
+ * when the user returns.
  */
 import { expect, test } from './support/app.js';
 import { dialog, leg, setAmount, setPayee, waitForEditor } from './support/entry.js';
+import { openAccount } from './support/nav.js';
+import { register } from './support/query.js';
 
 let pageErrors: Error[] = [];
 test.beforeEach(({ context }) => {
@@ -53,4 +56,28 @@ test('the link opens Settings → Accounts in a new tab and keeps the draft', as
   await account.press('Backspace');
   await expect(leg(root, 0).getByRole('listitem').filter({ hasText: 'Quokka Fund' })).toContainText('Assets');
   await expect(account).toHaveValue('quokka fund');
+});
+
+test('picker with no match links to manage accounts', async ({ page }) => {
+  await page.goto('/');
+  await openAccount(page, 'Groceries', ['Expenses']);
+  await register(page).getByText('Woolworths', { exact: true }).first().click();
+  await page.getByTestId('account-input').first().fill('zzqx nothing');
+
+  const link = page.getByRole('link', { name: 'manage accounts ↗' });
+  await expect(link).toHaveAttribute('href', '/settings?section=accounts');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(page.getByText('// no account matches —')).toBeVisible();
+
+  // The web build opens Settings in a new tab, so the half-edited
+  // transaction survives in this one.
+  const opened = page.context().waitForEvent('page');
+  await link.click();
+  const settings = await opened;
+  await expect(settings).toHaveURL(/\/settings\?section=accounts$/);
+  await expect(settings.getByTestId('accounts-table')).toBeVisible();
+  await settings.close();
+
+  await expect(page.getByTestId('account-input').first()).toHaveValue('zzqx nothing');
+  await expect(page.getByText('// no account matches —')).toHaveCount(0);
 });
