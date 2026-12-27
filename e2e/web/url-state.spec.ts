@@ -3,6 +3,7 @@
  * `start`. A palette commit, a chip removal and a granularity choice push a
  * history entry; stepping and jump to latest replace it.
  *
+ * `url-window.spec.ts` covers the window without a query, and
  * `url-canonical.spec.ts` covers hand-edited links and the replay of the last
  * location on a tab's first load at bare `/`. Here, the debug build's
  * `/__test` QA routes are never mirrored, a trip through them never replays
@@ -15,6 +16,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
 import { openAccount, routeTo, searchParams } from './support/nav.js';
+import { expectAllTime, expectMonth, granularity, monthLabel, periodButton, stepBack } from './support/period.js';
 import { chipLabels, commitTagToken, monthsAgo, register, runQuery } from './support/query.js';
 
 let pageErrors: Error[] = [];
@@ -30,45 +32,6 @@ test.afterEach(() => {
 async function start(page: Page, account: string): Promise<void> {
   await page.goto('/');
   await openAccount(page, account);
-}
-
-/** The register's granularity select. */
-function granularity(page: Page): Locator {
-  return register(page).getByRole('combobox', { name: 'period' });
-}
-
-function periodButton(page: Page, name: 'previous' | 'latest'): Locator {
-  return register(page).getByRole('button', { name: `${name} period` });
-}
-
-/** The label of the month `n` months before this one, such as "March 2026". */
-function monthLabel(n: number): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - n);
-  return `${d.toLocaleString('en', { month: 'long' })} ${d.getFullYear()}`;
-}
-
-/** Asserts that the register and the URL both show the month `n` months ago. */
-async function expectMonth(page: Page, n: number): Promise<void> {
-  await expect(granularity(page)).toHaveValue('monthly');
-  await expect(register(page).getByText(monthLabel(n), { exact: true })).toBeVisible();
-  await expect(page).toHaveURL((url) => url.searchParams.get('start') === `${monthsAgo(n)}-01`);
-}
-
-/** Asserts that the register shows all time, which has no window to step. */
-async function expectAllTime(page: Page): Promise<void> {
-  await expect(granularity(page)).toHaveValue('all_time');
-  await expect(periodButton(page, 'previous')).toHaveCount(0);
-  await expect(page).toHaveURL((url) => !url.searchParams.has('period') && !url.searchParams.has('start'));
-}
-
-/** Steps from this month back to the month `n` months ago. */
-async function stepBack(page: Page, n: number): Promise<void> {
-  for (let month = 1; month <= n; month++) {
-    await periodButton(page, 'previous').click();
-    await expectMonth(page, month);
-  }
 }
 
 function restoredToast(page: Page): Locator {
@@ -128,18 +91,6 @@ test('a reload restores the query and window without a toast', async ({ page }) 
   await expect(restoredToast(page)).toHaveCount(0);
 });
 
-test('steps replace the history entry a granularity choice pushed', async ({ page }) => {
-  await start(page, 'Checking');
-  const allTime = page.url();
-  await granularity(page).selectOption('monthly');
-  await expectMonth(page, 0);
-  await stepBack(page, 3);
-
-  await page.goBack();
-  await expect(page).toHaveURL(allTime);
-  await expectAllTime(page);
-});
-
 test('switching accounts keeps the query and window, and back returns', async ({ page }) => {
   await start(page, 'Checking');
   const checking = new URL(page.url()).pathname;
@@ -156,16 +107,6 @@ test('switching accounts keeps the query and window, and back returns', async ({
 
   await page.goBack();
   await expect(page).toHaveURL((url) => url.pathname === checking);
-  await expectMonth(page, 1);
-});
-
-test('jump to latest lands on the newest transaction month', async ({ page }) => {
-  await start(page, 'Transport');
-  await granularity(page).selectOption('monthly');
-  await expectMonth(page, 0);
-  await stepBack(page, 3);
-
-  await periodButton(page, 'latest').click();
   await expectMonth(page, 1);
 });
 

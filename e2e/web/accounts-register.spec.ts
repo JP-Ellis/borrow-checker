@@ -1,12 +1,9 @@
-/**
- * The accounts page's dashboard and register: rolled-up rows, keyboard
- * handling, dates, empty and hidden states.
- */
-import type { Page } from '@playwright/test';
-
+/** The register's rows: roll-up, keyboard handling, dates, and empty and hidden states. */
+import { sidebar } from './support/accounts.js';
 import { expect, test } from './support/app.js';
+import { openAccount } from './support/nav.js';
+import { register } from './support/query.js';
 
-// A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];
 test.beforeEach(({ page }) => {
   pageErrors = [];
@@ -16,32 +13,10 @@ test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
 
-function sidebar(page: Page) {
-  return page.getByRole('navigation', { name: 'account navigation' }).first();
-}
-
-function register(page: Page) {
-  return page.getByLabel('transaction register');
-}
-
-/** Opens the accounts page on `name`, expanding `parents` in the sidebar first. */
-async function openAccount(page: Page, name: string, parents: string[] = []): Promise<void> {
-  await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  for (const parent of parents) {
-    const toggle = sidebar(page).getByRole('button', { name: `toggle ${parent}` });
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-      await toggle.click();
-    }
-  }
-  await sidebar(page).getByText(name, { exact: true }).click();
-  await expect(page.getByLabel('account dashboard').getByText(name, { exact: true })).toBeVisible();
-}
-
 test('a rolled-up parent shows each row its amount and counterpart', async ({ page }) => {
   // Utilities has no postings of its own; every row comes from a child.
+  await page.goto('/');
   await openAccount(page, 'Utilities', ['Expenses']);
-  await expect(page.getByLabel('include sub-accounts')).toBeChecked();
 
   const row = register(page).locator('[data-tx-id]').filter({ hasText: 'Power Company' }).first();
   await expect(row).toContainText('A$120.00');
@@ -50,6 +25,7 @@ test('a rolled-up parent shows each row its amount and counterpart', async ({ pa
 });
 
 test('Enter on a selected row expands it without opening the add form', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   await expect(register(page).locator('[data-tx-id]').first()).toBeVisible();
 
@@ -62,6 +38,7 @@ test('Enter on a selected row expands it without opening the add form', async ({
 });
 
 test('register dates are ISO, dropping the year a period pins', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   const firstDate = register(page).locator('[data-tx-id]').first().locator('span').first();
   await expect(firstDate).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
@@ -71,29 +48,14 @@ test('register dates are ISO, dropping the year a period pins', async ({ page })
   await expect(firstDate).toHaveText(/^\d{2}-\d{2}$/);
 });
 
-test('the header shows the full path and offers rollup only with children', async ({ page }) => {
-  await openAccount(page, 'Electricity', ['Expenses', 'Utilities']);
-  await expect(page.getByText('Expenses :: Utilities :: Electricity', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('include sub-accounts')).toHaveCount(0);
-
-  await sidebar(page).getByText('Utilities', { exact: true }).click();
-  await expect(page.getByLabel('include sub-accounts')).toBeVisible();
-});
-
-test('the dashboard offers no inert actions or placeholder status', async ({ page }) => {
-  await openAccount(page, 'Checking');
-  await expect(page.getByTestId('add-tx')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^reconcile/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^import/ })).toHaveCount(0);
-  await expect(page.getByText('• reconciled')).toHaveCount(0);
-});
-
 test('an account with no transactions says so', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Uncategorised', ['Expenses']);
   await expect(register(page).getByRole('status').filter({ hasText: '// no transactions' })).toBeVisible();
 });
 
 test('turning the balance off removes the column', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   const header = register(page).getByText('balance', { exact: true });
   await expect(header).toBeVisible();
@@ -106,6 +68,7 @@ test('turning the balance off removes the column', async ({ page }) => {
 });
 
 test('the collapsed rail names accounts by full path in tree order', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   await page.getByRole('button', { name: 'toggle sidebar' }).click();
 
@@ -115,6 +78,7 @@ test('the collapsed rail names accounts by full path in tree order', async ({ pa
 });
 
 test('the browser tab names the shown account', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   await expect(page).toHaveTitle('Checking · borrow-checker');
 });

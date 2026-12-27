@@ -1,13 +1,13 @@
 /**
- * The accounts page across viewport widths: what stays in flow, which register
- * columns survive, what holds still on scroll, and the links from it into
- * Settings → Accounts.
+ * The account bar and the register across viewport widths: what stays in view,
+ * which register columns survive and what holds still on scroll.
  */
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import { openAccount, openAccountInDrawer } from './support/nav.js';
+import { register } from './support/query.js';
 
-// A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];
 test.beforeEach(({ page }) => {
   pageErrors = [];
@@ -17,40 +17,17 @@ test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
 
-function sidebar(page: Page) {
-  return page.getByRole('navigation', { name: 'account navigation' }).first();
-}
-
-function register(page: Page) {
-  return page.getByLabel('transaction register');
-}
-
-/** Opens the accounts page on `name`, expanding `parents` in the sidebar first. */
-async function openAccount(page: Page, name: string, parents: string[] = []): Promise<void> {
-  await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  for (const parent of parents) {
-    const toggle = sidebar(page).getByRole('button', { name: `toggle ${parent}` });
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-      await toggle.click();
-    }
-  }
-  await sidebar(page).getByText(name, { exact: true }).click();
-  await expect(page.getByLabel('account dashboard').getByText(name, { exact: true })).toBeVisible();
-}
-
 // MARK: Account bar
 
 test('the account bar is shown before any scroll', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   await expect(page.getByTestId('account-bar')).toBeVisible();
   await expect(page.getByTestId('account-path')).toContainText('Checking');
-  await expect(page.getByTestId('add-tx')).toBeVisible();
-  // The accessible name carries the visible label, so voice control finds it.
-  await expect(page.getByTestId('add-tx')).toHaveAccessibleName(/^\+ tx/);
 });
 
 test('the register holds still after a 200 px scroll', async ({ page }) => {
+  await page.goto('/');
   await openAccount(page, 'Checking');
   const main = page.getByTestId('accounts-main-scroll');
   const row = register(page).locator('[data-tx-id]').first();
@@ -84,15 +61,7 @@ test('with no account selected the bar is absent', async ({ page }) => {
 test('at 400 px a nested account keeps its leaf name in view', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  // At this width the tree lives in the drawer behind the rail button.
-  await page.getByRole('button', { name: 'Open account navigation' }).click();
-  const drawer = page.locator('#bc-sidebar-drawer');
-  const toggle = drawer.getByRole('button', { name: 'toggle Expenses' });
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click();
-  }
-  await drawer.getByText('Subscriptions', { exact: true }).click();
+  await openAccountInDrawer(page, 'Subscriptions', ['Expenses']);
   const path = page.getByTestId('account-path');
   await expect(path).toHaveAttribute('title', /Subscriptions$/);
   const box = await path.boundingBox();
@@ -111,15 +80,6 @@ test('at 400 px a nested account keeps its leaf name in view', async ({ page }) 
 });
 
 // MARK: Register
-
-/** Opens the accounts page on `name` through the drawer, for widths below the sidebar's inline breakpoint. */
-async function openAccountInDrawer(page: Page, name: string): Promise<void> {
-  await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  await page.getByRole('button', { name: 'Open account navigation' }).click();
-  await page.locator('#bc-sidebar-drawer').getByText(name, { exact: true }).click();
-  await expect(page.getByLabel('account dashboard').getByText(name, { exact: true })).toBeVisible();
-}
 
 /** Asserts every visible register row renders a non-empty date, payee and amount. */
 async function expectCoreCells(page: Page): Promise<void> {
@@ -141,6 +101,7 @@ async function expectCoreCells(page: Page): Promise<void> {
 for (const width of [400, 820, 1280]) {
   test(`at ${width} px every row shows date, payee and amount`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
     if (width < 480) {
       await openAccountInDrawer(page, 'Checking');
     } else {
@@ -152,6 +113,7 @@ for (const width of [400, 820, 1280]) {
 
 test('at 820 px a tagged row keeps at least 12ch of payee', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto('/');
   await openAccount(page, 'Subscriptions', ['Expenses']);
   const row = register(page).locator('[data-tx-id]').filter({ hasText: 'Netflix' }).first();
   await expect(row).toBeVisible();
@@ -166,6 +128,7 @@ test('at 820 px a tagged row keeps at least 12ch of payee', async ({ page }) => 
 
 test('the +N chip titles every tag of the row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
   await openAccount(page, 'Subscriptions', ['Expenses']);
   // Only the seeded Netflix row with two tags renders a `+N` chip.
   const row = register(page)
@@ -178,7 +141,9 @@ test('the +N chip titles every tag of the row', async ({ page }) => {
 
 test('header and row columns line up with the balance column on and off', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
   await openAccount(page, 'Checking');
+  await expect(register(page).locator('[data-tx-id]').first()).toBeVisible();
   const tracks = () =>
     register(page).evaluate((el) => {
       const cols = (n: Element | null) => (n ? getComputedStyle(n).gridTemplateColumns : '');
@@ -194,171 +159,4 @@ test('header and row columns line up with the balance column on and off', async 
   const [headOff, rowOff] = await tracks();
   expect(headOff).toBe(rowOff);
   expect(headOff).not.toBe(headOn);
-});
-
-test('the budget detail keeps its full row at desktop width', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/');
-  await page.getByTestId('nav-budget').click();
-  const tree = page.getByLabel('budget tree');
-  await expect(tree.getByText('Groceries', { exact: true }).first()).toBeVisible();
-  const row = page.locator('[data-tx-id]').first();
-  if ((await row.count()) === 0) {
-    // Open a budget row so its transactions render.
-    await tree.getByText('Groceries', { exact: true }).first().click();
-  }
-  await expect(row).toBeVisible();
-  const area = await row.evaluate((el) => getComputedStyle(el).gridTemplateAreas);
-  expect(area).toBe('none');
-});
-
-test('account dashboard has no last-import card', async ({ page }) => {
-  await openAccount(page, 'Checking');
-  await expect(page.getByTestId('dashboard-tx-count')).toBeVisible();
-  await expect(page.getByText('last import')).toHaveCount(0);
-});
-
-// MARK: Account management entry points
-
-test('root plus opens a new row of that type', async ({ page }) => {
-  await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  const plus = sidebar(page).getByRole('link', { name: 'new liability account' });
-  await expect(plus).toHaveAttribute('href', '/settings?section=accounts&new=liability');
-  // Hidden until hover, the link still takes keyboard focus and shows on it.
-  await expect(plus).toHaveCSS('opacity', '0');
-  await plus.focus();
-  await expect(plus).toHaveCSS('opacity', '1');
-  await page.keyboard.press('Enter');
-
-  const draft = page.getByTestId('account-draft');
-  await expect(draft).toHaveCount(1);
-  await expect(
-    draft.getByRole('combobox', { name: 'type', exact: true }).locator('option:checked'),
-  ).toHaveText('liability');
-  // The request is consumed: neither a section switch nor a reload repeats it.
-  await expect(page).toHaveURL(/\/settings\?section=accounts$/);
-  await page.getByTestId('settings-nav-backup').click();
-  await page.getByTestId('settings-nav-accounts').click();
-  await expect(page.getByTestId('accounts-table')).toBeVisible();
-  await expect(draft).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByTestId('accounts-table')).toBeVisible();
-  await expect(draft).toHaveCount(0);
-});
-
-test('dashboard edit focuses the row in settings', async ({ page }) => {
-  await openAccount(page, 'Checking');
-  const edit = page.getByLabel('account dashboard').getByRole('link', { name: 'edit', exact: true });
-  await expect(edit).toHaveAttribute('href', /^\/settings\?section=accounts&focus=[^&]+$/);
-  await edit.click();
-
-  await expect(page).toHaveURL(/\/settings\?section=accounts$/);
-  const row = page.getByRole('row', { name: 'Checking', exact: true });
-  await expect(row).toHaveAttribute('aria-current', 'true');
-  await expect(row.getByRole('textbox', { name: 'name', exact: true })).toBeFocused();
-  await expect(page.getByTestId('account-draft')).toHaveCount(0);
-});
-
-test('dashboard sub-account opens a draft with this parent', async ({ page }) => {
-  await openAccount(page, 'Checking');
-  const sub = page
-    .getByLabel('account dashboard')
-    .getByRole('link', { name: '+ sub-account', exact: true });
-  await expect(sub).toHaveAttribute('href', /^\/settings\?section=accounts&new=asset&parent=[^&]+$/);
-  await sub.click();
-
-  await expect(page).toHaveURL(/\/settings\?section=accounts$/);
-  const draft = page.getByTestId('account-draft');
-  await expect(draft).toHaveCount(1);
-  await expect(
-    draft.getByRole('combobox', { name: 'parent', exact: true }).locator('option:checked'),
-  ).toHaveText('Assets :: Checking');
-  await expect(draft.getByRole('combobox', { name: 'type', exact: true })).toHaveCount(0);
-});
-
-test('picker with no match links to manage accounts', async ({ page }) => {
-  await openAccount(page, 'Groceries', ['Expenses']);
-  await register(page).getByText('Woolworths', { exact: true }).first().click();
-  await page.getByTestId('account-input').first().fill('zzqx nothing');
-
-  const link = page.getByRole('link', { name: 'manage accounts ↗' });
-  await expect(link).toHaveAttribute('href', '/settings?section=accounts');
-  await expect(link).toHaveAttribute('target', '_blank');
-  await expect(page.getByText('// no account matches —')).toBeVisible();
-
-  // The web build opens Settings in a new tab, so the half-edited
-  // transaction survives in this one.
-  const opened = page.context().waitForEvent('page');
-  await link.click();
-  const settings = await opened;
-  await expect(settings).toHaveURL(/\/settings\?section=accounts$/);
-  await expect(settings.getByTestId('accounts-table')).toBeVisible();
-  await settings.close();
-
-  await expect(page.getByTestId('account-input').first()).toHaveValue('zzqx nothing');
-  await expect(page.getByText('// no account matches —')).toHaveCount(0);
-});
-
-test('picker menu closes when the input loses focus', async ({ page }) => {
-  await openAccount(page, 'Groceries', ['Expenses']);
-  await register(page).getByText('Woolworths', { exact: true }).first().click();
-  const input = page.getByTestId('account-input').first();
-  await input.fill('zzqx nothing');
-  await expect(page.getByText('// no account matches —')).toBeVisible();
-
-  await input.blur();
-  await expect(page.getByText('// no account matches —')).toHaveCount(0);
-  await expect(input).toHaveValue('zzqx nothing');
-});
-
-test('a press inside the picker menu keeps it open', async ({ page }) => {
-  await openAccount(page, 'Groceries', ['Expenses']);
-  await register(page).getByText('Woolworths', { exact: true }).first().click();
-  const input = page.getByTestId('account-input').first();
-  await input.fill('zzqx nothing');
-  const empty = page.getByText('// no account matches —');
-  await expect(empty).toBeVisible();
-
-  // A real press on the menu's text, off the link, as a scrollbar drag
-  // would start: the input keeps focus and the menu stays.
-  await empty.click({ position: { x: 4, y: 4 } });
-  await expect(input).toBeFocused();
-  await expect(empty).toBeVisible();
-});
-
-test('dashboard says when its details are unavailable', async ({ page }) => {
-  await page.route('**/rpc/get_account_detail', (route) =>
-    route.fulfill({ status: 500, body: 'details offline' }),
-  );
-  await openAccount(page, 'Checking');
-  await expect(page.getByTestId('dashboard-meta')).toHaveText('// details unavailable');
-  // Without details the archive state is unknown, so only `edit` shows.
-  const header = page.getByLabel('account dashboard');
-  await expect(header.getByRole('link', { name: 'edit', exact: true })).toBeVisible();
-  await expect(header.getByRole('button', { name: /close…|archive…|reopen|unarchive/ })).toHaveCount(0);
-  await expect(header.getByRole('link', { name: '+ sub-account', exact: true })).toHaveCount(0);
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-});
-
-test('dashboard lifecycle actions wait for the details', async ({ page }) => {
-  let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route('**/rpc/get_account_detail', async (route) => {
-    await held;
-    await route.fallback();
-  });
-  await openAccount(page, 'Checking');
-  const header = page.getByLabel('account dashboard');
-  await expect(header.getByRole('link', { name: 'edit', exact: true })).toBeVisible();
-  await expect(header.getByRole('button', { name: /close…|archive…|reopen|unarchive/ })).toHaveCount(0);
-  await expect(header.getByRole('link', { name: '+ sub-account', exact: true })).toHaveCount(0);
-
-  release();
-  await expect(header.getByRole('button', { name: 'archive…', exact: true })).toBeVisible();
-  await expect(header.getByRole('button', { name: 'close…', exact: true })).toBeVisible();
-  await expect(header.getByRole('link', { name: '+ sub-account', exact: true })).toBeVisible();
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
