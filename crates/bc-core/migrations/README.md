@@ -12,6 +12,17 @@ JSON columns follow the same rule, because stored rows outlive the code that
 wrote them. A new field needs `#[serde(default)]` or a migration that rewrites
 the old rows.
 
+All pending migrations run in one transaction, so that a failed upgrade changes
+nothing. A migration therefore cannot use `-- no-transaction`, `BEGIN` or
+`COMMIT`, and `PRAGMA foreign_keys` has no effect inside it.
+
+To rebuild a table that others reference, set `PRAGMA defer_foreign_keys = ON`,
+copy its rows to a temporary table, then drop it and recreate it under the same
+name. The drop also removes the table's indexes and triggers, so recreate them.
+It still fires `ON DELETE CASCADE` and `SET NULL`, so save and restore the child
+rows those would change
+([#874](https://github.com/JP-Ellis/borrow-checker/issues/874) tracks a guard).
+
 The fixtures in `../src/fixtures/` pin those stored formats. A new stored field
 or enum value gets a new fixture line in the same PR:
 

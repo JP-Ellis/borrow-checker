@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use sqlx::SqlitePool;
+use sqlx::migrate::MigrateError;
+use sqlx::migrate::Migrator;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqliteJournalMode;
 use sqlx::sqlite::SqliteSynchronous;
@@ -12,6 +14,9 @@ use crate::BackupPolicy;
 use crate::BackupService;
 use crate::BcError;
 use crate::BcResult;
+
+/// The migrations bundled into this build.
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// Opens (or creates) the SQLite database at `url` and runs all pending migrations.
 ///
@@ -39,7 +44,7 @@ pub async fn open_db(url: &str) -> BcResult<SqlitePool> {
 
     let pool = SqlitePool::connect_with(opts).await?;
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    migrate(&pool).await?;
 
     tracing::info!("database opened and migrations applied");
     Ok(pool)
@@ -73,7 +78,7 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
         .synchronous(SqliteSynchronous::Normal);
 
     let pool = SqlitePool::connect_with(opts).await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    migrate(&pool).await?;
     crate::ensure_ledger_id(&pool).await?;
     tracing::info!("database opened and migrations applied");
     Ok(pool)
@@ -86,6 +91,9 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
 /// `auto_pre_migration` enabled, the database file already existed and was
 /// non-empty before this call, and there are migrations not yet applied. A fresh
 /// or up-to-date database is never backed up here.
+///
+/// A failed upgrade leaves the old schema and data in place, so the snapshot
+/// written by each retry is equivalent to the first.
 ///
 /// # Arguments
 ///
@@ -102,6 +110,15 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
 /// created, the snapshot fails, or migrations fail.
 #[inline]
 pub async fn open_db_with_backup(path: &Path, policy: &BackupPolicy) -> BcResult<SqlitePool> {
+    open_with_backup(path, policy, &MIGRATOR).await
+}
+
+/// Runs [`open_db_with_backup`] with the given migrations.
+async fn open_with_backup(
+    path: &Path,
+    policy: &BackupPolicy,
+    migrator: &Migrator,
+) -> BcResult<SqlitePool> {
     let pre_existing = std::fs::metadata(path).is_ok_and(|m| m.len() > 0);
 
     let opts = SqliteConnectOptions::new()
@@ -116,7 +133,7 @@ pub async fn open_db_with_backup(path: &Path, policy: &BackupPolicy) -> BcResult
     // pool of the ID this file will carry; persisted once `meta` exists.
     let ledger_id = crate::ledger::read(&pool).await?.unwrap_or_default();
 
-    if policy.auto_pre_migration && pre_existing && has_pending_migrations(&pool).await? {
+    if policy.auto_pre_migration && pre_existing && has_pending_migrations(&pool, migrator).await? {
         let svc = BackupService::new(
             pool.clone(),
             path.to_path_buf(),
@@ -127,27 +144,68 @@ pub async fn open_db_with_backup(path: &Path, policy: &BackupPolicy) -> BcResult
         tracing::info!("pre-migration backup written");
     }
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    run_migrations(&pool, migrator).await?;
     crate::ledger::persist(&pool, &ledger_id).await?;
     tracing::info!("database opened and migrations applied");
     Ok(pool)
 }
 
-/// Returns `true` if any bundled migration is absent from `_sqlx_migrations`
+/// Applies every pending bundled migration, or none of them.
+///
+/// # Errors
+///
+/// Returns [`BcError::Migration`] if a migration fails, or
+/// [`BcError::Database`] if the write lock cannot be taken.
+pub(crate) async fn migrate(pool: &SqlitePool) -> BcResult<()> {
+    run_migrations(pool, &MIGRATOR).await
+}
+
+/// Applies every pending migration in `migrator` in one transaction.
+///
+/// `BEGIN IMMEDIATE` takes the write lock before the applied migrations are
+/// read, so a concurrent upgrade waits and then finds nothing left to apply. An
+/// up-to-date database is only validated, which needs no write lock.
+///
+/// # Errors
+///
+/// Returns [`BcError::Migration`] if a migration fails, opts out of
+/// transactions or cannot be committed, or [`BcError::Database`] if the write
+/// lock cannot be taken.
+async fn run_migrations(pool: &SqlitePool, migrator: &Migrator) -> BcResult<()> {
+    if let Some(migration) = migrator.iter().find(|m| m.no_tx) {
+        return Err(MigrateError::Source(
+            format!(
+                "migration {} is marked `-- no-transaction`, but an upgrade runs in one transaction",
+                migration.version
+            )
+            .into(),
+        )
+        .into());
+    }
+    if !has_pending_migrations(pool, migrator).await? {
+        migrator.run(pool).await?;
+        return Ok(());
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // `Migrator::run` calls this too. Borrowing the transaction through `run`
+    // makes callers' futures fail to prove `Send`.
+    migrator.run_direct(None, &mut *tx, false).await?;
+    tx.commit().await.map_err(MigrateError::from)?;
+    Ok(())
+}
+
+/// Returns `true` if any migration in `migrator` is absent from `_sqlx_migrations`
 /// (or that table does not yet exist).
 ///
 /// sqlx applies every absent migration, including one older than the newest
 /// applied.
-async fn has_pending_migrations(pool: &SqlitePool) -> BcResult<bool> {
+async fn has_pending_migrations(pool: &SqlitePool, migrator: &Migrator) -> BcResult<bool> {
     // Missing table (fresh DB) ⇒ everything is pending; treat query error as such.
     let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
-    Ok(sqlx::migrate!("./migrations")
-        .migrations
-        .iter()
-        .any(|m| !applied.contains(&m.version)))
+    Ok(migrator.iter().any(|m| !applied.contains(&m.version)))
 }
 
 // Schema tables (managed by migrations in ./migrations/):
@@ -221,7 +279,14 @@ where
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use std::path::Path;
+
     use pretty_assertions::assert_eq;
+    use sqlx::SqlSafeStr as _;
+    use sqlx::migrate::Migration;
+    use sqlx::migrate::MigrationType;
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::SqliteConnectOptions;
 
     use crate::BackupPolicy;
 
@@ -292,7 +357,146 @@ mod tests {
         .await
         .expect("replace the oldest applied version with a later one");
 
-        assert!(super::has_pending_migrations(&pool).await.expect("check"));
+        assert!(
+            super::has_pending_migrations(&pool, &super::MIGRATOR)
+                .await
+                .expect("check")
+        );
+    }
+
+    /// The bundled migrations followed by one migration per entry of `extra`.
+    fn upgrade(extra: &[(&'static str, bool)]) -> Migrator {
+        let added = (999_900_000_000..)
+            .zip(extra)
+            .map(|(version, &(sql, no_tx))| {
+                Migration::new(
+                    version,
+                    "extra".into(),
+                    MigrationType::Simple,
+                    sql.into_sql_str(),
+                    no_tx,
+                )
+            });
+        Migrator::with_migrations(super::MIGRATOR.iter().cloned().chain(added).collect())
+    }
+
+    /// An upgrade that changes the schema and data, then fails.
+    fn failing_upgrade() -> Migrator {
+        upgrade(&[
+            (
+                "ALTER TABLE tags ADD COLUMN colour TEXT; UPDATE tags SET name = 'rewritten'",
+                false,
+            ),
+            ("INSERT INTO no_such_table VALUES (1)", false),
+        ])
+    }
+
+    /// Creates a current database holding one tag.
+    async fn seed(path: &Path) {
+        let pool = crate::open_db_at(path).await.expect("create db");
+        sqlx::query("INSERT INTO tags (id, name, created_at) VALUES (?, ?, ?)")
+            .bind("tag_a")
+            .bind("groceries")
+            .bind("2026-01-01T00:00:00Z")
+            .execute(&pool)
+            .await
+            .expect("insert tag");
+        pool.close().await;
+    }
+
+    /// The schema, applied migrations and tags of the database at `path`.
+    async fn contents(path: &Path) -> Vec<(String, String)> {
+        let pool = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path))
+            .await
+            .expect("open db");
+        let rows = sqlx::query_as(
+            "SELECT * FROM (SELECT name, coalesce(sql, '') FROM sqlite_master ORDER BY name)
+             UNION ALL
+             SELECT * FROM (SELECT CAST(version AS TEXT), hex(checksum) || installed_on || execution_time
+                            FROM _sqlx_migrations ORDER BY version)
+             UNION ALL
+             SELECT * FROM (SELECT id, name FROM tags ORDER BY id)",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("read contents");
+        pool.close().await;
+        rows
+    }
+
+    #[tokio::test]
+    async fn a_failed_upgrade_leaves_the_database_unchanged() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("db.sqlite");
+        let policy = BackupPolicy::new(dir.path().join("backups"), Some(2), None, true);
+        seed(&db_path).await;
+        let before = contents(&db_path).await;
+
+        super::open_with_backup(&db_path, &policy, &failing_upgrade())
+            .await
+            .expect_err("the second migration fails");
+
+        assert_eq!(contents(&db_path).await, before);
+    }
+
+    #[tokio::test]
+    async fn repeated_failed_upgrades_keep_a_pre_upgrade_backup() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("db.sqlite");
+        let policy = BackupPolicy::new(dir.path().join("backups"), Some(2), None, true);
+        seed(&db_path).await;
+        let before = contents(&db_path).await;
+
+        for _ in 0..4_u8 {
+            super::open_with_backup(&db_path, &policy, &failing_upgrade())
+                .await
+                .expect_err("the second migration fails");
+        }
+
+        let pool = crate::open_db_at(&db_path)
+            .await
+            .expect("the old version opens");
+        let id = crate::ensure_ledger_id(&pool).await.expect("ledger id");
+        let backups = crate::BackupService::new(pool, db_path, id, policy)
+            .list()
+            .expect("list backups");
+        let oldest = backups.last().expect("a backup survives");
+        assert_eq!(contents(&oldest.path).await, before);
+    }
+
+    #[tokio::test]
+    async fn an_upgrade_waits_for_another_process_running_the_same_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("db.sqlite");
+        seed(&db_path).await;
+        let first = crate::open_db_at(&db_path).await.expect("first process");
+        let second = crate::open_db_at(&db_path).await.expect("second process");
+        let migrator = upgrade(&[("ALTER TABLE tags ADD COLUMN colour TEXT", false)]);
+
+        let mut tx = first.begin_with("BEGIN IMMEDIATE").await.expect("begin");
+        migrator.run(&mut *tx).await.expect("first upgrade");
+        let (waited, ()) = tokio::join!(super::run_migrations(&second, &migrator), async {
+            tokio::time::sleep(core::time::Duration::from_millis(200)).await;
+            tx.commit().await.expect("commit");
+        });
+
+        waited.expect("the second process finds the upgrade applied");
+    }
+
+    #[tokio::test]
+    async fn a_migration_that_opts_out_of_transactions_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("db.sqlite");
+        seed(&db_path).await;
+        let before = contents(&db_path).await;
+        let pool = crate::open_db_at(&db_path).await.expect("open");
+
+        super::run_migrations(&pool, &upgrade(&[("DELETE FROM tags", true)]))
+            .await
+            .expect_err("no-transaction migrations are refused");
+        pool.close().await;
+
+        assert_eq!(contents(&db_path).await, before);
     }
 
     #[sqlx::test(migrations = "./migrations")]

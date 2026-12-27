@@ -167,17 +167,19 @@ the web UI.
 To roll back, run the older version: in a container, its commit hash. If the
 newer version applied no database migration, no file needs restoring.
 
+An upgrade applies all of its migrations or none of them. If the newer version
+fails to start because a migration failed, the ledger is unchanged. The older
+version starts without a restore.
+
 The newer version may still have stored a kind of event or a value that the
 older one does not know. A view that reads it then fails with an error. The
 data is intact: go back to the newer version.
 
-If the newer version did apply a migration, the older version refuses to
+If the newer version did apply its migrations, the older version refuses to
 start, saying a migration `was previously applied but is missing`. Restore the
-backup taken before the migration by copying the file:
+backup taken before the upgrade by copying the file:
 
-1. Stop the server. Do this promptly if it keeps restarting after an upgrade:
-   each start with a migration still pending writes a new backup and rotates
-   old ones out.
+1. Stop the server.
 1. Find `<timestamp>.pre-migration.sqlite` in the ledger's backup directory,
    `{backup-dir}/{ledger-id}/`. With the default config in a container, that
    is under `data/borrow-checker/backups/`. Take the first one written after
@@ -194,5 +196,6 @@ open the live database first. The web UI of the newer version cannot either:
 the server migrates the restored database again as it restarts.
 
 The backup is written unless `auto-pre-migration` is off in the `[backup]`
-config. Retention applies to it (five per kind by default), so copy it
-elsewhere if you may need it later.
+config. Each retry of a failed upgrade writes another one. Retention applies to
+them (five per kind by default), so copy a backup elsewhere if you may need it
+later.

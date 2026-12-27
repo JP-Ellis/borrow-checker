@@ -696,7 +696,7 @@ async fn stamp_ledger_id(path: &Path, id: &LedgerId) -> BcResult<()> {
     let pool = open_existing(path, SqliteJournalMode::Delete).await?;
     let result = async {
         if !crate::ledger::has_meta(&pool).await? {
-            sqlx::migrate!("./migrations").run(&pool).await?;
+            crate::db::migrate(&pool).await?;
         }
         crate::ledger::replace(&pool, id).await
     }
