@@ -1046,10 +1046,10 @@ export type GetAccountStatsArgs = {
   commodity: string | null,
   /** Include descendant accounts. */
   include_descendants: boolean,
-  /** Inclusive start. */
-  date_from: IsoDate,
-  /** Exclusive end. */
-  date_until: IsoDate,
+  /** Inclusive start; `None` for no lower bound. */
+  date_from: IsoDate | null,
+  /** Exclusive end; `None` for no upper bound. */
+  date_until: IsoDate | null,
   /** Global transaction filter. */
   filter: Filter | null,
 };
@@ -2262,7 +2262,7 @@ export interface Commands {
   get_account_sparkline: { args: GetAccountSparklineArgs; output: Array<SparkPoint> };
   /**
    * Gets inflow, outflow, internal and balance stats for an account over
-   * an explicit `date_from`–`date_until` window.
+   * the `date_from`–`date_until` window.
    */
   get_account_stats: { args: GetAccountStatsArgs; output: AccountStats };
   /** Reads the current backup settings. */

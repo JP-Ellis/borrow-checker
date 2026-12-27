@@ -448,8 +448,8 @@ pub async fn create_tag(path: &str) -> Result<String, BcError> {
 /// * `account_id` - Account to query.
 /// * `commodity` - Commodity code override; `None` lets the backend pick the account's default.
 /// * `include_descendants` - Fold the account's subtree into the result.
-/// * `date_from` - Inclusive window start.
-/// * `date_until` - Exclusive window end.
+/// * `date_from` - Inclusive window start; `None` for no lower bound.
+/// * `date_until` - Exclusive window end; `None` for no upper bound.
 /// * `filter` - Active global filter, or `None` for the unfiltered fast path.
 ///
 /// # Errors
@@ -460,8 +460,8 @@ pub async fn get_account_stats(
     account_id: &str,
     commodity: Option<&str>,
     include_descendants: bool,
-    date_from: jiff::civil::Date,
-    date_until: jiff::civil::Date,
+    date_from: Option<jiff::civil::Date>,
+    date_until: Option<jiff::civil::Date>,
     filter: Option<&bc_api::Filter>,
 ) -> Result<bc_api::AccountStats, BcError> {
     call::<commands::GetAccountStats>(&GetAccountStatsArgs {

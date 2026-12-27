@@ -980,6 +980,53 @@ mod tests {
     }
 
     #[rstest]
+    #[case::all_time(None, None, 2, dec!(0), dec!(-25.00))]
+    #[case::from_a_date(Some("2026-02-01"), None, 1, dec!(-12.50), dec!(-25.00))]
+    #[case::until_a_date(None, Some("2026-02-01"), 1, dec!(0), dec!(-12.50))]
+    #[tokio::test]
+    async fn a_missing_window_bound_leaves_the_stats_open(
+        #[case] date_from: Option<&str>,
+        #[case] date_until: Option<&str>,
+        #[case] tx_count: u32,
+        #[case] opening: rust_decimal::Decimal,
+        #[case] closing: rust_decimal::Decimal,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let cash = account_at(&state, "Assets:Cash", None, Vec::new()).await;
+        let food = account_at(&state, "Expenses:Food", None, Vec::new()).await;
+        for date in [
+            jiff::civil::date(2026, 1, 15),
+            jiff::civil::date(2026, 2, 15),
+        ] {
+            create(&state, &food_purchase(date, &cash, &food)).await;
+        }
+
+        let stats: bc_api::AccountStats = call(
+            &state,
+            commands::GetAccountStats::NAME,
+            json!({
+                "account_id": cash.to_string(),
+                "commodity": "AUD",
+                "include_descendants": false,
+                "date_from": date_from,
+                "date_until": date_until,
+                "filter": null,
+            }),
+        )
+        .await;
+
+        assert_eq!(
+            (
+                stats.tx_count,
+                stats.opening_balance.value,
+                stats.closing_balance.value
+            ),
+            (tx_count, opening, closing)
+        );
+    }
+
+    #[rstest]
     #[case::stats(commands::GetAccountStats::NAME)]
     #[case::sparkline(commands::GetAccountSparkline::NAME)]
     #[tokio::test]
