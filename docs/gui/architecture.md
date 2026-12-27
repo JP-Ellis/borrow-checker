@@ -120,13 +120,21 @@ An editable settings surface (backup directory, retain-count, retain-days, auto-
 toggle) with a dirty-gated save/discard bar shown only while the draft differs from the saved
 settings. A "Create backup now" action triggers a manual snapshot, and a list of the open ledger's
 backups each expose confirm-gated Restore and Delete actions. Each needs a second click; Restore's
-label warns that BorrowChecker will restart to apply the swap. The retain-count field notes that
+label warns that BorrowChecker will restart to apply the swap. After a restore the page asks the
+server for a minute whether it is back, then reloads or says that it is not. The retain-count field notes that
 retention applies per automatic kind and never removes a manual backup.
 
 The deep link `/settings?section=backup&backup=<path>` opens the panel with that backup
 highlighted and scrolled into view. It matches by path, or failing that by file name. Import
 History's "Restore snapshot" uses it. When the path matches no listed backup, the panel shows a
 notice that retention or a delete removed it.
+
+## Settings → Currencies Panel
+
+`/settings?section=currencies` edits the commodity registry behind the same kind of save bar. A
+marker (code, symbol or alias) that two commodities claim blocks Save. In the Svelte app, Save sends
+each edited commodity as a `patch_commodity` holding only the changed fields. A create or an edit
+that fails stays staged, while a refused delete is dropped.
 
 ## Settings → Accounts Panel
 

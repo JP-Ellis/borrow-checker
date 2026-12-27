@@ -22,6 +22,11 @@ const CARDS = [
     path: '/__test/page/plugins',
     description: 'Plugins page: empty state, populated table, and error state.',
   },
+  {
+    title: 'settings',
+    path: '/__test/page/settings',
+    description: 'Settings page: configuration, currencies and backup.',
+  },
 ];
 </script>
 
