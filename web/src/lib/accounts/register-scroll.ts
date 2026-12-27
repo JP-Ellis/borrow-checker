@@ -7,23 +7,43 @@ export interface ScrollAnchor {
   offset: number;
 }
 
-/** The first row in view, or `null` when none is. */
-export function captureAnchor(scroller: HTMLElement): ScrollAnchor | null {
-  const { top } = scroller.getBoundingClientRect();
-  for (const row of scroller.querySelectorAll<HTMLElement>('[data-tx-id]')) {
-    const box = row.getBoundingClientRect();
-    const id = row.dataset.txId;
-    if (box.bottom > top && id !== undefined) return { id, offset: box.top - top };
+/**
+ * The rows to hold still, best first: the open one when it or its editor is in
+ * view, so a save that re-sorts it keeps it there, then the first row in view.
+ */
+export function captureAnchors(scroller: HTMLElement, open: string | null): ScrollAnchor[] {
+  const view = scroller.getBoundingClientRect();
+  const anchor = (row: HTMLElement, id: string): ScrollAnchor => ({
+    id,
+    offset: row.getBoundingClientRect().top - view.top,
+  });
+  const anchors: ScrollAnchor[] = [];
+  const opened = open === null ? null : rowOf(scroller, open);
+  if (open !== null && opened !== null) {
+    const { bottom } = (opened.nextElementSibling ?? opened).getBoundingClientRect();
+    if (bottom > view.top && opened.getBoundingClientRect().top < view.bottom) {
+      anchors.push(anchor(opened, open));
+    }
   }
-  return null;
+  for (const row of scroller.querySelectorAll<HTMLElement>('[data-tx-id]')) {
+    const id = row.dataset.txId;
+    if (row.getBoundingClientRect().bottom > view.top && id !== undefined) {
+      anchors.push(anchor(row, id));
+      break;
+    }
+  }
+  return anchors;
 }
 
-/** Scrolls the anchor's row back to its place. A row that has gone moves nothing. */
-export function restoreAnchor(scroller: HTMLElement, { id, offset }: ScrollAnchor): void {
-  const row = rowOf(scroller, id);
-  if (row === null) return;
-  const { top } = scroller.getBoundingClientRect();
-  scroller.scrollTop += Math.round(row.getBoundingClientRect().top - top - offset);
+/** Scrolls the first anchor whose row is still there back to its place. */
+export function restoreAnchor(scroller: HTMLElement, anchors: readonly ScrollAnchor[]): void {
+  for (const { id, offset } of anchors) {
+    const row = rowOf(scroller, id);
+    if (row === null) continue;
+    const { top } = scroller.getBoundingClientRect();
+    scroller.scrollTop += Math.round(row.getBoundingClientRect().top - top - offset);
+    return;
+  }
 }
 
 /** Scrolls up to `register` when its top is out of view above. */

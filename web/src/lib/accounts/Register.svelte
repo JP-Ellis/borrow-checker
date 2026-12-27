@@ -13,7 +13,7 @@ import { balanceAxes, balanceOf, modeLabel } from './balance-mode.ts';
 import { BalanceColumn } from './preferences.svelte.ts';
 import type { RegisterPages } from './register-pages.svelte.ts';
 import { windowYear } from './register-query.ts';
-import { captureAnchor, restoreAnchor, revealRow, scrollUpTo } from './register-scroll.ts';
+import { captureAnchors, restoreAnchor, revealRow, scrollUpTo } from './register-scroll.ts';
 
 interface Props {
   register: Omit<RegisterPages, 'scope' | 'refetch'>;
@@ -123,8 +123,8 @@ onMount(() => scrollUpTo(scroller, element));
 
 $effect.pre(() => {
   void rows;
-  const anchor = captureAnchor(scroller);
-  if (anchor !== null) void tick().then(() => restoreAnchor(scroller, anchor));
+  const anchors = untrack(() => captureAnchors(scroller, expanded));
+  void tick().then(() => restoreAnchor(scroller, anchors));
 });
 
 // MARK: Linked transaction
