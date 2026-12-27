@@ -756,10 +756,7 @@ export type CommitResult =
   | { "kind": "changed" } & ImportPreview
   | { "kind": "failed" } & ImportFailure;
 
-/**
- * A registered commodity/currency for the UI: canonical code, optional display
- * symbol, and acceptable input-marker aliases.
- */
+/** A registered commodity/currency. */
 export type CommodityInfo = {
   /** Stable commodity id. */
   id: string,
@@ -775,6 +772,47 @@ export type CommodityInfo = {
   is_iso: boolean,
   /** Whether the symbol follows the amount (ignored for ISO currencies). */
   symbol_after: boolean,
+  /** Full name (e.g. `"Australian Dollar"`), if recorded. */
+  name: string | null,
+  /** Exchange or market where it trades (e.g. `"NASDAQ"`), if recorded. */
+  exchange: string | null,
+  /** Free-text description, if recorded. */
+  description: string | null,
+  /** First date on which it is valid, if bounded. */
+  active_from: IsoDate | null,
+  /** Last date on which it is valid, if bounded. */
+  active_until: IsoDate | null,
+};
+
+/**
+ * A set of changes to one commodity; an absent field is left unchanged.
+ *
+ * A field that can be cleared, a double option in Rust, is `null` on the wire
+ * to clear it. The code never changes.
+ */
+export type CommodityPatch = {
+  /** New full name; `null` clears it. */
+  name?: string | null,
+  /** New display symbol; `null` clears it. */
+  symbol?: string | null,
+  /** New exchange or market; `null` clears it. */
+  exchange?: string | null,
+  /** New description; `null` clears it. */
+  description?: string | null,
+  /** Input markers to add. One the commodity already has is refused. */
+  add_aliases?: Array<string>,
+  /** Input markers to remove. One the commodity does not have is refused. */
+  remove_aliases?: Array<string>,
+  /** New minor-unit digit count. */
+  decimals?: number,
+  /** Whether this is an ISO 4217 currency. */
+  is_iso?: boolean,
+  /** Whether the symbol follows the amount. */
+  symbol_after?: boolean,
+  /** New first valid date; `null` clears it. */
+  active_from?: IsoDate | null,
+  /** New last valid date; `null` clears it. */
+  active_until?: IsoDate | null,
 };
 
 /**
@@ -932,6 +970,14 @@ export type DeleteBackupArgs = {
 export type DeleteCurrencyArgs = {
   /** Commodity ID. */
   id: string,
+};
+
+/** Arguments for the `delete_metadata_key` command. */
+export type DeleteMetadataKeyArgs = {
+  /** The key to delete. */
+  key: string,
+  /** Delete the entries stored under it too, rather than refusing. */
+  force: boolean,
 };
 
 /** What a transaction delete did to the transaction's import provenance. */
@@ -1526,17 +1572,17 @@ export type MetaEntryDto = {
   mismatched: boolean,
 };
 
-/**
- * A registry entry binding a metadata key to its value type.
- *
- * The registry's registration timestamp is deliberately absent: nothing in the
- * UI displays it.
- */
+/** A registry entry binding a metadata key to its value type. */
 export type MetaKeyDefDto = {
   /** The registered key, normalised to lowercase. */
   key: string,
   /** The type every value under this key is coerced towards. */
   ty: MetaTypeDto,
+  /**
+   * When the key was registered. A key that an editor added has no time until
+   * a save registers it.
+   */
+  created_at: IsoTimestamp | null,
 };
 
 /**
@@ -1576,6 +1622,28 @@ export type MetaValueDto =
   | { "timestamp": IsoTimestamp }
   | { "amount": Amount }
   | { "account": string };
+
+/** A registered metadata key with the entries stored under it. */
+export type MetadataKeyUsage = {
+  /** The key, normalised to lowercase. */
+  key: string,
+  /** The type every value under this key is coerced towards. */
+  ty: MetaTypeDto,
+  /** When the key was registered. */
+  created_at: IsoTimestamp,
+  /** The entries stored under it. */
+  usage: MetadataUsage,
+  /** How many of those entries do not fit the key's type. */
+  mismatched: number,
+};
+
+/** How many entries a metadata key has on each kind of owner. */
+export type MetadataUsage = {
+  /** Entries on transactions. */
+  transactions: number,
+  /** Entries on postings. */
+  postings: number,
+};
 
 /** Arguments for the `metadata_values` command. */
 export type MetadataValuesArgs = {
@@ -1672,6 +1740,14 @@ export type NewTransaction = {
  * Serialises to `{}` and reads any JSON value, which it ignores.
  */
 export type NoArgs = Record<string, never>;
+
+/** Arguments for the `patch_commodity` command. */
+export type PatchCommodityArgs = {
+  /** Commodity ID. */
+  id: string,
+  /** The changes to apply. */
+  patch: CommodityPatch,
+};
 
 /**
  * A recurring budget period.
@@ -1921,6 +1997,14 @@ export type RegisterCursor = {
   id: string,
 };
 
+/** Arguments for the `register_metadata_key` command. */
+export type RegisterMetadataKeyArgs = {
+  /** The key to register. */
+  key: string,
+  /** The type to give it when it is not registered yet. */
+  ty: MetaTypeDto,
+};
+
 /** A page of register rows. */
 export type RegisterPage = {
   /** The rows, newest first. */
@@ -1984,6 +2068,16 @@ export type RegisterRow = {
    * this one, anchored at the oldest match; `None` under the same condition.
    */
   filtered_sum_after: Amount | null,
+};
+
+/** What the `register_metadata_key` command did. */
+export type RegisteredKey = {
+  /** The key, normalised to lowercase. */
+  key: string,
+  /** The type the key holds, its own when it was already registered. */
+  ty: MetaTypeDto,
+  /** Whether this call added the key. */
+  created: boolean,
 };
 
 /** One rejected statement leg: a source reference with no live posting. */
@@ -2079,6 +2173,24 @@ export type ResolveEffectiveDateArgs = {
 export type RestoreDatabaseArgs = {
   /** Path of the backup to restore. */
   path: string,
+};
+
+/**
+ * What the `retype_metadata_key` command did.
+ *
+ * Both counts are zero when the key already held the type, since no entry is
+ * rewritten.
+ */
+export type RetypeCounts = {
+  /** The type the key held before. */
+  from: MetaTypeDto,
+  /** Entries that read as the new type. */
+  refitted: number,
+  /**
+   * Entries kept as text and flagged, because they do not read as the new
+   * type.
+   */
+  mismatched: number,
 };
 
 /** Arguments for the `retype_metadata_key` command. */
@@ -2536,6 +2648,8 @@ export interface Commands {
   delete_backup: { args: DeleteBackupArgs; output: null };
   /** Deletes a commodity/currency. */
   delete_currency: { args: DeleteCurrencyArgs; output: null };
+  /** Deletes a metadata key, returning the entries removed with it. */
+  delete_metadata_key: { args: DeleteMetadataKeyArgs; output: MetadataUsage };
   /** Deletes a tag. */
   delete_tag: { args: DeleteTagArgs; output: null };
   /** Deletes a transaction, keeping or forgetting its import provenance. */
@@ -2609,8 +2723,12 @@ export interface Commands {
   list_transactions: { args: ListTransactionsArgs; output: Array<Transaction> };
   /** Merges two single-posting transactions into one. */
   merge_transactions: { args: MergeTransactionsArgs; output: null };
+  /** Counts the entries stored under every registered metadata key. */
+  metadata_usage: { args: NoArgs; output: Array<MetadataKeyUsage> };
   /** Lists a text metadata key's stored values containing a needle. */
   metadata_values: { args: MetadataValuesArgs; output: Array<MetaValueCount> };
+  /** Changes the given fields of a commodity and leaves the rest. */
+  patch_commodity: { args: PatchCommodityArgs; output: CommodityInfo };
   /** Previews what archiving an account would do. */
   preview_archive_account: { args: PreviewArchiveAccountArgs; output: ArchivePreviewDto };
   /** Previews what closing an account on a date would do. */
@@ -2637,14 +2755,16 @@ export interface Commands {
    * against `counterpart`.
    */
   record_valuation: { args: RecordValuationArgs; output: string };
+  /** Registers a metadata key with a type; an existing key keeps its own. */
+  register_metadata_key: { args: RegisterMetadataKeyArgs; output: RegisteredKey };
   /** Fetches one page of the account register with running balances. */
   register_page: { args: RegisterPageArgs; output: RegisterPage };
   /** Releases rejected statement rows so a re-import can offer them again. */
   release_rejected_sources: { args: ReleaseRejectedSourcesArgs; output: number };
   /** Removes a budget revision. */
   remove_budget_revision: { args: RemoveBudgetRevisionArgs; output: null };
-  /** Renames a metadata key, carrying its entries with it. */
-  rename_metadata_key: { args: RenameMetadataKeyArgs; output: null };
+  /** Renames a metadata key, returning how many entries moved with it. */
+  rename_metadata_key: { args: RenameMetadataKeyArgs; output: number };
   /** Renames a tag, keeping its subtree. */
   rename_tag: { args: RenameTagArgs; output: null };
   /** Reopens a closed account. */
@@ -2657,7 +2777,7 @@ export interface Commands {
    * Changes a metadata key's registered type, re-asserting every stored
    * value against it.
    */
-  retype_metadata_key: { args: RetypeMetadataKeyArgs; output: MetaTypeDto };
+  retype_metadata_key: { args: RetypeMetadataKeyArgs; output: RetypeCounts };
   /** Reverses a transaction, creating a linked negated reversal transaction. */
   reverse_transaction: { args: ReverseTransactionArgs; output: string };
   /** Adds or amends a budget revision. */
@@ -2682,7 +2802,13 @@ export interface Commands {
   update_account: { args: UpdateAccountArgs; output: AccountDetail };
   /** Persists updated backup settings. */
   update_backup_settings: { args: UpdateBackupSettingsArgs; output: null };
-  /** Updates an existing commodity/currency. */
+  /**
+   * Updates an existing commodity/currency from the web form.
+   *
+   * The form does not show `name`, `exchange`, `description`, `active_from`
+   * or `active_until`, so this ignores them and keeps the stored values.
+   * `patch_commodity` changes them.
+   */
   update_currency: { args: UpdateCurrencyArgs; output: null };
 }
 

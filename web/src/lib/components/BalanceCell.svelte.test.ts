@@ -2,18 +2,11 @@ import { expect, test } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { CommodityInfo, DecimalString } from '#lib/api/generated/contract.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
+import { commodity } from '#lib/testing/definitions.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import BalanceCell, { type Balance } from './BalanceCell.svelte';
 
-const POINTS: CommodityInfo = {
-  id: 'commodity_1',
-  code: 'POINTS',
-  symbol: '★',
-  aliases: [],
-  decimals: 0,
-  is_iso: false,
-  symbol_after: false,
-};
+const POINTS = commodity('POINTS', '★', { decimals: 0, is_iso: false });
 
 async function cell(balance: Balance | null) {
   let list = $state.raw<readonly CommodityInfo[]>([]);

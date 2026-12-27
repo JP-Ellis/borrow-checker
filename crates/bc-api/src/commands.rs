@@ -45,6 +45,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use ts_rs::TS;
 
+mod commodities;
+mod metadata;
+
+pub use commodities::PatchCommodityArgs;
+pub use metadata::DeleteMetadataKeyArgs;
+pub use metadata::RegisterMetadataKeyArgs;
+
 /// One command: what it is called on the wire, what it takes and what it
 /// returns.
 pub trait Command {
@@ -299,8 +306,15 @@ registry! {
     /// Creates a new commodity/currency.
     CreateCurrency = "create_currency", CreateCurrencyArgs => crate::CommodityInfo;
 
-    /// Updates an existing commodity/currency.
+    /// Updates an existing commodity/currency from the web form.
+    ///
+    /// The form does not show `name`, `exchange`, `description`, `active_from`
+    /// or `active_until`, so this ignores them and keeps the stored values.
+    /// `patch_commodity` changes them.
     UpdateCurrency = "update_currency", UpdateCurrencyArgs => ();
+
+    /// Changes the given fields of a commodity and leaves the rest.
+    PatchCommodity = "patch_commodity", PatchCommodityArgs => crate::CommodityInfo;
 
     /// Deletes a commodity/currency.
     DeleteCurrency = "delete_currency", DeleteCurrencyArgs => ();
@@ -310,12 +324,21 @@ registry! {
     /// Lists every registered metadata key with its type.
     ListMetadataKeys = "list_metadata_keys", NoArgs => Vec<crate::MetaKeyDefDto>;
 
+    /// Counts the entries stored under every registered metadata key.
+    MetadataUsage = "metadata_usage", NoArgs => Vec<crate::MetadataKeyUsage>;
+
+    /// Registers a metadata key with a type; an existing key keeps its own.
+    RegisterMetadataKey = "register_metadata_key", RegisterMetadataKeyArgs => crate::RegisteredKey;
+
     /// Changes a metadata key's registered type, re-asserting every stored
     /// value against it.
-    RetypeMetadataKey = "retype_metadata_key", RetypeMetadataKeyArgs => crate::MetaTypeDto;
+    RetypeMetadataKey = "retype_metadata_key", RetypeMetadataKeyArgs => crate::RetypeCounts;
 
-    /// Renames a metadata key, carrying its entries with it.
-    RenameMetadataKey = "rename_metadata_key", RenameMetadataKeyArgs => ();
+    /// Renames a metadata key, returning how many entries moved with it.
+    RenameMetadataKey = "rename_metadata_key", RenameMetadataKeyArgs => u64;
+
+    /// Deletes a metadata key, returning the entries removed with it.
+    DeleteMetadataKey = "delete_metadata_key", DeleteMetadataKeyArgs => crate::MetadataUsage;
 
     // MARK: Plugins and settings
 

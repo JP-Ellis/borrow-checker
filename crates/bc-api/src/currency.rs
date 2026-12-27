@@ -3,12 +3,14 @@
 //! Currency/commodity metadata ([`CommodityInfo`]) is served by
 //! `bc-server` rather than hardcoded here.
 
+use jiff::civil::Date;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
-/// A registered commodity/currency for the UI: canonical code, optional display
-/// symbol, and acceptable input-marker aliases.
+use crate::accounts::double_option;
+
+/// A registered commodity/currency.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct CommodityInfo {
@@ -26,10 +28,28 @@ pub struct CommodityInfo {
     pub is_iso: bool,
     /// Whether the symbol follows the amount (ignored for ISO currencies).
     pub symbol_after: bool,
+    /// Full name (e.g. `"Australian Dollar"`), if recorded.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Exchange or market where it trades (e.g. `"NASDAQ"`), if recorded.
+    #[serde(default)]
+    pub exchange: Option<String>,
+    /// Free-text description, if recorded.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// First date on which it is valid, if bounded.
+    #[serde(default)]
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
+    pub active_from: Option<Date>,
+    /// Last date on which it is valid, if bounded.
+    #[serde(default)]
+    #[ts(as = "Option<crate::typescript::IsoDate>")]
+    pub active_until: Option<Date>,
 }
 
 impl CommodityInfo {
-    /// Creates a [`CommodityInfo`].
+    /// Creates a [`CommodityInfo`] with no name, exchange, description or
+    /// active dates.
     #[must_use = "constructs a `CommodityInfo` without registering the commodity"]
     #[inline]
     pub fn new(
@@ -49,8 +69,93 @@ impl CommodityInfo {
             decimals,
             is_iso,
             symbol_after,
+            name: None,
+            exchange: None,
+            description: None,
+            active_from: None,
+            active_until: None,
         }
     }
+}
+
+/// A set of changes to one commodity; an absent field is left unchanged.
+///
+/// A field that can be cleared, a double option in Rust, is `null` on the wire
+/// to clear it. The code never changes.
+#[derive(bon::Builder, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[builder(on(String, into))]
+#[non_exhaustive]
+pub struct CommodityPatch {
+    /// New full name; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub name: Option<Option<String>>,
+    /// New display symbol; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub symbol: Option<Option<String>>,
+    /// New exchange or market; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub exchange: Option<Option<String>>,
+    /// New description; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(optional)]
+    pub description: Option<Option<String>>,
+    /// Input markers to add. One the commodity already has is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[builder(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub add_aliases: Vec<String>,
+    /// Input markers to remove. One the commodity does not have is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[builder(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub remove_aliases: Vec<String>,
+    /// New minor-unit digit count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub decimals: Option<u8>,
+    /// Whether this is an ISO 4217 currency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub is_iso: Option<bool>,
+    /// Whether the symbol follows the amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub symbol_after: Option<bool>,
+    /// New first valid date; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(as = "Option<Option<crate::typescript::IsoDate>>", optional)]
+    pub active_from: Option<Option<Date>>,
+    /// New last valid date; `null` clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    #[ts(as = "Option<Option<crate::typescript::IsoDate>>", optional)]
+    pub active_until: Option<Option<Date>>,
 }
 
 // MARK: models conversions
@@ -63,15 +168,20 @@ impl From<&bc_models::Commodity> for CommodityInfo {
     /// that bc-api depends on bc-models via the `models` feature.
     #[inline]
     fn from(c: &bc_models::Commodity) -> Self {
-        Self::new(
-            c.id().to_string(),
-            c.code().to_owned(),
-            c.symbol().map(ToOwned::to_owned),
-            c.aliases().to_vec(),
-            c.decimals(),
-            c.is_iso(),
-            c.symbol_after(),
-        )
+        Self {
+            id: c.id().to_string(),
+            code: c.code().to_owned(),
+            symbol: c.symbol().map(ToOwned::to_owned),
+            aliases: c.aliases().to_vec(),
+            decimals: c.decimals(),
+            is_iso: c.is_iso(),
+            symbol_after: c.symbol_after(),
+            name: c.name().map(ToOwned::to_owned),
+            exchange: c.exchange().map(ToOwned::to_owned),
+            description: c.description().map(ToOwned::to_owned),
+            active_from: c.active_from(),
+            active_until: c.active_until(),
+        }
     }
 }
 
@@ -99,6 +209,11 @@ impl TryFrom<CommodityInfo> for bc_models::Commodity {
             .is_iso(info.is_iso)
             .symbol_after(info.symbol_after)
             .maybe_symbol(info.symbol)
+            .maybe_name(info.name)
+            .maybe_exchange(info.exchange)
+            .maybe_description(info.description)
+            .maybe_active_from(info.active_from)
+            .maybe_active_until(info.active_until)
             .maybe_id(id)
             .build())
     }
@@ -176,24 +291,31 @@ mod models_tests {
             .decimals(8)
             .is_iso(false)
             .symbol_after(true)
+            .name("Bitcoin")
+            .exchange("Example Exchange")
+            .description("A cryptocurrency")
+            .active_from(jiff::civil::date(2009, 1, 3))
+            .active_until(jiff::civil::date(2099, 12, 31))
             .build();
 
         let info = CommodityInfo::from(&original);
-        assert_eq!(info.id, original.id().to_string());
-        assert_eq!(info.code, "BTC");
-        assert_eq!(info.symbol.as_deref(), Some("₿"));
-        assert_eq!(info.aliases, vec!["XBT".to_owned(), "BTC".to_owned()]);
-        assert_eq!(info.decimals, 8);
-        assert!(!info.is_iso);
-        assert!(info.symbol_after);
+        let expected = CommodityInfo {
+            id: original.id().to_string(),
+            code: "BTC".to_owned(),
+            symbol: Some("₿".to_owned()),
+            aliases: vec!["XBT".to_owned(), "BTC".to_owned()],
+            decimals: 8,
+            is_iso: false,
+            symbol_after: true,
+            name: Some("Bitcoin".to_owned()),
+            exchange: Some("Example Exchange".to_owned()),
+            description: Some("A cryptocurrency".to_owned()),
+            active_from: Some(jiff::civil::date(2009, 1, 3)),
+            active_until: Some(jiff::civil::date(2099, 12, 31)),
+        };
+        assert_eq!(info, expected);
 
         let back = bc_models::Commodity::try_from(info).expect("round-trips back to model");
-        assert_eq!(back.id(), original.id());
-        assert_eq!(back.code(), original.code());
-        assert_eq!(back.symbol(), original.symbol());
-        assert_eq!(back.aliases(), original.aliases());
-        assert_eq!(back.decimals(), original.decimals());
-        assert_eq!(back.is_iso(), original.is_iso());
-        assert_eq!(back.symbol_after(), original.symbol_after());
+        assert_eq!(CommodityInfo::from(&back), expected);
     }
 }

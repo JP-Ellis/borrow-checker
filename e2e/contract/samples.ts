@@ -11,6 +11,8 @@ import type {
   BudgetTreeNode,
   ClosePreviewDto,
   CommitResult,
+  CommodityInfo,
+  CommodityPatch,
   Cost,
   CreatedAccounts,
   DeclarationKindInfo,
@@ -18,7 +20,9 @@ import type {
   DiscardPreview,
   EffectiveDate,
   LegFateInfo,
+  MetaKeyDefDto,
   MetaValueDto,
+  MetadataKeyUsage,
   NoArgs,
   Period,
   PostingAmount,
@@ -221,6 +225,75 @@ import type { Wire } from './wire.js';
     }
   ]
 }) satisfies Wire<RejectedRow>;
+({
+  "id": "commodity_1",
+  "code": "ACME",
+  "symbol": null,
+  "aliases": [],
+  "decimals": 2,
+  "is_iso": false,
+  "symbol_after": false,
+  "name": null,
+  "exchange": null,
+  "description": null,
+  "active_from": null,
+  "active_until": null
+}) satisfies Wire<CommodityInfo>;
+({
+  "id": "commodity_1",
+  "code": "ACME",
+  "symbol": null,
+  "aliases": [],
+  "decimals": 2,
+  "is_iso": false,
+  "symbol_after": false,
+  "name": null,
+  "exchange": null,
+  "description": null,
+  "active_from": "2026-01-31",
+  "active_until": "2026-01-31"
+}) satisfies Wire<CommodityInfo>;
+({}) satisfies Wire<CommodityPatch>;
+({
+  "name": null,
+  "symbol": null,
+  "exchange": null,
+  "description": null,
+  "active_from": null,
+  "active_until": null
+}) satisfies Wire<CommodityPatch>;
+({
+  "name": "Acme Ltd",
+  "add_aliases": [
+    "acme-shares"
+  ],
+  "remove_aliases": [
+    "acme"
+  ],
+  "decimals": 4,
+  "is_iso": false,
+  "active_from": "2026-01-31"
+}) satisfies Wire<CommodityPatch>;
+({
+  "key": "invoice",
+  "ty": "number",
+  "created_at": null
+}) satisfies Wire<MetaKeyDefDto>;
+({
+  "key": "invoice",
+  "ty": "number",
+  "created_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<MetaKeyDefDto>;
+({
+  "key": "invoice",
+  "ty": "number",
+  "created_at": "1970-01-01T00:00:00Z",
+  "usage": {
+    "transactions": 2,
+    "postings": 1
+  },
+  "mismatched": 1
+}) satisfies Wire<MetadataKeyUsage>;
 ({
   "type": "monthly"
 }) satisfies Wire<Period>;

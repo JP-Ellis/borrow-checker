@@ -318,8 +318,6 @@ impl MetaEntryDto {
 
 /// A registry entry binding a metadata key to its value type.
 ///
-/// The registry's registration timestamp is deliberately absent: nothing in the
-/// UI displays it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct MetaKeyDefDto {
@@ -327,10 +325,15 @@ pub struct MetaKeyDefDto {
     pub key: String,
     /// The type every value under this key is coerced towards.
     pub ty: MetaTypeDto,
+    /// When the key was registered. A key that an editor added has no time until
+    /// a save registers it.
+    #[serde(default)]
+    #[ts(as = "Option<crate::typescript::IsoTimestamp>")]
+    pub created_at: Option<jiff::Timestamp>,
 }
 
 impl MetaKeyDefDto {
-    /// Creates a new [`MetaKeyDefDto`].
+    /// Creates a [`MetaKeyDefDto`] with no registration time.
     ///
     /// # Arguments
     ///
@@ -342,6 +345,117 @@ impl MetaKeyDefDto {
         Self {
             key: key.into(),
             ty,
+            created_at: None,
+        }
+    }
+}
+
+/// What the `register_metadata_key` command did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct RegisteredKey {
+    /// The key, normalised to lowercase.
+    pub key: String,
+    /// The type the key holds, its own when it was already registered.
+    pub ty: MetaTypeDto,
+    /// Whether this call added the key.
+    pub created: bool,
+}
+
+impl RegisteredKey {
+    /// Creates a [`RegisteredKey`].
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The key.
+    /// * `ty` - The type it holds.
+    /// * `created` - Whether the call added it.
+    #[must_use = "constructs a `RegisteredKey` without registering the key"]
+    #[inline]
+    pub fn new(key: impl Into<String>, ty: MetaTypeDto, created: bool) -> Self {
+        Self {
+            key: key.into(),
+            ty,
+            created,
+        }
+    }
+}
+
+/// How many entries a metadata key has on each kind of owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct MetadataUsage {
+    /// Entries on transactions.
+    pub transactions: u64,
+    /// Entries on postings.
+    pub postings: u64,
+}
+
+impl MetadataUsage {
+    /// Creates a [`MetadataUsage`].
+    ///
+    /// # Arguments
+    ///
+    /// * `transactions` - Entries on transactions.
+    /// * `postings` - Entries on postings.
+    #[must_use = "constructs a `MetadataUsage` and counts nothing"]
+    #[inline]
+    pub const fn new(transactions: u64, postings: u64) -> Self {
+        Self {
+            transactions,
+            postings,
+        }
+    }
+}
+
+/// A registered metadata key with the entries stored under it.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct MetadataKeyUsage {
+    /// The key, normalised to lowercase.
+    pub key: String,
+    /// The type every value under this key is coerced towards.
+    pub ty: MetaTypeDto,
+    /// When the key was registered.
+    #[ts(as = "crate::typescript::IsoTimestamp")]
+    pub created_at: jiff::Timestamp,
+    /// The entries stored under it.
+    pub usage: MetadataUsage,
+    /// How many of those entries do not fit the key's type.
+    pub mismatched: u64,
+}
+
+/// What the `retype_metadata_key` command did.
+///
+/// Both counts are zero when the key already held the type, since no entry is
+/// rewritten.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct RetypeCounts {
+    /// The type the key held before.
+    pub from: MetaTypeDto,
+    /// Entries that read as the new type.
+    pub refitted: u64,
+    /// Entries kept as text and flagged, because they do not read as the new
+    /// type.
+    pub mismatched: u64,
+}
+
+impl RetypeCounts {
+    /// Creates a [`RetypeCounts`].
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - The type the key held before.
+    /// * `refitted` - Entries that read as the new type.
+    /// * `mismatched` - Entries that do not.
+    #[must_use = "constructs a `RetypeCounts` without retyping the key"]
+    #[inline]
+    pub const fn new(from: MetaTypeDto, refitted: u64, mismatched: u64) -> Self {
+        Self {
+            from,
+            refitted,
+            mismatched,
         }
     }
 }
@@ -472,11 +586,13 @@ impl TryFrom<&MetaEntryDto> for bc_models::MetaEntry {
 
 #[cfg(feature = "models")]
 impl From<&bc_models::MetaKeyDef> for MetaKeyDefDto {
-    /// Converts a registry entry to its DTO, dropping the registration
-    /// timestamp.
+    /// Converts a registry entry to its DTO.
     #[inline]
     fn from(def: &bc_models::MetaKeyDef) -> Self {
-        Self::new(def.key().as_str(), MetaTypeDto::from(def.ty()))
+        Self {
+            created_at: Some(*def.created_at()),
+            ..Self::new(def.key().as_str(), MetaTypeDto::from(def.ty()))
+        }
     }
 }
 
@@ -846,14 +962,18 @@ mod tests {
 
         #[test]
         fn a_key_definition_drops_its_timestamp() {
+            let created_at = jiff::Timestamp::from_second(1_700_000_000).expect("valid timestamp");
             let def = MetaKeyDef::builder()
                 .key(MetaKey::new("invoice").expect("valid key"))
                 .ty(MetaType::Number)
-                .created_at(jiff::Timestamp::from_second(1_700_000_000).expect("valid timestamp"))
+                .created_at(created_at)
                 .build();
             assert_eq!(
                 MetaKeyDefDto::from(&def),
-                MetaKeyDefDto::new("invoice", MetaTypeDto::Number)
+                MetaKeyDefDto {
+                    created_at: Some(created_at),
+                    ..MetaKeyDefDto::new("invoice", MetaTypeDto::Number)
+                }
             );
         }
     }

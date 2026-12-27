@@ -6,6 +6,7 @@ import type {
   MetaTypeDto,
   MetaValueDto,
 } from '#lib/api/generated/contract.ts';
+import { metaKey } from '#lib/testing/definitions.ts';
 import { type MetaDraft, seedMeta } from '#lib/wasm.ts';
 import {
   classify,
@@ -44,13 +45,13 @@ const SEVEN = [
 ];
 
 const KEYS: MetaKeyDefDto[] = [
-  { key: 'payee', ty: 'text' },
-  { key: 'invoice', ty: 'number' },
-  { key: 'reimbursed', ty: 'boolean' },
-  { key: 'cleared', ty: 'date' },
-  { key: 'seen-at', ty: 'timestamp' },
-  { key: 'budgeted', ty: 'amount' },
-  { key: 'offset', ty: 'account' },
+  metaKey('payee', 'text'),
+  metaKey('invoice', 'number'),
+  metaKey('reimbursed', 'boolean'),
+  metaKey('cleared', 'date'),
+  metaKey('seen-at', 'timestamp'),
+  metaKey('budgeted', 'amount'),
+  metaKey('offset', 'account'),
 ];
 
 /** `source` with its controls changed by `change`. */

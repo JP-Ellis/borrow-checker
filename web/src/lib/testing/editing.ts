@@ -11,30 +11,19 @@ import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import { assetNode } from './accounts.ts';
-
-function commodity(code: string, symbol: string | null, decimals = 2): CommodityInfo {
-  return {
-    id: code,
-    code,
-    symbol,
-    aliases: [],
-    decimals,
-    is_iso: symbol !== null,
-    symbol_after: false,
-  };
-}
+import { commodity, metaKey } from './definitions.ts';
 
 /** Two currencies and a share. */
 export const COMMODITIES: readonly CommodityInfo[] = [
   commodity('AUD', 'A$'),
   commodity('USD', 'US$'),
-  commodity('ACME', null, 0),
+  commodity('ACME', null, { decimals: 0 }),
 ];
 
 export const META_KEYS: readonly MetaKeyDefDto[] = [
-  { key: 'payee', ty: 'text' },
-  { key: 'invoice', ty: 'number' },
-  { key: 'offset', ty: 'account' },
+  metaKey('payee', 'text'),
+  metaKey('invoice', 'number'),
+  metaKey('offset', 'account'),
 ];
 
 /** Sets every context the editor reads, and returns the two that it writes to. */

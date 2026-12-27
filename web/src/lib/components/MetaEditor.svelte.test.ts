@@ -3,7 +3,6 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type {
-  CommodityInfo,
   DecimalString,
   MetaEntryDto,
   MetaKeyDefDto,
@@ -11,6 +10,7 @@ import type {
 } from '#lib/api/generated/contract.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
+import { commodity, metaKey } from '#lib/testing/definitions.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import MetaEditor from './MetaEditor.svelte';
 import { emitRows, type MetaRow, rowsFromEntries } from './meta-rows.ts';
@@ -18,22 +18,14 @@ import { emitRows, type MetaRow, rowsFromEntries } from './meta-rows.ts';
 const BANK = { id: 'a1', name: 'Assets :: Bank' };
 const FOOD = { id: 'e1', name: 'Expenses :: Food' };
 const KEYS: MetaKeyDefDto[] = [
-  { key: 'payee', ty: 'text' },
-  { key: 'payee-id', ty: 'number' },
-  { key: 'cleared', ty: 'date' },
-  { key: 'budgeted', ty: 'amount' },
-  { key: 'seen-at', ty: 'timestamp' },
-  { key: 'offset', ty: 'account' },
+  metaKey('payee', 'text'),
+  metaKey('payee-id', 'number'),
+  metaKey('cleared', 'date'),
+  metaKey('budgeted', 'amount'),
+  metaKey('seen-at', 'timestamp'),
+  metaKey('offset', 'account'),
 ];
-const AUD: CommodityInfo = {
-  id: 'c1',
-  code: 'AUD',
-  symbol: 'A$',
-  aliases: [],
-  decimals: 2,
-  is_iso: true,
-  symbol_after: false,
-};
+const AUD = commodity('AUD', 'A$');
 
 function entry(key: string, value: MetaValueDto, mismatched = false): MetaEntryDto {
   return { key, value, mismatched };

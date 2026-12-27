@@ -113,7 +113,7 @@ function setKey(chosen: string, ty: MetaTypeDto) {
 }
 
 function createKey() {
-  keys.add({ key: typedKey, ty: newType });
+  keys.add({ key: typedKey, ty: newType, created_at: null });
   setKey(typedKey, newType);
 }
 

@@ -100,6 +100,32 @@ impl From<crate::BcError> for bc_api::BcError {
     }
 }
 
+// MARK: Metadata keys
+
+impl From<&crate::MetaKeyUsage> for bc_api::MetadataUsage {
+    fn from(usage: &crate::MetaKeyUsage) -> Self {
+        Self::new(usage.transactions(), usage.postings())
+    }
+}
+
+impl From<&crate::MetaKeyUsage> for bc_api::MetadataKeyUsage {
+    fn from(usage: &crate::MetaKeyUsage) -> Self {
+        Self::builder()
+            .key(usage.key().to_string())
+            .ty(usage.def().ty().into())
+            .created_at(*usage.def().created_at())
+            .usage(usage.into())
+            .mismatched(usage.mismatched())
+            .build()
+    }
+}
+
+impl From<crate::Retyped> for bc_api::RetypeCounts {
+    fn from(report: crate::Retyped) -> Self {
+        Self::new(report.from.into(), report.refitted, report.mismatched)
+    }
+}
+
 // MARK: Audit entries
 
 /// Extension trait building a [`bc_api::AuditEntry`] from a core [`Event`].

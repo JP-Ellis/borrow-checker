@@ -40,24 +40,18 @@ impl Handle<bc_api::commands::CreateCurrency> for AppState {
     }
 }
 
-/// Carries forward fields that [`bc_api::CommodityInfo`] cannot express.
-///
-/// `CommodityInfo` has no `name`, `exchange`, `description`, `active_from`, or
-/// `active_until`, so a DTO-derived [`bc_models::Commodity`] always has those
-/// five fields set to `None`. Persisting it as-is would null them out on every
-/// GUI edit. This merges `stored`'s values for those five fields into
-/// `incoming`, while `incoming` supplies everything else (`symbol`, `aliases`,
-/// `decimals`, `is_iso`, `symbol_after`).
+/// Takes from `stored` the five fields the web form does not show.
 ///
 /// # Arguments
 ///
-/// * `incoming` - The commodity built from the incoming DTO.
-/// * `stored` - The currently persisted commodity with the same id.
+/// * `incoming` - The commodity as the form sent it.
+/// * `stored` - The persisted commodity with the same ID.
 ///
 /// # Returns
 ///
-/// The merged commodity to persist.
-fn carry_forward_unmapped_fields(
+/// `incoming` with the stored `name`, `exchange`, `description`, `active_from`
+/// and `active_until`.
+fn keep_unshown_fields(
     incoming: &bc_models::Commodity,
     stored: &bc_models::Commodity,
 ) -> bc_models::Commodity {
@@ -79,10 +73,9 @@ fn carry_forward_unmapped_fields(
 
 /// Updates an existing commodity/currency (its code is immutable).
 ///
-/// Since [`bc_api::CommodityInfo`] cannot express `name`, `exchange`,
-/// `description`, `active_from`, or `active_until`, the stored commodity is
-/// looked up and those five fields are carried forward so this GUI-driven
-/// update cannot null them out.
+/// The web form does not show `name`, `exchange`, `description`, `active_from`
+/// or `active_until`. This ignores whatever arrives in them and keeps the
+/// stored values.
 ///
 /// # Errors
 ///
@@ -106,9 +99,109 @@ impl Handle<bc_api::commands::UpdateCurrency> for AppState {
                     incoming.id()
                 ))
             })?;
-        let merged = carry_forward_unmapped_fields(&incoming, stored);
+        let merged = keep_unshown_fields(&incoming, stored);
         Ok(Reply::new(self.commodities.update(&merged).await?))
     }
+}
+
+/// Applies alias additions and removals to a stored alias list.
+///
+/// Removing an absent alias, or adding one that is present or named twice, is
+/// an error, so a typo surfaces. The registry would also refuse a duplicate,
+/// but its message names the commodity's own code as the conflicting holder.
+///
+/// # Arguments
+///
+/// * `stored` - The commodity's current aliases.
+/// * `add` - Aliases to add.
+/// * `remove` - Aliases to remove.
+///
+/// # Returns
+///
+/// The surviving aliases in stored order, then the additions.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] naming the first alias refused.
+fn merge_aliases(
+    stored: &[String],
+    add: Vec<String>,
+    remove: &[String],
+) -> Result<Vec<String>, bc_api::BcError> {
+    if let Some(alias) = remove.iter().find(|a| !stored.contains(a)) {
+        return Err(bc_api::BcError::Validation(format!(
+            "no alias '{alias}' to remove"
+        )));
+    }
+    let mut merged: Vec<String> = stored
+        .iter()
+        .filter(|a| !remove.contains(a))
+        .cloned()
+        .collect();
+    let mut added = Vec::with_capacity(add.len());
+    for alias in add {
+        if stored.contains(&alias) || added.contains(&alias) {
+            return Err(bc_api::BcError::Validation(format!(
+                "alias '{alias}' already set"
+            )));
+        }
+        added.push(alias);
+    }
+    merged.append(&mut added);
+    Ok(merged)
+}
+
+/// Changes the fields a patch names and leaves the rest as stored.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] if the ID is malformed, an alias
+/// change is refused or a marker is taken, [`bc_api::BcError::NotFound`] if no
+/// commodity has the ID, or [`bc_api::BcError::Internal`] if the database
+/// fails.
+impl Handle<bc_api::commands::PatchCommodity> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::PatchCommodityArgs,
+    ) -> Result<Reply<bc_api::CommodityInfo>, bc_api::BcError> {
+        let bc_api::commands::PatchCommodityArgs { id, patch } = args;
+        let commodity_id = parse_id(&id)?;
+        let all = self.commodities.list_all().await?;
+        let stored = all
+            .iter()
+            .find(|c| *c.id() == commodity_id)
+            .ok_or_else(|| bc_api::BcError::NotFound(format!("commodity '{id}'")))?;
+        let aliases = merge_aliases(stored.aliases(), patch.add_aliases, &patch.remove_aliases)?;
+        let text = |change: Option<Option<String>>, current: Option<&str>| {
+            change.unwrap_or_else(|| current.map(str::to_owned))
+        };
+        let edited = bc_models::Commodity::builder()
+            .id(commodity_id)
+            .code(stored.code())
+            .maybe_name(text(patch.name, stored.name()))
+            .maybe_symbol(text(patch.symbol, stored.symbol()))
+            .maybe_exchange(text(patch.exchange, stored.exchange()))
+            .maybe_description(text(patch.description, stored.description()))
+            .aliases(aliases)
+            .decimals(patch.decimals.unwrap_or(stored.decimals()))
+            .is_iso(patch.is_iso.unwrap_or(stored.is_iso()))
+            .symbol_after(patch.symbol_after.unwrap_or(stored.symbol_after()))
+            .maybe_active_from(patch.active_from.unwrap_or(stored.active_from()))
+            .maybe_active_until(patch.active_until.unwrap_or(stored.active_until()))
+            .build();
+        self.commodities.update(&edited).await?;
+        Ok(Reply::new(bc_api::CommodityInfo::from(&edited)))
+    }
+}
+
+/// Parses a commodity ID.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] naming the malformed text.
+fn parse_id(id: &str) -> Result<bc_models::CommodityId, bc_api::BcError> {
+    id.parse()
+        .map_err(|e| bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}")))
 }
 
 /// Deletes a commodity/currency, refusing if it is still referenced.
@@ -124,62 +217,158 @@ impl Handle<bc_api::commands::DeleteCurrency> for AppState {
         args: bc_api::commands::DeleteCurrencyArgs,
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::DeleteCurrencyArgs { id } = args;
-        let cid = id.parse::<bc_models::CommodityId>().map_err(|e| {
-            bc_api::BcError::Validation(format!("invalid commodity id '{id}': {e}"))
-        })?;
-        Ok(Reply::new(self.commodities.delete(&cid).await?))
+        Ok(Reply::new(self.commodities.delete(&parse_id(&id)?).await?))
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::BcError;
+    use bc_api::CommodityInfo;
+    use bc_api::CommodityPatch;
+    use bc_api::commands;
+    use jiff::civil::date;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
-    use super::carry_forward_unmapped_fields;
+    use super::merge_aliases;
+    use crate::AppState;
 
-    #[test]
-    fn merge_preserves_stored_unmapped_fields_and_takes_incoming_rest() {
-        let id = bc_models::CommodityId::new();
-        let stored = bc_models::Commodity::builder()
-            .id(id.clone())
-            .code("AUD")
-            .name("Australian Dollar")
-            .exchange("ASX")
-            .description("Official currency of Australia")
-            .symbol("A$")
-            .aliases(vec!["AU$".to_owned()])
-            .decimals(2)
-            .is_iso(true)
-            .symbol_after(false)
-            .active_from(jiff::civil::date(2000, 1, 1))
-            .active_until(jiff::civil::date(2099, 12, 31))
-            .build();
+    /// Opens a fresh state whose database and backups live in `dir`.
+    async fn open_state(dir: &tempfile::TempDir) -> AppState {
+        let mut settings = bc_config::Settings::default();
+        settings.set_db_path(dir.path().join("ledger.db"));
+        settings.set_backup_dir(dir.path().join("backups"));
+        AppState::open(&settings).await.expect("open")
+    }
 
-        let incoming = bc_models::Commodity::builder()
-            .id(id.clone())
-            .code("AUD")
-            .symbol("AU$")
-            .aliases(vec!["AUS$".to_owned()])
-            .decimals(0)
-            .is_iso(false)
-            .symbol_after(true)
-            .build();
+    /// Creates a commodity with every field set and returns it as stored.
+    async fn full_commodity(state: &AppState) -> CommodityInfo {
+        let mut info = CommodityInfo::new(
+            "",
+            "ACME",
+            Some("AC".to_owned()),
+            vec!["acme-shares".to_owned()],
+            4,
+            false,
+            true,
+        );
+        info.name = Some("Acme Ltd".to_owned());
+        info.exchange = Some("ASX".to_owned());
+        info.description = Some("Ordinary shares".to_owned());
+        info.active_from = Some(date(2020, 1, 1));
+        info.active_until = Some(date(2030, 12, 31));
+        state
+            .call::<commands::CreateCurrency>(commands::CreateCurrencyArgs { info })
+            .await
+            .expect("create")
+            .value
+    }
 
-        let merged = carry_forward_unmapped_fields(&incoming, &stored);
+    /// Reads the commodity with `id` back from the registry.
+    async fn stored(state: &AppState, id: &str) -> CommodityInfo {
+        state
+            .call::<commands::ListCurrencies>(commands::NoArgs {})
+            .await
+            .expect("list")
+            .value
+            .into_iter()
+            .find(|c| c.id == id)
+            .expect("stored")
+    }
 
-        assert_eq!(merged.id(), &id);
-        assert_eq!(merged.code(), "AUD");
-        assert_eq!(merged.name(), Some("Australian Dollar"));
-        assert_eq!(merged.exchange(), Some("ASX"));
-        assert_eq!(merged.description(), Some("Official currency of Australia"));
-        assert_eq!(merged.active_from(), Some(jiff::civil::date(2000, 1, 1)));
-        assert_eq!(merged.active_until(), Some(jiff::civil::date(2099, 12, 31)));
+    #[tokio::test]
+    async fn a_patch_and_a_form_save_keep_the_fields_they_do_not_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let created = full_commodity(&state).await;
+        let mut expected = created.clone();
 
-        assert_eq!(merged.symbol(), Some("AU$"));
-        assert_eq!(merged.aliases(), &["AUS$".to_owned()]);
-        assert_eq!(merged.decimals(), 0);
-        assert!(!merged.is_iso());
-        assert!(merged.symbol_after());
+        let patched = state
+            .call::<commands::PatchCommodity>(commands::PatchCommodityArgs {
+                id: created.id.clone(),
+                patch: CommodityPatch::builder()
+                    .exchange(Some("NYSE".to_owned()))
+                    .build(),
+            })
+            .await
+            .expect("patch")
+            .value;
+
+        expected.exchange = Some("NYSE".to_owned());
+        assert_eq!(patched, expected);
+        assert_eq!(stored(&state, &created.id).await, expected);
+
+        let form = CommodityInfo::new(&created.id, "ACME", None, vec![], 2, true, false);
+        state
+            .call::<commands::UpdateCurrency>(commands::UpdateCurrencyArgs { info: form })
+            .await
+            .expect("form save");
+
+        expected.symbol = None;
+        expected.aliases = vec![];
+        expected.decimals = 2;
+        expected.is_iso = true;
+        expected.symbol_after = false;
+        assert_eq!(stored(&state, &created.id).await, expected);
+    }
+
+    #[tokio::test]
+    async fn a_patch_clears_each_field_it_names_as_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let created = full_commodity(&state).await;
+
+        state
+            .call::<commands::PatchCommodity>(commands::PatchCommodityArgs {
+                id: created.id.clone(),
+                patch: CommodityPatch::builder()
+                    .name(None)
+                    .symbol(None)
+                    .exchange(None)
+                    .description(None)
+                    .active_from(None)
+                    .active_until(None)
+                    .build(),
+            })
+            .await
+            .expect("patch");
+
+        assert_eq!(
+            stored(&state, &created.id).await,
+            CommodityInfo::new(
+                &created.id,
+                "ACME",
+                None,
+                created.aliases.clone(),
+                4,
+                false,
+                true
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::additions_follow_survivors(&["dollar"], &["usd"], Ok(&["US$", "dollar"][..]))]
+    #[case::remove_absent(&[], &["nope"], Err("no alias 'nope' to remove"))]
+    #[case::remove_is_case_sensitive(&[], &["us$"], Err("no alias 'us$' to remove"))]
+    #[case::add_present(&["US$"], &[], Err("alias 'US$' already set"))]
+    #[case::add_twice(&["buck", "buck"], &[], Err("alias 'buck' already set"))]
+    fn aliases_merge_or_name_the_one_refused(
+        #[case] add: &[&str],
+        #[case] remove: &[&str],
+        #[case] expected: Result<&[&str], &str>,
+    ) {
+        let owned = |items: &[&str]| items.iter().map(|&s| s.to_owned()).collect::<Vec<String>>();
+
+        let merged = merge_aliases(&owned(&["US$", "usd"]), owned(add), &owned(remove));
+
+        assert_eq!(
+            merged,
+            expected
+                .map(owned)
+                .map_err(|e| BcError::Validation(e.to_owned()))
+        );
     }
 }

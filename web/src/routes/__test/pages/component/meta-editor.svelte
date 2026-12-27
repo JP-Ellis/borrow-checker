@@ -1,7 +1,6 @@
 <script lang="ts">
 import type {
   AccountRef,
-  CommodityInfo,
   DecimalString,
   MetaEntryDto,
   MetaKeyDefDto,
@@ -11,6 +10,7 @@ import MetaEditor from '#lib/components/MetaEditor.svelte';
 import { emitRows, type MetaRow, rowsFromEntries } from '#lib/components/meta-rows.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
+import { commodity, metaKey } from '#lib/testing/definitions.ts';
 import { type MetaDraft, metaText } from '#lib/wasm.ts';
 
 const ACCOUNTS: readonly AccountRef[] = [
@@ -21,14 +21,14 @@ const ACCOUNTS: readonly AccountRef[] = [
 
 /** Every key below but `shipment`, whose row is then untyped. */
 let keys = $state.raw<readonly MetaKeyDefDto[]>([
-  { key: 'payee', ty: 'text' },
-  { key: 'invoice', ty: 'number' },
-  { key: 'reimbursed', ty: 'boolean' },
-  { key: 'cleared', ty: 'date' },
-  { key: 'seen-at', ty: 'timestamp' },
-  { key: 'budgeted', ty: 'amount' },
-  { key: 'offset', ty: 'account' },
-  { key: 'settled', ty: 'date' },
+  metaKey('payee', 'text'),
+  metaKey('invoice', 'number'),
+  metaKey('reimbursed', 'boolean'),
+  metaKey('cleared', 'date'),
+  metaKey('seen-at', 'timestamp'),
+  metaKey('budgeted', 'amount'),
+  metaKey('offset', 'account'),
+  metaKey('settled', 'date'),
 ]);
 provideMetaKeys({
   get list() {
@@ -40,11 +40,8 @@ provideMetaKeys({
   refresh: () => {},
 });
 
-function currency(id: string, code: string, symbol: string, is_iso: boolean): CommodityInfo {
-  return { id, code, symbol, is_iso, aliases: [], decimals: 2, symbol_after: false };
-}
 provideCurrencies({
-  list: [currency('c1', 'AUD', 'A$', true), currency('c2', 'USD', 'US$', false)],
+  list: [commodity('AUD', 'A$'), commodity('USD', 'US$', { is_iso: false })],
   refresh: () => {},
 });
 
