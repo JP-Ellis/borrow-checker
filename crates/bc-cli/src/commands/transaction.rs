@@ -2,11 +2,19 @@
 //! apply.
 
 use core::str::FromStr as _;
+use std::collections::HashMap;
 
+use bc_api::commands;
+use bc_service::AppState;
+use bc_service::Tags;
 use clap::Subcommand;
+use rust_decimal::Decimal;
 
+use crate::commands::colon_path;
+use crate::commands::meta;
 use crate::context::AppContext;
 use crate::error::CliResult;
+use crate::output::emit;
 
 pub mod apply;
 mod changes;
@@ -114,89 +122,108 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     }
 }
 
-/// Lists all transactions.
+/// Lists all transactions, newest first.
 async fn list(ctx: &AppContext) -> CliResult<()> {
-    let transactions = ctx.transactions.list().await?;
-
-    if ctx.json {
-        return crate::output::print_json(&transactions);
-    }
-
-    if transactions.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No transactions.");
-        }
-        return Ok(());
-    }
-
-    // Only worth a query when an account-valued entry is actually on screen.
-    let resolver = if transactions.iter().any(|tx| {
-        tx.metadata()
-            .iter()
-            .any(|e| matches!(*e.value(), bc_models::MetaValue::Account(_)))
-    }) {
-        Some(bc_core::AccountResolver::load(&ctx.accounts).await?)
+    let mut reply = ctx
+        .backend
+        .call::<commands::SearchTransactions>(commands::SearchTransactionsArgs {
+            filter: bc_api::Filter::default(),
+        })
+        .await?;
+    // IDs sort by creation, so the latest entry of a day comes first.
+    reply.value.sort_by(|a, b| {
+        let newer = b.transaction.date.cmp(&a.transaction.date);
+        newer.then_with(|| b.transaction.id.cmp(&a.transaction.id))
+    });
+    let paths = if ctx.json {
+        HashMap::new()
     } else {
-        None
+        metadata_paths(ctx, &reply.value).await?
     };
-    let payee_key = bc_models::MetaKey::new("payee")
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid metadata key 'payee': {e}")))?;
 
-    let rows: Vec<Vec<String>> = transactions
+    emit(ctx, &reply, |found| {
+        if found.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No transactions.");
+            }
+            return;
+        }
+        let rows: Vec<Vec<String>> = found
+            .iter()
+            .map(|matched| list_row(&matched.transaction, &paths))
+            .collect();
+        crate::output::print_table(&["ID", "DATE", "DESCRIPTION", "AMOUNTS", "META"], &rows);
+    })
+}
+
+/// Returns the colon path of every account by ID, or nothing when no
+/// transaction carries an account-valued entry to name.
+async fn metadata_paths(
+    ctx: &AppContext,
+    found: &[bc_api::FilteredTransaction],
+) -> CliResult<HashMap<String, String>> {
+    let names_an_account = found
         .iter()
-        .map(|tx| {
-            let amounts: Vec<String> = tx
-                .postings()
-                .iter()
-                // The column names what the transaction moved: the positive
-                // legs, plus any leg whose cost or price would otherwise be
-                // seen only in `--json`, such as a sale.
-                .filter_map(|p| {
-                    let a = p.amount()?;
-                    let annotated = p.cost().is_some() || p.price().is_some();
-                    (annotated || a.value() > rust_decimal::Decimal::ZERO)
-                        .then(|| leg::render_leg(p))
-                        .flatten()
-                })
-                .collect();
-            let amounts_str = amounts.join(", ");
-            // Read the payee through `iter()`, which is the only way to reach
-            // `mismatched`. A flagged entry is stored as text, so
-            // `get_first_text` returns it and drops the flag with no trace,
-            // leaving a value the store could not read looking like one it
-            // could.
-            let description = tx
-                .metadata()
-                .iter()
-                .find(|e| e.key() == &payee_key)
-                .map_or_else(
-                    || tx.description().to_owned(),
-                    |entry| {
-                        let flag = if entry.mismatched() { "!" } else { "" };
-                        format!("{flag}{}: {}", entry.value().canonical(), tx.description())
-                    },
-                );
-            let metadata: Vec<String> = tx
-                .metadata()
-                .iter()
-                .map(|e| super::meta::render_entry(e, resolver.as_ref()))
-                .collect();
-            vec![
-                tx.id().to_string(),
-                tx.date().to_string(),
-                description,
-                amounts_str,
-                metadata.join(", "),
-            ]
+        .flat_map(|matched| &matched.transaction.metadata)
+        .any(|entry| matches!(entry.value, bc_api::MetaValueDto::Account(_)));
+    if !names_an_account {
+        return Ok(HashMap::new());
+    }
+    let accounts = ctx
+        .backend
+        .call::<commands::ListAccountDetails>(commands::NoArgs {})
+        .await?;
+    Ok(accounts
+        .value
+        .into_iter()
+        .map(|account| (account.id, colon_path(&account.path)))
+        .collect())
+}
+
+/// Builds the table row of one transaction.
+fn list_row(tx: &bc_api::Transaction, paths: &HashMap<String, String>) -> Vec<String> {
+    let amounts: Vec<String> = tx
+        .postings
+        .iter()
+        // The column names what the transaction moved: the positive legs, plus
+        // any leg whose cost or price would otherwise be seen only in
+        // `--json`, such as a sale.
+        .filter_map(|p| {
+            let amount = p.amount.stored()?;
+            let annotated = p.cost.is_some() || p.price.is_some();
+            (annotated || amount.value > Decimal::ZERO)
+                .then(|| leg::render_leg(amount, p.cost.as_ref(), p.price.as_ref()))
         })
         .collect();
-    crate::output::print_table(&["ID", "DATE", "DESCRIPTION", "AMOUNTS", "META"], &rows);
-    Ok(())
+    let description = tx
+        .metadata
+        .iter()
+        .find(|entry| entry.key == "payee")
+        .map_or_else(
+            || tx.description.clone(),
+            |entry| {
+                let flag = if entry.mismatched { "!" } else { "" };
+                let payee = meta::value_text(&entry.value, &HashMap::new());
+                format!("{flag}{payee}: {}", tx.description)
+            },
+        );
+    let metadata: Vec<String> = tx
+        .metadata
+        .iter()
+        .map(|entry| meta::render_entry(entry, paths))
+        .collect();
+    vec![
+        tx.id.clone(),
+        tx.date.to_string(),
+        description,
+        amounts.join(", "),
+        metadata.join(", "),
+    ]
 }
 
 /// Resolves the tags every scope and the transaction name, in one call.
-async fn resolve_tags(ctx: &AppContext, all: &[&changes::Changes]) -> CliResult<resolve::Tags> {
+async fn resolve_tags(state: &AppState, all: &[&changes::Changes]) -> CliResult<Tags> {
     let tagged: Vec<&str> = all
         .iter()
         .flat_map(|c| c.tags.iter().map(String::as_str))
@@ -205,13 +232,12 @@ async fn resolve_tags(ctx: &AppContext, all: &[&changes::Changes]) -> CliResult<
         .iter()
         .flat_map(|c| c.untags.iter().map(String::as_str))
         .collect();
-    resolve::tags(ctx, &tagged, &untagged).await
+    Ok(state.resolve_tags(&tagged, &untagged).await?)
 }
 
 /// Records a new double-entry transaction.
 ///
-/// Every check that needs no tag runs before any tag is created. A failure
-/// after that point still reports the tags it created.
+/// Checks the flags' grammar only. The service looks up what they name.
 async fn add(ctx: &AppContext, args: AddArgs) -> CliResult<()> {
     let plan = scope::fold(&args.flags.written, scope::Command::Add)?;
     if plan.scopes.len() < 2 {
@@ -219,87 +245,64 @@ async fn add(ctx: &AppContext, args: AddArgs) -> CliResult<()> {
             "at least two --posting arguments are required".into(),
         ));
     }
-    let tx_changes = changes::Changes::from_written(&plan.transaction, "the transaction")?;
-    let (Some(date), Some(description)) = (tx_changes.date, tx_changes.description.clone()) else {
+    let tx = changes::Changes::from_written(&plan.transaction, "the transaction")?;
+    let (Some(date), Some(description)) = (tx.date, tx.description) else {
         return Err(crate::error::CliError::Arg(
             "--date and --description are required".into(),
         ));
     };
-
-    let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
-    let lookup = spec::account_lookup(&resolver);
-    let mut legs = Vec::with_capacity(plan.scopes.len());
+    let mut postings = Vec::with_capacity(plan.scopes.len());
     for scope in &plan.scopes {
-        let leg = changes::Changes::from_written(&scope.modifiers, &scope.label)?;
+        let typed = changes::Changes::from_written(&scope.modifiers, &scope.label)?;
         // `add` opens only new legs; `Opener` is shared with `edit`.
-        let scope::Opener::New {
-            account,
-            amount: written,
-        } = &scope.opener
-        else {
+        let scope::Opener::New { account, amount } = &scope.opener else {
             continue;
         };
-        let (account_id, amount) = new_leg(&scope.label, account, written.as_ref(), &leg, &lookup)?;
-        legs.push((&scope.label, account_id, amount, leg));
-    }
-    writable_postings(
-        legs.len(),
-        legs.iter()
-            .filter(|(_, _, amount, _)| amount.is_none())
-            .count(),
-    )?;
-
-    let all: Vec<&changes::Changes> = core::iter::once(&tx_changes)
-        .chain(legs.iter().map(|(_, _, _, leg)| leg))
-        .collect();
-    let tags = resolve_tags(ctx, &all).await?;
-    let mut warnings: Vec<String> = tags
-        .created()
-        .iter()
-        .map(|path| format!("created tag '{path}'"))
-        .collect();
-
-    let outcome = async {
-        let mut postings = Vec::with_capacity(legs.len());
-        for (label, account_id, amount, leg) in legs {
-            let looked_up = resolve::resolved(ctx, leg, &lookup, &tags).await?;
-            postings.push(changes::new_posting(account_id, amount, &looked_up, label)?);
-        }
-        let tx = resolve::resolved(ctx, tx_changes, &lookup, &tags).await?;
-        let transaction = bc_models::Transaction::builder()
-            .id(bc_models::TransactionId::new())
-            .date(date)
-            .description(description)
-            .metadata(bc_models::Metadata::new(tx.entries.clone()))
-            .tag_ids(changes::retag(&[], &tx.tags, &[]))
-            .postings(postings)
-            .reconciliation(bc_models::Reconciliation::Reconciled)
-            .created_at(jiff::Timestamp::now())
-            .build();
-        Ok::<_, crate::error::CliError>(ctx.transactions.create(transaction).await?)
-    }
-    .await;
-    let warned = outcome.inspect_err(|_| crate::output::warn_all(&warnings))?;
-    warnings.extend(warned.warnings.iter().map(ToString::to_string));
-    crate::output::warn_all(&warnings);
-    let tx_id = warned.value;
-
-    if ctx.json {
-        let created = ctx.transactions.find_by_id(&tx_id).await?;
-        return crate::output::print_json(&crate::output::with_warnings(
-            &created,
-            warnings.as_slice(),
+        let stated = written_amount(&scope.label, amount.as_ref())?;
+        postings.push(changes::draft(
+            account,
+            stated.as_ref(),
+            typed,
+            &scope.label,
         )?);
     }
 
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Created transaction: {tx_id}");
-    }
-    Ok(())
+    let reply = ctx
+        .backend
+        .call::<commands::RecordTransaction>(commands::RecordTransactionArgs {
+            date,
+            description,
+            metadata: changes::typed_meta(tx.meta),
+            tags: tx.tags,
+            postings,
+        })
+        .await?;
+    emit(ctx, &reply, |recorded| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Created transaction: {}", recorded.transaction.id);
+        }
+    })
 }
 
-/// Checks a new leg's opener and cost flags, without creating any tag.
+/// Reads the amount an opener states, `None` when the leg is elided.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError::Arg`], prefixed with `label`, when the
+/// amount is malformed.
+fn written_amount(
+    label: &str,
+    written: Option<&[String; 2]>,
+) -> CliResult<Option<bc_models::Amount>> {
+    written
+        .map(|[value, code]| changes::amount_of(value, code))
+        .transpose()
+        .map_err(|e| crate::error::CliError::Arg(format!("{label}: {e}")))
+}
+
+/// Checks the opener and cost flags of a leg `edit` adds, without creating any
+/// tag.
 ///
 /// Returns the leg's account and its amount, `None` when elided.
 ///
@@ -317,10 +320,7 @@ fn new_leg(
 ) -> CliResult<(bc_models::AccountId, Option<bc_models::Amount>)> {
     let account_id = lookup(account)
         .ok_or_else(|| crate::error::CliError::Arg(format!("{label}: no account '{account}'")))?;
-    let amount = written
-        .map(|[value, code]| changes::amount_of(value, code))
-        .transpose()
-        .map_err(|e| crate::error::CliError::Arg(format!("{label}: {e}")))?;
+    let amount = written_amount(label, written)?;
     changes::cost_of(None, typed, label)?;
     Ok((account_id, amount))
 }
@@ -348,10 +348,13 @@ fn describe_posting(posting: &bc_models::Posting, resolver: &bc_core::AccountRes
     let account = resolver
         .path_of(posting.account_id())
         .map_or_else(|| posting.account_id().to_string(), ToOwned::to_owned);
-    match leg::render_leg(posting) {
-        Some(rendered) => format!("{account} {rendered}"),
-        None => account,
-    }
+    let Some(amount) = posting.amount() else {
+        return account;
+    };
+    let cost = posting.cost().map(bc_api::Cost::from);
+    let price = posting.price().map(bc_api::Quote::from);
+    let rendered = leg::render_leg(&amount.into(), cost.as_ref(), price.as_ref());
+    format!("{account} {rendered}")
 }
 
 /// Finds the transaction `plan` names, by ID or by `--find`.
@@ -538,17 +541,18 @@ async fn write_edit(
     tx_changes: changes::Changes,
     steps: Vec<(&scope::Scope, changes::Changes, Step)>,
     lookup: &spec::Lookup<'_>,
-    tags: &resolve::Tags,
+    tags: &Tags,
     describe: &dyn Fn(&bc_models::Posting) -> String,
 ) -> CliResult<Vec<String>> {
+    let state = ctx.backend.local("transaction edit")?;
     let mut ops = edit::Ops::default();
     if !tx_changes.is_empty() {
-        ops.transaction = Some(resolve::resolved(ctx, tx_changes, lookup, tags).await?);
+        ops.transaction = Some(resolve::resolved(state, tx_changes, lookup, tags).await?);
     }
     for (scope, typed, step) in steps {
         match step {
             Step::Add(account_id, amount) => {
-                let looked_up = resolve::resolved(ctx, typed, lookup, tags).await?;
+                let looked_up = resolve::resolved(state, typed, lookup, tags).await?;
                 ops.add.push(changes::new_posting(
                     account_id,
                     amount,
@@ -557,7 +561,7 @@ async fn write_edit(
                 )?);
             }
             Step::Set(id) => {
-                let looked_up = resolve::resolved(ctx, typed, lookup, tags).await?;
+                let looked_up = resolve::resolved(state, typed, lookup, tags).await?;
                 ops.set.push((id, scope.label.clone(), looked_up));
             }
             Step::Remove(id) => ops.remove.push(id),
@@ -634,7 +638,7 @@ async fn edit(ctx: &AppContext, args: EditArgs) -> CliResult<()> {
     let all: Vec<&changes::Changes> = core::iter::once(&tx_changes)
         .chain(steps.iter().map(|(_, typed, _)| typed))
         .collect();
-    let tags = resolve_tags(ctx, &all).await?;
+    let tags = resolve_tags(ctx.backend.local("transaction edit")?, &all).await?;
     let mut warnings: Vec<String> = tags
         .created()
         .iter()
@@ -662,68 +666,53 @@ async fn edit(ctx: &AppContext, args: EditArgs) -> CliResult<()> {
 
 /// Reverses a transaction by ID, creating a new transaction with negated postings.
 async fn reverse(ctx: &AppContext, id: String) -> CliResult<()> {
-    let tx_id = bc_models::TransactionId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid transaction ID '{id}': {e}")))?;
-
-    let reversal_id = ctx.transactions.reverse(&tx_id).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "reversed": true,
-            "id": id,
-            "reversal_id": reversal_id.to_string(),
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Reversed transaction: {id}");
-        println!("Reversal transaction: {reversal_id}");
-    }
-    Ok(())
+    let args = commands::ReverseTransactionArgs { id: id.clone() };
+    let reply = ctx
+        .backend
+        .call::<commands::ReverseTransaction>(args)
+        .await?;
+    emit(ctx, &reply, |reversal_id| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Reversed transaction: {id}");
+            println!("Reversal transaction: {reversal_id}");
+        }
+    })
 }
 
 /// Deletes a transaction by ID.
 async fn delete(ctx: &AppContext, id: String, forget_provenance: bool) -> CliResult<()> {
-    let tx_id = bc_models::TransactionId::from_str(&id)
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid transaction ID '{id}': {e}")))?;
-    let mode = if forget_provenance {
-        bc_core::DeleteMode::ForgetProvenance
-    } else {
-        bc_core::DeleteMode::KeepProvenance
+    let args = commands::DeleteTransactionArgs {
+        id: id.clone(),
+        forget_provenance,
     };
-
-    let outcome = ctx.transactions.delete(&tx_id, mode).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "deleted": true,
-            "id": id,
-            "references_kept": outcome.references_kept,
-            "references_forgotten": outcome.references_forgotten,
-            "reversals_deleted": outcome.reversals_deleted,
-        }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Deleted transaction: {id}");
-        match outcome.reversals_deleted {
-            0 => {}
-            1 => println!("Also deleted its reversal."),
-            n => println!("Also deleted {n} reversals."),
+    let reply = ctx
+        .backend
+        .call::<commands::DeleteTransaction>(args)
+        .await?;
+    emit(ctx, &reply, |outcome| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Deleted transaction: {id}");
+            match outcome.reversals_deleted {
+                0 => {}
+                1 => println!("Also deleted its reversal."),
+                n => println!("Also deleted {n} reversals."),
+            }
+            if outcome.references_kept > 0 {
+                let kept = usize::try_from(outcome.references_kept).unwrap_or(usize::MAX);
+                println!(
+                    "A re-import will skip it ({}).",
+                    super::import::plural(kept, "imported leg"),
+                );
+                println!(
+                    "To let a re-import recreate it: borrow-checker import rejected release {id}"
+                );
+            } else if outcome.references_forgotten > 0 {
+                println!("A re-import will recreate it.");
+            }
         }
-        if outcome.references_kept > 0 {
-            println!(
-                "A re-import will skip it ({}).",
-                super::import::plural(outcome.references_kept, "imported leg"),
-            );
-            println!("To let a re-import recreate it: borrow-checker import rejected release {id}");
-        } else if outcome.references_forgotten > 0 {
-            println!("A re-import will recreate it.");
-        }
-    }
-    Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -810,7 +799,8 @@ mod tests {
             description: Some("Bakery".to_owned()),
             ..Changes::default()
         };
-        let tags = resolve_tags(&ctx, &[&typed]).await.expect("tags");
+        let state = ctx.backend.local("transaction edit").expect("local");
+        let tags = resolve_tags(state, &[&typed]).await.expect("tags");
         let outcome = write_edit(&ctx, &loaded, typed, Vec::new(), &|_| None, &tags, &|_| {
             String::new()
         })

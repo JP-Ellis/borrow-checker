@@ -1857,6 +1857,24 @@ export type Posting = {
  */
 export type PostingAmount = { "Stored": Amount } | { "Derived": Array<Amount> } | "Ambiguous";
 
+/** A posting to write. */
+export type PostingDraft = {
+  /** The account, by ID or colon path such as `Assets:Bank`. */
+  account: string,
+  /** The amount, or `None` to elide it. */
+  amount: Amount | null,
+  /** Price annotation, or `None`. */
+  price: Quote | null,
+  /** Cost basis, or `None`. */
+  cost: Cost | null,
+  /** Accrual spread, or `None`. */
+  spread: Spread | null,
+  /** Metadata in display order. A key may repeat. */
+  metadata: Array<TypedMeta>,
+  /** Tags, each by ID or path. A path naming no tag creates it. */
+  tags: Array<string>,
+};
+
 /** Arguments for the `preview_archive_account` command. */
 export type PreviewArchiveAccountArgs = {
   /** Account ID. */
@@ -1975,6 +1993,20 @@ export type RecordDepreciationArgs = {
   as_of: IsoDate,
 };
 
+/** Arguments for the `record_transaction` command. */
+export type RecordTransactionArgs = {
+  /** Transaction date. */
+  date: IsoDate,
+  /** Free-text description. */
+  description: string,
+  /** Metadata in display order. A key may repeat. */
+  metadata: Array<TypedMeta>,
+  /** Tags, each by ID or path. A path naming no tag creates it. */
+  tags: Array<string>,
+  /** The postings, in display order. */
+  postings: Array<PostingDraft>,
+};
+
 /** Arguments for the `record_valuation` command. */
 export type RecordValuationArgs = {
   /** The account to value. */
@@ -1987,6 +2019,14 @@ export type RecordValuationArgs = {
   source: ValuationSource,
   /** Business date of the valuation. */
   date: IsoDate,
+};
+
+/** What `record_transaction` wrote. */
+export type RecordedTransaction = {
+  /** The transaction as stored. */
+  transaction: Transaction,
+  /** The tag paths the call created, sorted. */
+  created_tags: Array<string>,
 };
 
 /** Position of the last row of a register page: the next page starts after it. */
@@ -2371,6 +2411,14 @@ export type SparkPoint = {
   outflow: Amount,
 };
 
+/** The dates a posting accrues over, both included. */
+export type Spread = {
+  /** The first day. */
+  from: IsoDate,
+  /** The last day. */
+  until: IsoDate,
+};
+
 /**
  * A tag on the wire: its stable ID and its colon-joined path.
  *
@@ -2452,6 +2500,19 @@ export type TransferSuggestion = {
   debit_narration: string,
   /** The credit leg's bank narration. */
   credit_narration: string,
+};
+
+/**
+ * One metadata entry with its value as typed.
+ *
+ * The value takes the key's registered type. A key the registry does not hold
+ * takes the type the text reads as.
+ */
+export type TypedMeta = {
+  /** The key, in any case. */
+  key: string,
+  /** The value as typed. */
+  value: string,
 };
 
 /** Arguments for the `unarchive_account` command. */
@@ -2540,7 +2601,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * Mirrors `bc_core::Warning`'s variants.
+ * All but the last two mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -2556,7 +2617,9 @@ export type WarningKind =
   | "other_commodity_held"
   | "declaration_conflict"
   | "balance_drift"
-  | "declaration_not_applied";
+  | "declaration_not_applied"
+  | "tag_created"
+  | "metadata_mismatch";
 
 /**
  * The intersection of a revision's reign with a display window.
@@ -2747,6 +2810,13 @@ export interface Commands {
    * since it was acquired.
    */
   record_depreciation: { args: RecordDepreciationArgs; output: null };
+  /**
+   * Records a transaction whose accounts, tags and metadata are named as
+   * typed. It is stored reconciled, since a person entered it.
+   *
+   * Nothing is written, tags included, when any check fails.
+   */
+  record_transaction: { args: RecordTransactionArgs; output: RecordedTransaction };
   /**
    * Records an asset account's market value on a date, returning the
    * valuation's ID.

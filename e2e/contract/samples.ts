@@ -27,6 +27,7 @@ import type {
   Period,
   PostingAmount,
   PreviewResult,
+  RecordTransactionArgs,
   RecordValuationArgs,
   RejectedRow,
   Reply,
@@ -195,6 +196,45 @@ import type { Wire } from './wire.js';
     "currency_code": "AUD"
   }
 }) satisfies Wire<MetaValueDto>;
+({
+  "date": "2026-01-31",
+  "description": "Supermarket",
+  "metadata": [
+    {
+      "key": "payee",
+      "value": "Supermarket"
+    }
+  ],
+  "tags": [
+    "trip:example"
+  ],
+  "postings": [
+    {
+      "account": "Expenses:Food",
+      "amount": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      },
+      "price": null,
+      "cost": null,
+      "spread": {
+        "from": "2026-01-31",
+        "until": "2026-01-31"
+      },
+      "metadata": [],
+      "tags": []
+    },
+    {
+      "account": "Assets:Cash",
+      "amount": null,
+      "price": null,
+      "cost": null,
+      "spread": null,
+      "metadata": [],
+      "tags": []
+    }
+  ]
+}) satisfies Wire<RecordTransactionArgs>;
 ({
   "kind": "leg",
   "transaction_id": "transaction_1",

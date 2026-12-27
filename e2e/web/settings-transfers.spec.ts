@@ -7,8 +7,9 @@ import { dbPostings } from './support/db.js';
 
 /** The transactions with a single posting, as description → ID. */
 function oneLegged(app: App): Map<string, string> {
-  const all = JSON.parse(app.cli('transaction', 'list', '--json')) as
-    { id: string; description: string; postings: unknown[] }[];
+  const listed = JSON.parse(app.cli('transaction', 'list', '--json')) as
+    { value: { transaction: { id: string; description: string; postings: unknown[] } }[] };
+  const all = listed.value.map((row) => row.transaction);
   return new Map(all.filter((t) => t.postings.length === 1).map((t) => [t.description, t.id]));
 }
 

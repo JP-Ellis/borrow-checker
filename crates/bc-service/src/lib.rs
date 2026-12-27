@@ -16,6 +16,7 @@ mod local;
 mod pending_restore;
 mod restore;
 mod state;
+mod typed;
 
 pub use core_handles::CoreHandles;
 pub use dispatch::Handle;
@@ -24,3 +25,4 @@ pub use dispatch::parse_args;
 pub use local::Rekeyed;
 pub use restore::confine_to_dir;
 pub use state::AppState;
+pub use typed::Tags;

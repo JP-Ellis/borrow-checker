@@ -34,9 +34,9 @@ impl Handle<bc_api::commands::DeleteTransaction> for AppState {
             id,
             forget_provenance,
         } = args;
-        let tx_id = id
-            .parse::<bc_models::TransactionId>()
-            .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
+        let tx_id = id.parse::<bc_models::TransactionId>().map_err(|e| {
+            bc_api::BcError::Validation(format!("invalid transaction ID '{id}': {e}"))
+        })?;
         let mode = if forget_provenance {
             bc_core::DeleteMode::ForgetProvenance
         } else {

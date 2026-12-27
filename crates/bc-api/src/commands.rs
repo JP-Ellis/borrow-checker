@@ -12,6 +12,9 @@
 mod account;
 mod asset;
 mod budget;
+mod commodities;
+mod metadata;
+mod transaction;
 
 pub use account::ArchiveAccountArgs;
 pub use account::CloseAccountArgs;
@@ -41,16 +44,13 @@ pub use budget::ListBudgetsArgs;
 pub use budget::RemoveBudgetRevisionArgs;
 pub use budget::ResolveEffectiveDateArgs;
 pub use budget::ReviseBudgetArgs;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use ts_rs::TS;
-
-mod commodities;
-mod metadata;
-
 pub use commodities::PatchCommodityArgs;
 pub use metadata::DeleteMetadataKeyArgs;
 pub use metadata::RegisterMetadataKeyArgs;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+pub use transaction::RecordTransactionArgs;
+use ts_rs::TS;
 
 /// One command: what it is called on the wire, what it takes and what it
 /// returns.
@@ -172,6 +172,12 @@ registry! {
 
     /// Creates a new transaction.
     CreateTransaction = "create_transaction", CreateTransactionArgs => crate::CreatedTransaction;
+
+    /// Records a transaction whose accounts, tags and metadata are named as
+    /// typed. It is stored reconciled, since a person entered it.
+    ///
+    /// Nothing is written, tags included, when any check fails.
+    RecordTransaction = "record_transaction", RecordTransactionArgs => crate::RecordedTransaction;
 
     /// Applies a desired transaction state (edit in place).
     EditTransaction = "edit_transaction", EditTransactionArgs => ();

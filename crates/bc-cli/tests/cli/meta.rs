@@ -192,11 +192,12 @@ fn a_renamed_key_keeps_its_type_and_its_entries() {
         .expect("list");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
     let keys: Vec<String> = json
-        .as_array()
-        .expect("array")
+        .get("value")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions")
         .iter()
-        .flat_map(|tx| {
-            tx.get("metadata")
+        .flat_map(|row| {
+            row.pointer("/transaction/metadata")
                 .and_then(serde_json::Value::as_array)
                 .cloned()
                 .unwrap_or_default()

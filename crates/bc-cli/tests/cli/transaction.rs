@@ -470,7 +470,7 @@ fn edit_transaction_warning() {
         ])
         .output()
         .expect("add");
-    let add_json: serde_json::Value = serde_json::from_slice(&add_out.stdout).expect("json");
+    let add_json = recorded(&add_out.stdout);
     let tx_id = add_json
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -526,7 +526,7 @@ fn add_dummy_transaction(ctx: &TestContext, checking_id: &str, expenses_id: &str
         ])
         .output()
         .expect("add");
-    let add_json: serde_json::Value = serde_json::from_slice(&add_out.stdout).expect("json");
+    let add_json = recorded(&add_out.stdout);
     add_json
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -599,11 +599,12 @@ fn delete_original_with_reversal_as_json() {
     assert_eq!(
         json,
         serde_json::json!({
-            "deleted": true,
-            "id": tx_id,
-            "references_kept": 0_i32,
-            "references_forgotten": 0_i32,
-            "reversals_deleted": 1_i32,
+            "value": {
+                "references_kept": 0_i32,
+                "references_forgotten": 0_i32,
+                "reversals_deleted": 1_i32,
+            },
+            "warnings": [],
         })
     );
 }
@@ -754,11 +755,12 @@ fn delete_existing_transaction_as_json() {
     assert_eq!(
         json,
         serde_json::json!({
-            "deleted": true,
-            "id": tx_id,
-            "references_kept": 0_i32,
-            "references_forgotten": 0_i32,
-            "reversals_deleted": 0_i32,
+            "value": {
+                "references_kept": 0_i32,
+                "references_forgotten": 0_i32,
+                "reversals_deleted": 0_i32,
+            },
+            "warnings": [],
         })
     );
 }
@@ -809,7 +811,7 @@ fn edit_description() {
         ])
         .output()
         .expect("add");
-    let add_json: serde_json::Value = serde_json::from_slice(&add_out.stdout).expect("json");
+    let add_json = recorded(&add_out.stdout);
     let tx_id = add_json
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -853,7 +855,7 @@ fn edit_date_only() {
         ])
         .output()
         .expect("add");
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    let json = recorded(&out.stdout);
     let tx_id = json
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -891,7 +893,7 @@ fn edit_after_reversal_succeeds() {
         ])
         .output()
         .expect("add");
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    let json = recorded(&out.stdout);
     let tx_id = json
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -939,7 +941,7 @@ fn add_with(ctx: &TestContext, checking: &str, expenses: &str, extra: &[&str]) -
     }
 
     let out = ctx.command().args(&args).output().expect("add");
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    let json = recorded(&out.stdout);
     json.get("id")
         .and_then(serde_json::Value::as_str)
         .expect("id")
@@ -971,19 +973,10 @@ fn metadata_of(stdout: &[u8]) -> Vec<(String, serde_json::Value)> {
 /// Re-reads one transaction out of `transaction list`, as JSON.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn reload(ctx: &TestContext, tx_id: &str) -> Vec<u8> {
-    let out = ctx
-        .command()
-        .args(["--json", "transaction", "list"])
-        .output()
-        .expect("list");
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
-    let found = json
-        .as_array()
-        .expect("array")
-        .iter()
+    let found = listed(ctx)
+        .into_iter()
         .find(|tx| tx.get("id").and_then(serde_json::Value::as_str) == Some(tx_id))
-        .expect("the transaction just written")
-        .clone();
+        .expect("the transaction just written");
     serde_json::to_vec(&found).expect("re-serialise")
 }
 
@@ -1432,16 +1425,44 @@ fn add_accepts_account_paths() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// Runs `cmd` and parses its stdout as JSON.
+/// Runs `cmd`, which must succeed, and returns its stdout.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn json_of(cmd: &mut assert_cmd::Command) -> serde_json::Value {
+fn stdout_of(cmd: &mut assert_cmd::Command) -> Vec<u8> {
     let output = cmd.output().expect("command runs");
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).expect("valid JSON")
+    output.stdout
+}
+
+/// Runs `cmd` and parses its stdout as JSON.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn json_of(cmd: &mut assert_cmd::Command) -> serde_json::Value {
+    serde_json::from_slice(&stdout_of(cmd)).expect("valid JSON")
+}
+
+/// The transaction in the reply `transaction add --json` prints.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn recorded(stdout: &[u8]) -> serde_json::Value {
+    let reply: serde_json::Value = serde_json::from_slice(stdout).expect("valid JSON");
+    reply
+        .pointer("/value/transaction")
+        .expect("a recorded transaction")
+        .clone()
+}
+
+/// The transactions `transaction list --json` prints, in its order.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn listed(ctx: &TestContext) -> Vec<serde_json::Value> {
+    json_of(ctx.command().args(["--json", "transaction", "list"]))
+        .get("value")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions")
+        .iter()
+        .filter_map(|row| row.get("transaction").cloned())
+        .collect()
 }
 
 /// The `field` of each posting in a transaction's JSON.
@@ -1457,7 +1478,7 @@ fn posting_fields(tx: &serde_json::Value, field: &str) -> Vec<String> {
 
 /// Adds the unbalanced grocery transaction the edit tests start from.
 fn add_groceries(ctx: &TestContext) -> serde_json::Value {
-    json_of(ctx.command().args([
+    recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "add",
@@ -1473,7 +1494,7 @@ fn add_groceries(ctx: &TestContext) -> serde_json::Value {
         "Expenses:Groceries",
         "30.00",
         "AUD",
-    ]))
+    ])))
 }
 
 /// Creates `Expenses:Household` and returns its ID.
@@ -1545,8 +1566,7 @@ fn edit_adds_a_posting_by_selector() {
     ]);
     cmd_snapshot!(ctx, &mut cmd);
 
-    let listed = json_of(ctx.command().args(["--json", "transaction", "list"]));
-    let first = listed.get(0).cloned().unwrap_or_default();
+    let first = listed(&ctx).into_iter().next().unwrap_or_default();
     assert_eq!(posting_fields(&first, "id").len(), 3);
 }
 
@@ -1658,7 +1678,7 @@ fn edit_with_two_matching_transactions() {
 fn edit_several_postings_match_error() {
     let ctx = TestContext::new();
     setup_accounts(&ctx);
-    let added = json_of(ctx.command().args([
+    let added = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "add",
@@ -1678,7 +1698,7 @@ fn edit_several_postings_match_error() {
         "Assets:Checking",
         "-20.00",
         "AUD",
-    ]));
+    ])));
     let id = added
         .get("id")
         .and_then(serde_json::Value::as_str)
@@ -1735,8 +1755,7 @@ fn edit_rejects_a_posting_named_twice() {
     ]);
     cmd_snapshot!(ctx, &mut cmd);
 
-    let listed = json_of(ctx.command().args(["--json", "transaction", "list"]));
-    let first = listed.get(0).cloned().unwrap_or_default();
+    let first = listed(&ctx).into_iter().next().unwrap_or_default();
     assert_eq!(posting_fields(&first, "id").len(), 2, "nothing was written");
 }
 
@@ -1821,7 +1840,7 @@ async fn source_refs_of(pool: &sqlx::SqlitePool, tx_id: &str) -> Vec<bc_models::
 /// Adds the balanced grocery transaction the imported-fixture tests start
 /// from and returns its `--json` payload.
 fn add_balanced_groceries(ctx: &TestContext) -> serde_json::Value {
-    json_of(ctx.command().args([
+    recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "add",
@@ -1837,7 +1856,7 @@ fn add_balanced_groceries(ctx: &TestContext) -> serde_json::Value {
         "Expenses:Groceries",
         "50.00",
         "AUD",
-    ]))
+    ])))
 }
 
 #[tokio::test]
@@ -2267,32 +2286,33 @@ fn add_sets_posting_metadata_and_creates_a_tag() {
     );
 
     // `from_slice` refuses trailing content, so stdout is one JSON object.
-    let tx: serde_json::Value =
+    let reply: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("stdout is one JSON object");
-    let warnings = tx["warnings"].as_array().expect("warnings array");
+    let warnings = reply["warnings"].as_array().expect("warnings array");
     assert!(
         warnings
             .iter()
-            .any(|w| w.as_str() == Some("created tag 'person:a'")),
+            .any(|w| w["kind"] == "tag_created" && w["message"] == "created tag 'person:a'"),
         "{warnings:?}"
     );
+    let tx = &reply["value"]["transaction"];
     assert_eq!(tx["metadata"][0]["key"], "payee");
-    assert_eq!(tx["tag_ids"].as_array().map(Vec::len), Some(1));
+    assert_eq!(tx["tags"].as_array().map(Vec::len), Some(1));
 
     let legs = tx["postings"].as_array().expect("postings");
     let grocery = legs
         .iter()
-        .find(|p| p["account_id"] == expenses.as_str())
+        .find(|p| p["account"]["id"] == expenses.as_str())
         .expect("grocery leg");
     assert_eq!(grocery["metadata"][0]["key"], "note");
     assert_eq!(grocery["metadata"][0]["value"]["text"], "Paid by A");
-    assert_eq!(grocery["tag_ids"].as_array().map(Vec::len), Some(1));
+    assert_eq!(grocery["tags"].as_array().map(Vec::len), Some(1));
     let checking_leg = legs
         .iter()
-        .find(|p| p["account_id"] == checking.as_str())
+        .find(|p| p["account"]["id"] == checking.as_str())
         .expect("checking leg");
     assert_eq!(checking_leg["metadata"].as_array().map(Vec::len), Some(0));
-    assert_eq!(checking_leg["tag_ids"].as_array().map(Vec::len), Some(0));
+    assert_eq!(checking_leg["tags"].as_array().map(Vec::len), Some(0));
 }
 
 #[test]
@@ -2346,7 +2366,7 @@ fn one_new_tag_named_twice_is_created_once() {
 fn add_sets_a_spread() {
     let ctx = TestContext::new();
     let (checking, expenses) = setup_accounts(&ctx);
-    let tx = json_of(ctx.command().args([
+    let tx = recorded(&stdout_of(ctx.command().args([
         "--json",
         "transaction",
         "add",
@@ -2365,12 +2385,12 @@ fn add_sets_a_spread() {
         "--spread",
         "2026-01-01",
         "2026-12-31",
-    ]));
+    ])));
     let leg = tx["postings"]
         .as_array()
         .expect("postings")
         .iter()
-        .find(|p| p["account_id"] == expenses.as_str())
+        .find(|p| p["account"]["id"] == expenses.as_str())
         .expect("leg");
     assert_eq!(leg["spread_from"], "2026-01-01");
     assert_eq!(leg["spread_until"], "2026-12-31");
@@ -2422,11 +2442,10 @@ fn a_refused_add_creates_no_tag_for_an_unknown_account(#[case] unknown: String) 
         ])
         .output()
         .expect("add");
-    assert!(!out.status.success(), "the add is refused");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains(&format!("no account '{unknown}'")),
-        "{stderr}"
+    assert_eq!(out.status.code(), Some(2_i32), "an unknown name");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!("error: not found: the account of posting 2 ({unknown})\n")
     );
     let paths = tag_paths(&ctx);
     assert!(!paths.iter().any(|p| p == "x:new"), "{paths:?}");
@@ -2662,11 +2681,8 @@ fn edit_untag_of_an_unknown_tag_id_is_an_error() {
         .output()
         .expect("edit");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "the edit is refused");
-    assert!(
-        stderr.contains(&format!("no tag has the ID '{unknown}'")),
-        "{stderr}"
-    );
+    assert_eq!(out.status.code(), Some(2_i32), "an unknown ID");
+    assert_eq!(stderr, format!("error: not found: tag '{unknown}'\n"));
 }
 
 #[test]
