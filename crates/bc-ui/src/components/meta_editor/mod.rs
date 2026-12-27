@@ -42,6 +42,14 @@ use bc_api::normalise_meta_key;
 #[cfg(target_arch = "wasm32")]
 use bc_api::validate_meta_key;
 #[cfg(target_arch = "wasm32")]
+use bc_wasm::meta::MetaDraft;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::meta::canonical_text;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::meta::registered_type;
+#[cfg(target_arch = "wasm32")]
+use bc_wasm::meta::settle;
+#[cfg(target_arch = "wasm32")]
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use stylance::import_style;
@@ -49,31 +57,19 @@ use stylance::import_style;
 #[cfg(target_arch = "wasm32")]
 use crate::components::account_picker::AccountPicker;
 #[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::MetaDraft;
-#[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::MetaRow;
 #[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::RowKind;
-#[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::canonical_text;
 #[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::classify;
 #[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::insert_row_below;
 #[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::key_problem;
-#[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::move_row;
-#[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::parses_as;
 #[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::push_blank_row;
 #[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::registered_type;
-#[cfg(target_arch = "wasm32")]
 use crate::components::meta_editor::model::remove_row;
-#[cfg(target_arch = "wasm32")]
-use crate::components::meta_editor::model::text_parses_as;
 
 #[cfg(target_arch = "wasm32")]
 import_style!(style, "meta_editor.module.scss");
@@ -338,20 +334,13 @@ fn MetaEditorRow(
         })
     };
 
-    /* Does this draft's text currently satisfy its key's registered type? Drives
-    the live badge on a row being repaired. */
-    let live_parses = move |ty: MetaTypeDto| {
-        row_now()
-            .and_then(|row| row.draft)
-            .is_some_and(|draft| parses_as(ty, &draft))
-    };
-
-    /* A flagged row is one text box whatever its key's type, so its badge reads
-    that box against the type the way the write path will. */
-    let live_text_parses = move |ty: MetaTypeDto| {
-        row_now()
-            .and_then(|row| row.draft)
-            .is_some_and(|draft| text_parses_as(ty, &draft.text))
+    /* Why the draft does not fit its key's registered type, for the live badge.
+    An untouched row has none. */
+    let value_error = move |ty: MetaTypeDto| {
+        let row = row_now()?;
+        let flagged = row.was_flagged();
+        let draft = MetaDraft { ty, ..row.draft? };
+        settle(&draft, flagged).value_error
     };
 
     let remove = move |_| {
@@ -544,7 +533,9 @@ fn MetaEditorRow(
             view! {
                 {text_control("")}
                 {move || {
-                    if live_text_parses(ty) {
+                    let parses = row_now().is_some_and(|row| row.draft.is_some())
+                        && value_error(ty).is_none();
+                    if parses {
                         view! {
                             <span
                                 class=style::badge_ok
@@ -601,14 +592,14 @@ fn MetaEditorRow(
             view! {
                 {text_control("")}
                 {move || {
-                    (!live_parses(MetaTypeDto::Timestamp) && !draft_text().trim().is_empty())
-                        .then(|| {
+                    value_error(MetaTypeDto::Timestamp)
+                        .map(|reason| {
                             view! {
                                 <span
                                     class=style::badge_bad
                                     title="RFC 3339, e.g. 2026-05-02T09:30:00+10:00"
                                 >
-                                    "\u{26a0} not a timestamp"
+                                    {format!("\u{26a0} {reason}")}
                                 </span>
                             }
                         })
@@ -736,7 +727,7 @@ fn MetaEditorRow(
     writes for itself. */
     let key_hint = move || {
         row_now()
-            .and_then(|row| key_problem(&row))
+            .and_then(|row| row.settled()?.key_error)
             .map(|problem| problem.to_string())
     };
 
