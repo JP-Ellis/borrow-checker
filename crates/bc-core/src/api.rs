@@ -47,8 +47,8 @@ use crate::search::TransactionQuery;
 /// Maps a [`crate::BcError`] to its API [`bc_api::BcError`] counterpart.
 ///
 /// User-facing validation failures (`InvalidInput`, `BadData`, the account/tag
-/// rule violations, marker conflicts, commodity-in-use errors, blank commodity
-/// codes, and merge precondition failures) surface as
+/// rule violations, marker conflicts, tag- and commodity-in-use errors, blank
+/// commodity codes, and merge precondition failures) surface as
 /// [`bc_api::BcError::Validation`] so the UI can render a friendly message;
 /// `NotFound` maps to [`bc_api::BcError::NotFound`]; the account-state errors
 /// each map to the variant of the same name; `Query` maps to
@@ -92,6 +92,7 @@ impl From<crate::BcError> for bc_api::BcError {
                 bc_api::BcError::Conflict(e.to_string())
             }
             Core::DatabaseInUse(_)
+            | Core::Io(_)
             | Core::Database(_)
             | Core::Serialisation(_)
             | Core::Migration(_) => bc_api::BcError::Internal(e.to_string()),
@@ -1776,6 +1777,14 @@ mod tests {
     #[case::empty_commodity_code(
         crate::BcError::EmptyCommodityCode,
         bc_api::BcError::Validation("commodity code must not be empty or blank".to_owned())
+    )]
+    #[case::tag_in_use(
+        crate::BcError::TagInUse("tag food is a budget filter".to_owned()),
+        bc_api::BcError::Validation("tag in use: tag food is a budget filter".to_owned())
+    )]
+    #[case::io(
+        crate::BcError::Io(std::io::Error::other("disk full")),
+        bc_api::BcError::Internal("io error: disk full".to_owned())
     )]
     #[case::internal(
         crate::BcError::DatabaseInUse("/data/ledger.db.lock".into()),
