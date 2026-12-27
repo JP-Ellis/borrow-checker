@@ -37,6 +37,7 @@ impl From<&PluginImporter> for bc_api::PluginInfo {
             plugin.name().to_owned(),
             plugin.sdk_abi(),
             file_name,
+            plugin.source_path().display().to_string(),
             is_deprecated,
         )
     }

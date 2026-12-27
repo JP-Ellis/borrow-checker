@@ -23,9 +23,16 @@ fn sample_plugins() -> Vec<PluginInfo> {
             "commbank-au".to_owned(),
             1,
             "commbank-au.wasm".to_owned(),
+            "/plugins/commbank-au.wasm".to_owned(),
             false,
         ),
-        PluginInfo::new("amex-au".to_owned(), 1, "amex-au.wasm".to_owned(), true),
+        PluginInfo::new(
+            "amex-au".to_owned(),
+            1,
+            "amex-au.wasm".to_owned(),
+            "/plugins/amex-au.wasm".to_owned(),
+            true,
+        ),
     ]
 }
 
