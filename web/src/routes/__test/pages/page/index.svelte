@@ -8,6 +8,11 @@ const CARDS = [
     description: 'Full account view and sub-components.',
   },
   {
+    title: 'import',
+    path: '/__test/page/import',
+    description: 'Import page: profiles, preview, outcome, history and discard.',
+  },
+  {
     title: 'plugins',
     path: '/__test/page/plugins',
     description: 'Plugins page: empty state, populated table, and error state.',

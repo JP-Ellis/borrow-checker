@@ -1,0 +1,149 @@
+/* Styles that several parts of the import page share. */
+
+@use 'mixins/focus';
+
+@mixin button {
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-data);
+  padding: var(--bc-space-1) var(--bc-space-3);
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-control);
+  background: var(--bc-surface);
+  color: var(--bc-ink);
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--bc-ink-dim);
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    @include focus.focus-ring;
+  }
+}
+
+/* A button that reads as a link. */
+@mixin link-button {
+  margin-inline-start: var(--bc-space-2);
+  font-size: var(--bc-text-caption);
+  background: none;
+  border: none;
+  color: var(--bc-accent);
+  cursor: pointer;
+}
+
+@mixin actions {
+  display: flex;
+  gap: var(--bc-space-3);
+  align-items: center;
+}
+
+/* Scrolls a table that is wider than a phone, in place of the whole page. The
+   containment keeps its width out of the table cell it may sit in. */
+@mixin wide {
+  overflow-x: auto;
+  contain: inline-size;
+}
+
+@mixin table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--bc-border);
+}
+
+@mixin header-cell {
+  text-align: start;
+  padding: var(--bc-space-3) var(--bc-space-4);
+  background: var(--bc-surface);
+  color: var(--bc-ink-soft);
+  font-size: var(--bc-text-caption);
+  border-block-end: 1px solid var(--bc-border);
+}
+
+@mixin cell {
+  padding: var(--bc-space-2) var(--bc-space-4);
+  color: var(--bc-ink);
+  vertical-align: top;
+}
+
+@mixin date-cell {
+  @include cell;
+  font-family: var(--bc-font-mono);
+  color: var(--bc-ink-mute);
+  white-space: nowrap;
+}
+
+/* The full-width cell a run or a batch's details open in. */
+@mixin panel-cell {
+  padding: var(--bc-space-4);
+  color: inherit;
+  background: var(--bc-surface-alt);
+}
+
+@mixin panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bc-space-3);
+}
+
+@mixin summary {
+  font-family: var(--bc-font-mono);
+  color: var(--bc-ink);
+  margin: 0;
+}
+
+@mixin muted {
+  color: var(--bc-ink-mute);
+  margin: 0;
+}
+
+@mixin warn {
+  color: var(--bc-warn);
+  font-size: var(--bc-text-caption);
+  margin: 0;
+}
+
+@mixin list {
+  margin: 0 0 var(--bc-space-2);
+  padding-inline-start: var(--bc-space-5);
+}
+
+@mixin caption-list {
+  margin: 0;
+  padding-inline-start: var(--bc-space-5);
+  color: var(--bc-ink-mute);
+  font-size: var(--bc-text-caption);
+}
+
+@mixin empty {
+  color: var(--bc-ink-soft);
+  padding: var(--bc-space-4) 0;
+}
+
+@mixin block {
+  border: 1px solid var(--bc-border);
+  border-radius: var(--bc-radius-card);
+  background: var(--bc-surface);
+  padding: var(--bc-space-3) var(--bc-space-4);
+}
+
+@mixin block-title {
+  font-family: var(--bc-font-sans);
+  font-size: var(--bc-text-label);
+  color: var(--bc-ink);
+  margin: 0 0 var(--bc-space-2);
+}
+
+@mixin detail-list {
+  @include list;
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  color: var(--bc-ink-soft);
+}
+
+@mixin consequences {
+  margin: 0;
+  padding-inline-start: var(--bc-space-5);
+  font-size: var(--bc-text-data);
+  color: var(--bc-ink);
+}
