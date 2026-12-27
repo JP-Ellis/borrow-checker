@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use assert_cmd::Command;
+use pretty_assertions::assert_eq;
 
 use crate::common::TestContext;
 
@@ -172,5 +173,59 @@ fn restore_refuses_while_the_database_is_locked() {
         String::from_utf8_lossy(&out.stderr).contains("database is in use"),
         "{}",
         String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Creates the asset account `name`.
+fn create_account(ctx: &TestContext, db_arg: &str, backup_dir: &Path, name: &str) {
+    bc(ctx, db_arg, backup_dir)
+        .args(["account", "create", name, "--type", "asset"])
+        .assert()
+        .success();
+}
+
+#[tokio::test]
+async fn a_write_after_a_web_restore_survives_the_server_restart() {
+    let ctx = TestContext::new();
+    let dir = &ctx.home_dir;
+    let db = dir.path().join("db.sqlite");
+    let db_arg = db.to_str().expect("utf8");
+    let bk = dir.path().join("backups");
+    let snap = dir.path().join("snap.sqlite");
+    create_account(&ctx, db_arg, &bk, "InBackup");
+    bc(&ctx, db_arg, &bk)
+        .args(["backup", "--output", snap.to_str().expect("utf8")])
+        .assert()
+        .success();
+    create_account(&ctx, db_arg, &bk, "AfterBackup");
+    // What the server leaves behind when it exits for a restore.
+    std::fs::write(
+        dir.path().join("db.sqlite.restore-pending"),
+        snap.to_str().expect("utf8"),
+    )
+    .expect("write marker");
+
+    create_account(&ctx, db_arg, &bk, "AfterRestore");
+    let mut settings = bc_config::Settings::default();
+    settings.set_db_path(db.clone());
+    settings.set_backup_dir(bk.clone());
+    let server = bc_service::AppState::open(&settings).await.expect("open");
+    server.close().await;
+    drop(server);
+
+    let out = bc(&ctx, db_arg, &bk)
+        .args(["account", "list"])
+        .output()
+        .expect("run");
+    let listing = String::from_utf8(out.stdout).expect("utf8");
+    let listed =
+        ["InBackup", "AfterBackup", "AfterRestore"].map(|name| (name, listing.contains(name)));
+    assert_eq!(
+        listed,
+        [
+            ("InBackup", true),
+            ("AfterBackup", false),
+            ("AfterRestore", true)
+        ]
     );
 }

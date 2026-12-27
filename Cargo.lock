@@ -369,6 +369,7 @@ dependencies = [
  "bc-models",
  "bc-otel",
  "bc-plugins",
+ "bc-service",
  "clap",
  "clap_complete",
  "comfy-table",

@@ -11,6 +11,10 @@ pub enum CliError {
     #[error("{0}")]
     Core(#[from] bc_core::BcError),
 
+    /// An error from the command layer the CLI shares with the server.
+    #[error("{0}")]
+    Service(#[from] bc_api::BcError),
+
     /// An I/O error (file reading/writing, stdout).
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
