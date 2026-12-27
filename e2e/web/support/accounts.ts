@@ -1,7 +1,29 @@
-/** Reading the Accounts page: its dashboard figures and its register rows. */
-import type { Locator, Page } from '@playwright/test';
+/** The Accounts page: its sidebar, its dashboard figures and its register rows. */
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { register } from './query.js';
+
+/** The account tree beside the page, ahead of its copy in the drawer. */
+export function sidebar(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'account navigation' }).first();
+}
+
+/** The sidebar link to the account named `name`. */
+export function sidebarAccount(page: Page, name: string): Locator {
+  return sidebar(page).getByRole('link').filter({ has: page.getByText(name, { exact: true }) });
+}
+
+/** The button that opens and closes the branch under `name`. */
+export function chevron(page: Page, name: string): Locator {
+  return sidebar(page).getByRole('button', { name: `toggle ${name}`, exact: true });
+}
+
+/** Clicks the chevron of `name` and waits for it to report `open`. */
+export async function toggleBranch(page: Page, name: string, open: boolean): Promise<void> {
+  await expect(chevron(page, name)).toHaveAttribute('aria-expanded', String(!open));
+  await chevron(page, name).click();
+  await expect(chevron(page, name)).toHaveAttribute('aria-expanded', String(open));
+}
 
 /** The per-account dashboard. */
 export function dashboard(page: Page): Locator {
