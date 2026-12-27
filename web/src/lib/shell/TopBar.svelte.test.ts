@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { FilterStore, type HistoryMode, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import TopBar from './TopBar.svelte';
 
@@ -24,15 +25,17 @@ async function topBar(url: string) {
       return location.pathname;
     },
   };
+  const palette = new PaletteStore();
   await render(Harness, {
     provide: () => {
       provideFilter(filter);
+      providePalette(palette);
       provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
     },
     component: TopBar,
     with: props,
   });
-  return { filter, writes };
+  return { filter, writes, palette };
 }
 
 test('removing a chip keeps the rest of the query and the window', async () => {
@@ -72,4 +75,19 @@ test('the overflow menu closes on a change of page and on a click inside it', as
   expect(isOpen()).toBe(true);
   menu.click();
   expect(isOpen()).toBe(false);
+});
+
+test('the folded chips close when the palette opens, and not when one is removed', async () => {
+  const { palette } = await topBar('/?q=tag%3Ame%20amazon');
+  // Vitest's browser is phone-sized, so the chips are folded.
+  await page.getByTestId('filter-more').click();
+  const folded = page.getByTestId('filter-more-chips');
+
+  await folded.getByRole('button', { name: 'remove tag:me filter' }).click();
+  await expect.element(folded.getByText('tag:me')).not.toBeInTheDocument();
+  await expect.element(folded).toBeVisible();
+
+  await folded.getByRole('button', { name: 'edit amazon filter' }).click();
+  await expect.element(folded).not.toBeVisible();
+  expect(palette.edit).toEqual({ target: { kind: 'conjunct', text: 'amazon' }, text: 'amazon' });
 });
