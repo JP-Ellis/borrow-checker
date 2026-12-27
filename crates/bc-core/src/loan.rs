@@ -117,6 +117,7 @@ impl Service {
     /// Returns [`BcError::BadData`] if `terms.principal()` is zero or negative.
     /// Returns [`BcError::BadData`] if `terms.annual_rate()` is negative.
     /// Returns [`BcError::BadData`] if `terms.term_months()` is zero.
+    /// Returns [`BcError::BadData`] if `terms.repayment_frequency()` has no length.
     /// Returns [`BcError::NotFound`] if the account does not exist.
     /// Returns [`BcError::InvalidAccountType`] if the account is not an asset account.
     /// Returns [`BcError`] on serialisation or database failure.
@@ -137,6 +138,7 @@ impl Service {
                 "loan term must be at least one month".into(),
             ));
         }
+        periods_per_year(terms.repayment_frequency())?;
 
         crate::account::require_asset(&self.pool, terms.account_id(), "set loan terms").await?;
 
@@ -754,64 +756,44 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::zero_principal(dec!(0), dec!(0.05), 12, Period::Monthly)]
+    #[case::negative_rate(dec!(10_000), dec!(-0.01), 12, Period::Monthly)]
+    #[case::zero_term(dec!(10_000), dec!(0.05), 0, Period::Monthly)]
+    #[case::zero_length_period(
+        dec!(10_000),
+        dec!(0.05),
+        12,
+        Period::Custom { days: Some(0), weeks: None, months: None }
+    )]
     #[sqlx::test(migrations = "./migrations")]
-    async fn set_loan_terms_rejects_zero_principal(pool: SqlitePool) {
+    async fn set_loan_terms_rejects_invalid_terms(
+        #[case] principal: Decimal,
+        #[case] annual_rate: Decimal,
+        #[case] term_months: u32,
+        #[case] repayment_frequency: Period,
+        #[ignore] pool: SqlitePool,
+    ) {
         let account_id = make_asset_account(&pool).await;
         let svc = super::Service::new(pool.clone());
         let terms = LoanTerms::builder()
-            .account_id(account_id)
-            .principal(rust_decimal::Decimal::ZERO)
-            .annual_rate(dec!(0.05))
+            .account_id(account_id.clone())
+            .principal(principal)
+            .annual_rate(annual_rate)
             .start_date(jiff::civil::date(2026, 1, 1))
-            .term_months(12_u32)
-            .repayment_frequency(Period::Monthly)
+            .term_months(term_months)
+            .repayment_frequency(repayment_frequency)
             .commodity("AUD")
             .build();
-        let result = svc.set_loan_terms(&terms).await;
-        assert!(
-            matches!(result, Err(crate::BcError::BadData(_))),
-            "expected BadData for zero principal, got {result:?}"
-        );
-    }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn set_loan_terms_rejects_negative_annual_rate(pool: SqlitePool) {
-        let account_id = make_asset_account(&pool).await;
-        let svc = super::Service::new(pool.clone());
-        let terms = LoanTerms::builder()
-            .account_id(account_id)
-            .principal(dec!(10_000))
-            .annual_rate(rust_decimal::Decimal::new(-1, 2))
-            .start_date(jiff::civil::date(2026, 1, 1))
-            .term_months(12_u32)
-            .repayment_frequency(Period::Monthly)
-            .commodity("AUD")
-            .build();
         let result = svc.set_loan_terms(&terms).await;
-        assert!(
-            matches!(result, Err(crate::BcError::BadData(_))),
-            "expected BadData for negative annual rate, got {result:?}"
-        );
-    }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn set_loan_terms_rejects_zero_term(pool: SqlitePool) {
-        let account_id = make_asset_account(&pool).await;
-        let svc = super::Service::new(pool.clone());
-        let terms = LoanTerms::builder()
-            .account_id(account_id)
-            .principal(dec!(10_000))
-            .annual_rate(dec!(0.05))
-            .start_date(jiff::civil::date(2026, 1, 1))
-            .term_months(0_u32)
-            .repayment_frequency(Period::Monthly)
-            .commodity("AUD")
-            .build();
-        let result = svc.set_loan_terms(&terms).await;
         assert!(
             matches!(result, Err(crate::BcError::BadData(_))),
-            "expected BadData for zero term_months, got {result:?}"
+            "{result:?}"
         );
+        let stored = svc.loan_terms_for(&account_id).await.expect("read");
+        assert!(stored.is_none(), "{stored:?}");
     }
 
     #[sqlx::test(migrations = "./migrations")]
