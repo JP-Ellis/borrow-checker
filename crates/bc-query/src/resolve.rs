@@ -1,5 +1,6 @@
 //! Types each term of a parsed [`Expr`] against a [`Catalog`].
 
+use bc_expr::check_grouping;
 use bc_expr::evaluate;
 use bc_expr::has_literal_shape;
 use jiff::SignedDuration;
@@ -745,11 +746,14 @@ where
             .map(|(from, until)| DateRange::new(from, until))
     }
 
-    /// Reads a plain decimal literal.
+    /// Reads a plain decimal literal, whose commas must be digit grouping.
     fn number(&mut self, text: &str, span: Span) -> Option<Decimal> {
         let trimmed = text.trim();
         if !has_literal_shape(trimmed) {
             return self.fail(format!("'{text}' is not a number"), span);
+        }
+        if check_grouping(trimmed).is_err() {
+            return self.fail(format!("'{text}' needs a decimal point (e.g. 1.50)"), span);
         }
         match evaluate(trimmed) {
             Ok(value) => Some(value),
@@ -1776,6 +1780,7 @@ mod tests {
             "account:Food",
             "date:2026-13",
             "amount:A$1..C$5",
+            "amount:>1,50",
             "date:2026-03..2026-01",
             "-account:Bank",
             "@pyee:x",
