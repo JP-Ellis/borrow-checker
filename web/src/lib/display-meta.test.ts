@@ -1,18 +1,11 @@
 import { expect, test } from 'vitest';
-import type { CommodityInfo, DecimalString } from '#lib/api/generated/contract.ts';
+import type { DecimalString } from '#lib/api/generated/contract.ts';
 import { amountTone, displayMetaFor } from '#lib/display-meta.ts';
+import { commodity } from '#lib/testing/definitions.ts';
 import type { DisplayMeta } from '#lib/wasm.ts';
 
-const AUD: CommodityInfo = {
-  id: 'commodity_1',
-  code: 'AUD',
-  symbol: 'A$',
-  aliases: [],
-  decimals: 2,
-  is_iso: true,
-  symbol_after: false,
-};
-const GOLD: CommodityInfo = {
+const AUD = commodity('AUD', 'A$');
+const GOLD = {
   ...AUD,
   id: 'commodity_2',
   code: 'GOLD',

@@ -2,13 +2,13 @@
 import { expect, test } from 'vitest';
 import type {
   Amount,
-  CommodityInfo,
   Cost,
   DecimalString,
   MetaEntryDto,
   Period,
   QueryCatalog,
 } from '#lib/api/generated/contract.ts';
+import { commodity, metaKey } from '#lib/testing/definitions.ts';
 import {
   acceptSuggestion,
   analysePalette,
@@ -84,15 +84,6 @@ test.each<[string, Period, string, string]>([
   expect(periodWindow(period, '2026-03-20')).toEqual({ start, until });
 });
 
-const commodity = (code: string, symbol: string | null): CommodityInfo => ({
-  id: code,
-  code,
-  symbol,
-  aliases: [],
-  decimals: 2,
-  is_iso: symbol !== null,
-  symbol_after: false,
-});
 const CURRENCIES = [commodity('AUD', 'A$'), commodity('AAPL', null)];
 
 const amount = (value: string, currency_code = 'AUD'): Amount => ({
@@ -198,7 +189,7 @@ test('a metadata entry survives its row', () => {
     value: { amount: amount('42.00') },
     mismatched: false,
   };
-  const draft = seedMeta(entry, [{ key: 'budgeted', ty: 'amount' }], 'USD');
+  const draft = seedMeta(entry, [metaKey('budgeted', 'amount')], 'USD');
   expect(settleMeta(draft, false)).toEqual({
     entry,
     blank: false,

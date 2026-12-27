@@ -1198,6 +1198,16 @@ mod tests {
         json!({ "posting_id": unknown("posting") }),
         "not_found"
     )]
+    #[case::patch_commodity(
+        commands::PatchCommodity::NAME,
+        json!({ "id": unknown("commodity"), "patch": {} }),
+        "not_found"
+    )]
+    #[case::delete_metadata_key(
+        commands::DeleteMetadataKey::NAME,
+        json!({ "key": "invoice", "force": false }),
+        "not_found"
+    )]
     #[case::delete_backup(
         commands::DeleteBackup::NAME,
         json!({ "file_name": "20000101-000000000.manual.sqlite" }),

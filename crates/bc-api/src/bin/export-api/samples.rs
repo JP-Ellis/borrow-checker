@@ -25,6 +25,8 @@ use bc_api::BudgetTargetText;
 use bc_api::BudgetTreeNode;
 use bc_api::ClosePreviewDto;
 use bc_api::CommitResult;
+use bc_api::CommodityInfo;
+use bc_api::CommodityPatch;
 use bc_api::CompoundingFrequency;
 use bc_api::Cost;
 use bc_api::CreatedAccounts;
@@ -35,7 +37,11 @@ use bc_api::FailureStageInfo;
 use bc_api::ImportFailure;
 use bc_api::ImportResult;
 use bc_api::LegFateInfo;
+use bc_api::MetaKeyDefDto;
+use bc_api::MetaTypeDto;
 use bc_api::MetaValueDto;
+use bc_api::MetadataKeyUsage;
+use bc_api::MetadataUsage;
 use bc_api::Period;
 use bc_api::PostingAmount;
 use bc_api::PreviewResult;
@@ -103,6 +109,7 @@ pub(crate) fn render() -> String {
     accounts(&mut samples);
     assets(&mut samples);
     transactions(&mut samples);
+    registries(&mut samples);
     budget(&mut samples);
     import(&mut samples);
     replies(&mut samples);
@@ -248,6 +255,49 @@ fn transactions(samples: &mut Samples) {
         deleted_transaction_id: "transaction_2".to_owned(),
         legs: vec![leg],
     });
+}
+
+/// Commodities, their patches and metadata keys.
+fn registries(samples: &mut Samples) {
+    let mut commodity = CommodityInfo::new("commodity_1", "ACME", None, vec![], 2, false, false);
+    samples.add(&commodity);
+    commodity.active_from = Some(DATE);
+    commodity.active_until = Some(DATE);
+    samples.add(&commodity);
+    samples.add(&CommodityPatch::default());
+    samples.add(
+        &CommodityPatch::builder()
+            .name(None)
+            .symbol(None)
+            .exchange(None)
+            .description(None)
+            .active_from(None)
+            .active_until(None)
+            .build(),
+    );
+    samples.add(
+        &CommodityPatch::builder()
+            .name(Some("Acme Ltd".to_owned()))
+            .add_aliases(vec!["acme-shares".to_owned()])
+            .remove_aliases(vec!["acme".to_owned()])
+            .decimals(4)
+            .is_iso(false)
+            .active_from(Some(DATE))
+            .build(),
+    );
+    let mut key = MetaKeyDefDto::new("invoice", MetaTypeDto::Number);
+    samples.add(&key);
+    key.created_at = Some(jiff::Timestamp::UNIX_EPOCH);
+    samples.add(&key);
+    samples.add(
+        &MetadataKeyUsage::builder()
+            .key("invoice".to_owned())
+            .ty(MetaTypeDto::Number)
+            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .usage(MetadataUsage::new(2, 1))
+            .mismatched(1)
+            .build(),
+    );
 }
 
 /// Periods, patches, the figure container and the figures beside it.
