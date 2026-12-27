@@ -1,11 +1,13 @@
 /**
- * The accounts page and top bar across viewport widths: what stays in flow,
- * which tabs and register columns survive, and what holds still on scroll,
- * and the links from it into Settings → Accounts.
+ * The accounts page across viewport widths: what stays in flow, which register
+ * columns survive, what holds still on scroll, and the links from it into
+ * Settings → Accounts. Also the top bar with a filter typed into the palette;
+ * `top-bar.spec.ts` covers it without one.
  */
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
+import { expectTopBarFits } from './support/top-bar.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];
@@ -25,19 +27,6 @@ function register(page: Page) {
   return page.getByLabel('transaction register');
 }
 
-/**
- * Waits for web fonts and two frames. The fonts load with `display=swap`, so
- * a measurement taken before they land reads the fallback font's widths.
- */
-async function settled(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-  });
-}
-
 /** Opens the accounts page on `name`, expanding `parents` in the sidebar first. */
 async function openAccount(page: Page, name: string, parents: string[] = []): Promise<void> {
   await page.goto('/');
@@ -53,60 +42,6 @@ async function openAccount(page: Page, name: string, parents: string[] = []): Pr
 }
 
 // MARK: Top bar
-
-test('the top bar shows no status pill', async ({ page }) => {
-  await page.goto('/');
-  const topBar = page.getByRole('banner');
-  await expect(topBar).toBeVisible();
-  await expect(topBar).not.toContainText('pending');
-});
-
-test('at 1280 px every tab is inline and the overflow button is hidden', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
-  await expect(page.getByTestId('nav-more')).toBeHidden();
-  await page.getByTestId('nav-settings').click();
-  await expect(page).toHaveURL(/\/settings$/);
-});
-
-test('at 400 px settings is reachable through the overflow menu', async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await page.goto('/');
-  await expect(page.getByTestId('nav-accounts')).toBeVisible();
-  await page.getByTestId('nav-more').click();
-  await page.getByTestId('nav-more-settings').click();
-  await expect(page).toHaveURL(/\/settings$/);
-  // Choosing an item closes the menu; the button marks the active overflow route.
-  await expect(page.locator('#bc-nav-more')).toBeHidden();
-  const more = page.getByTestId('nav-more');
-  await expect(more).toHaveClass(/top-bar__tab--active/);
-  // The active style paints an accent underline and a filled background.
-  await expect(more).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
-  await expect(more).toHaveCSS('border-bottom-width', '2px');
-  await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-});
-
-test('at 400 px the overflow menu closes on a route change', async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await page.goto('/');
-  await page.getByTestId('nav-accounts').click();
-  await expect(page).toHaveURL(/\/accounts$/);
-  await page.getByTestId('nav-more').click();
-  await expect(page.locator('#bc-nav-more')).toBeVisible();
-  // Back navigates without a click, so light dismiss cannot close the menu.
-  await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator('#bc-nav-more')).toBeHidden();
-});
-
-test('at 400 px the top bar fits without horizontal overflow', async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await page.goto('/');
-  await settled(page);
-  const fits = await page.getByRole('banner').evaluate((el) => el.scrollWidth <= el.clientWidth);
-  expect(fits).toBe(true);
-  await expect(page.getByRole('button', { name: /open command palette/ })).toBeVisible();
-});
 
 test('at 400 px active filters fold into one chip that opens them', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
@@ -125,56 +60,17 @@ test('at 400 px active filters fold into one chip that opens them', async ({ pag
 });
 
 for (const width of [360, 400, 768, 1024]) {
-  for (const filtered of [false, true]) {
-    test(`at ${width} px the top bar fits and nothing paints over a tab${filtered ? ' with a filter active' : ''}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto('/');
-      if (filtered) {
-        await page.getByRole('button', { name: /open command palette/ }).click();
-        await page.keyboard.type('status:unreconciled');
-        await page.locator('#palette-listbox div[role="option"]').first().waitFor();
-        await page.keyboard.press('Enter');
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('banner').getByText('status:unreconciled').first()).toBeAttached();
-      }
-      await settled(page);
-      const result = await page.getByRole('banner').evaluate((bar) => {
-        const visible = (el: Element) => {
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        };
-        const targets = [
-          ...bar.querySelectorAll('[data-testid^="nav-"]'),
-          ...bar.querySelectorAll('button[aria-label^="open command palette"]'),
-        ].filter(visible);
-        const covered = targets
-          .filter((el) => {
-            const r = el.getBoundingClientRect();
-            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            return !hit || !(hit === el || el.contains(hit));
-          })
-          .map((el) => el.getAttribute('data-testid') ?? el.getAttribute('aria-label'));
-        // scrollWidth misses items that only run into the bar's end padding.
-        const contentRight = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
-        const itemsRight = Math.max(...[...bar.querySelectorAll('*')].filter(visible).map((el) => el.getBoundingClientRect().right));
-        return {
-          scrollWidth: bar.scrollWidth,
-          clientWidth: bar.clientWidth,
-          itemsRight,
-          contentRight,
-          covered,
-          checked: targets.length,
-        };
-      });
-      expect(result.checked).toBeGreaterThan(3);
-      expect(result.scrollWidth).toBeLessThanOrEqual(result.clientWidth);
-      expect(result.itemsRight).toBeLessThanOrEqual(result.contentRight);
-      expect(result.clientWidth).toBeLessThanOrEqual(width);
-      expect(result.covered).toEqual([]);
-    });
-  }
+  test(`at ${width} px the top bar fits and nothing paints over a tab with a filter active`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: /open command palette/ }).click();
+    await page.keyboard.type('status:unreconciled');
+    await page.locator('#palette-listbox div[role="option"]').first().waitFor();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('banner').getByText('status:unreconciled').first()).toBeAttached();
+    await expectTopBarFits(page, width);
+  });
 }
 
 // MARK: Account bar
