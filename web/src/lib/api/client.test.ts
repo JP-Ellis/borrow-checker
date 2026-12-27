@@ -8,7 +8,14 @@ afterEach(() => {
 
 const SIGN_IN = '<html>Sign in</html>';
 
-test.each<{ name: string; status: number; body: string; error: BcError }>([
+test.each<{
+  name: string;
+  status: number;
+  body: string;
+  error: BcError;
+  /** Left out where the server or a proxy says that the command did not run. */
+  mayHaveRun?: true;
+}>([
   { name: 'a 401 with no body', status: 401, body: '', error: { kind: 'signed_out' } },
   { name: 'a 401 with a page', status: 401, body: SIGN_IN, error: { kind: 'signed_out' } },
   {
@@ -28,30 +35,40 @@ test.each<{ name: string; status: number; body: string; error: BcError }>([
     status: 502,
     body: SIGN_IN,
     error: { kind: 'internal', detail: `HTTP 502: ${SIGN_IN}` },
+    mayHaveRun: true,
   },
   {
     name: 'JSON that is no BcError',
     status: 500,
     body: '{"kind":"teapot"}',
     error: { kind: 'internal', detail: 'HTTP 500: {"kind":"teapot"}' },
+    mayHaveRun: true,
   },
   {
     name: 'a sign-in page with a success status',
     status: 200,
     body: SIGN_IN,
     error: { kind: 'internal', detail: 'HTTP 200: undecodable response' },
+    mayHaveRun: true,
   },
   {
     name: 'a success body without the envelope',
     status: 200,
     body: '[]',
     error: { kind: 'internal', detail: 'HTTP 200: undecodable response' },
+    mayHaveRun: true,
   },
-])('the client reports $name', async ({ status, body, error }) => {
+  {
+    name: 'a request that a proxy turned away',
+    status: 413,
+    body: 'too large',
+    error: { kind: 'internal', detail: 'HTTP 413: too large' },
+  },
+])('the client reports $name', async ({ status, body, error, mayHaveRun = false }) => {
   vi.stubGlobal('fetch', async () => new Response(body, { status }));
   const failure = await call('list_accounts').catch((cause: unknown) => cause);
   expect(failure).toBeInstanceOf(ApiError);
-  expect((failure as ApiError).error).toEqual(error);
+  expect(failure).toMatchObject({ error, mayHaveRun });
 });
 
 test('the client reports a request that never arrived', async () => {
@@ -60,5 +77,6 @@ test('the client reports a request that never arrived', async () => {
   });
   await expect(call('list_accounts')).rejects.toMatchObject({
     error: { kind: 'internal', detail: 'network error: TypeError: Failed to fetch' },
+    mayHaveRun: true,
   });
 });

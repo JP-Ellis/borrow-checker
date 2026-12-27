@@ -2858,11 +2858,17 @@ export type CallArgs<N extends CommandName> = {} extends Commands[N]['args']
 /** A failed call. Branch on `error.kind`; `message` is the text to show. */
 export class ApiError extends Error {
   readonly error: BcError;
+  /**
+   * Whether the command may have run to its end, because no answer from it
+   * arrived. A write that must not happen twice is not safe to repeat then.
+   */
+  readonly mayHaveRun: boolean;
 
-  constructor(error: BcError, options?: ErrorOptions) {
+  constructor(error: BcError, options: ErrorOptions & { mayHaveRun?: boolean } = {}) {
     super(describe(error), options);
     this.name = 'ApiError';
     this.error = error;
+    this.mayHaveRun = options.mayHaveRun ?? false;
   }
 }
 
@@ -2889,26 +2895,33 @@ export async function call<N extends CommandName>(
     status = response.status;
     text = await response.text();
   } catch (cause) {
-    throw internal(`network error: ${String(cause)}`, cause);
+    throw internal(`network error: ${String(cause)}`, { cause, mayHaveRun: true });
   }
 
   if (status === 401) throw new ApiError({ kind: 'signed_out' });
   const ok = status >= 200 && status < 300;
+  // A proxy that gave up waiting answers 502 or 504. A 4xx turned the request away.
+  const mayHaveRun = status < 400 || status >= 500;
   let decoded: unknown;
   try {
     decoded = JSON.parse(text);
   } catch (cause) {
-    throw internal(ok ? `HTTP ${status}: undecodable response` : `HTTP ${status}: ${text}`, cause);
+    const detail = ok ? `HTTP ${status}: undecodable response` : `HTTP ${status}: ${text}`;
+    throw internal(detail, { cause, mayHaveRun });
   }
   if (ok) {
     if (isReply(decoded)) return decoded as Reply<Commands[N]['output']>;
-    throw internal(`HTTP ${status}: undecodable response`);
+    throw internal(`HTTP ${status}: undecodable response`, { mayHaveRun });
   }
-  throw isBcError(decoded) ? new ApiError(decoded) : internal(`HTTP ${status}: ${text}`);
+  if (isBcError(decoded)) throw new ApiError(decoded);
+  throw internal(`HTTP ${status}: ${text}`, { mayHaveRun });
 }
 
-function internal(detail: string, cause?: unknown): ApiError {
-  return new ApiError({ kind: 'internal', detail }, { cause });
+function internal(
+  detail: string,
+  options: ErrorOptions & { mayHaveRun: boolean },
+): ApiError {
+  return new ApiError({ kind: 'internal', detail }, options);
 }
 
 /** The text the Rust error displays. */
