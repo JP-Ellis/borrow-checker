@@ -4,7 +4,6 @@
 // `components_tests` in `main.rs`.
 
 use bc_api::BudgetRevisionView;
-use rust_decimal::Decimal;
 
 /// Text the target field starts with: the expression if any, else the stored value.
 #[must_use = "returns the initial field text without setting the field"]
@@ -17,26 +16,10 @@ pub(crate) fn initial_target_text(rev: Option<&BudgetRevisionView>) -> String {
     .unwrap_or_default()
 }
 
-/// The evaluated value to preview beside the field, if the text is an expression.
-///
-/// # Errors
-///
-/// Returns a message for the user when a comma is not digit grouping or the
-/// text does not evaluate.
-pub(crate) fn preview(text: &str) -> Result<Option<Decimal>, String> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let (value, expr) = bc_expr::split_typed(trimmed).map_err(|e| e.message().to_owned())?;
-    Ok(expr.map(|_| value))
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
     use rust_decimal_macros::dec;
 
     use super::*;
@@ -52,16 +35,6 @@ mod tests {
             .target(bc_api::Amount::new(dec!(-500), "AUD"))
             .maybe_target_expr(target_expr.map(str::to_owned))
             .build()
-    }
-
-    #[rstest]
-    #[case("", Ok(None))]
-    #[case("250.00", Ok(None))]
-    #[case("(30.00 / 4)", Ok(Some(dec!(7.5))))]
-    #[case("1 / 0", Err("division by zero".to_owned()))]
-    #[case("1,50", Err("amount needs a decimal point (e.g. 1.50)".to_owned()))]
-    fn preview_cases(#[case] text: &str, #[case] expected: Result<Option<Decimal>, String>) {
-        assert_eq!(preview(text), expected);
     }
 
     #[test]

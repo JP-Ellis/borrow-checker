@@ -3,7 +3,7 @@
 #[cfg(debug_assertions)]
 pub(crate) mod qa;
 
-/// Pure target-field logic (initial text, live preview), Leptos-free for host tests.
+/// The target field's initial text, Leptos-free for host tests.
 pub(crate) mod target;
 
 use bc_api::Amount;
@@ -11,6 +11,7 @@ use bc_api::BudgetIntent;
 use bc_api::BudgetRevisionView;
 use bc_api::Period;
 use bc_api::RolloverPolicy;
+use bc_wasm::budget::preview_target;
 use leptos::prelude::*;
 use stylance::import_style;
 
@@ -128,7 +129,7 @@ pub fn RevisionForm(
         let name_opt = (!name.trim().is_empty()).then_some(name);
         let target_raw = target_input.get_untracked();
         let target_trim = target_raw.trim();
-        if let Err(msg) = target::preview(target_trim) {
+        if let Err(msg) = preview_target(target_trim) {
             error.set(Some(msg));
             return;
         }
@@ -380,7 +381,7 @@ pub fn TargetPreview(
     currency: ReadSignal<String>,
 ) -> impl IntoView {
     let currencies = crate::currency_ctx::use_currency_store();
-    move || match target::preview(&text.get()) {
+    move || match preview_target(&text.get()) {
         Ok(Some(v)) => {
             let amt = Amount::new(v, currency.get());
             Some(
