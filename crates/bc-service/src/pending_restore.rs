@@ -50,18 +50,36 @@ pub(crate) async fn apply(db_path: &Path) -> Result<(), BcError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => Err(e.to_string()),
     };
-    std::fs::remove_file(&marker).map_err(|e| {
-        BcError::Internal(format!(
-            "could not remove {}: {e}. Delete it before you change anything: the next start \
-             replaces the database with the backup it names",
-            marker.display()
-        ))
-    })?;
+    cancel(db_path)?;
     swapped.map_err(|why| {
         BcError::Internal(format!(
             "the pending restore failed and was cancelled; the database is unchanged: {why}"
         ))
     })
+}
+
+/// Removes the pending-restore marker, if there is one.
+///
+/// The caller holds the database lock.
+///
+/// # Arguments
+///
+/// * `db_path` - Path of the database file.
+///
+/// # Errors
+///
+/// Returns [`BcError::Internal`] if the marker cannot be removed.
+pub(crate) fn cancel(db_path: &Path) -> Result<(), BcError> {
+    let marker = marker_path(db_path);
+    match std::fs::remove_file(&marker) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(BcError::Internal(format!(
+            "could not remove {}: {e}. Delete it before you change anything: the next start \
+             replaces the database with the backup it names",
+            marker.display()
+        ))),
+    }
 }
 
 /// Applies a pending restore before a process that keeps no lock opens the

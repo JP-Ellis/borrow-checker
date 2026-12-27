@@ -47,8 +47,6 @@ pub struct AppContext {
     pub metadata: bc_core::MetadataService,
     /// Backup service (snapshot + restore + rotation).
     pub backup: std::sync::Arc<bc_core::BackupService>,
-    /// Resolved database file path (used by restore to swap the file).
-    pub db_path: std::path::PathBuf,
     /// Import batch provenance service.
     pub batches: bc_core::ImportBatchService,
     /// Runs import profiles: `import run` and `sync` both go through it.
@@ -104,7 +102,6 @@ impl AppContext {
             fx: core.fx,
             tags: core.tags,
             metadata: core.metadata,
-            db_path: settings.db_path(),
             backup: core.backup,
             batches: core.batches,
             engine: core.engine,

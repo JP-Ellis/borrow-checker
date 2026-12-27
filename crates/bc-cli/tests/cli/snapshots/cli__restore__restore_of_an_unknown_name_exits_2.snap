@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/restore.rs
+expression: output
+---
+success: false
+exit_code: 2
+----- stdout -----
+----- stderr -----
+error: not found: backup 20260101-000000000.manual.sqlite. `backup list` shows this ledger's backups; to restore a file in this directory, write ./20260101-000000000.manual.sqlite

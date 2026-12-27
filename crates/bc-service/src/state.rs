@@ -92,7 +92,7 @@ pub struct AppState {
     startup_backup_dir: PathBuf,
     /// Held for the life of a server's state: keeps a second server off the
     /// database. `None` for a state from [`Self::open_shared`].
-    _lock: Option<bc_core::DbLock>,
+    pub(crate) lock: Option<bc_core::DbLock>,
 }
 
 impl AppState {
@@ -316,7 +316,7 @@ impl AppState {
             documents_root_set: settings.documents_root().is_some(),
             auto_pre_discard: b.auto_pre_discard(),
             startup_backup_dir,
-            _lock: lock,
+            lock,
         })
     }
 
@@ -607,6 +607,53 @@ mod tests {
             "{failed:?}"
         );
         assert_eq!(account_names(&state).await, ["AfterBackup", "InBackup"]);
+    }
+
+    #[tokio::test]
+    async fn a_shared_state_restores_at_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let shared = AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("open");
+        // A server that came and went since leaves its own restore behind.
+        request_restore(&dir, &dir.path().join("superseded.sqlite"));
+
+        shared
+            .call::<bc_api::commands::RestoreDatabase>(bc_api::commands::RestoreDatabaseArgs {
+                path: backup.to_str().expect("utf8").to_owned(),
+            })
+            .await
+            .expect("restore");
+
+        let reopened = AppState::open(&settings_in(&dir)).await.expect("reopen");
+        assert_eq!(account_names(&reopened).await, ["InBackup"]);
+    }
+
+    #[tokio::test]
+    async fn a_shared_state_refuses_to_restore_beside_a_server() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let shared = AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("open");
+        let server = AppState::open(&settings_in(&dir)).await.expect("open");
+
+        let refused = shared
+            .call::<bc_api::commands::RestoreDatabase>(bc_api::commands::RestoreDatabaseArgs {
+                path: backup.to_str().expect("utf8").to_owned(),
+            })
+            .await
+            .err();
+
+        assert!(
+            matches!(&refused, Some(bc_api::BcError::Internal(why)) if why.contains("in use")),
+            "{refused:?}"
+        );
+        assert_eq!(account_names(&server).await, ["AfterBackup", "InBackup"]);
+        AppState::open_shared(&settings_in(&dir))
+            .await
+            .expect("no restore is left for the next command");
     }
 
     #[tokio::test]
