@@ -157,7 +157,7 @@ fn qa_tags() -> Vec<TagInfo> {
         TagInfo::new("tag-shopping", "shopping"),
         TagInfo::new("tag-income", "income"),
         TagInfo::new("tag-insurance", "insurance"),
-        TagInfo::new("tag-person-josh", "person:josh"),
+        TagInfo::new("tag-person-alice", "person:alice"),
     ]
 }
 

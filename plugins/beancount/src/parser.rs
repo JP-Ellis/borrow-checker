@@ -1256,12 +1256,12 @@ mod tests {
     #[test]
     fn parse_transaction_header_collects_tags_in_order() {
         let input =
-            "2025-06-27 * \"Payee\" \"Narration\" #josh #groceries\n  A:B   1.00 AUD\n  A:C\n";
+            "2025-06-27 * \"Payee\" \"Narration\" #alice #groceries\n  A:B   1.00 AUD\n  A:C\n";
         let directives = parse(input).expect("parse");
         let Directive::Transaction(tx) = directives.first().expect("directive") else {
             panic!("expected Transaction directive")
         };
-        assert_eq!(tx.tags, vec!["josh".to_owned(), "groceries".to_owned()]);
+        assert_eq!(tx.tags, vec!["alice".to_owned(), "groceries".to_owned()]);
     }
 
     #[test]
@@ -1291,12 +1291,12 @@ mod tests {
 
     #[test]
     fn parse_transaction_header_ignores_link_tokens() {
-        let input = "2025-01-15 * \"Payee\" \"Narration\" ^some-link #josh\n  A:B   1.00 AUD\n  A:C  -1.00 AUD\n";
+        let input = "2025-01-15 * \"Payee\" \"Narration\" ^some-link #alice\n  A:B   1.00 AUD\n  A:C  -1.00 AUD\n";
         let directives = parse(input).expect("parse");
         let Directive::Transaction(tx) = directives.first().expect("directive") else {
             panic!("expected Transaction directive")
         };
-        assert_eq!(tx.tags, vec!["josh".to_owned()]);
+        assert_eq!(tx.tags, vec!["alice".to_owned()]);
     }
 
     #[test]

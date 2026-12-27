@@ -6,7 +6,7 @@ expression: "json!({\n    \"tags\": dto.tags, \"posting_tags\": dto.postings.fir
   "posting_tags": [
     {
       "id": "[id]",
-      "path": "person:josh"
+      "path": "person:alice"
     }
   ],
   "tags": [

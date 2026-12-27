@@ -1816,10 +1816,10 @@ mod tests {
         );
     }
 
-    /// A `person` root with a `person:josh` child, and both IDs.
+    /// A `person` root with a `person:alice` child, and both IDs.
     fn person_forest() -> (bc_models::TagForest, bc_models::TagId, bc_models::TagId) {
         let person = bc_models::TagId::new();
-        let josh = bc_models::TagId::new();
+        let alice = bc_models::TagId::new();
         let forest = bc_models::TagForest::new(vec![
             bc_models::Tag::builder()
                 .id(person.clone())
@@ -1827,23 +1827,23 @@ mod tests {
                 .created_at(Timestamp::now())
                 .build(),
             bc_models::Tag::builder()
-                .id(josh.clone())
-                .name("josh")
+                .id(alice.clone())
+                .name("alice")
                 .parent_id(person.clone())
                 .created_at(Timestamp::now())
                 .build(),
         ]);
-        (forest, person, josh)
+        (forest, person, alice)
     }
 
     #[test]
     fn resolve_tags_pairs_ids_with_paths_and_dedupes_by_id() {
-        let (forest, person, josh) = person_forest();
-        let out = super::resolve_tags(&forest, &[josh.clone(), josh.clone(), person.clone()]);
+        let (forest, person, alice) = person_forest();
+        let out = super::resolve_tags(&forest, &[alice.clone(), alice.clone(), person.clone()]);
         assert_eq!(
             out,
             vec![
-                bc_api::TagInfo::new(josh.to_string(), "person:josh"),
+                bc_api::TagInfo::new(alice.to_string(), "person:alice"),
                 bc_api::TagInfo::new(person.to_string(), "person"),
             ]
         );
@@ -1861,7 +1861,7 @@ mod tests {
 
     #[test]
     fn transaction_tags_snapshot() {
-        let (forest, person, josh) = person_forest();
+        let (forest, person, alice) = person_forest();
         let tx = bc_models::Transaction::builder()
             .id(bc_models::TransactionId::new())
             .date(jiff::civil::date(2026, 1, 3))
@@ -1873,7 +1873,7 @@ mod tests {
                 bc_models::Posting::builder()
                     .id(bc_models::PostingId::new())
                     .account_id(bc_models::AccountId::new())
-                    .tag_ids(vec![josh.clone()])
+                    .tag_ids(vec![alice.clone()])
                     .build(),
             ])
             .build();
