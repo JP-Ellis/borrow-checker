@@ -56,7 +56,7 @@ borrow-checker/
 │   ├── bc-core/                # engine: event log, SQLite projections, business logic
 │   ├── bc-config/              # configuration management (XDG + platform config hierarchy, settings loading)
 │   ├── bc-otel/                # OpenTelemetry tracing setup
-│   ├── bc-expr/                # amount expression evaluator (Beancount grammar)
+│   ├── bc-expr/                # amount expression evaluator (Beancount grammar), and the digit-grouping rule for typed amounts
 │   ├── bc-query/               # transaction query language: parse, print, resolve, complete
 │   ├── bc-plugins/             # WASM host runtime + plugin ABI bridge
 │   ├── bc-sdk/                 # plugin author SDK (published to crates.io separately)

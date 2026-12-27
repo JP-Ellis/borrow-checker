@@ -137,69 +137,17 @@ fn split_marker(currencies: &[CommodityInfo], input: &str) -> Result<(String, St
     })
 }
 
-/// Whether `c` separates digit groups: a comma, or any whitespace.
-fn is_separator(c: char) -> bool {
-    c == ',' || c.is_whitespace()
-}
-
-/// `number` without its comma or whitespace grouping.
-///
-/// Grouping uses one separator throughout the whole part: a first group of one
-/// to three digits that does not start with zero, then groups of two or three,
-/// then a last group of three. Both `1,234,567` and `12,34,567` are grouped.
-///
-/// Text holding anything other than digits, separators, dots and a leading sign
-/// keeps its separators, so that it does not parse.
+/// Parses a plain number, with or without digit grouping.
 ///
 /// # Errors
 ///
-/// A request for a decimal point when a separator cannot be grouping, as in
-/// `1,50` and `1.234,50`.
-fn ungrouped(number: &str) -> Result<String, String> {
-    let trimmed = number.trim();
-    let unsigned = trimmed.trim_prefix(['-', '+']);
-    let sign = trimmed.strip_suffix(unsigned).unwrap_or_default();
-    let digits = unsigned.trim_start();
-    if !digits
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == '.' || is_separator(c))
-    {
-        return Ok(trimmed.to_owned());
-    }
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let is_grouped = whole
-        .chars()
-        .find(|c| is_separator(*c))
-        .is_none_or(|separator| {
-            let groups: Vec<&str> = whole.split(separator).collect();
-            match groups.as_slice() {
-                [first, middle @ .., last] => {
-                    !groups.iter().any(|group| group.contains(is_separator))
-                        && matches!(first.len(), 1..=3)
-                        && !first.starts_with('0')
-                        && middle.iter().all(|group| matches!(group.len(), 2 | 3))
-                        && last.len() == 3
-                }
-                _ => false,
-            }
-        });
-    if !is_grouped || fraction.contains(is_separator) {
-        return Err("amount needs a decimal point (e.g. 1.50)".to_owned());
-    }
-    let plain = digits.chars().filter(|c| !is_separator(*c));
-    Ok(sign.chars().chain(plain).collect())
-}
-
-/// Parses an [`ungrouped`] plain number.
-///
-/// # Errors
-///
-/// `empty amount`, or the decimal parse failure.
+/// A request for a decimal point, `empty amount`, or the decimal parse failure.
 fn parse_literal(number: &str) -> Result<Decimal, String> {
-    if number.is_empty() {
+    let plain = bc_expr::ungroup(number).map_err(|e| e.message().to_owned())?;
+    if plain.is_empty() {
         return Err("empty amount".to_owned());
     }
-    number.parse::<Decimal>().map_err(|e| e.to_string())
+    plain.parse::<Decimal>().map_err(|e| e.to_string())
 }
 
 /// Parses one marked amount into `(value, canonical_code)`.
@@ -225,7 +173,7 @@ pub fn parse_marked_amount(
     input: &str,
 ) -> Result<(Decimal, String), String> {
     let (number, code) = split_marker(currencies, input)?;
-    Ok((parse_literal(&ungrouped(&number)?)?, code))
+    Ok((parse_literal(&number)?, code))
 }
 
 /// Parses the text of an amount field, whose number may be an expression.
@@ -265,19 +213,17 @@ pub fn parse_amount(
     };
     let compact: String = number.chars().filter(|c| !c.is_whitespace()).collect();
     let value = if compact.is_empty() || bc_expr::has_literal_shape(&compact) {
-        parse_literal(&ungrouped(&number)?)?
+        parse_literal(&number)?
     } else {
-        // The evaluator drops any comma between two digits.
-        for literal in number.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ','))) {
-            ungrouped(literal)?;
-        }
-        bc_expr::evaluate(&number).map_err(|e| {
-            if e.is_overflow() {
-                "amount overflows".to_owned()
-            } else {
-                e.message().to_owned()
-            }
-        })?
+        bc_expr::check_grouping(&number)
+            .and_then(|()| bc_expr::evaluate(&number))
+            .map_err(|e| {
+                if e.is_overflow() {
+                    "amount overflows".to_owned()
+                } else {
+                    e.message().to_owned()
+                }
+            })?
     };
     Ok(Amount::new(value, code))
 }
@@ -344,15 +290,6 @@ mod tests {
     #[rstest]
     #[case::default_code("1,234.50", Some("USD"), dec!(1234.50), "USD")]
     #[case::default_code_space_grouping("-1 234.50", Some("USD"), dec!(-1234.50), "USD")]
-    #[case::sign_then_space("- 1,234", Some("USD"), dec!(-1234), "USD")]
-    #[case::plus_sign("+1,234", Some("USD"), dec!(1234), "USD")]
-    #[case::comma_thousands("1,500", Some("USD"), dec!(1500), "USD")]
-    #[case::millions("1,234,567.89", Some("USD"), dec!(1234567.89), "USD")]
-    #[case::two_digit_groups("12,34,567.89", Some("USD"), dec!(1234567.89), "USD")]
-    #[case::no_break_spaces("1\u{a0}234\u{a0}567.89", Some("USD"), dec!(1234567.89), "USD")]
-    #[case::narrow_no_break_space("1\u{202f}234.50", Some("USD"), dec!(1234.50), "USD")]
-    #[case::outer_whitespace(" 1,500\u{a0}", Some("USD"), dec!(1500), "USD")]
-    #[case::ungrouped_leading_zero("0.500", Some("USD"), dec!(0.500), "USD")]
     #[case::space_after_the_symbol("A$ 1,500", None, dec!(1500), "AUD")]
     #[case::signed_symbol_then_space("-A$ 1,500", None, dec!(-1500), "AUD")]
     #[case::code_and_space_grouping("AUD 1 500", None, dec!(1500), "AUD")]
@@ -403,23 +340,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::one_decimal("1,5")]
-    #[case::two_decimals("1,50")]
-    #[case::four_digits("1,2345")]
-    #[case::negative("-1,50")]
-    #[case::dot_grouping("1.234,50")]
-    #[case::space_grouping("1 234,50")]
-    #[case::no_break_space_grouping("1\u{a0}234,50")]
-    #[case::mixed_separators("1 234,567")]
-    #[case::zero_whole_part("0,500")]
-    #[case::long_first_group("1234,567")]
-    #[case::short_middle_group("1,2,345")]
-    #[case::doubled("1,,234")]
-    #[case::comma_then_space("1, 234")]
-    #[case::leading(",500")]
-    #[case::trailing("1,500,")]
-    #[case::alone(",")]
-    #[case::after_the_point("1.234 5")]
     #[case::marked("A$1,50")]
     #[case::marked_with_a_space("AUD 1 50")]
     #[case::trailing_marker("1,50 AUD")]

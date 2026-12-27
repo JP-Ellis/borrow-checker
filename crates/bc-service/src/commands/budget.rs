@@ -671,7 +671,8 @@ async fn stored_or_default_intent(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] if exactly one of `raw` and
-/// `currency` is set, or if `raw` does not evaluate.
+/// `currency` is set, if a comma in `raw` is not digit grouping, or if `raw`
+/// does not evaluate.
 fn split_target(
     raw: Option<String>,
     currency: Option<String>,
@@ -679,7 +680,7 @@ fn split_target(
     match (raw, currency) {
         (None, None) => Ok((None, None)),
         (Some(text), Some(cur)) => {
-            let (value, expr) = bc_expr::split(&text).map_err(|e| {
+            let (value, expr) = bc_expr::split_typed(&text).map_err(|e| {
                 bc_api::BcError::Validation(format!("invalid target '{text}': {e}"))
             })?;
             Ok((
@@ -1023,6 +1024,7 @@ mod tests {
 
     #[rstest]
     #[case(Some("250"), Some("AUD"), Some(dec!(250)), None)]
+    #[case(Some("1,500"), Some("AUD"), Some(dec!(1500)), None)]
     #[case(Some("(30.00 / 4)"), Some("AUD"), Some(dec!(7.5)), Some("(30.00 / 4)"))]
     #[case(None, None, None, None)]
     fn split_target_cases(
@@ -1036,10 +1038,19 @@ mod tests {
         assert_eq!(e.as_deref(), expr);
     }
 
-    #[test]
-    fn split_target_reports_bad_expression() {
-        let err = split_target(Some("1 / 0".into()), Some("AUD".into())).expect_err("bad");
-        assert!(matches!(err, bc_api::BcError::Validation(_)));
+    #[rstest]
+    #[case::division_by_zero("1 / 0", "division by zero")]
+    #[case::decimal_comma("1,50", "amount needs a decimal point (e.g. 1.50)")]
+    #[case::decimal_comma_in_an_expression(
+        "(1,50 * 2)",
+        "amount needs a decimal point (e.g. 1.50)"
+    )]
+    fn split_target_rejects(#[case] raw: &str, #[case] reason: &str) {
+        let err = split_target(Some(raw.into()), Some("AUD".into())).expect_err("bad");
+        assert_eq!(
+            err,
+            bc_api::BcError::Validation(format!("invalid target '{raw}': {reason}"))
+        );
     }
 
     // MARK: Row transaction fixtures
