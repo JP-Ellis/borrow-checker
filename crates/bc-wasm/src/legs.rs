@@ -8,6 +8,8 @@ use bc_api::Amount;
 use bc_api::CommodityInfo;
 use bc_api::Cost;
 use bc_api::Quote;
+use bc_query::currency::MarkerError;
+use bc_query::currency::split_marked_amount;
 use rust_decimal::Decimal;
 #[cfg(target_arch = "wasm32")]
 use serde::Serialize;
@@ -304,15 +306,17 @@ fn balance(legs: &[SettledLeg], elided: usize) -> BalanceState {
 ///
 /// # Errors
 ///
-/// The [`parse_leg`] message for the box as typed.
+/// The [`parse_leg`] message.
 fn parse_box(leg: &Leg<'_>, currencies: &[CommodityInfo]) -> Result<ParsedLeg, String> {
-    parse_leg(currencies, leg.amount).or_else(|err| {
-        let code = leg.currency.trim();
-        if code.is_empty() || leading_marker_guess(leg.amount).is_some() {
-            return Err(err);
-        }
-        parse_leg(currencies, &format!("{code} {}", leg.amount.trim())).map_err(|_retry| err)
-    })
+    let code = leg.currency.trim();
+    let units = leg.amount.split('@').next().unwrap_or_default();
+    let is_unmarked = split_marked_amount(currencies, units) == Err(MarkerError::Missing)
+        && leading_marker_guess(leg.amount).is_none();
+    if is_unmarked && !code.is_empty() {
+        parse_leg(currencies, &format!("{code} {}", leg.amount.trim()))
+    } else {
+        parse_leg(currencies, leg.amount)
+    }
 }
 
 /// A parsed amount box: units, their currency, and an optional price.
@@ -331,7 +335,7 @@ struct ParsedLeg {
 ///
 /// Requires a resolvable currency marker on each amount (`$100`, `AUD 100`,
 /// `100 AUD`); a bare number is an error. The numeric parts may carry
-/// comma/space grouping. A cost block is never accepted here — the cost chip
+/// comma or space grouping. A cost block is never accepted here — the cost chip
 /// is its only editor.
 ///
 /// # Arguments
@@ -536,6 +540,39 @@ mod tests {
             "{settled:?}"
         );
         assert_eq!(settled.balance, BalanceState::Invalid);
+    }
+
+    #[rstest]
+    #[case::bare("1,50")]
+    #[case::bare_leading_comma(",50")]
+    #[case::marked("A$1,50")]
+    #[case::price("AAPL 2 @ A$1,50")]
+    #[case::price_of_bare_units("2 @ A$1,50")]
+    fn a_decimal_comma_is_refused_and_an_elided_leg_infers_nothing(#[case] text: &str) {
+        let settled = settle(
+            &[leg(text, "AUD"), leg("A$5", "AUD"), leg("", "AUD")],
+            &registry_shares(),
+        );
+        assert_eq!(
+            settled,
+            Settled {
+                legs: vec![
+                    SettledLeg::Invalid {
+                        field: LegField::Amount,
+                        error: "amount needs a decimal point (e.g. 1.50)".to_owned(),
+                        units: None,
+                    },
+                    SettledLeg::Stated {
+                        amount: aud(500),
+                        price: None,
+                        cost: None,
+                        weight: Some(aud(500)),
+                    },
+                    SettledLeg::Elided { cost: None },
+                ],
+                balance: BalanceState::Invalid,
+            }
+        );
     }
 
     #[rstest]

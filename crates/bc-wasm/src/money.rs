@@ -93,18 +93,18 @@ pub fn fraction(part: Decimal, whole: Decimal) -> Option<f64> {
 /// amount yet) falls through to `Missing` exactly like a *genuinely
 /// unregistered* one (`"X$6.37"`) — this only extracts the candidate text;
 /// [`parse_marked_amount`] then runs it back through [`resolve_marker`] to
-/// tell the two apart. A bare number (`6.37`) has no such prefix.
+/// tell the two apart. A bare number (`6.37`, `,5`) has no such prefix.
 #[must_use = "returns the marker text without resolving it"]
 pub fn leading_marker_guess(input: &str) -> Option<&str> {
     let trimmed = input.trim();
     let unsigned = trimmed.trim_prefix(['-', '+']);
     let end = unsigned
         .char_indices()
-        .find(|&(_, c)| c.is_ascii_digit() || c == '.')
+        .find(|&(_, c)| c.is_ascii_digit() || matches!(c, '.' | ','))
         .map_or(unsigned.len(), |(i, _)| i);
     #[expect(
         clippy::string_slice,
-        reason = "`end` is a char boundary: either `unsigned.len()` or the byte index of an ASCII digit/dot"
+        reason = "`end` is a char boundary: either `unsigned.len()` or the byte index of an ASCII digit, dot or comma"
     )]
     let prefix = unsigned[..end].trim();
     if prefix.is_empty() {
@@ -137,12 +137,57 @@ fn split_marker(currencies: &[CommodityInfo], input: &str) -> Result<(String, St
     })
 }
 
-/// `number` without its comma and space grouping.
-fn ungrouped(number: &str) -> String {
-    number
+/// Whether `c` separates digit groups: a comma, or any whitespace.
+fn is_separator(c: char) -> bool {
+    c == ',' || c.is_whitespace()
+}
+
+/// `number` without its comma or whitespace grouping.
+///
+/// Grouping uses one separator throughout the whole part: a first group of one
+/// to three digits that does not start with zero, then groups of two or three,
+/// then a last group of three. Both `1,234,567` and `12,34,567` are grouped.
+///
+/// Text holding anything other than digits, separators, dots and a leading sign
+/// keeps its separators, so that it does not parse.
+///
+/// # Errors
+///
+/// A request for a decimal point when a separator cannot be grouping, as in
+/// `1,50` and `1.234,50`.
+fn ungrouped(number: &str) -> Result<String, String> {
+    let trimmed = number.trim();
+    let unsigned = trimmed.trim_prefix(['-', '+']);
+    let sign = trimmed.strip_suffix(unsigned).unwrap_or_default();
+    let digits = unsigned.trim_start();
+    if !digits
         .chars()
-        .filter(|c| *c != ',' && !c.is_whitespace())
-        .collect()
+        .all(|c| c.is_ascii_digit() || c == '.' || is_separator(c))
+    {
+        return Ok(trimmed.to_owned());
+    }
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let is_grouped = whole
+        .chars()
+        .find(|c| is_separator(*c))
+        .is_none_or(|separator| {
+            let groups: Vec<&str> = whole.split(separator).collect();
+            match groups.as_slice() {
+                [first, middle @ .., last] => {
+                    !groups.iter().any(|group| group.contains(is_separator))
+                        && matches!(first.len(), 1..=3)
+                        && !first.starts_with('0')
+                        && middle.iter().all(|group| matches!(group.len(), 2 | 3))
+                        && last.len() == 3
+                }
+                _ => false,
+            }
+        });
+    if !is_grouped || fraction.contains(is_separator) {
+        return Err("amount needs a decimal point (e.g. 1.50)".to_owned());
+    }
+    let plain = digits.chars().filter(|c| !is_separator(*c));
+    Ok(sign.chars().chain(plain).collect())
 }
 
 /// Parses an [`ungrouped`] plain number.
@@ -173,20 +218,21 @@ fn parse_literal(number: &str) -> Result<Decimal, String> {
 ///
 /// # Errors
 ///
-/// A message naming the missing, unknown or ambiguous marker, `empty
-/// amount`, or the decimal parse failure.
+/// A message naming the missing, unknown or ambiguous marker, a request for a
+/// decimal point, `empty amount`, or the decimal parse failure.
 pub fn parse_marked_amount(
     currencies: &[CommodityInfo],
     input: &str,
 ) -> Result<(Decimal, String), String> {
     let (number, code) = split_marker(currencies, input)?;
-    Ok((parse_literal(&ungrouped(&number))?, code))
+    Ok((parse_literal(&ungrouped(&number)?)?, code))
 }
 
 /// Parses the text of an amount field, whose number may be an expression.
 ///
 /// Text with no currency marker takes `default_code`. The number is a literal
 /// (`1,234.50`) or an expression [`bc_expr::evaluate`] accepts (`(90 / 4)`).
+/// Commas in either must be grouping.
 ///
 /// # Arguments
 ///
@@ -201,8 +247,8 @@ pub fn parse_marked_amount(
 ///
 /// # Errors
 ///
-/// A message for the user: a missing, unknown or ambiguous marker, or a number
-/// that does not evaluate.
+/// A message for the user: a missing, unknown or ambiguous marker, a comma
+/// or space that cannot be grouping, or a number that does not evaluate.
 pub fn parse_amount(
     input: &str,
     default_code: Option<&str>,
@@ -217,10 +263,14 @@ pub fn parse_amount(
         Some(code) if is_unmarked => (input.to_owned(), code.to_owned()),
         _ => split_marker(currencies, input)?,
     };
-    let literal = ungrouped(&number);
-    let value = if literal.is_empty() || bc_expr::has_literal_shape(&literal) {
-        parse_literal(&literal)?
+    let compact: String = number.chars().filter(|c| !c.is_whitespace()).collect();
+    let value = if compact.is_empty() || bc_expr::has_literal_shape(&compact) {
+        parse_literal(&ungrouped(&number)?)?
     } else {
+        // The evaluator drops any comma between two digits.
+        for literal in number.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ','))) {
+            ungrouped(literal)?;
+        }
         bc_expr::evaluate(&number).map_err(|e| {
             if e.is_overflow() {
                 "amount overflows".to_owned()
@@ -294,11 +344,25 @@ mod tests {
     #[rstest]
     #[case::default_code("1,234.50", Some("USD"), dec!(1234.50), "USD")]
     #[case::default_code_space_grouping("-1 234.50", Some("USD"), dec!(-1234.50), "USD")]
+    #[case::sign_then_space("- 1,234", Some("USD"), dec!(-1234), "USD")]
+    #[case::plus_sign("+1,234", Some("USD"), dec!(1234), "USD")]
+    #[case::comma_thousands("1,500", Some("USD"), dec!(1500), "USD")]
+    #[case::millions("1,234,567.89", Some("USD"), dec!(1234567.89), "USD")]
+    #[case::two_digit_groups("12,34,567.89", Some("USD"), dec!(1234567.89), "USD")]
+    #[case::no_break_spaces("1\u{a0}234\u{a0}567.89", Some("USD"), dec!(1234567.89), "USD")]
+    #[case::narrow_no_break_space("1\u{202f}234.50", Some("USD"), dec!(1234.50), "USD")]
+    #[case::outer_whitespace(" 1,500\u{a0}", Some("USD"), dec!(1500), "USD")]
+    #[case::ungrouped_leading_zero("0.500", Some("USD"), dec!(0.500), "USD")]
+    #[case::space_after_the_symbol("A$ 1,500", None, dec!(1500), "AUD")]
+    #[case::signed_symbol_then_space("-A$ 1,500", None, dec!(-1500), "AUD")]
+    #[case::code_and_space_grouping("AUD 1 500", None, dec!(1500), "AUD")]
+    #[case::space_grouping_and_code("1 500 AUD", None, dec!(1500), "AUD")]
     #[case::default_code_no_leading_zero(".5", Some("USD"), dec!(0.5), "USD")]
     #[case::default_code_expression("(90 / 4)", Some("USD"), dec!(22.5), "USD")]
     #[case::marker_beats_the_default("A$105", Some("USD"), dec!(105), "AUD")]
     #[case::trailing_marker("105 aud", None, dec!(105), "AUD")]
     #[case::marked_expression("AUD 42 * 3", None, dec!(126), "AUD")]
+    #[case::grouped_expression("1,500 * 2", Some("USD"), dec!(3000), "USD")]
     fn parse_amount_reads(
         #[case] input: &str,
         #[case] default_code: Option<&str>,
@@ -335,6 +399,35 @@ mod tests {
         assert_eq!(
             parse_amount(input, default_code, &currencies()),
             Err(message.to_owned())
+        );
+    }
+
+    #[rstest]
+    #[case::one_decimal("1,5")]
+    #[case::two_decimals("1,50")]
+    #[case::four_digits("1,2345")]
+    #[case::negative("-1,50")]
+    #[case::dot_grouping("1.234,50")]
+    #[case::space_grouping("1 234,50")]
+    #[case::no_break_space_grouping("1\u{a0}234,50")]
+    #[case::mixed_separators("1 234,567")]
+    #[case::zero_whole_part("0,500")]
+    #[case::long_first_group("1234,567")]
+    #[case::short_middle_group("1,2,345")]
+    #[case::doubled("1,,234")]
+    #[case::comma_then_space("1, 234")]
+    #[case::leading(",500")]
+    #[case::trailing("1,500,")]
+    #[case::alone(",")]
+    #[case::after_the_point("1.234 5")]
+    #[case::marked("A$1,50")]
+    #[case::marked_with_a_space("AUD 1 50")]
+    #[case::trailing_marker("1,50 AUD")]
+    #[case::in_an_expression("(1,50 * 2)")]
+    fn a_separator_that_is_not_grouping_asks_for_a_decimal_point(#[case] input: &str) {
+        assert_eq!(
+            parse_amount(input, Some("AUD"), &currencies()),
+            Err("amount needs a decimal point (e.g. 1.50)".to_owned())
         );
     }
 }
