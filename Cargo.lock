@@ -722,6 +722,7 @@ name = "bc-wasm"
 version = "0.1.0"
 dependencies = [
  "bc-api",
+ "bc-expr",
  "bc-query",
  "insta",
  "jiff",
