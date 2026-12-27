@@ -83,7 +83,7 @@ const CARDS = [
     title: 'TransactionDetail',
     path: '/__test/component/transaction-detail',
     description:
-      'The transaction editor: costs, prices, spreads, inferred legs and unsaved drafts.',
+      'The transaction editor: costs, prices, spreads, inferred legs, unsaved drafts, deletes and reversals.',
   },
   {
     title: 'TransactionRow',

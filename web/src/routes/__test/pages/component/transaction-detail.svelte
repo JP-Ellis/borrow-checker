@@ -1,8 +1,11 @@
 <script lang="ts">
+import type { ComponentProps } from 'svelte';
 import type { Cost, IsoDate, Posting, Transaction } from '#lib/api/generated/contract.ts';
 import { amount } from '#lib/testing/accounts.ts';
 import { accountsOf, provideEditing } from '#lib/testing/editing.ts';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
+import DeleteGate from '#lib/transactions/DeleteGate.svelte';
+import ReverseGate from '#lib/transactions/ReverseGate.svelte';
 import TransactionDetail from '#lib/transactions/TransactionDetail.svelte';
 import Specimen from '../../Specimen.svelte';
 
@@ -127,6 +130,35 @@ const CASES: readonly Case[] = [
     press: ['{ cost', '↳ spread'],
   },
 ];
+const ANSWERS = { busy: false, onconfirm: () => {}, oncancel: () => {} };
+const DELETES: readonly (ComponentProps<typeof DeleteGate> & { caption: string })[] = [
+  {
+    caption: 'entered by hand',
+    provenance: { rows: 0, accounts: [] },
+    reconciled: false,
+    dirty: false,
+    ...ANSWERS,
+  },
+  {
+    caption: 'imported, reconciled, with unsaved edits',
+    provenance: { rows: 2, accounts: ['Assets:Checking', 'Expenses:Groceries'] },
+    reconciled: true,
+    dirty: true,
+    ...ANSWERS,
+  },
+  {
+    caption: 'import history unread',
+    provenance: 'failed',
+    reconciled: false,
+    dirty: false,
+    ...ANSWERS,
+  },
+];
+const REVERSES: readonly (ComponentProps<typeof ReverseGate> & { caption: string })[] = [
+  { caption: 'checking', date: '2026-04-30', reversed: undefined, dirty: false, ...ANSWERS },
+  { caption: 'already reversed', date: '2026-04-30', reversed: true, dirty: true, ...ANSWERS },
+  { caption: 'check failed', date: '2026-04-30', reversed: 'failed', dirty: false, ...ANSWERS },
+];
 const NODES = accountsOf(CASES.map(({ transaction }) => transaction));
 
 /** Presses each button of `texts` in turn, the first with that text. */
@@ -151,9 +183,30 @@ function presses(texts: readonly string[] = []) {
       </div>
     </Specimen>
   {/each}
+  {#each DELETES as { caption, ...gate } (caption)}
+    <Specimen caption={`delete: ${caption}`}>
+      <div class="gate"><DeleteGate {...gate} /></div>
+    </Specimen>
+  {/each}
+  {#each REVERSES as { caption, ...gate } (caption)}
+    <Specimen caption={`reverse: ${caption}`}>
+      <div class="gate"><ReverseGate {...gate} /></div>
+    </Specimen>
+  {/each}
 </div>
 
 <style lang="scss">
+/* As the panel lays its confirmation out. */
+.gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--bc-space-2);
+  padding: var(--bc-space-5) var(--bc-space-7);
+  background: var(--bc-surface);
+  font-size: var(--bc-text-body);
+}
+
 .showcase {
   display: flex;
   flex-direction: column;
