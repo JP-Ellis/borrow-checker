@@ -9,6 +9,11 @@ import { type MetaDraft, type SettledMeta, seedMeta, settleMeta } from '#lib/was
 export type MetaRow = {
   /** Unique in its list. Keys are not, since a key can repeat. */
   uid: number;
+  /**
+   * What the account box holds while it differs from the chosen account's name.
+   * `emitRows` does not see it, so a form with one must refuse to save.
+   */
+  typed?: string;
 } & ({ source: MetaEntryDto; draft: MetaDraft | null } | { source: null; draft: MetaDraft });
 
 /** One untouched row per entry. */

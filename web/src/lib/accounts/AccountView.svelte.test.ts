@@ -8,14 +8,17 @@ import type {
   DecimalString,
   RegisterRequest,
   RegisterRow,
+  Reply,
 } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { COMMODITIES } from '#lib/testing/editing.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { leg, payee, registerRow } from '#lib/testing/register.ts';
 import { SETTINGS } from '#lib/testing/settings.ts';
@@ -63,10 +66,13 @@ const ROWS = [
   row('c', 'Salary', '14', '13'),
 ];
 
-type Reply = { rows: readonly RegisterRow[] } | { refused: string };
+type Page = { rows: readonly RegisterRow[] } | { refused: string };
 
-/** `Bank` in the app. The test sends each reply to `register_page` by hand. */
-async function accountView(search = '') {
+/**
+ * `Bank` in the app. The test sends each reply to `register_page` by hand.
+ * `saves` answers other commands at once.
+ */
+async function accountView(search = '', saves: Record<string, Reply<unknown>> = {}) {
   const location = $state({ pathname: '/accounts/Bank', search });
   const props = $state({
     node: NODES[0],
@@ -74,9 +80,11 @@ async function accountView(search = '') {
     include: { on: true },
     scroller: document.body,
   });
-  const requests: { request: RegisterRequest; send: (reply: Reply) => void }[] = [];
+  const requests: { request: RegisterRequest; send: (reply: Page) => void }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const { promise, resolve } = Promise.withResolvers<Response>();
+    const written = saves[url.replace('/rpc/', '')];
+    if (written !== undefined) return Response.json(written);
     // The dashboard's own test answers its requests.
     if (!url.endsWith('register_page')) return promise;
     requests.push({
@@ -103,8 +111,9 @@ async function accountView(search = '') {
   const toasts = new ToastStore();
   const screen = await render(Harness, {
     provide: () => {
-      provideCurrencies({ list: [], refresh: () => {} });
+      provideCurrencies({ list: COMMODITIES, refresh: () => {} });
       provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
+      provideMetaKeys({ list: [], add: () => {}, refresh: () => {} });
       provideWriteEpoch(writes);
       providePalette(new PaletteStore());
       provideToasts(toasts);
@@ -129,7 +138,7 @@ async function accountView(search = '') {
     toasts,
     register,
     /** Answers every request for `limit` rows, once there is one. */
-    async answer(reply: Reply, limit = PAGE_SIZE) {
+    async answer(reply: Page, limit = PAGE_SIZE) {
       flushSync();
       const asked = () => requests.filter(({ request }) => request.limit === limit);
       await vi.waitFor(() => expect(asked()).not.toHaveLength(0));
@@ -231,9 +240,7 @@ test('Enter opens the row with focus, and leaves the cursor row alone on a butto
   (aldi.element() as HTMLElement).focus();
   await userEvent.keyboard('{Enter}');
   await expect.element(aldi).toHaveAttribute('aria-expanded', 'true');
-  await expect
-    .element(register.getByRole('list', { name: 'postings' }))
-    .toMatchTextContent('Bank −A$2.00');
+  await expect.element(register.getByTestId('posting-amount').first()).toHaveValue('AUD -2');
 
   const mode = screen.getByTestId('balance-mode');
   const before = mode.element().textContent;
@@ -241,4 +248,45 @@ test('Enter opens the row with focus, and leaves the cursor row alone on a butto
   await userEvent.keyboard('{Enter}');
   await expect.element(mode).not.toHaveTextContent(before ?? '');
   await expect.element(aldi).toHaveAttribute('aria-expanded', 'true');
+});
+
+/** Saves a new date for `Coles`, which the server warns about, and reloads without the row. */
+async function saveOutOfView(search: string) {
+  const [coles, ...others] = ROWS;
+  if (coles === undefined) throw new Error('no rows');
+  const stored = { ...coles.transaction, date: '2026-07-09' };
+  const text = 'posted after the account closed';
+  const view = await accountView(search, {
+    edit_transaction: {
+      value: null,
+      warnings: [
+        { kind: 'posting_after_account_closed', account_id: 'Bank', message: text, amounts: [] },
+      ],
+    },
+    get_transaction: { value: stored, warnings: [] },
+  });
+  await view.answer({ rows: ROWS });
+  await view.screen.getByRole('button', { name: /Coles/ }).click();
+  await view.screen.getByPlaceholder('YYYY-MM-DD').fill(stored.date);
+  await view.screen.getByRole('button', { name: 'save transaction' }).click();
+  await view.answer({ rows: others });
+  await vi.waitFor(() =>
+    expect(view.toasts.items.map(({ message }) => message)).toContain(
+      `Transaction saved with warnings\n${text}`,
+    ),
+  );
+  return view;
+}
+
+test('a save that takes its row out of the period says where it went and what it raised', async () => {
+  const { toasts, location } = await saveOutOfView('?period=monthly&start=2026-04-01');
+  const moved = toasts.items.find(({ action }) => action?.label === 'View');
+  expect(moved?.message).toMatch(/^Transaction saved on 2026-07-09 — outside the current view \(/);
+  moved?.action?.onActivate();
+  expect(location.search).toBe('?period=monthly&start=2026-07-01');
+});
+
+test('a save under all time is never out of the period', async () => {
+  const { toasts } = await saveOutOfView('');
+  expect(toasts.items).toHaveLength(1);
 });

@@ -1,11 +1,14 @@
 <script lang="ts">
-import { onMount, tick, untrack } from 'svelte';
-import type { Posting } from '#lib/api/generated/contract.ts';
+import { onDestroy, onMount, tick, untrack } from 'svelte';
+import type { AccountNode, Posting } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import WindowNav from '#lib/components/WindowNav.svelte';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
+import { useToasts } from '#lib/stores/toasts.svelte.ts';
+import type { Saved } from '#lib/transactions/editor.svelte.ts';
 import TransactionRow from '#lib/transactions/TransactionRow.svelte';
-import { queryFacts } from '#lib/wasm.ts';
+import { latestWindow } from '#lib/url-state.ts';
+import { periodWindow, queryFacts, windowLabel } from '#lib/wasm.ts';
 import { balanceAxes, balanceOf, modeLabel } from './balance-mode.ts';
 import { BalanceColumn } from './preferences.svelte.ts';
 import type { RegisterPages } from './register-pages.svelte.ts';
@@ -16,6 +19,8 @@ interface Props {
   register: Omit<RegisterPages, 'scope' | 'refetch'>;
   /** What to say about `register.error`. */
   failure: string | undefined;
+  /** Every account. */
+  nodes: readonly AccountNode[];
   /** The accounts whose postings make up the rows' amounts. */
   focalAccounts: ReadonlySet<string>;
   /** Moves the window to the latest matching transaction. */
@@ -29,9 +34,10 @@ interface Props {
  * and the balance column. Mount one per account. It opens the transaction the
  * URL names once its rows settle.
  */
-const { register, failure, focalAccounts, latest, scroller }: Props = $props();
+const { register, failure, nodes, focalAccounts, latest, scroller }: Props = $props();
 
 const filter = useFilter();
+const toasts = useToasts();
 const balances = new BalanceColumn();
 
 const rows = $derived(register.rows);
@@ -68,6 +74,48 @@ $effect(() => {
   if (!isLoaded(selected)) selected = null;
   if (!isLoaded(expanded)) expanded = null;
 });
+
+// MARK: Saves
+
+let mounted = true;
+onDestroy(() => (mounted = false));
+/** A save that warned, until the rows have reloaded. */
+let warned = $state.raw<Saved>();
+
+function onsaved(saved: Saved) {
+  if (mounted) {
+    warned = saved.warnings.length > 0 ? saved : undefined;
+    sayIfOutside(saved);
+  } else if (saved.warnings.length > 0) {
+    showWarnings(saved);
+  }
+}
+
+// An open editor shows the warnings itself. A closed one cannot.
+$effect(() => {
+  if (warned === undefined || !settled) return;
+  if (expanded !== warned.id || !isLoaded(warned.id)) showWarnings(warned);
+  warned = undefined;
+});
+
+function showWarnings({ warnings }: Saved) {
+  const lines = ['Transaction saved with warnings', ...warnings.map(({ text }) => text)];
+  toasts.pushSticky('warn', lines.join('\n'));
+}
+
+/** Says where a transaction went when its new date is not in the window. */
+function sayIfOutside({ date }: Saved) {
+  const { window } = filter;
+  if (window.kind === 'all_time' || facts.sets_dates) return;
+  const { period, start } = window;
+  const shown = periodWindow(period, start);
+  if (date >= shown.start && date < shown.until) return;
+  toasts.push(
+    'warn',
+    `Transaction saved on ${date} — outside the current view (${windowLabel(period, start)}).`,
+    { label: 'View', onActivate: () => filter.setWindow(latestWindow(period, date), 'replace') },
+  );
+}
 
 // MARK: Scroll
 
@@ -214,12 +262,14 @@ function step(by: 1 | -1) {
       {const axis = $derived(amount && axes.get(amount.currency_code))}
       <TransactionRow
         {row}
+        {nodes}
         {isFocal}
         balance={amount && axis ? { amount, axis } : null}
         {year}
         selected={selected === row.transaction.id}
         expanded={expanded === row.transaction.id}
         ontoggle={() => toggle(row.transaction.id)}
+        {onsaved}
       />
     {/each}
   </div>
