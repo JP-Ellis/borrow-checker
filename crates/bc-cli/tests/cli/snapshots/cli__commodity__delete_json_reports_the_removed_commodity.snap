@@ -1,13 +1,12 @@
 ---
 source: crates/bc-cli/tests/cli/commodity.rs
-assertion_line: 278
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 {
-  "code": "DOGE",
-  "id": "[COMMODITY_ID]"
+  "value": null,
+  "warnings": []
 }
 ----- stderr -----

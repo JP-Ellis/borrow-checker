@@ -107,7 +107,7 @@ fn delete_matches_an_alias_exactly() {
 }
 
 #[test]
-fn delete_reports_an_unknown_marker() {
+fn delete_of_an_unknown_marker_exits_2() {
     let ctx = TestContext::new();
     let mut cmd = ctx.command();
     cmd.args(["commodity", "delete", "NOPE"]);

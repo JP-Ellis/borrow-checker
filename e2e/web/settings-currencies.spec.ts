@@ -45,8 +45,10 @@ async function expectSaveBar(page: Page, open: boolean): Promise<void> {
 
 /** The stored currencies' symbols, by code. */
 function storedSymbols(app: App): Record<string, string | null> {
-  const stored = JSON.parse(app.cli('commodity', 'list', '--json')) as { code: string; symbol: string | null }[];
-  return Object.fromEntries(stored.map(({ code, symbol }) => [code, symbol]));
+  const { value } = JSON.parse(app.cli('commodity', 'list', '--json')) as {
+    value: { code: string; symbol: string | null }[];
+  };
+  return Object.fromEntries(value.map(({ code, symbol }) => [code, symbol]));
 }
 
 test.beforeEach(async ({ page }) => {

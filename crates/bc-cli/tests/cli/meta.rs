@@ -69,7 +69,8 @@ fn registry(ctx: &TestContext) -> Vec<(String, String)> {
         .output()
         .expect("meta list");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    json.as_array()
+    json.get("value")
+        .and_then(serde_json::Value::as_array)
         .expect("array")
         .iter()
         .map(|def| {
@@ -268,25 +269,14 @@ fn list_usage_json_carries_the_counts() {
         .output()
         .expect("meta list --usage");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    let first = json.get(0).expect("one key");
+    let entry = json.pointer("/value/0").expect("one key");
 
+    assert_eq!(entry.get("key"), Some(&serde_json::json!("invoice")));
     assert_eq!(
-        first.get("key").and_then(serde_json::Value::as_str),
-        Some("invoice"),
-        "the registration's fields are flattened alongside the counts"
+        entry.get("usage"),
+        Some(&serde_json::json!({ "transactions": 1_u64, "postings": 0_u64 }))
     );
-    assert_eq!(
-        first
-            .get("transactions")
-            .and_then(serde_json::Value::as_u64),
-        Some(1),
-        "one entry was written on a transaction"
-    );
-    assert_eq!(
-        first.get("mismatched").and_then(serde_json::Value::as_u64),
-        Some(0),
-        "1502 reads as the number the key registered as"
-    );
+    assert_eq!(entry.get("mismatched"), Some(&serde_json::json!(0_u64)));
 }
 
 #[test]
@@ -394,7 +384,8 @@ fn delete_reports_what_it_removed_as_json() {
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
 
     assert_eq!(
-        json.get("transactions").and_then(serde_json::Value::as_u64),
+        json.pointer("/value/transactions")
+            .and_then(serde_json::Value::as_u64),
         Some(1),
         "the cascade removed the one entry that was written"
     );
@@ -474,7 +465,9 @@ fn register_reports_creation_as_json() {
         .expect("first register");
     let fresh: serde_json::Value = serde_json::from_slice(&first.stdout).expect("valid JSON");
     assert_eq!(
-        fresh.get("created").and_then(serde_json::Value::as_bool),
+        fresh
+            .pointer("/value/created")
+            .and_then(serde_json::Value::as_bool),
         Some(true),
         "the key was absent, so this call is what added it"
     );
@@ -486,12 +479,16 @@ fn register_reports_creation_as_json() {
         .expect("second register");
     let again: serde_json::Value = serde_json::from_slice(&second.stdout).expect("valid JSON");
     assert_eq!(
-        again.get("created").and_then(serde_json::Value::as_bool),
+        again
+            .pointer("/value/created")
+            .and_then(serde_json::Value::as_bool),
         Some(false),
         "the key was already registered as account, which the type alone cannot say"
     );
     assert_eq!(
-        again.get("ty").and_then(serde_json::Value::as_str),
+        again
+            .pointer("/value/ty")
+            .and_then(serde_json::Value::as_str),
         Some("account"),
         "the type it holds is reported either way"
     );

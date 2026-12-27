@@ -11,6 +11,9 @@
 //! registered type. The flag is the store's verdict, so no ingress path
 //! asserts it.
 
+use bc_api::BcError;
+use bc_api::MetaTypeDto;
+use bc_api::commands;
 use bc_models::MetaEntry;
 use bc_models::MetaKey;
 use bc_models::MetaType;
@@ -20,6 +23,7 @@ use clap::Subcommand;
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `meta` subcommand.
 #[non_exhaustive]
@@ -84,7 +88,7 @@ pub enum Command {
     },
 }
 
-/// CLI representation of [`MetaType`].
+/// CLI representation of [`MetaTypeDto`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum TypeArg {
@@ -104,7 +108,7 @@ pub enum TypeArg {
     Account,
 }
 
-impl From<TypeArg> for MetaType {
+impl From<TypeArg> for MetaTypeDto {
     #[inline]
     fn from(arg: TypeArg) -> Self {
         match arg {
@@ -132,33 +136,17 @@ pub(crate) const fn entry_noun(count: u64) -> &'static str {
     if count == 1 { "entry" } else { "entries" }
 }
 
-/// Renders a type as the name the registry stores and the CLI accepts.
-///
-/// # Arguments
-///
-/// * `ty` - The type to name.
-fn type_name(ty: MetaType) -> &'static str {
-    match ty {
-        MetaType::Text => "text",
-        MetaType::Number => "number",
-        MetaType::Boolean => "boolean",
-        MetaType::Date => "date",
-        MetaType::Timestamp => "timestamp",
-        MetaType::Amount => "amount",
-        MetaType::Account => "account",
-    }
-}
-
 /// Executes the `meta` subcommand.
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] for an invalid key, and [`CliError::Core`] from
-/// the registry.
+/// Returns [`CliError::Arg`] for an invalid key, and [`CliError::Service`] when
+/// the command fails.
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     match args.command {
         Command::Register { key, ty } => register(ctx, &key, ty.into()).await,
-        Command::List { usage } => list(ctx, usage).await,
+        Command::List { usage: false } => list(ctx).await,
+        Command::List { usage: true } => list_with_usage(ctx).await,
         Command::Retype { key, ty } => retype(ctx, &key, ty.into()).await,
         Command::Rename { from, to } => rename(ctx, &from, &to).await,
         Command::Delete { key, force } => delete(ctx, &key, force).await,
@@ -166,244 +154,178 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
 }
 
 /// Registers one key with an explicit type.
-///
-/// # Arguments
-///
-/// * `ctx` - The application context, for the registry.
-/// * `raw_key` - The key to register, as typed.
-/// * `ty` - The type to register it with, when it is absent.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] for an invalid key, and [`CliError::Core`] from
-/// the registry.
-async fn register(ctx: &AppContext, raw_key: &str, ty: MetaType) -> CliResult<()> {
-    let key = parse_meta_key(raw_key)?;
-    // `register` answers with the type the registry ends up holding — the
-    // key's own when it was already there — and with whether this call added
-    // it. The type alone cannot tell the two apart, because re-registering a
-    // key with the type it already holds returns that same type.
-    let report = ctx.metadata.register(&key, ty).await?;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "key": key.as_str(),
-            "ty": type_name(report.ty),
-            "created": report.created,
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        if report.created {
-            println!("Registered '{key}' as {}", type_name(report.ty));
-        } else {
-            println!("Key '{key}' is already {}", type_name(report.ty));
-        }
-    }
-    Ok(())
-}
-
-/// Lists every registered key, with entry counts when `usage` is set.
-///
-/// # Arguments
-///
-/// * `ctx` - The application context, for the registry.
-/// * `usage` - Whether to count the entries stored under each key.
-///
-/// # Errors
-///
-/// Returns [`CliError::Core`] from the registry and [`CliError::Json`] from
-/// serialisation.
-async fn list(ctx: &AppContext, usage: bool) -> CliResult<()> {
-    if usage {
-        return list_with_usage(ctx).await;
-    }
-    let keys = ctx.metadata.list().await?;
-    if ctx.json {
-        return crate::output::print_json(&keys);
-    }
-    if keys.is_empty() {
+async fn register(ctx: &AppContext, raw_key: &str, ty: MetaTypeDto) -> CliResult<()> {
+    let args = commands::RegisterMetadataKeyArgs {
+        key: parse_meta_key(raw_key)?.to_string(),
+        ty,
+    };
+    let reply = ctx
+        .backend
+        .call::<commands::RegisterMetadataKey>(args)
+        .await?;
+    emit(ctx, &reply, |registered| {
+        let key = &registered.key;
+        let label = registered.ty.label();
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
-            println!("No metadata keys.");
+            if registered.created {
+                println!("Registered '{key}' as {label}");
+            } else {
+                println!("Key '{key}' is already {label}");
+            }
         }
-        return Ok(());
-    }
-    let rows: Vec<Vec<String>> = keys
-        .iter()
-        .map(|def| {
-            vec![
-                def.key().to_string(),
-                type_name(def.ty()).to_owned(),
-                def.created_at().to_string(),
-            ]
-        })
-        .collect();
-    crate::output::print_table(&["KEY", "TYPE", "REGISTERED"], &rows);
-    Ok(())
+    })
+}
+
+/// Lists every registered key.
+async fn list(ctx: &AppContext) -> CliResult<()> {
+    let reply = ctx
+        .backend
+        .call::<commands::ListMetadataKeys>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |keys| {
+        let rows: Vec<Vec<String>> = keys
+            .iter()
+            .map(|def| {
+                vec![
+                    def.key.clone(),
+                    def.ty.label().to_owned(),
+                    def.created_at.map_or_default(|t| t.to_string()),
+                ]
+            })
+            .collect();
+        print_keys(&["KEY", "TYPE", "REGISTERED"], &rows);
+    })
 }
 
 /// Lists every registered key with the entries stored under it.
-///
-/// # Arguments
-///
-/// * `ctx` - The application context, for the registry.
-///
-/// # Errors
-///
-/// Returns [`CliError::Core`] from the registry and [`CliError::Json`] from
-/// serialisation.
 async fn list_with_usage(ctx: &AppContext) -> CliResult<()> {
-    let usage = ctx.metadata.usage_all().await?;
-    if ctx.json {
-        return crate::output::print_json(&usage);
-    }
-    if usage.is_empty() {
+    let reply = ctx
+        .backend
+        .call::<commands::MetadataUsage>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |keys| {
+        let rows: Vec<Vec<String>> = keys
+            .iter()
+            .map(|entry| {
+                vec![
+                    entry.key.clone(),
+                    entry.ty.label().to_owned(),
+                    entry.created_at.to_string(),
+                    entry.usage.transactions.to_string(),
+                    entry.usage.postings.to_string(),
+                    entry.mismatched.to_string(),
+                ]
+            })
+            .collect();
+        print_keys(
+            &["KEY", "TYPE", "REGISTERED", "TX", "POST", "MISMATCHED"],
+            &rows,
+        );
+    })
+}
+
+/// Prints one row per key, or says the registry is empty.
+fn print_keys(headers: &[&str], rows: &[Vec<String>]) {
+    if rows.is_empty() {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
             println!("No metadata keys.");
         }
-        return Ok(());
+        return;
     }
-    let rows: Vec<Vec<String>> = usage
-        .iter()
-        .map(|entry| {
-            vec![
-                entry.key().to_string(),
-                type_name(entry.def().ty()).to_owned(),
-                entry.def().created_at().to_string(),
-                entry.transactions().to_string(),
-                entry.postings().to_string(),
-                entry.mismatched().to_string(),
-            ]
-        })
-        .collect();
-    crate::output::print_table(
-        &["KEY", "TYPE", "REGISTERED", "TX", "POST", "MISMATCHED"],
-        &rows,
-    );
-    Ok(())
+    crate::output::print_table(headers, rows);
 }
 
 /// Retypes one key.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] for an invalid key, and [`CliError::Core`] when
-/// the key is not registered or the refit fails.
-async fn retype(ctx: &AppContext, raw_key: &str, ty: MetaType) -> CliResult<()> {
+async fn retype(ctx: &AppContext, raw_key: &str, ty: MetaTypeDto) -> CliResult<()> {
     let key = parse_meta_key(raw_key)?;
-    // `retype` answers with the type it replaced and how every entry landed,
-    // so naming all three costs no second query.
-    let report = ctx.metadata.retype(&key, ty).await?;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "key": key.as_str(),
-            "from": type_name(report.from),
-            "to": type_name(ty),
-            "refitted": report.refitted,
-            "mismatched": report.mismatched,
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        if report.from == ty {
-            println!("Key '{key}' is already {}", type_name(ty));
-        } else {
-            println!(
-                "Retyped '{key}': {} -> {} ({} refitted, {} mismatched)",
-                type_name(report.from),
-                type_name(ty),
-                report.refitted,
-                report.mismatched
-            );
+    let args = commands::RetypeMetadataKeyArgs {
+        key: key.to_string(),
+        ty,
+    };
+    let reply = ctx
+        .backend
+        .call::<commands::RetypeMetadataKey>(args)
+        .await?;
+    emit(ctx, &reply, |counts| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            if counts.from == ty {
+                println!("Key '{key}' is already {}", ty.label());
+            } else {
+                println!(
+                    "Retyped '{key}': {} -> {} ({} refitted, {} mismatched)",
+                    counts.from.label(),
+                    ty.label(),
+                    counts.refitted,
+                    counts.mismatched
+                );
+            }
         }
-    }
-    Ok(())
+    })
 }
 
 /// Renames one key.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] for an invalid key, and [`CliError::Core`] when
-/// `from` is not registered or `to` already is.
 async fn rename(ctx: &AppContext, raw_from: &str, raw_to: &str) -> CliResult<()> {
     let from = parse_meta_key(raw_from)?;
     let to = parse_meta_key(raw_to)?;
-    let carried = ctx.metadata.rename(&from, &to).await?;
-    // `rename` short-circuits on the same name without counting, so its zero
-    // describes the move rather than the key. Saying "0 entries carried" here
-    // would assert something about a key that may hold thousands.
-    let unchanged = from == to;
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({
-            "from": from.as_str(),
-            "to": to.as_str(),
-            "carried": carried,
-            "unchanged": unchanged,
-        }));
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        if unchanged {
-            println!("Key '{from}' is already named that");
-        } else {
-            println!(
-                "Renamed '{from}' to '{to}' ({carried} {} carried)",
-                entry_noun(carried)
-            );
+    let args = commands::RenameMetadataKeyArgs {
+        from: from.to_string(),
+        to: to.to_string(),
+    };
+    let reply = ctx
+        .backend
+        .call::<commands::RenameMetadataKey>(args)
+        .await?;
+    emit(ctx, &reply, |&carried| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            // A rename to the same name answers zero without counting, so the
+            // count would misreport a key that has entries.
+            if from == to {
+                println!("Key '{from}' is already named that");
+            } else {
+                println!(
+                    "Renamed '{from}' to '{to}' ({carried} {} carried)",
+                    entry_noun(carried)
+                );
+            }
         }
-    }
-    Ok(())
+    })
 }
 
 /// Deletes one key.
 ///
-/// The refusal from the registry names the counts; this adds the flag that
-/// gets past it, which `bc-core` cannot name without knowing about the CLI.
-///
-/// # Arguments
-///
-/// * `ctx` - The application context, for the registry.
-/// * `raw_key` - The key to delete, as typed.
-/// * `force` - Whether to delete the key's entries along with it.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] for an invalid key or for a key still in use, and
-/// [`CliError::Core`] when the key is not registered or the delete fails.
+/// The service's refusal names the counts, and this adds the flag that gets
+/// past it.
 async fn delete(ctx: &AppContext, raw_key: &str, force: bool) -> CliResult<()> {
     let key = parse_meta_key(raw_key)?;
-    let mode = if force {
-        bc_core::Deletion::Cascade
-    } else {
-        bc_core::Deletion::IfUnused
+    let args = commands::DeleteMetadataKeyArgs {
+        key: key.to_string(),
+        force,
     };
-    let removed = match ctx.metadata.delete(&key, mode).await {
-        Ok(usage) => usage,
-        // `delete` returns InvalidInput for exactly one reason: the key is
-        // still in use. The message already names the counts.
-        Err(bc_core::BcError::InvalidInput(msg)) => {
+    let reply = match ctx.backend.call::<commands::DeleteMetadataKey>(args).await {
+        // The key is valid, so the only thing left to refuse is its entries.
+        Err(BcError::Validation(msg)) if !force => {
             return Err(CliError::Arg(format!(
                 "{msg}\n       pass --force to delete the key and its entries"
             )));
         }
-        Err(err) => return Err(err.into()),
+        result => result?,
     };
-    if ctx.json {
-        return crate::output::print_json(&removed);
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!(
-            "Deleted '{key}' ({} transaction {} and {} posting {} removed)",
-            removed.transactions(),
-            entry_noun(removed.transactions()),
-            removed.postings(),
-            entry_noun(removed.postings())
-        );
-    }
-    Ok(())
+    emit(ctx, &reply, |removed| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!(
+                "Deleted '{key}' ({} transaction {} and {} posting {} removed)",
+                removed.transactions,
+                entry_noun(removed.transactions),
+                removed.postings,
+                entry_noun(removed.postings)
+            );
+        }
+    })
 }
 
 /// Splits one `--meta KEY=VALUE` argument into its key and its raw value.

@@ -1,155 +1,157 @@
 ---
 source: crates/bc-cli/tests/cli/commodity.rs
-assertion_line: 257
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
-[
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "AUD",
-    "exchange": null,
-    "name": "Australian Dollar",
-    "description": null,
-    "symbol": "A$",
-    "aliases": [
-      "AU$"
-    ],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "BTC",
-    "exchange": null,
-    "name": "Bitcoin",
-    "description": null,
-    "symbol": "₿",
-    "aliases": [],
-    "decimals": 8,
-    "is_iso": false,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "ETH",
-    "exchange": null,
-    "name": "Ethereum",
-    "description": null,
-    "symbol": "ETH",
-    "aliases": [],
-    "decimals": 9,
-    "is_iso": false,
-    "symbol_after": true,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "EUR",
-    "exchange": null,
-    "name": "Euro",
-    "description": null,
-    "symbol": "€",
-    "aliases": [],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "GBP",
-    "exchange": null,
-    "name": "British Pound",
-    "description": null,
-    "symbol": "£",
-    "aliases": [],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "INR",
-    "exchange": null,
-    "name": "Indian Rupee",
-    "description": null,
-    "symbol": "₹",
-    "aliases": [],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "JPY",
-    "exchange": null,
-    "name": "Japanese Yen",
-    "description": null,
-    "symbol": "¥",
-    "aliases": [],
-    "decimals": 0,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "KRW",
-    "exchange": null,
-    "name": "Korean Won",
-    "description": null,
-    "symbol": "₩",
-    "aliases": [],
-    "decimals": 0,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "USD",
-    "exchange": null,
-    "name": "US Dollar",
-    "description": null,
-    "symbol": "$",
-    "aliases": [
-      "US$"
-    ],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": null,
-    "active_until": null
-  },
-  {
-    "id": "[COMMODITY_ID]",
-    "code": "XPF",
-    "exchange": null,
-    "name": null,
-    "description": null,
-    "symbol": null,
-    "aliases": [],
-    "decimals": 2,
-    "is_iso": true,
-    "symbol_after": false,
-    "active_from": "2020-01-01",
-    "active_until": null
-  }
-]
+{
+  "value": [
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "AUD",
+      "symbol": "A$",
+      "aliases": [
+        "AU$"
+      ],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "Australian Dollar",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "BTC",
+      "symbol": "₿",
+      "aliases": [],
+      "decimals": 8,
+      "is_iso": false,
+      "symbol_after": false,
+      "name": "Bitcoin",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "ETH",
+      "symbol": "ETH",
+      "aliases": [],
+      "decimals": 9,
+      "is_iso": false,
+      "symbol_after": true,
+      "name": "Ethereum",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "EUR",
+      "symbol": "€",
+      "aliases": [],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "Euro",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "GBP",
+      "symbol": "£",
+      "aliases": [],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "British Pound",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "INR",
+      "symbol": "₹",
+      "aliases": [],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "Indian Rupee",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "JPY",
+      "symbol": "¥",
+      "aliases": [],
+      "decimals": 0,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "Japanese Yen",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "KRW",
+      "symbol": "₩",
+      "aliases": [],
+      "decimals": 0,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "Korean Won",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "USD",
+      "symbol": "$",
+      "aliases": [
+        "US$"
+      ],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": "US Dollar",
+      "exchange": null,
+      "description": null,
+      "active_from": null,
+      "active_until": null
+    },
+    {
+      "id": "[COMMODITY_ID]",
+      "code": "XPF",
+      "symbol": null,
+      "aliases": [],
+      "decimals": 2,
+      "is_iso": true,
+      "symbol_after": false,
+      "name": null,
+      "exchange": null,
+      "description": null,
+      "active_from": "2020-01-01",
+      "active_until": null
+    }
+  ],
+  "warnings": []
+}
 ----- stderr -----
