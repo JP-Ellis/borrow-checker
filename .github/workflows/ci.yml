@@ -214,6 +214,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         timeout-minutes: 10
+      # The app imports `bc-wasm`, which each task builds when it is missing.
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run //web:lint
       - run: mise run //web:format
       - name: Install Chromium

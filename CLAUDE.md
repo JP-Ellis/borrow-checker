@@ -15,7 +15,8 @@ Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
 `//web:test`. The root `lint`, `format` and `test` include them. `//web:test`
 needs `aubx playwright install chromium` once per Playwright version, run from
 `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
-in Node. The global SCSS is compiled from `crates/bc-ui/style/`.
+in Node, both with `bc-wasm` loaded. App code imports it from `#lib/wasm.ts`.
+The global SCSS is compiled from `crates/bc-ui/style/`.
 
 **Check `bc-ui` and `bc-wasm` on `--target wasm32-unknown-unknown`.** Many
 `web-sys` and `js-sys` APIs are absent on native, so a native pass proves
@@ -56,7 +57,8 @@ at `bc-api`.
 amount parsing, period windows and what the pages do with the transaction
 query. `bc-ui` links it as a Rust library.
 `mise run build:wasm` builds it for the Svelte app into `web/src/lib/wasm/`,
-which is gitignored.
+which is gitignored. `//web:dev`, `//web:build`, `//web:lint` and `//web:test`
+run it first, and it does nothing when its sources are unchanged.
 
 - `money.rs`, `period.rs`, `query.rs` and `offsets.rs` compile natively and
   carry the test tables. `intl.rs` and `bindings.rs` compile only for WASM.
