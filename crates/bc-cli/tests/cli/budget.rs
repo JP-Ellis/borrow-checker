@@ -320,12 +320,45 @@ fn budget_status_empty() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// Status shows the governing revision's target as the allocated amount.
+/// Helper: pay for groceries on `date` from a new `Assets:Checking` account.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+fn add_spend(ctx: &TestContext, expenses_id: &str, date: &str, amount: &str, commodity: &str) {
+    let checking_id = create_account(ctx, "Assets:Checking");
+    let out = ctx
+        .command()
+        .args([
+            "transaction",
+            "add",
+            "--date",
+            date,
+            "--description",
+            "Woolworths",
+            "--posting",
+            &checking_id,
+            &format!("-{amount}"),
+            commodity,
+            "--posting",
+            expenses_id,
+            amount,
+            commodity,
+        ])
+        .output()
+        .expect("add transaction");
+    assert!(
+        out.status.success(),
+        "transaction add should succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Status shows the governing revision's target as the allocated amount, and
+/// the period's spend as a share of it.
 #[test]
 fn budget_status_with_target() {
     let ctx = TestContext::new();
     let acc_id = create_expense_account(&ctx);
     let _budget_id = create_budget(&ctx, &acc_id);
+    add_spend(&ctx, &acc_id, "2030-01-10", "150.00", "AUD");
 
     // The budget was created with a 500 AUD monthly target; status should
     // reflect that directly from the governing revision.
@@ -336,36 +369,10 @@ fn budget_status_with_target() {
 
 /// Helper: seed a budgeted expense account with one USD posting the AUD
 /// budget cannot value.
-#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
 fn seed_unvalued_spend(ctx: &TestContext) {
     let expenses_id = create_expense_account(ctx);
     let _budget_id = create_budget(ctx, &expenses_id);
-    let checking_id = create_account(ctx, "Assets:Checking");
-    let out = ctx
-        .command()
-        .args([
-            "transaction",
-            "add",
-            "--date",
-            "2030-01-10",
-            "--description",
-            "Imported lunch",
-            "--posting",
-            &checking_id,
-            "-5.00",
-            "USD",
-            "--posting",
-            &expenses_id,
-            "5.00",
-            "USD",
-        ])
-        .output()
-        .expect("add transaction");
-    assert!(
-        out.status.success(),
-        "transaction add should succeed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    add_spend(ctx, &expenses_id, "2030-01-10", "5.00", "USD");
 }
 
 /// A posting in a commodity with no rate to the budget's commodity is left
@@ -415,32 +422,7 @@ async fn budget_status_marks_a_mixed_period() {
     let ctx = TestContext::new();
     let expenses_id = create_expense_account(&ctx);
     let budget_raw = create_budget(&ctx, &expenses_id);
-    let checking_id = create_account(&ctx, "Assets:Checking");
-    let out = ctx
-        .command()
-        .args([
-            "transaction",
-            "add",
-            "--date",
-            "2026-01-05",
-            "--description",
-            "Woolworths",
-            "--posting",
-            &checking_id,
-            "-40.00",
-            "AUD",
-            "--posting",
-            &expenses_id,
-            "40.00",
-            "AUD",
-        ])
-        .output()
-        .expect("add transaction");
-    assert!(
-        out.status.success(),
-        "transaction add should succeed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    add_spend(&ctx, &expenses_id, "2026-01-05", "40.00", "AUD");
 
     let pool = bc_core::open_db_at(&ctx.db_path)
         .await
