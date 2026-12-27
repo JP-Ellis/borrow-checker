@@ -1,23 +1,12 @@
 //! Command handlers for backup & restore.
 
-use std::path::Path;
 use std::path::PathBuf;
 
 use bc_api::Reply;
 
 use crate::AppState;
 use crate::Handle;
-
-/// Returns the path of the pending-restore marker for a given database file.
-///
-/// The marker sits beside the database and holds the path of a validated backup
-/// to swap in on next startup.
-#[must_use = "returns the marker path without creating the marker"]
-pub(crate) fn restore_marker_path(db_path: &Path) -> PathBuf {
-    let mut name = db_path.file_name().unwrap_or_default().to_os_string();
-    name.push(".restore-pending");
-    db_path.with_file_name(name)
-}
+use crate::pending_restore;
 
 /// Snapshots the database to the managed backup directory.
 ///
@@ -79,7 +68,7 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
             .pre_restore_snapshot()
             .await
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        let marker = restore_marker_path(&self.db_path);
+        let marker = pending_restore::marker_path(&self.db_path);
         std::fs::write(&marker, path.as_bytes())
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
         Ok(Reply::new(()))
@@ -186,21 +175,4 @@ fn record_to_info(rec: &bc_core::BackupRecord) -> bc_api::BackupInfo {
         rec.created_at.to_string(),
         rec.size_bytes,
     )
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use pretty_assertions::assert_eq;
-
-    use super::restore_marker_path;
-
-    #[test]
-    fn marker_path_is_sibling_of_db() {
-        let p = restore_marker_path(std::path::Path::new("/data/db.sqlite"));
-        assert_eq!(
-            p,
-            std::path::PathBuf::from("/data/db.sqlite.restore-pending")
-        );
-    }
 }
