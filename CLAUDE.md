@@ -18,6 +18,10 @@ needs `aubx playwright install chromium` once per Playwright version, run from
 in Node, both with `bc-wasm` loaded. App code imports it from `#lib/wasm.ts`.
 The global SCSS is compiled from `crates/bc-ui/style/`.
 
+A component's QA page is a file in `web/src/routes/__test/pages/`, shown at the
+same path under `/__test`, and a card on the index page above it, which the QA
+specs crawl.
+
 **Check `bc-ui` and `bc-wasm` on `--target wasm32-unknown-unknown`.** Many
 `web-sys` and `js-sys` APIs are absent on native, so a native pass proves
 nothing.

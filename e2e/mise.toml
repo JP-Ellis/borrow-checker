@@ -54,12 +54,12 @@ description = "Run the specs in svelte-specs.ts against the Svelte UI"
 depends = [":web:prepare", "//web:build --qa"]
 run = '''
 #!/usr/bin/env bash
-# As `test:web`. `svelte-specs.ts` may list no QA specs.
+# As `test:web`.
 set -uo pipefail
 pw() { aubx playwright test --config playwright.svelte.config.ts "$@"; }
 status=0
 pw --project web || status=1
-{ pw --project qa-discover --pass-with-no-tests && pw --project qa --pass-with-no-tests; } || status=1
+{ pw --project qa-discover && pw --project qa; } || status=1
 exit $status
 '''
 
@@ -75,6 +75,6 @@ run = [
 description = "Run only the QA specs in svelte-specs.ts against the Svelte UI"
 depends = [":web:prepare", "//web:build --qa"]
 run = [
-  "aubx playwright test --config playwright.svelte.config.ts --project qa-discover --pass-with-no-tests",
-  "aubx playwright test --config playwright.svelte.config.ts --project qa --pass-with-no-tests",
+  "aubx playwright test --config playwright.svelte.config.ts --project qa-discover",
+  "aubx playwright test --config playwright.svelte.config.ts --project qa",
 ]
