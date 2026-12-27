@@ -7,19 +7,25 @@ use js_sys::Intl::NumberFormat;
 use js_sys::Object;
 use js_sys::Reflect;
 use rust_decimal::Decimal;
+use serde::Deserialize;
+use tsify::Tsify;
 use wasm_bindgen::JsValue;
 
 use crate::money::DisplayMeta;
 use crate::money::display_sign;
 
-/// How [`format_with_symbol`] writes the magnitude.
-#[derive(Clone, Copy)]
-enum Notation {
-    /// Full precision at the currency's minor-unit digits (`A$43,210.00`).
+/// How an amount is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Tsify)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Notation {
+    /// Every minor-unit digit, with `+` on a positive (`+A$43,210.00`).
     Standard,
-    /// Locale-abbreviated to three significant figures, never finer than the
-    /// minor unit (`A$43.2K`).
+    /// Abbreviated to three significant figures, never finer than the minor
+    /// unit (`+A$43.2K`).
     Compact,
+    /// Every minor-unit digit, with no `+` on a positive (`A$43,210.00`).
+    Magnitude,
 }
 
 /// Formats `value` with locale-aware grouping and currency symbol,
@@ -61,7 +67,7 @@ fn format_with_symbol(value: &Decimal, meta: &DisplayMeta, notation: Notation) -
     let set =
         |key: &str, option: &JsValue| drop(Reflect::set(&options, &JsValue::from_str(key), option));
     match notation {
-        Notation::Standard => {
+        Notation::Standard | Notation::Magnitude => {
             set("minimumFractionDigits", &d);
             set("maximumFractionDigits", &d);
         }
@@ -99,15 +105,18 @@ fn format_with_symbol(value: &Decimal, meta: &DisplayMeta, notation: Notation) -
     }
 }
 
-/// Formats `value` with its symbol, marking negatives with U+2212 and positives with `+` when `plus`.
+/// Formats `value` with its symbol and sign, as `notation` writes it.
+///
+/// A negative is marked with U+2212.
 ///
 /// The sign is read after rounding to the display precision, so a value that
 /// shows as zero carries none. Compact rounding drops only significant digits
 /// beyond the minor unit, so it shows zero exactly when the minor unit does.
-fn signed(value: &Decimal, meta: &DisplayMeta, plus: bool, notation: Notation) -> String {
+#[must_use = "returns the formatted amount without displaying it"]
+pub fn format_as(value: &Decimal, meta: &DisplayMeta, notation: Notation) -> String {
     let formatted = format_with_symbol(value, meta, notation);
     match display_sign(value, meta.decimals) {
-        Ordering::Greater if plus => format!("+{formatted}"),
+        Ordering::Greater if notation != Notation::Magnitude => format!("+{formatted}"),
         Ordering::Less => format!("\u{2212}{formatted}"),
         Ordering::Greater | Ordering::Equal => formatted,
     }
@@ -127,7 +136,7 @@ fn signed(value: &Decimal, meta: &DisplayMeta, plus: bool, notation: Notation) -
 /// intrinsic scale. For compact display that abbreviates thousands, see [`format_compact`].
 #[must_use = "returns the formatted amount without displaying it"]
 pub fn format_amount(value: &Decimal, meta: &DisplayMeta) -> String {
-    signed(value, meta, true, Notation::Standard)
+    format_as(value, meta, Notation::Standard)
 }
 
 /// Formats `value` like [`format_amount`], abbreviated for a narrow column.
@@ -137,7 +146,7 @@ pub fn format_amount(value: &Decimal, meta: &DisplayMeta) -> String {
 /// than the currency's minor unit.
 #[must_use = "returns the abbreviated amount without displaying it"]
 pub fn format_compact(value: &Decimal, meta: &DisplayMeta) -> String {
-    signed(value, meta, true, Notation::Compact)
+    format_as(value, meta, Notation::Compact)
 }
 
 /// Formats `value` like [`format_amount`], but with no `+` on positives.
@@ -149,5 +158,5 @@ pub fn format_compact(value: &Decimal, meta: &DisplayMeta) -> String {
 /// direction in the label. Only negatives are marked, with U+2212.
 #[must_use = "returns the formatted amount with no `+` on positives"]
 pub fn format_unsigned_positive(value: &Decimal, meta: &DisplayMeta) -> String {
-    signed(value, meta, false, Notation::Standard)
+    format_as(value, meta, Notation::Magnitude)
 }
