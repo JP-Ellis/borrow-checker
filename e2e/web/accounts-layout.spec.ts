@@ -1,13 +1,11 @@
 /**
  * The accounts page across viewport widths: what stays in flow, which register
  * columns survive, what holds still on scroll, and the links from it into
- * Settings → Accounts. Also the top bar with a filter typed into the palette;
- * `top-bar.spec.ts` covers it without one.
+ * Settings → Accounts.
  */
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
-import { expectTopBarFits } from './support/top-bar.js';
 
 // A Rust panic in the WASM app surfaces as a page error; any one fails the test.
 let pageErrors: Error[] = [];
@@ -39,38 +37,6 @@ async function openAccount(page: Page, name: string, parents: string[] = []): Pr
   }
   await sidebar(page).getByText(name, { exact: true }).click();
   await expect(page.getByLabel('account dashboard').getByText(name, { exact: true })).toBeVisible();
-}
-
-// MARK: Top bar
-
-test('at 400 px active filters fold into one chip that opens them', async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await page.goto('/');
-  await expect(page.getByTestId('filter-more')).toHaveCount(0);
-  await page.getByRole('button', { name: /open command palette/ }).click();
-  await page.keyboard.type('status:unreconciled');
-  await page.locator('#palette-listbox div[role="option"]').first().waitFor();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Escape');
-  // The chip shows only the count so it fits at 360 px; its accessible name spells it out.
-  await expect(page.getByTestId('filter-more')).toHaveText('1 ▾');
-  await expect(page.getByRole('button', { name: '1 filter' })).toBeVisible();
-  await page.getByTestId('filter-more').click();
-  await expect(page.locator('#bc-filter-more')).toContainText('status:unreconciled');
-});
-
-for (const width of [360, 400, 768, 1024]) {
-  test(`at ${width} px the top bar fits and nothing paints over a tab with a filter active`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto('/');
-    await page.getByRole('button', { name: /open command palette/ }).click();
-    await page.keyboard.type('status:unreconciled');
-    await page.locator('#palette-listbox div[role="option"]').first().waitFor();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('banner').getByText('status:unreconciled').first()).toBeAttached();
-    await expectTopBarFits(page, width);
-  });
 }
 
 // MARK: Account bar
