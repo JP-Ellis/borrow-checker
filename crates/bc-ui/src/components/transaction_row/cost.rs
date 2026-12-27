@@ -33,7 +33,7 @@ impl CostBuffers {
     /// # Arguments
     ///
     /// * `cost` - The stored cost, or `None` for blank buffers.
-    #[must_use]
+    #[must_use = "returns new cost buffers seeded from `cost`"]
     pub fn from_cost(cost: Option<&Cost>) -> Self {
         let Some(c) = cost else {
             return Self::default();
@@ -238,7 +238,7 @@ fn split_outside_quotes(inner: &str) -> Vec<&str> {
 ///
 /// * `cost` - The cost to render.
 /// * `fmt` - Amount formatter (the component passes the display-aware one).
-#[must_use]
+#[must_use = "returns the chip label without rendering it"]
 #[expect(
     clippy::module_name_repetitions,
     reason = "cost_chip_text reads naturally at call sites"
@@ -265,7 +265,7 @@ pub fn cost_chip_text(cost: &Cost, fmt: impl Fn(&Amount) -> String) -> String {
 ///
 /// * `quote` - The price.
 /// * `fmt` - Amount formatter.
-#[must_use]
+#[must_use = "returns the price annotation text without rendering it"]
 pub fn quote_text(quote: &Quote, fmt: impl Fn(&Amount) -> String) -> String {
     let marker = if quote.is_total() { "@@" } else { "@" };
     format!("{marker} {}", fmt(quote.amount()))

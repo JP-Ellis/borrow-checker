@@ -29,7 +29,7 @@ pub struct CommodityInfo {
 
 impl CommodityInfo {
     /// Creates a [`CommodityInfo`].
-    #[must_use]
+    #[must_use = "constructs a `CommodityInfo` without registering the commodity"]
     #[inline]
     pub fn new(
         id: impl Into<String>,

@@ -209,7 +209,7 @@ fn resolve_target(
 ///
 /// The flagged revisions' IDs, each with its disagreeing neighbour's
 /// effective-from date, in input order.
-#[must_use]
+#[must_use = "returns the flagged sign flips and leaves the revisions unchanged"]
 #[inline]
 pub fn sign_flips(
     revisions: &[bc_models::BudgetRevision],
@@ -246,7 +246,7 @@ pub struct BudgetService {
 #[bon::bon]
 impl BudgetService {
     /// Creates a new [`BudgetService`] with the given connection pool.
-    #[must_use]
+    #[must_use = "constructs a `BudgetService` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
@@ -1069,7 +1069,7 @@ fn dominant_commodity(
 
 impl BudgetStatusEngine {
     /// Creates a new [`BudgetStatusEngine`] with the given connection pool and FX service.
-    #[must_use]
+    #[must_use = "constructs a `BudgetStatusEngine` without evaluating any budget"]
     #[inline]
     pub fn new(pool: SqlitePool, fx: std::sync::Arc<dyn crate::fx::FxRateService>) -> Self {
         Self { pool, fx }

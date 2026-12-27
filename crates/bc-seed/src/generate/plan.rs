@@ -69,7 +69,7 @@ pub struct TxPlan {
 /// # Returns
 ///
 /// The planned transactions, deterministic for a fixed `config.seed`.
-#[must_use]
+#[must_use = "returns the planned transactions; nothing is written to a database"]
 pub fn build(config: &Config) -> Vec<TxPlan> {
     let mut rng = Rng::new(config.seed);
     let capacity = usize::try_from(config.months)

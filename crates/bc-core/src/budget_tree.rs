@@ -75,7 +75,7 @@ pub struct Figure(Vec<Amount>);
 
 impl Figure {
     /// A figure of one amount.
-    #[must_use]
+    #[must_use = "constructs a single-amount figure from `amount`"]
     #[inline]
     pub fn one(amount: Amount) -> Self {
         Self(vec![amount])
@@ -86,7 +86,7 @@ impl Figure {
     /// One commodity gives its total, zero included. Several drop their zero
     /// totals: a lone survivor stands as one amount, and no survivor gives
     /// `None`, as does an empty `amounts`.
-    #[must_use]
+    #[must_use = "returns per-commodity totals and leaves the amounts unchanged"]
     #[inline]
     pub fn totals<'a>(amounts: impl IntoIterator<Item = &'a Amount>) -> Option<Self> {
         let mut by_code: BTreeMap<String, Decimal> = BTreeMap::new();
@@ -107,7 +107,7 @@ impl Figure {
 
     /// Totals `amounts` per commodity, keeping every commodity, zero totals
     /// included; `None` for an empty `amounts`.
-    #[must_use]
+    #[must_use = "returns per-commodity sums, keeping those that total zero"]
     #[inline]
     pub fn sums<'a>(amounts: impl IntoIterator<Item = &'a Amount>) -> Option<Self> {
         let mut by_code: BTreeMap<String, Decimal> = BTreeMap::new();
@@ -125,7 +125,7 @@ impl Figure {
     }
 
     /// The lone amount, or `None` when the figure spans commodities.
-    #[must_use]
+    #[must_use = "returns the lone amount, or `None` if several commodities"]
     #[inline]
     pub fn single(&self) -> Option<&Amount> {
         match self.0.as_slice() {
@@ -135,7 +135,7 @@ impl Figure {
     }
 
     /// Every amount, ordered by commodity code.
-    #[must_use]
+    #[must_use = "returns the amounts in commodity order and changes nothing"]
     #[inline]
     pub fn amounts(&self) -> &[Amount] {
         &self.0
@@ -313,7 +313,7 @@ impl core::fmt::Debug for BudgetTreeService {
 
 impl BudgetTreeService {
     /// Creates a new [`BudgetTreeService`].
-    #[must_use]
+    #[must_use = "constructs a `BudgetTreeService` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool, fx: Arc<dyn crate::fx::FxRateService>) -> Self {
         Self { pool, fx }

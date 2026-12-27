@@ -13,7 +13,7 @@ use crate::AppState;
 ///
 /// The marker sits beside the database and holds the path of a validated backup
 /// to swap in on next startup.
-#[must_use]
+#[must_use = "returns the marker path without creating the marker"]
 pub(crate) fn restore_marker_path(db_path: &Path) -> PathBuf {
     let mut name = db_path.file_name().unwrap_or_default().to_os_string();
     name.push(".restore-pending");

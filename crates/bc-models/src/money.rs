@@ -42,14 +42,14 @@ pub struct CommodityCode(String);
 impl CommodityCode {
     /// Creates a new [`CommodityCode`] from a string.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `CommodityCode` without storing it anywhere"]
     pub fn new(code: impl Into<String>) -> Self {
         Self(code.into())
     }
 
     /// Returns the code as a string slice.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity code text and changes nothing"]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -118,7 +118,7 @@ impl Amount {
     /// * `value` - The numeric value.
     /// * `commodity` - The commodity or currency code.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an `Amount` without storing it anywhere"]
     pub fn new(value: Decimal, commodity: impl Into<CommodityCode>) -> Self {
         Self {
             value,
@@ -128,14 +128,14 @@ impl Amount {
 
     /// Returns the numeric value of this amount.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the numeric value without the commodity"]
     pub fn value(&self) -> Decimal {
         self.value
     }
 
     /// Returns the commodity code of this amount.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the commodity code of this amount and changes nothing"]
     pub fn commodity(&self) -> &CommodityCode {
         &self.commodity
     }
@@ -214,7 +214,7 @@ impl Amount {
     ///
     /// Panics if the commodities differ or the decimal sum overflows.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the sum as a new amount; `self` is unmodified"]
     pub fn add_unchecked(&self, other: &Self) -> Self {
         match self.add(other) {
             Ok(amount) => amount,
@@ -242,7 +242,7 @@ impl Amount {
     ///
     /// Panics if the commodities differ or the decimal difference overflows.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the difference as a new amount; `self` is unmodified"]
     pub fn sub_unchecked(&self, other: &Self) -> Self {
         match self.sub(other) {
             Ok(amount) => amount,

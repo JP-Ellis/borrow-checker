@@ -45,7 +45,7 @@ impl SettingsInfo {
     /// * `plugin_paths` - Ordered list of plugin directory paths.
     /// * `config_file_path` - First existing (or candidate) config file path.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `SettingsInfo` without saving any setting"]
     pub fn new(
         financial_year_start_month: u8,
         financial_year_start_day: u8,

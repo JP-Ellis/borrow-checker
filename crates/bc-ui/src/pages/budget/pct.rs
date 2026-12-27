@@ -5,7 +5,7 @@ use rust_decimal::prelude::ToPrimitive as _;
 
 /// The ACTUAL cell in percent mode: core's paced `ratio` as an integer
 /// percentage, or an en dash when core sent none.
-#[must_use]
+#[must_use = "returns the percentage label without rendering it"]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "ratio is bounded by budget magnitudes; the product cannot overflow"

@@ -42,7 +42,7 @@ import_style!(style, "currencies.module.scss");
 ///
 /// `Some((marker, code_a, code_b))` for the first collision, else `None`. For a
 /// within-row duplicate both codes are the offending row's own code.
-#[must_use]
+#[must_use = "returns the first marker conflict, which should block saving"]
 pub fn first_conflict(
     drafts: &[(String, String, Vec<String>)],
 ) -> Option<(String, String, String)> {

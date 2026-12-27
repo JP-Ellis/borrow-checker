@@ -15,7 +15,7 @@ use bc_ipc::TagInfo;
 /// # Returns
 ///
 /// The matching, not-yet-selected tags in input order.
-#[must_use]
+#[must_use = "returns the matching unselected tags; `all` is unchanged"]
 pub fn filter_tags(all: &[TagInfo], query: &str, selected: &[TagInfo]) -> Vec<TagInfo> {
     let q = query.trim().to_lowercase();
     all.iter()
@@ -36,7 +36,7 @@ pub fn filter_tags(all: &[TagInfo], query: &str, selected: &[TagInfo]) -> Vec<Ta
 /// # Returns
 ///
 /// `true` when an exact match is found, `false` otherwise.
-#[must_use]
+#[must_use = "returns whether a tag already has exactly this path"]
 pub fn exact_path_exists(all: &[TagInfo], query: &str) -> bool {
     let q = query.trim();
     all.iter().any(|t| t.path == q)

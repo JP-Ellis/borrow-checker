@@ -30,7 +30,7 @@ impl ColumnRef {
     /// # Returns
     ///
     /// `Some(name)` for [`ColumnRef::Name`], `None` for [`ColumnRef::Index`].
-    #[must_use]
+    #[must_use = "returns the column name, or `None` for an index reference"]
     #[inline]
     pub fn as_name(&self) -> Option<&str> {
         match *self {
@@ -44,7 +44,7 @@ impl ColumnRef {
     /// # Returns
     ///
     /// `'Date'` for a name reference, `column 3` for an index reference.
-    #[must_use]
+    #[must_use = "returns the quoted column description for an error message"]
     #[inline]
     pub fn describe(&self) -> String {
         match *self {
@@ -61,7 +61,7 @@ impl ColumnRef {
     /// `Date` for a name reference, `column 3` for an index reference.
     ///
     /// [`ImportError::BadValue`]: bc_sdk::ImportError::BadValue
-    #[must_use]
+    #[must_use = "returns the unquoted column label for `ImportError::BadValue`"]
     #[inline]
     pub fn field(&self) -> String {
         match *self {
@@ -429,7 +429,7 @@ pub struct DateFormats(Vec<String>);
 
 impl DateFormats {
     /// Returns the formats in the order they are tried.
-    #[must_use]
+    #[must_use = "returns the date formats in the order to try them"]
     #[inline]
     pub fn as_slice(&self) -> &[String] {
         &self.0
@@ -813,7 +813,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of `(field name, reference)` pairs.
-    #[must_use]
+    #[must_use = "returns the columns every import must resolve; checks nothing"]
     #[inline]
     pub fn required_column_refs(&self) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         let mut refs: Vec<(Cow<'static, str>, &ColumnRef)> =
@@ -836,7 +836,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of `(field name, reference)` pairs for whichever are configured.
-    #[must_use]
+    #[must_use = "returns the transaction-level column references; checks nothing"]
     #[inline]
     pub fn transaction_column_refs(&self) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         let mut refs: Vec<(Cow<'static, str>, &ColumnRef)> =
@@ -869,7 +869,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of `(field name, reference)` pairs, one per mapping.
-    #[must_use]
+    #[must_use = "returns the metadata column references; checks nothing"]
     #[inline]
     pub fn metadata_column_refs(&self) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         self.metadata_columns
@@ -894,7 +894,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of `(field name, reference)` pairs.
-    #[must_use]
+    #[must_use = "returns the primary leg's column references; checks nothing"]
     #[inline]
     pub fn leg_column_refs(&self) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         let mut refs =
@@ -917,7 +917,7 @@ impl Config {
     ///
     /// A `Vec` of `(field name, reference)` pairs, empty when `index` is out
     /// of range.
-    #[must_use]
+    #[must_use = "returns the extra leg's column references, empty if out of range"]
     #[inline]
     pub fn extra_leg_column_refs(&self, index: usize) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         let Some(leg) = self.extra_legs.get(index) else {
@@ -942,7 +942,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of `(field name, reference)` pairs.
-    #[must_use]
+    #[must_use = "returns every configured column reference; checks nothing"]
     #[inline]
     pub fn column_refs(&self) -> Vec<(Cow<'static, str>, &ColumnRef)> {
         let mut refs = self.transaction_column_refs();
@@ -966,7 +966,7 @@ impl Config {
     /// The aliased code, or `code` itself when no entry applies. An entry
     /// whose `since` does not parse is skipped here; [`Self::validate`]
     /// rejects it before any row is read.
-    #[must_use]
+    #[must_use = "returns the aliased code; `code` itself is not modified"]
     #[inline]
     pub fn alias<'a>(&'a self, code: &'a str, on: jiff::civil::Date) -> &'a str {
         let on = bc_sdk::Date::new(
@@ -1009,7 +1009,7 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec` of column name string slices.
-    #[must_use]
+    #[must_use = "returns the header names to look for when detecting the header"]
     #[inline]
     pub fn required_column_names(&self) -> Vec<&str> {
         self.required_column_refs()

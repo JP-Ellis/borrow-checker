@@ -25,7 +25,7 @@ impl DeleteOutcome {
     /// * `references_kept` - Imported legs whose references were kept.
     /// * `references_forgotten` - Imported legs whose references were dropped.
     /// * `reversals_deleted` - Reversals of the transaction, deleted with it.
-    #[must_use]
+    #[must_use = "constructs a `DeleteOutcome` report; deletes nothing"]
     #[inline]
     pub const fn new(
         references_kept: u64,
@@ -58,7 +58,7 @@ impl TransactionProvenance {
     ///
     /// * `rows` - Imported legs attached to the transaction.
     /// * `accounts` - Paths of the accounts those legs were imported into.
-    #[must_use]
+    #[must_use = "constructs a `TransactionProvenance` from the given facts"]
     #[inline]
     pub const fn new(rows: u64, accounts: Vec<String>) -> Self {
         Self { rows, accounts }
@@ -92,7 +92,7 @@ impl RejectedLeg {
     /// * `date` - The row's date.
     /// * `narration` - The row's narration.
     /// * `amount` - The row's amount; `None` for an elided leg.
-    #[must_use]
+    #[must_use = "constructs a `RejectedLeg` record; releases no reference"]
     #[inline]
     pub const fn new(
         reference: String,

@@ -19,7 +19,7 @@ pub struct ExprError(String);
 impl ExprError {
     /// The human-readable reason, naming the offending token when there is one.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the failure reason for the caller to report"]
     pub fn message(&self) -> &str {
         &self.0
     }
@@ -27,7 +27,7 @@ impl ExprError {
     /// Whether a literal or an intermediate result exceeded [`Decimal`]'s
     /// range, as opposed to text that does not parse.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the failure was a `Decimal` range overflow"]
     pub fn is_overflow(&self) -> bool {
         self.0 == OVERFLOW
     }
@@ -218,7 +218,7 @@ impl Cursor<'_> {
 /// literal while `(42)` and `100 * 2` are expressions. Text that does not
 /// evaluate at all is not a literal.
 #[inline]
-#[must_use]
+#[must_use = "returns whether `raw` is a plain number rather than an expression"]
 pub fn is_literal(raw: &str) -> bool {
     has_literal_shape(raw) && evaluate(raw).is_ok()
 }
@@ -226,7 +226,7 @@ pub fn is_literal(raw: &str) -> bool {
 /// Returns `true` when `raw` holds only an optional sign, digits, commas and
 /// dots, without checking that it evaluates.
 #[inline]
-#[must_use]
+#[must_use = "returns whether `raw` looks like a number, without evaluating it"]
 pub fn has_literal_shape(raw: &str) -> bool {
     let trimmed = raw.trim();
     let unsigned = trimmed.trim_prefix(['+', '-']);

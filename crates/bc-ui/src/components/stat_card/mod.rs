@@ -22,7 +22,7 @@ pub enum StatTone {
 
 impl StatTone {
     /// Returns the CSS class for this tone.
-    #[must_use]
+    #[must_use = "returns the tone's CSS class without applying it"]
     #[inline]
     pub fn css_class(self) -> &'static str {
         match self {

@@ -59,7 +59,7 @@ fn prorate(amount: Decimal, elapsed: Decimal, total: Decimal) -> Option<Decimal>
 
 impl Spread {
     /// Classifies a posting's `spread_from` / `spread_until` pair.
-    #[must_use]
+    #[must_use = "returns the `SpreadRule` classifying the two dates"]
     #[expect(
         clippy::new_ret_no_self,
         reason = "the constructor classifies the pair before building a Spread"
@@ -97,7 +97,7 @@ impl Spread {
 
     /// The share of `amount` that falls in the half-open range `[start, end)`,
     /// rounded to `dp` decimal places. An empty range has no share.
-    #[must_use]
+    #[must_use = "returns the portion of `amount` falling within the range"]
     pub(crate) fn share(self, amount: Decimal, dp: u32, start: Date, end: Date) -> Decimal {
         if end <= start {
             return Decimal::ZERO;
@@ -108,7 +108,7 @@ impl Spread {
     }
 
     /// Whether the spread has any day in the half-open range `[start, end)`.
-    #[must_use]
+    #[must_use = "returns whether any spread day falls within the range"]
     pub(crate) fn overlaps(self, start: Date, end: Date) -> bool {
         start < end && start <= self.until && end > self.from
     }

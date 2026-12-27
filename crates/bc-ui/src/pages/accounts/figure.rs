@@ -16,7 +16,7 @@ pub struct RowFigure {
 
 impl RowFigure {
     /// Whether the shown amount is below zero.
-    #[must_use]
+    #[must_use = "returns whether the shown amount is below zero"]
     pub fn is_negative(&self) -> bool {
         self.amount
             .as_ref()
@@ -38,7 +38,7 @@ impl RowFigure {
 /// * `rollup` - The subtree roll-up, default commodity first; empty when the
 ///   subtree holds no postings.
 /// * `include_descendants` - The page-level "include sub-accounts" toggle.
-#[must_use]
+#[must_use = "returns the figure to show for the row and changes nothing"]
 pub fn row_figure(
     own: Option<&Amount>,
     has_postings: bool,

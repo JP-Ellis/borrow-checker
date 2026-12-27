@@ -18,7 +18,7 @@ use crate::filter_ctx::query_expr;
 /// # Arguments
 ///
 /// * `filter` - The active global filter.
-#[must_use]
+#[must_use = "returns whether the query's dates override the window"]
 pub fn query_sets_dates(filter: &Filter) -> bool {
     query_expr(filter).is_some_and(|expr| shape::mentions_builtin(&expr, "date"))
 }
@@ -28,7 +28,7 @@ pub fn query_sets_dates(filter: &Filter) -> bool {
 /// # Arguments
 ///
 /// * `filter` - The active global filter.
-#[must_use]
+#[must_use = "returns the query's top-level date bounds"]
 pub fn query_dates(filter: &Filter) -> (Option<Date>, Option<Date>) {
     query_expr(filter).map_or((None, None), |expr| {
         let window = shape::date_window(&expr);
@@ -43,7 +43,7 @@ pub fn query_dates(filter: &Filter) -> (Option<Date>, Option<Date>) {
 ///
 /// * `user` - The active global filter.
 /// * `window` - The register's display window.
-#[must_use]
+#[must_use = "returns a new filter; `user` is left unchanged"]
 pub fn effective_filter(user: &Filter, window: &DisplayWindow) -> Filter {
     let mut eff = user.clone();
     if !query_sets_dates(user) {
@@ -61,7 +61,7 @@ pub fn effective_filter(user: &Filter, window: &DisplayWindow) -> Filter {
 ///
 /// * `user` - The active global filter.
 /// * `window` - The page's display window.
-#[must_use]
+#[must_use = "returns the date bounds to compute stats over"]
 pub fn stats_window(user: &Filter, window: &DisplayWindow) -> (Option<Date>, Option<Date>) {
     let dates = query_dates(user);
     if dates != (None, None) {
@@ -80,7 +80,7 @@ pub fn stats_window(user: &Filter, window: &DisplayWindow) -> (Option<Date>, Opt
 /// # Arguments
 ///
 /// * `user` - The active global filter.
-#[must_use]
+#[must_use = "returns the filter without top-level dates; `user` is unchanged"]
 pub fn membership_filter(user: &Filter) -> Option<Filter> {
     let expr = query_expr(user)?;
     let kept = shape::strip(&expr, |c| shape::is_builtin(c, "date")).kept?;
@@ -92,7 +92,7 @@ pub fn membership_filter(user: &Filter) -> Option<Filter> {
 /// # Arguments
 ///
 /// * `filter` - The active global filter.
-#[must_use]
+#[must_use = "returns whether non-date terms narrow membership"]
 pub fn filter_has_non_date_dim(filter: &Filter) -> bool {
     membership_filter(filter).is_some()
 }
@@ -108,7 +108,7 @@ pub fn filter_has_non_date_dim(filter: &Filter) -> bool {
 ///
 /// * `loaded` - The resource's current value, if any.
 /// * `current` - The page's display window.
-#[must_use]
+#[must_use = "returns whether the resource is still stale for `current`"]
 pub fn awaiting_window<T, E>(
     loaded: Option<&Result<(DisplayWindow, T), E>>,
     current: &DisplayWindow,
@@ -172,7 +172,7 @@ fn nav_end(window: &DisplayWindow, today: Date) -> Date {
 /// # Returns
 ///
 /// The `[start, end)` span to bucket.
-#[must_use]
+#[must_use = "returns the `[start, end)` span to bucket, fetching nothing"]
 pub fn sparkline_span(
     user: &Filter,
     window: &DisplayWindow,
@@ -259,7 +259,7 @@ fn coverage_count(bucket: &Period, span_start: Date, as_of: Date) -> u32 {
 ///
 /// The `(bucket, count, span_end)` triple to fetch and render; `count == 0`
 /// means the span is empty and nothing should be fetched or drawn.
-#[must_use]
+#[must_use = "returns the bucket, count and end to fetch; nothing is fetched"]
 pub fn sparkline_bucketing(
     user: &Filter,
     window: &DisplayWindow,

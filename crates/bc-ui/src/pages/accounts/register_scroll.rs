@@ -12,7 +12,7 @@ const ROW: &str = "[data-tx-id]";
 /// Anchor candidates in preference order: the row `preferred` names, then the
 /// first row whose bottom edge is below the container's top.
 #[expect(clippy::float_arithmetic, reason = "pixel offsets from bounding rects")]
-#[must_use]
+#[must_use = "returns scroll anchors; keep them to restore the position"]
 pub fn capture(container: &web_sys::Element, preferred: Option<&str>) -> Vec<ScrollAnchor> {
     let top = container.get_bounding_client_rect().top();
     let mut candidates = Vec::with_capacity(2);

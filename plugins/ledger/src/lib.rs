@@ -30,7 +30,7 @@ pub struct LedgerImporter;
 impl LedgerImporter {
     /// Creates a new [`LedgerImporter`].
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `LedgerImporter` without importing anything"]
     pub fn new() -> Self {
         Self
     }

@@ -115,7 +115,7 @@ pub enum Status {
 
 impl Status {
     /// Whether this is a reconciliation state (the rest are balance states).
-    #[must_use]
+    #[must_use = "returns whether this is a reconciliation state, not a balance one"]
     pub const fn is_reconciliation(self) -> bool {
         matches!(self, Self::Unreconciled | Self::Flagged | Self::Reconciled)
     }
@@ -138,7 +138,7 @@ impl Bound {
     ///
     /// * `value` - The limit.
     /// * `inclusive` - Whether the limit is inside the range.
-    #[must_use]
+    #[must_use = "constructs one end of a range from the limit and inclusivity"]
     pub const fn new(value: Decimal, inclusive: bool) -> Self {
         Self { value, inclusive }
     }
@@ -161,7 +161,7 @@ impl NumRange {
     ///
     /// * `lo` - The lower end.
     /// * `hi` - The upper end.
-    #[must_use]
+    #[must_use = "constructs a `NumRange` from optional lower and upper bounds"]
     pub const fn new(lo: Option<Bound>, hi: Option<Bound>) -> Self {
         Self { lo, hi }
     }
@@ -171,7 +171,7 @@ impl NumRange {
     /// # Arguments
     ///
     /// * `value` - The value to test.
-    #[must_use]
+    #[must_use = "returns whether `value` lies within the range and changes nothing"]
     pub fn contains(&self, value: Decimal) -> bool {
         let above = self.lo.is_none_or(|b| {
             if b.inclusive {
@@ -191,7 +191,7 @@ impl NumRange {
     }
 
     /// Whether no value can lie in the range.
-    #[must_use]
+    #[must_use = "returns whether the bounds admit no value and changes nothing"]
     pub fn is_empty(&self) -> bool {
         match (self.lo, self.hi) {
             (Some(lo), Some(hi)) => {
@@ -219,7 +219,7 @@ impl AmountPred {
     ///
     /// * `range` - The range the value must fall in.
     /// * `commodity` - The commodity the amount must be in, if any.
-    #[must_use]
+    #[must_use = "constructs an `AmountPred` test without applying it"]
     pub const fn new(range: NumRange, commodity: Option<String>) -> Self {
         Self { range, commodity }
     }
@@ -242,7 +242,7 @@ impl DateRange {
     ///
     /// * `from` - The first included date.
     /// * `until` - The first excluded date.
-    #[must_use]
+    #[must_use = "constructs a half-open `DateRange` without filtering anything"]
     pub const fn new(from: Option<Date>, until: Option<Date>) -> Self {
         Self { from, until }
     }
@@ -265,7 +265,7 @@ impl TimeRange {
     ///
     /// * `from` - The first included instant.
     /// * `until` - The first excluded instant.
-    #[must_use]
+    #[must_use = "constructs a half-open `TimeRange` without filtering anything"]
     pub const fn new(from: Option<Timestamp>, until: Option<Timestamp>) -> Self {
         Self { from, until }
     }

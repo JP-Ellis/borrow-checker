@@ -28,7 +28,7 @@ impl ParseError {
     ///
     /// * `message` - What went wrong.
     /// * `span` - Where it went wrong.
-    #[must_use]
+    #[must_use = "constructs a `ParseError` value without raising it"]
     pub fn new(message: impl Into<String>, span: Span) -> Self {
         Self {
             message: message.into(),

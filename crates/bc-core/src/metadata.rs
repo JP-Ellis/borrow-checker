@@ -498,7 +498,7 @@ pub(crate) async fn replace(
 /// # Returns
 ///
 /// The merged list.
-#[must_use]
+#[must_use = "returns the merged metadata; neither input is modified"]
 pub(crate) fn union(survivor: &Metadata, absorbed: &Metadata) -> Metadata {
     let original = survivor.entries();
     let mut merged: Vec<MetaEntry> = original.to_vec();
@@ -534,7 +534,7 @@ pub(crate) fn union(survivor: &Metadata, absorbed: &Metadata) -> Metadata {
 /// # Returns
 ///
 /// The survivor's entries with the merge's contribution removed.
-#[must_use]
+#[must_use = "returns the metadata minus merged entries; inputs are unchanged"]
 pub(crate) fn subtract_merged(
     current: &Metadata,
     before: &Metadata,

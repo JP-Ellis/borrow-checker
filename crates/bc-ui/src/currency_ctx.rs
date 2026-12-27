@@ -18,7 +18,7 @@ pub struct CurrencyStore(pub RwSignal<Vec<CommodityInfo>>);
 ///
 /// The provided [`CurrencyStore`] handle.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the provided `CurrencyStore`, which is also put into context"]
 pub fn provide_currency_store() -> CurrencyStore {
     let signal = RwSignal::new(Vec::<CommodityInfo>::new());
     let store = CurrencyStore(signal);
@@ -37,7 +37,7 @@ pub fn provide_currency_store() -> CurrencyStore {
 ///
 /// A reactive [`RwSignal`] of the served set.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the shared currency signal, empty when there is no context"]
 pub fn use_currency_store() -> RwSignal<Vec<CommodityInfo>> {
     use_context::<CurrencyStore>().map_or_else(|| RwSignal::new(Vec::new()), |s| s.0)
 }

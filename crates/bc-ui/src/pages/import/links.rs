@@ -18,7 +18,7 @@ const HEX: [char; 16] = [
 /// # Returns
 ///
 /// The encoded value.
-#[must_use]
+#[must_use = "returns the percent-encoded value; `raw` is unmodified"]
 pub(crate) fn encode_component(raw: &str) -> String {
     raw.bytes()
         .fold(String::with_capacity(raw.len()), |mut out, byte| {
@@ -44,7 +44,7 @@ pub(crate) fn encode_component(raw: &str) -> String {
 /// # Returns
 ///
 /// `/import?batch=<id>`, plus `&discard=1` when armed.
-#[must_use]
+#[must_use = "builds the History row link without navigating to it"]
 pub(crate) fn history_href(batch: &str, arm_discard: bool) -> String {
     let arm = if arm_discard { "&discard=1" } else { "" };
     format!("/import?batch={}{arm}", encode_component(batch))
@@ -59,7 +59,7 @@ pub(crate) fn history_href(batch: &str, arm_discard: bool) -> String {
 /// # Returns
 ///
 /// `/settings?section=backup&backup=<path>`.
-#[must_use]
+#[must_use = "builds the Backup settings link without navigating to it"]
 pub(crate) fn backup_href(path: &str) -> String {
     format!("/settings?section=backup&backup={}", encode_component(path))
 }

@@ -26,7 +26,7 @@ pub(crate) fn type_rank(ty: AccountType) -> u8 {
 ///
 /// * `nodes` - The flat account list.
 /// * `parent` - The parent account id.
-#[must_use]
+#[must_use = "returns copies of the direct children, sorted by name"]
 pub fn children_of(nodes: &[AccountNode], parent: &str) -> Vec<AccountNode> {
     let mut out: Vec<AccountNode> = nodes
         .iter()
@@ -46,7 +46,7 @@ pub fn children_of(nodes: &[AccountNode], parent: &str) -> Vec<AccountNode> {
 ///
 /// * `nodes` - The flat account list.
 /// * `id` - The starting account id.
-#[must_use]
+#[must_use = "returns the ancestor ids, nearest first"]
 pub fn ancestors_of(nodes: &[AccountNode], id: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -77,7 +77,7 @@ pub fn ancestors_of(nodes: &[AccountNode], id: &str) -> Vec<String> {
 ///
 /// * `nodes` - The flat account list.
 /// * `id` - The root account id.
-#[must_use]
+#[must_use = "returns the ids of all descendants of `id`"]
 pub fn descendants_of(nodes: &[AccountNode], id: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -100,7 +100,7 @@ pub fn descendants_of(nodes: &[AccountNode], id: &str) -> Vec<String> {
 /// # Arguments
 ///
 /// * `nodes` - The flat account list.
-#[must_use]
+#[must_use = "returns sorted copies of the root accounts"]
 pub fn ordered_roots(nodes: &[AccountNode]) -> Vec<AccountNode> {
     let mut out: Vec<AccountNode> = nodes
         .iter()
@@ -125,7 +125,7 @@ pub fn ordered_roots(nodes: &[AccountNode]) -> Vec<AccountNode> {
 /// # Arguments
 ///
 /// * `nodes` - The flat account list.
-#[must_use]
+#[must_use = "returns ids and full paths in sidebar order"]
 pub fn rail_entries(nodes: &[AccountNode]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();

@@ -48,7 +48,7 @@ pub enum Variant {
 
 impl Variant {
     /// Returns the CSS class for this variant's skin.
-    #[must_use]
+    #[must_use = "returns the skin's CSS class without applying it"]
     #[inline]
     pub fn css_class(self) -> &'static str {
         match self {

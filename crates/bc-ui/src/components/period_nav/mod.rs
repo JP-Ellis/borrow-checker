@@ -89,7 +89,7 @@ fn months_between(from: Date, to: Date) -> i32 {
 /// let d = Date::constant(2026, 6, 15);
 /// assert_eq!(window_containing(&Period::Monthly, d), Date::constant(2026, 6, 1));
 /// ```
-#[must_use]
+#[must_use = "returns the window's start date; `date` is unchanged"]
 #[inline]
 pub fn window_containing(period: &Period, date: jiff::civil::Date) -> jiff::civil::Date {
     period_start(period, date)
@@ -110,7 +110,7 @@ pub fn window_containing(period: &Period, date: jiff::civil::Date) -> jiff::civi
 /// # Returns
 ///
 /// `true` if `date` is not within the window beginning at `window_start`.
-#[must_use]
+#[must_use = "returns whether `date` lies outside the window"]
 #[inline]
 pub fn is_outside_window(
     period: &Period,
@@ -146,7 +146,7 @@ pub fn is_outside_window(
 /// let d = Date::constant(2026, 6, 1);
 /// assert_eq!(window_label(&Period::Monthly, d), "June 2026");
 /// ```
-#[must_use]
+#[must_use = "returns the window's label without displaying it"]
 #[inline]
 #[expect(
     clippy::arithmetic_side_effects,
@@ -256,7 +256,7 @@ pub fn window_label(period: &Period, start: jiff::civil::Date) -> String {
 /// assert_eq!(step_window(&Period::Monthly, june, true), Date::constant(2026, 7, 1));
 /// assert_eq!(step_window(&Period::Monthly, june, false), Date::constant(2026, 5, 1));
 /// ```
-#[must_use]
+#[must_use = "returns the new window start; the current one is unchanged"]
 #[inline]
 pub fn step_window(
     period: &Period,
@@ -289,7 +289,7 @@ pub enum DisplayWindow {
 
 impl DisplayWindow {
     /// Half-open `[from, until)` date bounds; both `None` for all time.
-    #[must_use]
+    #[must_use = "returns the window's half-open date bounds"]
     pub fn bounds(&self) -> (Option<Date>, Option<Date>) {
         match self {
             Self::AllTime => (None, None),
@@ -298,7 +298,7 @@ impl DisplayWindow {
     }
 
     /// `true` when `date` falls inside the window (always, for all time).
-    #[must_use]
+    #[must_use = "returns whether `date` falls inside the window"]
     pub fn contains(&self, date: Date) -> bool {
         match self {
             Self::AllTime => true,
@@ -308,7 +308,7 @@ impl DisplayWindow {
 
     /// The calendar year the window lies in, or `None` when it spans two years
     /// or is all time. A date inside that year can omit its year.
-    #[must_use]
+    #[must_use = "returns the single calendar year of the window, if any"]
     pub fn year(&self) -> Option<i16> {
         match self {
             Self::AllTime => None,
@@ -320,7 +320,7 @@ impl DisplayWindow {
     }
 
     /// Human-readable label: `"all time"` or the period's [`window_label`].
-    #[must_use]
+    #[must_use = "returns the window's label without displaying it"]
     pub fn label(&self) -> String {
         match self {
             Self::AllTime => "all time".to_owned(),
@@ -329,7 +329,7 @@ impl DisplayWindow {
     }
 
     /// The granularity, or `None` for all time.
-    #[must_use]
+    #[must_use = "returns the window's granularity, unless it is all time"]
     pub fn period(&self) -> Option<&Period> {
         match self {
             Self::AllTime => None,
@@ -340,7 +340,7 @@ impl DisplayWindow {
     /// The granularity to re-anchor on when `date` is not on screen: `None`
     /// for all time (everything is on screen) or when the period window
     /// already contains `date`.
-    #[must_use]
+    #[must_use = "returns the granularity to re-anchor on, without moving"]
     pub fn period_excluding(&self, date: Date) -> Option<&Period> {
         if self.contains(date) {
             return None;
@@ -431,7 +431,7 @@ fn fortnightly_label(start: Date, end_inclusive: Date) -> String {
 ///
 /// * `val` - The value string.
 /// * `defaults` - Configured financial-year start and fortnightly anchor.
-#[must_use]
+#[must_use = "returns the parsed `Period`, or `None` for an unknown value"]
 pub fn period_from_str(val: &str, defaults: PeriodDefaults) -> Option<Period> {
     match val {
         "weekly" => Some(Period::Weekly),
@@ -464,7 +464,7 @@ fn parse_period(val: &str, defaults: PeriodDefaults) -> Period {
 /// # Arguments
 ///
 /// * `p` - The granularity.
-#[must_use]
+#[must_use = "returns the `<select>` and URL value for `p`"]
 pub fn period_to_str(p: &Period) -> &'static str {
     match p {
         Period::Weekly => "weekly",
@@ -504,7 +504,7 @@ const ALL_TIME_VALUE: &str = "all_time";
 /// # Returns
 ///
 /// The rows the `<select>` renders.
-#[must_use]
+#[must_use = "returns the rows for the granularity `<select>` to render"]
 pub fn period_options(defaults: PeriodDefaults) -> Vec<(&'static str, &'static str)> {
     PERIOD_OPTIONS
         .into_iter()

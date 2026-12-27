@@ -88,7 +88,7 @@ pub struct Refusal {
 
 impl Refusal {
     /// Creates a refusal of the file transaction at `index`.
-    #[must_use]
+    #[must_use = "constructs a refusal without recording it anywhere"]
     #[inline]
     pub fn new(index: usize, handle: Option<String>, reason: impl Into<String>) -> Self {
         Self {

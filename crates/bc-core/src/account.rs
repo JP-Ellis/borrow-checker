@@ -216,7 +216,7 @@ pub enum Cascade {
 
 impl Cascade {
     /// Whether this cascades into blocking descendants rather than rejecting.
-    #[must_use]
+    #[must_use = "returns whether descendants are cascaded into and changes nothing"]
     #[inline]
     pub const fn is_into(self) -> bool {
         matches!(self, Self::Into)
@@ -1237,7 +1237,7 @@ pub struct Service {
 #[bon::bon]
 impl Service {
     /// Creates a new [`Service`] with the given connection pool.
-    #[must_use]
+    #[must_use = "constructs an account `Service` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
@@ -2627,63 +2627,63 @@ pub struct PathSpec {
 impl PathSpec {
     /// Returns the path to materialise.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account path to materialise and changes nothing"]
     pub fn path(&self) -> &AccountPath {
         &self.path
     }
 
     /// Returns the explicit account type, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the explicit account type, if any, and changes nothing"]
     pub fn account_type(&self) -> Option<AccountType> {
         self.account_type
     }
 
     /// Returns the requested leaf description, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested leaf description and changes nothing"]
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
 
     /// Returns the requested leaf commodities; empty means unspecified.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested leaf commodities and changes nothing"]
     pub fn commodity_ids(&self) -> &[CommodityId] {
         &self.commodity_ids
     }
 
     /// Returns the requested leaf tags; empty means unspecified.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested leaf tags and changes nothing"]
     pub fn tag_ids(&self) -> &[TagId] {
         &self.tag_ids
     }
 
     /// Returns the requested acquisition date, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested acquisition date and changes nothing"]
     pub fn acquisition_date(&self) -> Option<jiff::civil::Date> {
         self.acquisition_date
     }
 
     /// Returns the requested acquisition cost, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested acquisition cost and changes nothing"]
     pub fn acquisition_cost(&self) -> Option<rust_decimal::Decimal> {
         self.acquisition_cost
     }
 
     /// Returns the requested depreciation policy, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the requested depreciation policy and changes nothing"]
     pub fn depreciation_policy(&self) -> Option<&bc_models::DepreciationPolicy> {
         self.depreciation_policy.as_ref()
     }
 
     /// Returns the leaf's opening date, if one was given.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the leaf's requested opening date and changes nothing"]
     pub fn opened_on(&self) -> Option<jiff::civil::Date> {
         self.opened_on
     }

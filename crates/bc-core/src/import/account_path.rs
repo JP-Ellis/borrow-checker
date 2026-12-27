@@ -62,7 +62,7 @@ impl AccountPath {
 
     /// Returns the path segments, root first.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the path segments, root first, and changes nothing"]
     pub fn segments(&self) -> &[String] {
         &self.segments
     }
@@ -209,7 +209,7 @@ impl AccountResolver {
     /// The colon-separated path, or `None` if the snapshot does not hold the
     /// account — it was created or deleted after the resolver was loaded.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's rendered path, if it is known"]
     pub fn path_of(&self, id: &AccountId) -> Option<&str> {
         self.paths_by_id.get(&id.to_string()).map(String::as_str)
     }
@@ -250,7 +250,7 @@ impl AccountResolver {
     /// [`Resolution::Resolved`] naming the account, or [`Resolution::Missing`]
     /// describing how far the walk got.
     #[inline]
-    #[must_use]
+    #[must_use = "returns how the path resolved; no missing account is created"]
     pub fn resolve(&self, path: &AccountPath) -> Resolution {
         let mut parent_key = String::new();
         let mut walked: Vec<&str> = Vec::new();

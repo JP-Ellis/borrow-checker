@@ -38,7 +38,7 @@ pub enum Sign {
 
 impl Sign {
     /// The sign of `value`.
-    #[must_use]
+    #[must_use = "returns the `Sign` of `value`"]
     pub fn of(value: Decimal) -> Self {
         match value.cmp(&Decimal::ZERO) {
             core::cmp::Ordering::Greater => Self::Positive,
@@ -85,7 +85,7 @@ pub struct RowView {
 
 impl RowView {
     /// Builds the header for `tx` seen from `perspective`.
-    #[must_use]
+    #[must_use = "returns the header view model; nothing is rendered by this"]
     pub fn new(tx: &Transaction, perspective: &RowPerspective) -> Self {
         // `payee` is ordinary metadata; a flagged entry still reads as typed.
         let payee = first_text_by_key(&tx.metadata, "payee").filter(|text| !text.is_empty());

@@ -50,7 +50,7 @@ impl PeriodKind {
     ];
 
     /// The dropdown option value, matching the serde tag of the variant.
-    #[must_use]
+    #[must_use = "returns the dropdown option value for this kind"]
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Daily => "daily",
@@ -66,13 +66,13 @@ impl PeriodKind {
     }
 
     /// The kind whose [`key`](Self::key) is `key`, if any.
-    #[must_use]
+    #[must_use = "returns the kind matching `key`, or `None` if there is none"]
     pub(crate) fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.key() == key)
     }
 
     /// The dropdown option text.
-    #[must_use]
+    #[must_use = "returns the dropdown option label for this kind"]
     pub(crate) const fn text(self) -> &'static str {
         match self {
             Self::Daily => "daily",
@@ -88,7 +88,7 @@ impl PeriodKind {
     }
 
     /// The kind of `period`; `None` for a variant this build does not know.
-    #[must_use]
+    #[must_use = "returns the kind of `period`, or `None` for an unknown variant"]
     pub(crate) const fn of(period: &Period) -> Option<Self> {
         Some(match period {
             Period::Daily => Self::Daily,
@@ -132,7 +132,7 @@ impl PeriodDraft {
     ///
     /// * `period` - The loaded period.
     /// * `defaults` - Seeds the fields of the kinds `period` is not.
-    #[must_use]
+    #[must_use = "returns a new draft of `period` without showing it"]
     pub(crate) fn from_period(period: &Period, defaults: PeriodDefaults) -> Option<Self> {
         let blank = Self {
             kind: PeriodKind::Monthly,
@@ -161,7 +161,7 @@ impl PeriodDraft {
     /// * `kind` - The newly selected kind.
     /// * `original` - The period the editor opened with.
     /// * `defaults` - The configured FY start and fortnightly anchor.
-    #[must_use]
+    #[must_use = "returns the switched draft and leaves `self` unmodified"]
     pub(crate) fn switch_to(
         &self,
         kind: PeriodKind,

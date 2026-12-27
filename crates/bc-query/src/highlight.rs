@@ -46,7 +46,7 @@ impl Token {
     ///
     /// * `kind` - What the run is.
     /// * `span` - Where it is.
-    #[must_use]
+    #[must_use = "constructs a `Token` of `kind` covering `span`"]
     pub const fn new(kind: TokenKind, span: Span) -> Self {
         Self { kind, span }
     }
@@ -60,7 +60,7 @@ impl Token {
 /// # Arguments
 ///
 /// * `text` - The query text.
-#[must_use]
+#[must_use = "returns the classified tokens of `text` for highlighting"]
 pub fn tokens(text: &str) -> Vec<Token> {
     let mut lexer = Lexer {
         text,

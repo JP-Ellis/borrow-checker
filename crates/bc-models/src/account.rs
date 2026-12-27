@@ -147,14 +147,14 @@ pub struct Account {
 impl Account {
     /// Returns the account ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's ID and changes nothing"]
     pub fn id(&self) -> &AccountId {
         &self.id
     }
 
     /// Returns the account name.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's name and changes nothing"]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -180,84 +180,84 @@ impl Account {
 
     /// Returns the account type.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's type and changes nothing"]
     pub fn account_type(&self) -> Type {
         self.account_type
     }
 
     /// Returns the allowed commodities (empty = unrestricted).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the allowed commodities; an empty slice means unrestricted"]
     pub fn commodities(&self) -> &[CommodityId] {
         &self.commodities
     }
 
     /// Returns the first commodity as the display default.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the display default commodity, if any are listed"]
     pub fn default_commodity(&self) -> Option<&CommodityId> {
         self.commodities.first()
     }
 
     /// Returns the description, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's description, if any, and changes nothing"]
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
 
     /// Returns the parent account ID, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the parent account's ID, or `None` if there is none"]
     pub fn parent_id(&self) -> Option<&AccountId> {
         self.parent_id.as_ref()
     }
 
     /// Returns the tag IDs associated with this account.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the IDs of the tags on this account and changes nothing"]
     pub fn tag_ids(&self) -> &[TagId] {
         &self.tag_ids
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the account was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
 
     /// Returns the archive timestamp, if archived.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the account was archived, or `None` if it was not"]
     pub fn archived_at(&self) -> Option<&Timestamp> {
         self.archived_at.as_ref()
     }
 
     /// Returns `true` if the account has not been archived.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the account is unarchived and changes nothing"]
     pub fn is_active(&self) -> bool {
         self.archived_at.is_none()
     }
 
     /// Returns the asset acquisition date, if recorded.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the asset's acquisition date, if recorded"]
     pub fn acquisition_date(&self) -> Option<jiff::civil::Date> {
         self.acquisition_date
     }
 
     /// Returns the asset acquisition cost, if recorded.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the asset's acquisition cost, if recorded"]
     pub fn acquisition_cost(&self) -> Option<rust_decimal::Decimal> {
         self.acquisition_cost
     }
 
     /// Returns the depreciation policy, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the account's depreciation policy, if set"]
     pub fn depreciation_policy(&self) -> Option<&crate::valuation::DepreciationPolicy> {
         self.depreciation_policy.as_ref()
     }
@@ -275,14 +275,14 @@ impl Account {
 
     /// Returns the date the account started existing, if declared.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the declared opening date of the account, if any"]
     pub fn opened_on(&self) -> Option<jiff::civil::Date> {
         self.opened_on
     }
 
     /// Returns the date the account stopped existing, if closed.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the closing date of the account, if closed"]
     pub fn closed_on(&self) -> Option<jiff::civil::Date> {
         self.closed_on
     }

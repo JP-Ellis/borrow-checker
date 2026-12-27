@@ -119,7 +119,7 @@ impl MetaKey {
 
     /// Returns the normalised key as a string slice.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the normalised key text and changes nothing"]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -359,7 +359,7 @@ pub enum MetaValue {
 impl MetaValue {
     /// Returns the type of this value.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the `MetaType` of this value and changes nothing"]
     pub fn ty(&self) -> MetaType {
         match *self {
             Self::Text(_) => MetaType::Text,
@@ -394,7 +394,7 @@ impl MetaValue {
     /// assert_eq!(MetaType::Boolean.parse_value("true"), Ok(value));
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "returns the canonical text as a new `String`"]
     pub fn canonical(&self) -> String {
         match *self {
             Self::Text(ref text) => text.clone(),
@@ -508,7 +508,7 @@ impl MetaEntry {
     /// * `key` - The key to file the value under.
     /// * `value` - The value.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a well-typed entry without attaching it anywhere"]
     pub fn new(key: MetaKey, value: MetaValue) -> Self {
         Self {
             key,
@@ -528,7 +528,7 @@ impl MetaEntry {
     /// * `key` - The key to file the value under.
     /// * `raw` - The value's text, as it arrived.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a mismatched entry without attaching it anywhere"]
     pub fn mismatch(key: MetaKey, raw: impl Into<String>) -> Self {
         Self {
             key,
@@ -539,21 +539,21 @@ impl MetaEntry {
 
     /// Returns the key.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the entry's key and changes nothing"]
     pub fn key(&self) -> &MetaKey {
         &self.key
     }
 
     /// Returns the value.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the entry's value and changes nothing"]
     pub fn value(&self) -> &MetaValue {
         &self.value
     }
 
     /// Returns `true` when the value did not fit its key's registered type.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether the value failed to fit the key's type"]
     pub fn mismatched(&self) -> bool {
         self.mismatched
     }
@@ -587,28 +587,28 @@ pub struct Metadata(Vec<MetaEntry>);
 impl Metadata {
     /// Wraps a list of entries, preserving their order.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs `Metadata` from `entries` without storing it"]
     pub fn new(entries: Vec<MetaEntry>) -> Self {
         Self(entries)
     }
 
     /// Returns every entry in display order.
     #[inline]
-    #[must_use]
+    #[must_use = "returns all entries in display order and changes nothing"]
     pub fn entries(&self) -> &[MetaEntry] {
         &self.0
     }
 
     /// Returns the number of entries, counting repeated keys separately.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the entry count, including repeated keys"]
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
     /// Returns `true` when there are no entries.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether there are no metadata entries"]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -633,7 +633,7 @@ impl Metadata {
 
     /// Returns the first value filed under `key`, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the first value under `key`, if any"]
     pub fn get_first(&self, key: &MetaKey) -> Option<&MetaValue> {
         self.0.iter().find(|e| e.key() == key).map(MetaEntry::value)
     }
@@ -642,7 +642,7 @@ impl Metadata {
     /// [`MetaValue::Text`], and `None` when the key is absent or its first
     /// value carries another type.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the first value under `key` only if it is text"]
     pub fn get_first_text(&self, key: &MetaKey) -> Option<&str> {
         match self.get_first(key) {
             Some(MetaValue::Text(text)) => Some(text),
@@ -691,7 +691,7 @@ impl Metadata {
     /// assert!(flagged != plain);
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether keys, values and order all match"]
     pub fn eq_ignoring_mismatched(&self, other: &Self) -> bool {
         self.0.len() == other.0.len()
             && self
@@ -777,21 +777,21 @@ pub struct MetaKeyDef {
 impl MetaKeyDef {
     /// Returns the registered key.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the registered key and changes nothing"]
     pub fn key(&self) -> &MetaKey {
         &self.key
     }
 
     /// Returns the registered value type.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the value type registered for the key"]
     pub fn ty(&self) -> MetaType {
         self.ty
     }
 
     /// Returns the registration timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the key was registered and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }

@@ -149,7 +149,7 @@ where
 /// An [`bc_otel::OtelGuard`] that **must** be kept alive for the duration
 /// of the process, or [`None`] if `OTEL_EXPORTER_OTLP_ENDPOINT` was not
 /// set.
-#[must_use]
+#[must_use = "dropping the returned `OtelGuard` shuts down telemetry; bind to a variable"]
 pub(crate) fn setup_tracing(
     verbose: u8,
     quiet: u8,

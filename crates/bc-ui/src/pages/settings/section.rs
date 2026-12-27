@@ -28,7 +28,7 @@ impl SettingsSection {
     /// # Returns
     ///
     /// The named section, or `None` for any other value.
-    #[must_use]
+    #[must_use = "returns the parsed section without switching to it"]
     pub(crate) fn from_query(value: &str) -> Option<Self> {
         match value {
             "general" => Some(Self::General),

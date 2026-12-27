@@ -23,7 +23,7 @@
 /// # Returns
 ///
 /// `Some(WindowOverlap)` when the reign intersects the window, else `None`.
-#[must_use]
+#[must_use = "returns the clipped overlap, or `None` when the ranges are disjoint"]
 pub(crate) fn window_overlap(
     reign_start: jiff::civil::Date,
     reign_end: Option<jiff::civil::Date>,

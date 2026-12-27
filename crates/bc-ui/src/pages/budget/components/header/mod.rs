@@ -19,7 +19,7 @@ use crate::pages::budget::money;
 import_style!(style, "header.module.scss");
 
 /// CSS colour for a verdict segment, or `None` for the default ink colour.
-#[must_use]
+#[must_use = "returns the CSS colour without applying it"]
 fn kind_color(kind: text::VerdictKind) -> Option<&'static str> {
     match kind {
         text::VerdictKind::Red => Some("var(--bc-bad)"),

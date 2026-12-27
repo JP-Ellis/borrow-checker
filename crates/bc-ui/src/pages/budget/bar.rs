@@ -38,7 +38,7 @@ fn width(part: Decimal, target: Decimal) -> u32 {
 }
 
 /// Lays out the stacked segments against `target`.
-#[must_use]
+#[must_use = "returns the segment layout without rendering it"]
 pub(crate) fn segments(
     target: Option<Decimal>,
     claimed: Decimal,
@@ -74,7 +74,7 @@ pub(crate) fn segments(
 /// A row whose actual spans currencies, or reads in a currency other than
 /// the target's, has no common scale with it and draws no bar. A row
 /// without an actual draws whatever its segments say.
-#[must_use]
+#[must_use = "returns whether the row can draw a bar; draws nothing"]
 pub(crate) fn draws(actual: Option<&Figure>, target: Option<&Amount>) -> bool {
     actual.is_none_or(|figure| {
         figure
@@ -88,7 +88,7 @@ pub(crate) fn draws(actual: Option<&Figure>, target: Option<&Amount>) -> bool {
     clippy::arithmetic_side_effects,
     reason = "fraction is a bounded 0..=1 ratio; the product cannot overflow"
 )]
-#[must_use]
+#[must_use = "returns the tick's position along the bar as a percentage"]
 pub(crate) fn tick_percent(fraction: Decimal) -> u32 {
     (fraction * Decimal::from(80_u32))
         .round()
@@ -98,7 +98,7 @@ pub(crate) fn tick_percent(fraction: Decimal) -> u32 {
 }
 
 /// The glyph shown beside a target for its intent.
-#[must_use]
+#[must_use = "returns the glyph for the intent, empty when there is none"]
 pub(crate) fn intent_glyph(intent: Option<BudgetIntent>) -> &'static str {
     match intent {
         Some(BudgetIntent::Limit) => "\u{2264}",

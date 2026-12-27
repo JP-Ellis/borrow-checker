@@ -34,7 +34,7 @@ impl OfxImporter {
     ///
     /// A new [`OfxImporter`] instance.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an `OfxImporter` without importing anything"]
     pub fn new() -> Self {
         Self
     }

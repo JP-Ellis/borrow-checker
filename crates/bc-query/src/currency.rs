@@ -35,7 +35,7 @@ impl Commodity {
     /// * `code` - The canonical code.
     /// * `symbol` - The display symbol, if any.
     /// * `aliases` - Further exact-match markers.
-    #[must_use]
+    #[must_use = "constructs a `Commodity` without adding it to a catalog"]
     pub fn new(code: impl Into<String>, symbol: Option<&str>, aliases: &[&str]) -> Self {
         Self {
             code: code.into(),

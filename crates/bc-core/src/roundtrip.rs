@@ -68,7 +68,7 @@ pub struct RoundTripService {
 
 impl RoundTripService {
     /// Creates a service over `pool`.
-    #[must_use]
+    #[must_use = "constructs a round-trip service without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self {

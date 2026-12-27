@@ -35,7 +35,7 @@ pub enum BackupKind {
 impl BackupKind {
     /// Returns the filename suffix for this kind (without dots).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the filename suffix naming this backup kind"]
     pub fn suffix(self) -> &'static str {
         match self {
             Self::Manual => "manual",
@@ -48,7 +48,7 @@ impl BackupKind {
 
     /// Whether rotation prunes this kind. Only manual backups are exempt.
     #[inline]
-    #[must_use]
+    #[must_use = "returns whether rotation may prune backups of this kind"]
     pub const fn is_rotated(self) -> bool {
         match self {
             Self::Manual => false,
@@ -58,7 +58,7 @@ impl BackupKind {
 
     /// Parses a kind from a filename suffix, if recognised.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the parsed backup kind, or `None` if unrecognised"]
     pub fn from_suffix(s: &str) -> Option<Self> {
         match s {
             "manual" => Some(Self::Manual),
@@ -117,7 +117,7 @@ impl BackupPolicy {
     /// * `retain_days` - "Keep newer than N days" limit, or `None`.
     /// * `auto_pre_migration` - Whether pre-migration snapshots are enabled.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `BackupPolicy` without touching the filesystem"]
     pub fn new(
         dir: PathBuf,
         retain_count: Option<u32>,
@@ -149,7 +149,7 @@ impl BackupPolicy {
 /// # Returns
 ///
 /// The indices (into `ages_days`) of backups to delete.
-#[must_use]
+#[must_use = "returns the indices to prune; no backup is deleted here"]
 pub fn prune_indices(
     ages_days: &[i64],
     retain_count: Option<u32>,
@@ -218,7 +218,7 @@ impl Service {
     /// * `ledger_id` - The database's ledger ID; names its pool directory.
     /// * `policy` - Backup directory and retention policy.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a backup service without taking any snapshot"]
     pub fn new(
         pool: SqlitePool,
         db_path: PathBuf,
@@ -235,7 +235,7 @@ impl Service {
 
     /// Returns the ledger ID this service backs up.
     #[inline]
-    #[must_use]
+    #[must_use = "returns a copy of the ledger ID being backed up"]
     pub fn ledger_id(&self) -> LedgerId {
         self.ledger_id
             .lock()
@@ -247,14 +247,14 @@ impl Service {
     /// Every managed snapshot, listing and rotation stays inside it, so ledgers
     /// sharing a backup directory never see each other's backups.
     #[inline]
-    #[must_use]
+    #[must_use = "returns this ledger's pool directory path without creating it"]
     pub fn pool_dir(&self) -> PathBuf {
         self.current_policy().dir.join(self.ledger_id().to_string())
     }
 
     /// Returns the live database file path.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the live database file path and changes nothing"]
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
@@ -269,7 +269,7 @@ impl Service {
     ///
     /// The currently active [`BackupPolicy`].
     #[inline]
-    #[must_use]
+    #[must_use = "returns a clone of the policy; editing it leaves the service as is"]
     pub fn current_policy(&self) -> BackupPolicy {
         self.policy
             .lock()

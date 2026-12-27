@@ -61,7 +61,7 @@ impl SlotHolder {
     /// The transaction for [`Self::Live`] and [`Self::Tombstone`]; `None` for
     /// [`Self::Rejected`], whose transaction is gone.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the live transaction ID, or `None` for a rejected row"]
     pub const fn live_transaction(&self) -> Option<&TransactionId> {
         match self {
             Self::Live(id) | Self::Tombstone(id) => Some(id),
@@ -204,7 +204,7 @@ impl Service {
     ///
     /// * `pool` - A SQLite connection pool.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a source-reference service without touching the database"]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }

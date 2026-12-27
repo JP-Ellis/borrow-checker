@@ -7,7 +7,7 @@ use bc_ipc::BudgetRevisionView;
 use rust_decimal::Decimal;
 
 /// Text the target field starts with: the expression if any, else the stored value.
-#[must_use]
+#[must_use = "returns the initial field text without setting the field"]
 pub(crate) fn initial_target_text(rev: Option<&BudgetRevisionView>) -> String {
     rev.and_then(|r| {
         r.target_expr

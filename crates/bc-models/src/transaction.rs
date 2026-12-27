@@ -71,21 +71,21 @@ pub struct Cost {
 impl Cost {
     /// Returns the cost basis, per unit or in total.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the cost basis, per unit or in total"]
     pub fn basis(&self) -> &Quote {
         &self.basis
     }
 
     /// Returns the lot date, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the lot date, if any, and changes nothing"]
     pub fn date(&self) -> Option<Date> {
         self.date
     }
 
     /// Returns the lot label, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the lot label, if any, and changes nothing"]
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -158,21 +158,21 @@ pub struct Posting {
 impl Posting {
     /// Returns the posting ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the posting's ID and changes nothing"]
     pub fn id(&self) -> &PostingId {
         &self.id
     }
 
     /// Returns the account ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the account this posting is against"]
     pub fn account_id(&self) -> &crate::AccountId {
         &self.account_id
     }
 
     /// Returns the posting amount, or `None` when this leg is elided
     /// (its amount is the residual that balances the transaction).
-    #[must_use]
+    #[must_use = "returns the posting amount, or `None` if the leg is elided"]
     #[inline]
     pub fn amount(&self) -> Option<&Amount> {
         self.amount.as_ref()
@@ -180,14 +180,14 @@ impl Posting {
 
     /// Returns the cost basis, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the posting's cost basis, if any"]
     pub fn cost(&self) -> Option<&Cost> {
         self.cost.as_ref()
     }
 
     /// Returns the price annotation, if any.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the posting's price annotation, if any"]
     pub fn price(&self) -> Option<&Quote> {
         self.price.as_ref()
     }
@@ -209,28 +209,28 @@ impl Posting {
 
     /// Returns this posting's metadata entries.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the posting's metadata and changes nothing"]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
     /// Returns the posting-level tag IDs.
     #[inline]
-    #[must_use]
+    #[must_use = "returns only the tags set on the posting itself"]
     pub fn tag_ids(&self) -> &[TagId] {
         &self.tag_ids
     }
 
     /// Returns the accrual spread start date, if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the start of the accrual spread, if set"]
     pub fn spread_from(&self) -> Option<Date> {
         self.spread_from
     }
 
     /// Returns the accrual spread end date (inclusive, the last day of the spread), if set.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the inclusive end of the accrual spread, if set"]
     pub fn spread_until(&self) -> Option<Date> {
         self.spread_until
     }
@@ -323,70 +323,70 @@ pub struct Transaction {
 impl Transaction {
     /// Returns the transaction ID.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the transaction's ID and changes nothing"]
     pub fn id(&self) -> &TransactionId {
         &self.id
     }
 
     /// Returns the transaction date.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the transaction's date and changes nothing"]
     pub fn date(&self) -> Date {
         self.date
     }
 
     /// Returns the description.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the transaction's description and changes nothing"]
     pub fn description(&self) -> &str {
         &self.description
     }
 
     /// Returns this transaction's metadata entries.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the transaction's own metadata and changes nothing"]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
     /// Returns the postings.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the transaction's postings and changes nothing"]
     pub fn postings(&self) -> &[Posting] {
         &self.postings
     }
 
     /// Returns the reconciliation state.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the reconciliation state without reconciling anything"]
     pub fn reconciliation(&self) -> Reconciliation {
         self.reconciliation
     }
 
     /// Returns the transaction-level tag IDs.
     #[inline]
-    #[must_use]
+    #[must_use = "returns only the transaction-level tag IDs"]
     pub fn tag_ids(&self) -> &[TagId] {
         &self.tag_ids
     }
 
     /// Returns the ID of the transaction this one reverses, if it is a reversal.
     #[inline]
-    #[must_use]
+    #[must_use = "returns the ID of the reversed transaction, if a reversal"]
     pub fn reverses(&self) -> Option<&TransactionId> {
         self.reverses.as_ref()
     }
 
     /// Returns the creation timestamp.
     #[inline]
-    #[must_use]
+    #[must_use = "returns when the transaction was created and changes nothing"]
     pub fn created_at(&self) -> &Timestamp {
         &self.created_at
     }
 
     /// Returns the effective tags for `posting`: the transaction's tags followed
     /// by any posting-only tags, de-duplicated, preserving first-seen order.
-    #[must_use]
+    #[must_use = "returns the merged transaction and posting tags as a new `Vec`"]
     pub fn effective_tag_ids(&self, posting: &Posting) -> Vec<TagId> {
         let mut out: Vec<TagId> = self.tag_ids.clone();
         for t in posting.tag_ids() {
@@ -398,7 +398,7 @@ impl Transaction {
     }
 
     /// Returns the number of postings whose amount is elided (`None`).
-    #[must_use]
+    #[must_use = "returns how many postings have no amount"]
     #[inline]
     pub fn elided_count(&self) -> usize {
         self.postings
@@ -414,7 +414,7 @@ impl Transaction {
     /// balances — a lone elided posting has nothing to balance against. A
     /// posting whose weight, or a commodity whose running total, overflows
     /// [`rust_decimal::Decimal`]'s range also never balances.
-    #[must_use]
+    #[must_use = "returns whether the postings balance; it does not alter them"]
     pub fn balanced(&self) -> bool {
         if self.elided_count() > 1 {
             return false;

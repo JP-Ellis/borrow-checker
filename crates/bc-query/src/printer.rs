@@ -17,7 +17,7 @@ use crate::parser::keyword;
 /// # Arguments
 ///
 /// * `expr` - The expression to print.
-#[must_use]
+#[must_use = "returns the canonical query text; prints nothing to output"]
 pub fn print(expr: &Expr) -> String {
     let mut out = String::new();
     write_expr(&mut out, expr);
@@ -30,7 +30,7 @@ pub fn print(expr: &Expr) -> String {
 /// # Arguments
 ///
 /// * `text` - The value.
-#[must_use]
+#[must_use = "returns `text` as a criterion value, quoted if it needs to be"]
 pub fn value_text(text: &str) -> String {
     let mut out = String::new();
     write_text(&mut out, text, value_needs_quotes(text));

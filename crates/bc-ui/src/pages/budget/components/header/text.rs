@@ -19,7 +19,7 @@ pub(crate) enum VerdictKind {
 /// Builds the ordered, non-empty `(count, word, kind)` segments underlying
 /// [`verdict_line`]; both the tested string form and the header's
 /// colour-coded rendering read this single list.
-#[must_use]
+#[must_use = "returns the non-empty verdict segments for rendering"]
 pub(crate) fn verdict_parts(
     red: u32,
     warn: u32,
@@ -36,7 +36,7 @@ pub(crate) fn verdict_parts(
 }
 
 /// One line summarising the page's verdicts, skipping empty groups.
-#[must_use]
+#[must_use = "returns the verdict summary line without rendering it"]
 pub(crate) fn verdict_line(red: u32, warn: u32, green: u32) -> String {
     let parts = verdict_parts(red, warn, green);
     if parts.is_empty() {
@@ -54,7 +54,7 @@ pub(crate) fn verdict_line(red: u32, warn: u32, green: u32) -> String {
 ///
 /// The summary lists one entry per root and currency, one root's entries
 /// together, so each root's currencies gather under one label.
-#[must_use]
+#[must_use = "returns the entries grouped by root; the input `Vec` is consumed"]
 pub(crate) fn unbudgeted_by_root(
     entries: Vec<(String, bc_ipc::Amount)>,
 ) -> Vec<(String, Vec<bc_ipc::Amount>)> {

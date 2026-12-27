@@ -42,7 +42,7 @@ impl Service {
     ///
     /// * `pool` - A SQLite connection pool.
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a transfer service without touching the database"]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
@@ -710,14 +710,14 @@ pub struct TransferSuggestion {
 
 impl TransferSuggestion {
     /// Returns the debit (outgoing) leg's transaction ID.
-    #[must_use]
+    #[must_use = "returns a copy of the outgoing leg's transaction ID"]
     #[inline]
     pub fn debit(&self) -> TransactionId {
         self.debit.clone()
     }
 
     /// Returns the credit (incoming) leg's transaction ID.
-    #[must_use]
+    #[must_use = "returns a copy of the incoming leg's transaction ID"]
     #[inline]
     pub fn credit(&self) -> TransactionId {
         self.credit.clone()
@@ -760,7 +760,7 @@ struct Candidate {
 /// # Returns
 ///
 /// One [`TransferSuggestion`] per qualifying pair.
-#[must_use]
+#[must_use = "returns the suggested transfer pairs; nothing is linked"]
 fn match_transfers(candidates: &[Candidate]) -> Vec<TransferSuggestion> {
     let mut out = Vec::new();
     let mut paired: std::collections::HashSet<&TransactionId> = std::collections::HashSet::new();

@@ -102,7 +102,7 @@ impl UrlState {
     /// # Returns
     ///
     /// The state, and `true` when `search` was already canonical.
-    #[must_use]
+    #[must_use = "returns the parsed state and whether `search` was canonical"]
     pub fn from_search(search: &str, defaults: PeriodDefaults) -> (Self, bool) {
         let raw = search.trim_prefix('?');
         let mut query = None;
@@ -151,14 +151,14 @@ impl UrlState {
 
     /// This state with no transaction to open. Every write but the link
     /// opener's goes through this, so a `tx` is consumed once.
-    #[must_use]
+    #[must_use = "returns the state without `tx`; the original is consumed"]
     pub fn without_tx(self) -> Self {
         Self { tx: None, ..self }
     }
 
     /// The canonical search string: `""`, or `?` and the non-empty parameters
     /// in the order `q`, `period`, `start`, `tx`, then the page's own.
-    #[must_use]
+    #[must_use = "returns the canonical search string without navigating"]
     pub fn to_search(&self) -> String {
         let mut parts = Vec::new();
         if !self.query.trim().is_empty() {
@@ -196,7 +196,7 @@ fn decode(component: &str) -> String {
 ///
 /// * `period` - Granularity to keep.
 /// * `date` - A date the window must contain.
-#[must_use]
+#[must_use = "returns the window holding `date` without applying it"]
 pub fn latest_window(period: &Period, date: Date) -> DisplayWindow {
     DisplayWindow::Period {
         start: window_containing(period, date),
@@ -216,7 +216,7 @@ pub fn latest_window(period: &Period, date: Date) -> DisplayWindow {
 /// * `current` - The state shown now.
 /// * `tx_id` - The transaction to open.
 /// * `date` - The transaction's date.
-#[must_use]
+#[must_use = "returns the linked state without navigating to it"]
 pub fn transaction_link_state(current: &UrlState, tx_id: &str, date: Date) -> UrlState {
     UrlState {
         query: current.query.clone(),
@@ -235,7 +235,7 @@ pub fn transaction_link_state(current: &UrlState, tx_id: &str, date: Date) -> Ur
 ///
 /// * `pathname` - The URL path.
 /// * `search` - The search component, with or without its `?`.
-#[must_use]
+#[must_use = "returns the location to mirror without storing it"]
 pub fn mirror_entry(pathname: &str, search: &str) -> Option<String> {
     if is_qa_route(pathname) {
         return None;
@@ -257,7 +257,7 @@ pub fn mirror_entry(pathname: &str, search: &str) -> Option<String> {
 /// * `saved` - The mirrored location, if any.
 /// * `tab_seen` - Whether this tab loaded the app before, so this load is a
 ///   reload.
-#[must_use]
+#[must_use = "returns the location to replay without navigating to it"]
 pub fn should_replay(
     pathname: &str,
     search: &str,
@@ -280,7 +280,7 @@ pub fn should_replay(
 /// # Arguments
 ///
 /// * `state` - The restored state.
-#[must_use]
+#[must_use = "returns the restore toast text without showing it"]
 pub fn restore_message(state: &UrlState) -> Option<String> {
     let mut parts = Vec::new();
     if !state.query.trim().is_empty() {
@@ -297,7 +297,7 @@ pub fn restore_message(state: &UrlState) -> Option<String> {
 /// # Arguments
 ///
 /// * `location` - A path with an optional query string.
-#[must_use]
+#[must_use = "returns the query part of `location`, without its `?`"]
 pub fn search_of(location: &str) -> &str {
     location.split_once('?').map_or("", |(_, search)| search)
 }

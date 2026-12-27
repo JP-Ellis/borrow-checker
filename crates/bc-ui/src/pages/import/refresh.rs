@@ -19,7 +19,7 @@ pub(crate) struct SharedStores {
 
 impl SharedStores {
     /// Reads the stores from context. Call during component setup.
-    #[must_use]
+    #[must_use = "collects the stores from context without refreshing them"]
     pub(crate) fn from_context() -> Self {
         Self {
             catalog: crate::query_catalog_ctx::use_query_catalog(),

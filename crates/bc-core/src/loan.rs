@@ -97,7 +97,7 @@ impl Service {
     /// # Returns
     ///
     /// A new [`Service`] instance.
-    #[must_use]
+    #[must_use = "constructs a loan `Service` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

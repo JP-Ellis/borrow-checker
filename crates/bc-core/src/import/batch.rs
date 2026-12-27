@@ -74,7 +74,7 @@ impl Counts {
     /// The sum of [`Self::unresolved_account_postings`],
     /// [`Self::unresolved_commodity_postings`] and
     /// [`Self::other_skipped_postings`], saturating rather than overflowing.
-    #[must_use]
+    #[must_use = "returns the total count of skipped postings"]
     #[inline]
     pub fn skipped(&self) -> usize {
         self.unresolved_account_postings
@@ -120,7 +120,7 @@ impl Service {
     /// # Arguments
     ///
     /// * `pool` - A SQLite connection pool connected to the BorrowChecker database.
-    #[must_use]
+    #[must_use = "constructs an import batch `Service` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

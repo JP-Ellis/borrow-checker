@@ -74,7 +74,7 @@ fn token_class(kind: Option<TokenKind>) -> &'static str {
 /// The underline class for a severity; hints are not underlined. The chip row
 /// underlines its labels with it too.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the underline class without applying it"]
 pub fn mark_class(mark: Option<Severity>) -> &'static str {
     match mark {
         Some(Severity::Error) => style::mark_error,

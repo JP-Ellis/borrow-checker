@@ -133,7 +133,7 @@ fn signed(value: &Decimal, meta: &DisplayMeta, plus: bool, notation: Notation) -
 ///
 /// Fraction digits are driven from the currency's canonical `decimals` field, not the value's
 /// intrinsic scale. For compact display that abbreviates thousands, see [`format_compact`].
-#[must_use]
+#[must_use = "returns the formatted amount without displaying it"]
 #[inline]
 pub fn format_amount(value: &Decimal, meta: &DisplayMeta) -> String {
     signed(value, meta, true, Notation::Standard)
@@ -144,7 +144,7 @@ pub fn format_amount(value: &Decimal, meta: &DisplayMeta) -> String {
 /// Keeps three significant figures, rounded, with the locale's compact
 /// suffix (`+A$685`, `+A$43.2K`, `−A$1.25M`), and never shows digits finer
 /// than the currency's minor unit.
-#[must_use]
+#[must_use = "returns the abbreviated amount without displaying it"]
 #[inline]
 pub fn format_compact(value: &Decimal, meta: &DisplayMeta) -> String {
     signed(value, meta, true, Notation::Compact)
@@ -157,7 +157,7 @@ pub fn format_compact(value: &Decimal, meta: &DisplayMeta) -> String {
 /// A target's sign is its orientation, and every other budget amount reads
 /// against a target, so a `+` would say nothing; the flow cards carry their
 /// direction in the label. Only negatives are marked, with U+2212.
-#[must_use]
+#[must_use = "returns the formatted amount with no `+` on positives"]
 #[inline]
 pub fn format_unsigned_positive(value: &Decimal, meta: &DisplayMeta) -> String {
     signed(value, meta, false, Notation::Standard)

@@ -29,7 +29,7 @@ use crate::pages::budget::verdict::verdict_tone;
 import_style!(style, "row.module.scss");
 
 /// CSS class colouring the Actual figure by verdict.
-#[must_use]
+#[must_use = "returns the CSS class without applying it"]
 fn verdict_class(verdict: Option<Verdict>) -> &'static str {
     match verdict_tone(verdict) {
         VerdictTone::Good => style::status_good,

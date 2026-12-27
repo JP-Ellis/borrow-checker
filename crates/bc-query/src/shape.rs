@@ -38,7 +38,7 @@ impl Stripped {
     ///
     /// * `kept` - What remains.
     /// * `removed` - The dropped conjuncts.
-    #[must_use]
+    #[must_use = "constructs a `Stripped` split from parts; removes nothing itself"]
     pub const fn new(kept: Option<Expr>, removed: Vec<Expr>) -> Self {
         Self { kept, removed }
     }
@@ -64,7 +64,7 @@ impl BudgetQuery {
     /// * `kept` - The query the budget evaluates.
     /// * `stripped` - The stripped conjuncts, printed.
     /// * `nested` - Whether an inert term remains nested.
-    #[must_use]
+    #[must_use = "constructs a `BudgetQuery` from parts; strips nothing itself"]
     pub const fn new(kept: Option<Expr>, stripped: Vec<String>, nested: bool) -> Self {
         Self {
             kept,
@@ -105,7 +105,7 @@ impl Catalog for NoCatalog {
 /// # Arguments
 ///
 /// * `expr` - The query.
-#[must_use]
+#[must_use = "returns borrowed top-level conjuncts; `expr` is unchanged"]
 pub fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::And(items, _) => items.iter().flat_map(conjuncts).collect(),
@@ -122,7 +122,7 @@ pub fn conjuncts(expr: &Expr) -> Vec<&Expr> {
 /// # Returns
 ///
 /// `None` when `items` is empty, the item itself when there is one.
-#[must_use]
+#[must_use = "returns the conjunction of `items`, or `None` if there are none"]
 pub fn conjoin(items: Vec<Expr>) -> Option<Expr> {
     let mut flat: Vec<Expr> = Vec::with_capacity(items.len());
     for item in items {
@@ -145,7 +145,7 @@ pub fn conjoin(items: Vec<Expr>) -> Option<Expr> {
 ///
 /// * `expr` - The expression.
 /// * `field` - The built-in field name.
-#[must_use]
+#[must_use = "returns whether `expr` is a term on the built-in `field`"]
 pub fn is_builtin(expr: &Expr, field: &str) -> bool {
     matches!(expr, Expr::Term(term) if !term.field.meta && term.field.name.eq_ignore_ascii_case(field))
 }
@@ -176,7 +176,7 @@ fn status_word(expr: &Expr) -> Option<&str> {
 /// # Arguments
 ///
 /// * `expr` - The expression.
-#[must_use]
+#[must_use = "returns whether `expr` is a balance-state `status:` term"]
 pub fn is_balance_term(expr: &Expr) -> bool {
     status_word(expr).is_some_and(|word| BALANCE_WORDS.iter().any(|b| b.eq_ignore_ascii_case(word)))
 }
@@ -203,7 +203,7 @@ fn contains(expr: &Expr, test: &dyn Fn(&Expr) -> bool) -> bool {
 ///
 /// * `expr` - The query.
 /// * `field` - The built-in field name.
-#[must_use]
+#[must_use = "returns whether any term in `expr` uses the built-in `field`"]
 pub fn mentions_builtin(expr: &Expr, field: &str) -> bool {
     contains(expr, &|e: &Expr| is_builtin(e, field))
 }
@@ -213,7 +213,7 @@ pub fn mentions_builtin(expr: &Expr, field: &str) -> bool {
 /// # Arguments
 ///
 /// * `expr` - The query.
-#[must_use]
+#[must_use = "returns whether `expr` mentions a balance `status:` anywhere"]
 pub fn mentions_balance(expr: &Expr) -> bool {
     contains(expr, &is_balance_term)
 }
@@ -224,7 +224,7 @@ pub fn mentions_balance(expr: &Expr) -> bool {
 ///
 /// * `expr` - The query.
 /// * `drop` - Selects the conjuncts to remove.
-#[must_use]
+#[must_use = "returns the kept and removed conjuncts; `expr` is unchanged"]
 pub fn strip(expr: &Expr, drop: impl Fn(&Expr) -> bool) -> Stripped {
     let (removed, kept): (Vec<&Expr>, Vec<&Expr>) = conjuncts(expr)
         .into_iter()
@@ -244,7 +244,7 @@ pub fn strip(expr: &Expr, drop: impl Fn(&Expr) -> bool) -> Stripped {
 ///
 /// * `base` - The current query, if any.
 /// * `add` - The expression to join.
-#[must_use]
+#[must_use = "returns the joined expression; `base` is left unmodified"]
 pub fn and_onto(base: Option<&Expr>, add: Expr) -> Expr {
     let mut items: Vec<Expr> =
         base.map_or_else(Vec::new, |b| conjuncts(b).into_iter().cloned().collect());
@@ -267,7 +267,7 @@ pub fn and_onto(base: Option<&Expr>, add: Expr) -> Expr {
 /// # Returns
 ///
 /// What remains; `None` when nothing does.
-#[must_use]
+#[must_use = "returns `base` without `target`; the original is unchanged"]
 pub fn remove(base: &Expr, target: &str) -> Option<Expr> {
     strip(base, |conjunct| print(conjunct) == target).kept
 }
@@ -288,7 +288,7 @@ pub fn remove(base: &Expr, target: &str) -> Option<Expr> {
 /// # Returns
 ///
 /// What results; `None` when nothing remains.
-#[must_use]
+#[must_use = "returns the rewritten query; `base` is left unmodified"]
 pub fn replace_conjunct(base: &Expr, target: &str, add: Option<Expr>) -> Option<Expr> {
     let items = conjuncts(base);
     let Some(at) = items.iter().position(|item| print(item) == target) else {
@@ -331,7 +331,7 @@ pub fn replace_conjunct(base: &Expr, target: &str, add: Option<Expr>) -> Option<
 /// # Arguments
 ///
 /// * `expr` - The query.
-#[must_use]
+#[must_use = "returns the budget's kept query and what was stripped from it"]
 pub fn budget_query(expr: &Expr) -> BudgetQuery {
     let split = strip(expr, |c| is_builtin(c, "date") || is_balance_term(c));
     let nested = split
@@ -366,7 +366,7 @@ fn earlier(a: Option<Date>, b: Option<Date>) -> Option<Date> {
 /// # Arguments
 ///
 /// * `expr` - The query.
-#[must_use]
+#[must_use = "returns the date range allowed by the top-level `date` terms"]
 pub fn date_window(expr: &Expr) -> DateRange {
     let mut from = None;
     let mut until = None;

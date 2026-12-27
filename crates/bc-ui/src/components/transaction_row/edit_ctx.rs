@@ -56,7 +56,7 @@ impl TxEditCtx {
     /// # Returns
     ///
     /// The new context.
-    #[must_use]
+    #[must_use = "returns the new editing context for the caller to hold"]
     pub fn new(
         original: EditableTransaction,
         accounts: Signal<Vec<AccountRef>>,
@@ -79,7 +79,7 @@ impl TxEditCtx {
     /// # Returns
     ///
     /// `true` when the working buffer is not value-equal to the original.
-    #[must_use]
+    #[must_use = "returns whether there are unsaved changes and saves nothing"]
     pub fn dirty(&self) -> bool {
         self.working.with(|w| self.original.with_value(|o| w != o))
     }

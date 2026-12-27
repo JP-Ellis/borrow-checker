@@ -131,7 +131,7 @@ impl Registry {
     /// let registry = ImporterRegistry::new();
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "constructs an empty `Registry` with no importers registered"]
     pub fn new() -> Self {
         Self::default()
     }
@@ -186,7 +186,7 @@ impl Registry {
     ///
     /// `Some(Box<dyn Importer>)` if the format is registered, or `None`.
     #[inline]
-    #[must_use]
+    #[must_use = "returns a new importer, or `None` for an unregistered name"]
     pub fn create_for_name(&self, name: &str) -> Option<Box<dyn Importer>> {
         self.factories
             .iter()
@@ -261,7 +261,7 @@ impl Factory {
     /// assert_eq!(factory.name(), "null");
     /// ```
     #[inline]
-    #[must_use]
+    #[must_use = "constructs a `Factory` without registering it"]
     pub fn new(
         name: impl Into<String>,
         create: impl Fn() -> Box<dyn Importer> + Send + Sync + 'static,
@@ -278,7 +278,7 @@ impl Factory {
     ///
     /// The `name` supplied at construction time (e.g. `"csv"`, `"ofx"`).
     #[inline]
-    #[must_use]
+    #[must_use = "returns the factory's format name and changes nothing"]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -292,7 +292,7 @@ impl Factory {
     ///
     /// A [`Box<dyn Importer>`] ready for use.
     #[inline]
-    #[must_use]
+    #[must_use = "returns a fresh importer that the caller must use or drop"]
     pub fn create(&self) -> Box<dyn Importer> {
         (self.create)()
     }

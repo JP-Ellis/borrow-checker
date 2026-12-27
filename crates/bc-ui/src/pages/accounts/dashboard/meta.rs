@@ -17,7 +17,7 @@ use bc_ipc::AccountDetail;
 ///
 /// The parts joined by ` · `, such as `AUD · opened 2026-01-05`, or an
 /// empty string when the account has none of them.
-#[must_use]
+#[must_use = "returns the joined metadata text without displaying it"]
 pub(crate) fn meta_text(detail: &AccountDetail) -> String {
     let mut parts: Vec<String> = detail
         .commodity_codes

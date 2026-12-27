@@ -17,7 +17,7 @@ use bc_ipc::AccountRef;
 /// # Returns
 ///
 /// The matching accounts, in input order.
-#[must_use]
+#[must_use = "returns a filtered copy; `accounts` is left unchanged"]
 pub fn filter_accounts(accounts: &[AccountRef], query: &str) -> Vec<AccountRef> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -47,7 +47,7 @@ pub fn filter_accounts(accounts: &[AccountRef], query: &str) -> Vec<AccountRef> 
 ///
 /// One [`AccountRef`] per node, in input order, with the qualified path as
 /// its `name`.
-#[must_use]
+#[must_use = "returns the picker entries with fully-qualified names"]
 pub fn account_paths(nodes: &[AccountNode]) -> Vec<AccountRef> {
     let by_id: HashMap<&str, &AccountNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     nodes
@@ -82,7 +82,7 @@ pub fn account_paths(nodes: &[AccountNode]) -> Vec<AccountRef> {
 /// # Returns
 ///
 /// The currency code, or an empty string.
-#[must_use]
+#[must_use = "returns the currency code to seed a new leg with"]
 pub fn balance_currency(node: &AccountNode) -> String {
     node.balance
         .as_ref()
@@ -99,7 +99,7 @@ pub fn balance_currency(node: &AccountNode) -> String {
 /// # Returns
 ///
 /// The account id to currency code map.
-#[must_use]
+#[must_use = "returns the map from account id to currency code"]
 pub fn account_currencies(nodes: &[AccountNode]) -> HashMap<String, String> {
     nodes
         .iter()
@@ -135,7 +135,7 @@ pub struct Seg {
     clippy::string_slice,
     reason = "slice offsets are mapped back to original char boundaries before slicing"
 )]
-#[must_use]
+#[must_use = "returns the highlighted runs to render and changes nothing"]
 pub fn match_segments(name: &str, query: &str) -> Vec<Seg> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -218,7 +218,7 @@ pub fn match_segments(name: &str, query: &str) -> Vec<Seg> {
     clippy::string_slice,
     reason = "the cut is the prefix length from split_leaf, which ends on an ASCII separator"
 )]
-#[must_use]
+#[must_use = "returns the prefix and leaf runs to render"]
 pub fn path_segments(path: &str, query: &str) -> (Vec<Seg>, Vec<Seg>) {
     let cut = split_leaf(path).0.len();
     let mut prefix = Vec::new();
@@ -266,7 +266,7 @@ pub fn path_segments(path: &str, query: &str) -> (Vec<Seg>, Vec<Seg>) {
     clippy::arithmetic_side_effects,
     reason = "offsets just past the ASCII separators stay valid char boundaries bounded by name.len()"
 )]
-#[must_use]
+#[must_use = "returns the split prefix and leaf of `name`"]
 pub fn split_leaf(name: &str) -> (String, String) {
     if let Some(i) = name.rfind(" :: ") {
         let cut = i + " :: ".len();

@@ -28,7 +28,7 @@ import_style!(style, "backup.module.scss");
 /// # Returns
 ///
 /// `true` when the draft differs from the pristine snapshot.
-#[must_use]
+#[must_use = "returns whether the draft differs from the pristine settings"]
 pub fn settings_dirty(a: &bc_ipc::BackupSettings, b: &bc_ipc::BackupSettings) -> bool {
     a != b
 }
@@ -46,7 +46,7 @@ pub fn settings_dirty(a: &bc_ipc::BackupSettings, b: &bc_ipc::BackupSettings) ->
 /// # Returns
 ///
 /// A human-readable string such as `"512 B"` or `"1.2 MB"`.
-#[must_use]
+#[must_use = "returns the human-readable size as a new `String`"]
 #[expect(
     clippy::arithmetic_side_effects,
     clippy::float_arithmetic,
@@ -86,7 +86,7 @@ pub fn format_size(bytes: u64) -> String {
 /// # Returns
 ///
 /// `true` for the backup to highlight.
-#[must_use]
+#[must_use = "returns whether this backup is the one the link names"]
 pub fn is_highlighted(path: &str, file_name: &str, wanted: &str) -> bool {
     !wanted.is_empty() && (path == wanted || wanted.rsplit(['/', '\\']).next() == Some(file_name))
 }
@@ -103,7 +103,7 @@ pub fn is_highlighted(path: &str, file_name: &str, wanted: &str) -> bool {
 ///
 /// `true` when `wanted` is non-empty and [`is_highlighted`] matches no listed
 /// backup.
-#[must_use]
+#[must_use = "returns whether the linked backup is absent from the list"]
 pub fn wanted_is_missing(wanted: Option<&str>, listed: &[bc_ipc::BackupInfo]) -> bool {
     wanted.is_some_and(|w| {
         !w.is_empty()

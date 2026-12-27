@@ -36,7 +36,7 @@ pub enum CopyOrigin {
 /// * `saving` - A save owns `working` and `original` until its refetch settles.
 /// * `origin` - How the copy relates to the editor's transaction and bases.
 /// * `dirty` - The draft differs from its base.
-#[must_use]
+#[must_use = "returns the decision; the caller must act on it"]
 #[expect(
     clippy::module_name_repetitions,
     reason = "imported unqualified into the editor, where `on_server_copy` names the event"
@@ -65,7 +65,7 @@ pub struct KnownBases {
 
 impl KnownBases {
     /// Starts with the copy the editor opened on; its id is the editor's.
-    #[must_use]
+    #[must_use = "returns the new base record seeded with `first`"]
     pub fn new(first: Transaction) -> Self {
         Self {
             id: first.id.clone(),
@@ -81,13 +81,13 @@ impl KnownBases {
     }
 
     /// Whether `tx` equals any recorded base.
-    #[must_use]
+    #[must_use = "returns whether `tx` matches a recorded base"]
     pub fn contains(&self, tx: &Transaction) -> bool {
         self.bases.iter().any(|base| base == tx)
     }
 
     /// Classifies `copy` against the editor's id and recorded bases.
-    #[must_use]
+    #[must_use = "returns how `copy` relates to the editor and records nothing"]
     pub fn origin(&self, copy: &Transaction) -> CopyOrigin {
         if copy.id != self.id {
             CopyOrigin::OtherTransaction

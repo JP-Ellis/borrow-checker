@@ -141,7 +141,7 @@ pub struct ScopeLedger {
 impl ScopeLedger {
     /// Scope balance in `commodity` immediately after `tx_id`; zero for an
     /// unknown transaction.
-    #[must_use]
+    #[must_use = "returns the scope balance just after the transaction"]
     pub fn balance_after(&self, tx_id: &str, commodity: &str) -> Decimal {
         self.after
             .get(tx_id)
@@ -151,7 +151,7 @@ impl ScopeLedger {
 
     /// Net movement of the scope in `commodity` within `tx_id`; zero for an
     /// unknown transaction.
-    #[must_use]
+    #[must_use = "returns the scope's net movement within the transaction"]
     pub fn delta(&self, tx_id: &str, commodity: &str) -> Decimal {
         self.deltas
             .get(tx_id)
@@ -161,7 +161,7 @@ impl ScopeLedger {
 
     /// The single commodity `tx_id` moved on the scope, or `None` when it moved
     /// none or several.
-    #[must_use]
+    #[must_use = "returns the sole commodity moved, or `None` for none or several"]
     pub fn focal_commodity(&self, tx_id: &str) -> Option<&str> {
         let set = self.commodities.get(tx_id)?;
         (set.len() == 1)
@@ -330,7 +330,7 @@ impl AccountTotals {
     /// # Arguments
     ///
     /// * `id` - The account to check.
-    #[must_use]
+    #[must_use = "returns whether the account holds any leg of its own"]
     #[inline]
     pub fn has_own_legs(&self, id: &AccountId) -> bool {
         self.own.contains_key(&id.to_string())
@@ -349,7 +349,7 @@ impl AccountTotals {
     ///
     /// The commodity code, or `None` if the subtree holds no concrete leg and
     /// the account has no default.
-    #[must_use]
+    #[must_use = "returns the commodity that names a zero-netting subtree"]
     #[inline]
     pub fn subtree_commodity(&self, id: &AccountId) -> Option<String> {
         let key = id.to_string();
@@ -610,7 +610,7 @@ pub(crate) fn bucket_ranges(
 
 impl NetWorthRow {
     /// Creates a row; see the field docs for what each part means.
-    #[must_use]
+    #[must_use = "constructs a `NetWorthRow` without adding it to a report"]
     #[inline]
     pub fn new(account_id: AccountId, name: String, balance: Amount, valuation: Valuation) -> Self {
         Self {
@@ -624,7 +624,7 @@ impl NetWorthRow {
 
 impl NetWorth {
     /// Creates a report; see the field docs for what each part means.
-    #[must_use]
+    #[must_use = "constructs a `NetWorthReport` from already computed figures"]
     #[inline]
     pub fn new(
         total: Amount,
@@ -661,7 +661,7 @@ fn add_holding(balances: &mut bc_models::Balances, value: Decimal, code: &str) -
 
 impl Engine {
     /// Creates a [`Engine`] with the given connection pool.
-    #[must_use]
+    #[must_use = "constructs a balance `Engine` without touching the database"]
     #[inline]
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

@@ -22,7 +22,7 @@ pub enum SpreadDisplay {
     clippy::module_name_repetitions,
     reason = "`spread_display` reads naturally at call sites"
 )]
-#[must_use]
+#[must_use = "returns the display form for the caller to render"]
 pub fn spread_display(from: Date, until: Date, tx_date: Date) -> SpreadDisplay {
     if from == tx_date {
         SpreadDisplay::UntilOnly(until)
@@ -36,7 +36,7 @@ pub fn spread_display(from: Date, until: Date, tx_date: Date) -> SpreadDisplay {
     clippy::module_name_repetitions,
     reason = "`default_spread` reads naturally at call sites"
 )]
-#[must_use]
+#[must_use = "returns the default date range; no spread is set by this"]
 pub fn default_spread(tx_date: Date) -> (Date, Date) {
     let until = tx_date
         .checked_add(jiff::Span::new().months(3_i32))
@@ -45,7 +45,7 @@ pub fn default_spread(tx_date: Date) -> (Date, Date) {
 }
 
 /// Formats a date as `"30 Sep 2026"`.
-#[must_use]
+#[must_use = "returns the formatted date without displaying it"]
 pub fn fmt_spread_date(d: Date) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

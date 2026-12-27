@@ -6,7 +6,7 @@ use bc_ipc::BudgetIntent;
 use bc_ipc::RolloverPolicy;
 
 /// Maps a rollover dropdown key to its [`RolloverPolicy`].
-#[must_use]
+#[must_use = "returns the policy for `key`, resetting to zero when unknown"]
 pub(crate) fn rollover_from_key(key: &str) -> RolloverPolicy {
     match key {
         "carry_forward" => RolloverPolicy::CarryForward,
@@ -16,7 +16,7 @@ pub(crate) fn rollover_from_key(key: &str) -> RolloverPolicy {
 }
 
 /// Maps a [`RolloverPolicy`] to its dropdown key.
-#[must_use]
+#[must_use = "returns the dropdown key for the rollover policy"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "RolloverPolicy is #[non_exhaustive]; the wildcard catches any future variants as reset_to_zero"
@@ -30,7 +30,7 @@ pub(crate) fn rollover_key(policy: RolloverPolicy) -> &'static str {
 }
 
 /// Maps an intent dropdown key to its [`BudgetIntent`].
-#[must_use]
+#[must_use = "returns the intent for `key`, `Limit` when unknown"]
 pub(crate) fn intent_from_key(key: &str) -> BudgetIntent {
     match key {
         "estimate" => BudgetIntent::Estimate,
@@ -40,7 +40,7 @@ pub(crate) fn intent_from_key(key: &str) -> BudgetIntent {
 }
 
 /// Maps a [`BudgetIntent`] to its dropdown key.
-#[must_use]
+#[must_use = "returns the dropdown key for the intent"]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "BudgetIntent is #[non_exhaustive]; the wildcard catches any future variants as limit"
@@ -58,7 +58,7 @@ pub(crate) fn intent_key(intent: BudgetIntent) -> &'static str {
 ///
 /// Mirrors `bc_models::BudgetIntent::default_for`, which the WASM bundle
 /// cannot link; a native test pins the two together.
-#[must_use]
+#[must_use = "returns the default intent without applying it to the form"]
 pub(crate) fn default_intent_for(account_type: AccountType) -> BudgetIntent {
     if account_type == AccountType::Expense {
         BudgetIntent::Limit

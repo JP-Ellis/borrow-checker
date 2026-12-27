@@ -145,7 +145,7 @@ pub(super) fn is_reserved(key: &MetaKey) -> bool {
 ///
 /// The spelled entries, with account values as paths, and the omitted
 /// entries as stored.
-#[must_use]
+#[must_use = "returns the spelled and omitted entries; keep both"]
 #[inline]
 pub fn spellable_metadata(
     metadata: &Metadata,

@@ -21,7 +21,7 @@ pub(crate) const ACCOUNTS_HREF: &str = "/settings?section=accounts";
 /// # Returns
 ///
 /// `/settings?section=accounts&new=<type>`, plus `&parent=<id>` with a parent.
-#[must_use]
+#[must_use = "builds the new account link without navigating to it"]
 pub(crate) fn new_account_href(account_type: AccountType, parent_id: Option<&str>) -> String {
     let parent = parent_id.map_or_default(|id| format!("&parent={}", encode_component(id)));
     format!("{ACCOUNTS_HREF}&new={}{parent}", account_type.label())
@@ -32,7 +32,7 @@ pub(crate) fn new_account_href(account_type: AccountType, parent_id: Option<&str
 /// # Returns
 ///
 /// `/settings?section=accounts&focus=<id>`.
-#[must_use]
+#[must_use = "builds the account focus link without navigating to it"]
 pub(crate) fn focus_account_href(id: &str) -> String {
     format!("{ACCOUNTS_HREF}&focus={}", encode_component(id))
 }
@@ -67,7 +67,7 @@ impl EntryRequest {
     /// * `new` - The `?new=` value.
     /// * `parent` - The `?parent=` value.
     /// * `focus` - The `?focus=` value.
-    #[must_use]
+    #[must_use = "returns the parsed request without opening a draft"]
     pub(crate) fn from_query(new: Option<&str>, parent: Option<&str>, focus: Option<&str>) -> Self {
         let present = |v: Option<&str>| v.filter(|s| !s.is_empty()).map(str::to_owned);
         Self {
@@ -81,7 +81,7 @@ impl EntryRequest {
 }
 
 /// Parses an account type from its [`AccountType::label`].
-#[must_use]
+#[must_use = "returns the parsed `AccountType`, `None` for an unknown label"]
 fn parse_account_type(label: &str) -> Option<AccountType> {
     [
         AccountType::Asset,

@@ -63,7 +63,7 @@ pub enum Severity {
 
 impl Severity {
     /// Orders severities, worst first: the lowest rank is the worst.
-    #[must_use]
+    #[must_use = "returns the severity's rank, where lower is worse"]
     pub const fn rank(self) -> u8 {
         match self {
             Self::Error => 0,
@@ -98,7 +98,7 @@ impl Diagnostic {
     /// * `severity` - How serious it is.
     /// * `message` - The message for the hint line.
     /// * `span` - The text it concerns.
-    #[must_use]
+    #[must_use = "constructs a `Diagnostic` without reporting it anywhere"]
     pub fn new(severity: Severity, message: impl Into<String>, span: Span) -> Self {
         Self {
             severity,
@@ -109,7 +109,7 @@ impl Diagnostic {
     }
 
     /// The diagnostic marked as caused by the catalog's contents.
-    #[must_use]
+    #[must_use = "returns the diagnostic flagged `from_catalog`; consumes the original"]
     pub fn from_catalog(mut self) -> Self {
         self.from_catalog = true;
         self
@@ -133,7 +133,7 @@ impl Resolved {
     ///
     /// * `expr` - The typed expression, if one was built.
     /// * `diagnostics` - Every error, warning and hint.
-    #[must_use]
+    #[must_use = "constructs a `Resolved`, discarding `expr` if any error is present"]
     pub fn new(expr: Option<ResolvedExpr>, diagnostics: Vec<Diagnostic>) -> Self {
         let mut resolved = Self {
             expr: None,
@@ -146,7 +146,7 @@ impl Resolved {
     }
 
     /// Whether any diagnostic is an error.
-    #[must_use]
+    #[must_use = "returns whether any diagnostic is an error and changes nothing"]
     pub fn has_errors(&self) -> bool {
         self.diagnostics
             .iter()
@@ -165,7 +165,7 @@ impl Resolved {
 ///
 /// * `expr` - The parsed query.
 /// * `catalog` - The ledger facts to resolve against.
-#[must_use]
+#[must_use = "returns the typed expression and diagnostics from resolution"]
 pub fn resolve<C>(expr: &Expr, catalog: &C) -> Resolved
 where
     C: Catalog,

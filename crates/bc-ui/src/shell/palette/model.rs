@@ -56,7 +56,7 @@ impl Load {
     ///
     /// * `has_snapshot` - Whether a snapshot exists.
     /// * `failed` - Whether the latest fetch failed.
-    #[must_use]
+    #[must_use = "returns the `Load` state for these flags and changes nothing"]
     pub const fn from_store(has_snapshot: bool, failed: bool) -> Self {
         match (has_snapshot, failed) {
             (true, _) => Self::Ready,
@@ -140,7 +140,7 @@ impl Analysis {
     /// # Arguments
     ///
     /// * `suggestion` - The suggestion being accepted.
-    #[must_use]
+    #[must_use = "returns the span to replace without editing the text"]
     pub fn span_for(&self, suggestion: &Suggestion) -> Span {
         if suggestion.kind == SuggestionKind::Operator {
             self.replace
@@ -171,7 +171,7 @@ pub struct ValueReply {
 ///
 /// * `lookup` - What the caret asks for, from [`Analysis::lookup`].
 /// * `reply` - The reply that arrived.
-#[must_use]
+#[must_use = "returns whether the reply is current, without applying it"]
 pub fn reply_applies(lookup: Option<&TextQuery>, reply: &ValueReply) -> bool {
     lookup.is_some_and(|query| query.key == reply.key && query.needle == reply.needle)
 }
@@ -189,7 +189,7 @@ pub fn reply_applies(lookup: Option<&TextQuery>, reply: &ValueReply) -> bool {
 /// * `today` - The date that period suggestions start from.
 /// * `reply` - The latest text-value reply, narrowed here to the current
 ///   needle; `None` before any arrives.
-#[must_use]
+#[must_use = "returns the `Analysis` of the input and changes nothing"]
 pub fn analyse<C>(
     text: &str,
     cursor: usize,
@@ -450,7 +450,7 @@ fn widen(text: &str, span: Span) -> Span {
 /// * `text` - The input.
 /// * `tokens` - Its tokens.
 /// * `marks` - The spans to underline, with their severity.
-#[must_use]
+#[must_use = "splits the text into styled runs without rendering them"]
 pub fn segments(text: &str, tokens: &[Token], marks: &[(Span, Severity)]) -> Vec<Segment> {
     let mut cuts: Vec<usize> = vec![0, text.len()];
     for token in tokens {
@@ -497,7 +497,7 @@ pub fn segments(text: &str, tokens: &[Token], marks: &[(Span, Severity)]) -> Vec
 /// * `text` - The input.
 /// * `replace` - The text the suggestion replaces.
 /// * `suggestion` - The suggestion.
-#[must_use]
+#[must_use = "returns the new text and cursor; `text` is unmodified"]
 pub fn accept(text: &str, replace: Span, suggestion: &Suggestion) -> Option<(String, usize)> {
     if replace.start > replace.end {
         return None;
@@ -563,7 +563,7 @@ pub enum Enter {
 /// * `load` - Whether `catalog` is the ledger's own.
 /// * `today` - The date that period suggestions start from.
 /// * `reply` - The latest text-value reply, as for [`analyse`].
-#[must_use]
+#[must_use = "returns the outcome of Enter without committing anything"]
 pub fn enter<C>(
     text: &str,
     cursor: usize,
@@ -648,7 +648,7 @@ where
 ///
 /// * `text` - The input.
 /// * `units` - The DOM's cursor offset.
-#[must_use]
+#[must_use = "returns the byte offset for a UTF-16 cursor position"]
 pub fn utf16_to_byte(text: &str, units: usize) -> usize {
     let mut seen = 0_usize;
     for (byte, c) in text.char_indices() {
@@ -667,7 +667,7 @@ pub fn utf16_to_byte(text: &str, units: usize) -> usize {
 ///
 /// * `text` - The input.
 /// * `byte` - A byte offset into `text`.
-#[must_use]
+#[must_use = "returns the UTF-16 cursor position for a byte offset"]
 pub fn byte_to_utf16(text: &str, byte: usize) -> usize {
     text.char_indices()
         .take_while(|(at, _)| *at < byte)
@@ -675,7 +675,7 @@ pub fn byte_to_utf16(text: &str, byte: usize) -> usize {
 }
 
 /// A token kind's name, as the highlight's `data-kind` attribute shows it.
-#[must_use]
+#[must_use = "returns the token kind's `data-kind` name"]
 pub const fn kind_name(kind: TokenKind) -> &'static str {
     match kind {
         TokenKind::Field => "field",
@@ -689,7 +689,7 @@ pub const fn kind_name(kind: TokenKind) -> &'static str {
 }
 
 /// A severity's name, as `data-mark` and `data-severity` attributes show it.
-#[must_use]
+#[must_use = "returns the severity's attribute name"]
 pub const fn severity_name(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => "error",

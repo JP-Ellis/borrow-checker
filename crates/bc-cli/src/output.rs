@@ -43,7 +43,7 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
 /// * `headers` - Column header labels.
 /// * `rows` - Table rows; each inner `Vec<String>` is one row of cell values.
 #[inline]
-#[must_use]
+#[must_use = "returns the rendered table without printing it"]
 pub fn format_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut table = comfy_table::Table::new();
     table
@@ -56,7 +56,7 @@ pub fn format_table(headers: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 /// Formats `balances` as `0.5 BTC, 100.00 USD`.
-#[must_use]
+#[must_use = "returns the balances as display text without printing them"]
 pub fn format_balances(balances: &bc_models::Balances) -> String {
     balances
         .iter()
@@ -115,7 +115,7 @@ where
 }
 
 /// Formats `value` rounded half away from zero and padded to `decimals` places.
-#[must_use]
+#[must_use = "returns the rounded, padded text and leaves `value` unmodified"]
 pub fn format_at(value: rust_decimal::Decimal, decimals: u8) -> String {
     let mut rounded = value.round_dp_with_strategy(
         u32::from(decimals),

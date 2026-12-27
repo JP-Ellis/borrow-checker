@@ -45,7 +45,7 @@ impl PendingWarnings {
     ///
     /// The recorded warnings, which leave the slot, or an empty list when the
     /// slot holds another transaction's warnings or nothing.
-    #[must_use]
+    #[must_use = "the warnings leave the slot, so dropping them loses them"]
     pub fn take(self, id: &str) -> Vec<WriteWarning> {
         self.0
             .try_update_value(|slot| take_matching(slot, id))
@@ -76,7 +76,7 @@ fn take_matching(slot: &mut Option<(String, Vec<WriteWarning>)>, id: &str) -> Ve
 /// # Arguments
 ///
 /// * `warnings` - The save's warnings.
-#[must_use]
+#[must_use = "builds the toast text without showing a toast"]
 pub fn saved_with_warnings_message(warnings: &[WriteWarning]) -> String {
     core::iter::once("Transaction saved with warnings")
         .chain(warnings.iter().map(|w| w.message.as_str()))
@@ -133,7 +133,7 @@ pub fn provide_pending_warnings() {
 ///
 /// The app's slot, or a fresh empty one outside the app root.
 #[cfg(target_arch = "wasm32")]
-#[must_use]
+#[must_use = "returns the app's warning slot, or a fresh one outside the app"]
 pub fn use_pending_warnings() -> PendingWarnings {
     use_context::<PendingWarnings>().unwrap_or_else(|| PendingWarnings(StoredValue::new(None)))
 }

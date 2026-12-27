@@ -40,7 +40,7 @@ impl Rng {
     /// # Returns
     ///
     /// A generator positioned at the start of `seed`'s sequence.
-    #[must_use]
+    #[must_use = "constructs a seeded generator without drawing from it"]
     pub fn new(seed: u64) -> Self {
         Self {
             state: if seed == 0 { NONZERO_FALLBACK } else { seed },
