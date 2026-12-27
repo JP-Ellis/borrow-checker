@@ -15,11 +15,7 @@ impl Handle<bc_api::commands::ListCurrencies> for AppState {
         &self,
         _args: bc_api::commands::NoArgs,
     ) -> Result<Reply<Vec<bc_api::CommodityInfo>>, bc_api::BcError> {
-        let list = self
-            .commodities
-            .list_all()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let list = self.commodities.list_all().await?;
         Ok(Reply::new(
             list.iter().map(bc_api::CommodityInfo::from).collect(),
         ))
@@ -100,11 +96,7 @@ impl Handle<bc_api::commands::UpdateCurrency> for AppState {
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::UpdateCurrencyArgs { info } = args;
         let incoming = bc_models::Commodity::try_from(info)?;
-        let all = self
-            .commodities
-            .list_all()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let all = self.commodities.list_all().await?;
         let stored = all
             .iter()
             .find(|c| c.id() == incoming.id())

@@ -21,8 +21,7 @@ impl Handle<bc_api::commands::BackupDatabase> for AppState {
         let rec = self
             .backup
             .backup(bc_core::BackupKind::Manual, None)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
         Ok(Reply::new(record_to_info(&rec)))
     }
 }
@@ -37,10 +36,7 @@ impl Handle<bc_api::commands::ListBackups> for AppState {
         &self,
         _args: bc_api::commands::NoArgs,
     ) -> Result<Reply<Vec<bc_api::BackupInfo>>, bc_api::BcError> {
-        let list = self
-            .backup
-            .list()
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let list = self.backup.list()?;
         Ok(Reply::new(list.iter().map(record_to_info).collect()))
     }
 }
@@ -64,10 +60,7 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
         bc_core::BackupService::validate(&candidate)
             .await
             .map_err(|e| bc_api::BcError::Validation(e.to_string()))?;
-        self.backup
-            .pre_restore_snapshot()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        self.backup.pre_restore_snapshot().await?;
         let marker = pending_restore::marker_path(&self.db_path);
         std::fs::write(&marker, path.as_bytes())
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
@@ -140,27 +133,17 @@ impl Handle<bc_api::commands::UpdateBackupSettings> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] if the name is not a backup in the
-/// pool, or [`bc_api::BcError::Internal`] if the file cannot be removed.
+/// Returns [`bc_api::BcError::Validation`] if `file_name` is not a backup's file
+/// name, [`bc_api::BcError::NotFound`] if the pool holds no such backup, or
+/// [`bc_api::BcError::Internal`] if the file cannot be removed.
 impl Handle<bc_api::commands::DeleteBackup> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::DeleteBackupArgs,
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::DeleteBackupArgs { file_name } = args;
-        self.backup
-            .delete(&file_name)
-            .map_err(|e| {
-                if matches!(
-                    e,
-                    bc_core::BcError::InvalidInput(_) | bc_core::BcError::NotFound(_)
-                ) {
-                    bc_api::BcError::Validation(e.to_string())
-                } else {
-                    bc_api::BcError::Internal(e.to_string())
-                }
-            })
-            .map(Reply::new)
+        self.backup.delete(&file_name)?;
+        Ok(Reply::new(()))
     }
 }
 
