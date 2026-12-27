@@ -38,21 +38,6 @@ test('the granularity switches to the quarter in view and back to months', async
   await expect(periodLabel(page)).toHaveText(monthLabel(new Date(shown.getFullYear(), quarter * 3, 1)));
 });
 
-test('the figures toggle between values and percentages of target', async ({ page }) => {
-  await openBudget(page);
-  const values = page.getByRole('button', { name: '$ value', exact: true });
-  const percentages = page.getByRole('button', { name: '% target', exact: true });
-  const groceries = (figure: string) => new RegExp(`Groceries\\s*${figure}`);
-
-  await expect(budgetTree(page)).toContainText(groceries('A\\$95\\.00'));
-  await values.click();
-  await expect(percentages).toBeVisible();
-  await expect(budgetTree(page)).toContainText(groceries('\\d+%'));
-  await percentages.click();
-  await expect(values).toBeVisible();
-  await expect(budgetTree(page)).toContainText(groceries('A\\$95\\.00'));
-});
-
 // MARK: Tree
 
 test('the tree lists every seeded budget under its column headers', async ({ page }) => {

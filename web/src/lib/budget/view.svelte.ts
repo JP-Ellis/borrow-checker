@@ -5,13 +5,11 @@ import { periodWindow } from '#lib/wasm.ts';
 
 const MONTHLY: Period = { type: 'monthly' };
 
-/** What the budget page shows and how. It opens on the current month. */
+/** What the budget page shows. It opens on the current month. */
 export class BudgetView {
   period = $state.raw<Period>(MONTHLY);
   /** The first day of the window shown. */
   start = $state<IsoDate>(periodWindow(MONTHLY, today()).start);
-  /** Whether an actual reads as a percentage of its target, paced to today. */
-  percentages = $state(false);
   /** The row whose detail is open, by id. */
   open = $state<string | null>(null);
 

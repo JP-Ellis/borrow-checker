@@ -25,7 +25,7 @@ const CARDS = [
   {
     title: 'BudgetRow',
     path: '/__test/page/budget/budget-row',
-    description: 'One row in every state: verdicts, tags, warnings, mixed, percentages.',
+    description: 'One row in every state: verdicts, tags, warnings, mixed.',
   },
   {
     title: 'NativePeriodList',

@@ -2,14 +2,12 @@
 import type { ComponentProps } from 'svelte';
 import { ApiError } from '#lib/api/generated/contract.ts';
 import NativePeriodList from '#lib/budget/NativePeriodList.svelte';
-import { BudgetView, provideBudgetView } from '#lib/budget/view.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { amount } from '#lib/testing/accounts.ts';
 import { loaded, nativePeriod } from '#lib/testing/budget.ts';
 import Specimen from '../../../Specimen.svelte';
 
 provideCurrencies({ list: [], refresh: () => {} });
-provideBudgetView(new BudgetView());
 
 const target = amount('800.00');
 const WEEKS = [

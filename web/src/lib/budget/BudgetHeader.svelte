@@ -13,7 +13,7 @@ interface Props {
   hint: string | null;
 }
 
-/** The window, how figures read, and a summary of the tree's verdicts. */
+/** The window, and a summary of the tree's verdicts. */
 const { overview, hint }: Props = $props();
 
 const view = useBudgetView();
@@ -24,13 +24,6 @@ const summary = $derived(overview.error ? undefined : overview.value?.summary);
 <header>
   <div class="controls">
     <PeriodNav period={view.period} start={view.start} onchange={view.show} />
-    <button
-      type="button"
-      class={{ percentages: view.percentages }}
-      onclick={() => (view.percentages = !view.percentages)}
-    >
-      {view.percentages ? '% target' : '$ value'}
-    </button>
     {#if hint !== null}
       <span class="hint">{hint}</span>
     {/if}
@@ -64,8 +57,6 @@ const summary = $derived(overview.error ? undefined : overview.value?.summary);
 </header>
 
 <style lang="scss">
-@use 'mixins/interactive';
-
 header {
   padding: var(--bc-space-4) var(--bc-space-6) 0;
   border-bottom: 1px solid var(--bc-border);
@@ -77,23 +68,6 @@ header {
   align-items: center;
   gap: var(--bc-space-2);
   margin-bottom: var(--bc-space-4);
-}
-
-button {
-  background: none;
-  border: 1px solid var(--bc-border);
-  border-radius: var(--bc-radius-control);
-  padding: var(--bc-space-1) var(--bc-space-3);
-  font-family: var(--bc-font-mono);
-  color: var(--bc-ink-mute);
-  cursor: pointer;
-
-  @include interactive.button-interactive();
-
-  &.percentages {
-    border-color: var(--bc-accent);
-    color: var(--bc-accent);
-  }
 }
 
 .hint {
