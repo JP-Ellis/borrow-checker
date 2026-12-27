@@ -6,6 +6,7 @@ import type { AccountNode, DecimalString } from '#lib/api/generated/contract.ts'
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import Harness from '#lib/testing/Harness.svelte';
@@ -67,6 +68,7 @@ async function accountsPage(id?: string) {
       provideWriteEpoch(writes);
       provideToasts(new ToastStore());
       provideSettings(settingsStore(SETTINGS));
+      providePalette(new PaletteStore());
       provideFilter(
         new FilterStore(
           () => ({ pathname: '/accounts', search: '?q=tag%3Ame' }),
