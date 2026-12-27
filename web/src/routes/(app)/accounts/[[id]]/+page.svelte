@@ -1,1 +1,132 @@
-<div class="page">accounts</div>
+<script lang="ts">
+import { on } from 'svelte/events';
+import { expandedAccounts, IncludeDescendants } from '#lib/accounts/preferences.svelte.ts';
+import Sidebar from '#lib/accounts/Sidebar.svelte';
+import { call } from '#lib/api/generated/contract.ts';
+import { resource } from '#lib/resource.svelte.ts';
+import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
+import type { PageProps } from './$types';
+
+const { params }: PageProps = $props();
+
+const writes = useWriteEpoch();
+const accounts = resource(
+  () => ({ writes: writes.value }),
+  async () => (await call('list_accounts')).value,
+);
+// Another window may have changed the ledger.
+$effect(() => on(window, 'focus', () => accounts.refetch()));
+
+const include = new IncludeDescendants();
+const expanded = expandedAccounts(
+  () => accounts.value,
+  () => params.id,
+);
+
+/** A phone starts with the dots. */
+let collapsed = $state(window.innerWidth <= 480);
+</script>
+
+<div class="accounts">
+  <div class={['sidebar', collapsed && 'sidebar_collapsed']}>
+    <div class="sidebar_content">
+      {#if accounts.error}
+        <div class="notice">Error: {accounts.error.message}</div>
+      {:else if accounts.value === undefined}
+        <div class="notice">Loading accounts…</div>
+      {:else}
+        <Sidebar
+          nodes={accounts.value}
+          selectedId={params.id}
+          {collapsed}
+          {expanded}
+          includeDescendants={include.on}
+        />
+      {/if}
+    </div>
+    <button
+      type="button"
+      class="sidebar_toggle"
+      aria-label="toggle sidebar"
+      onclick={() => (collapsed = !collapsed)}
+    >
+      {collapsed ? '›' : '‹'}
+    </button>
+  </div>
+
+  <div class="main" data-testid="accounts-main-scroll">
+    <div class="notice">// select an account from the sidebar</div>
+  </div>
+</div>
+
+<style lang="scss">
+@use 'mixins/focus';
+@use 'tokens/breakpoints' as bp;
+
+.accounts {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+}
+
+.sidebar {
+  width: var(--bc-sidebar-width);
+  flex-shrink: 0;
+  border-right: 1px solid var(--bc-border);
+  background: var(--bc-surface);
+  position: relative;
+  transition: width var(--bc-duration) var(--bc-ease-out);
+}
+
+/* Scrolls inside the sidebar, whose own scrollbar would appear because the
+   toggle hangs over its edge. */
+.sidebar_content {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.sidebar_collapsed { width: var(--bc-sidebar-collapsed-width); }
+
+.sidebar_toggle {
+  position: absolute;
+  top: var(--bc-space-7);
+  right: calc(-1 * var(--bc-space-5));
+  width: var(--bc-sidebar-toggle-size);
+  height: var(--bc-sidebar-toggle-size);
+  border-radius: 50%;
+  background: var(--bc-surface-accent);
+  border: 1px solid var(--bc-border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  color: var(--bc-accent);
+  cursor: pointer;
+  /* Hangs over the main column, so it must clear the account bar's layer. */
+  z-index: var(--bc-z-overlay);
+
+  &:focus-visible { @include focus.focus-ring(2px); }
+}
+
+.main {
+  flex: 1;
+  overflow-y: auto;
+  position: relative;
+  background: var(--bc-bg);
+  container: accounts-main / inline-size;
+}
+
+/* The dots replace the tree, whatever the toggle says. */
+@media (max-width: #{bp.$bp-md - 1px}) {
+  .sidebar { width: var(--bc-sidebar-collapsed-width); }
+  .sidebar_toggle { display: none; }
+}
+
+.notice {
+  padding: var(--bc-space-9);
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-body);
+  color: var(--bc-ink-dim);
+}
+</style>

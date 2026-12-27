@@ -5,6 +5,7 @@
 
 /** Files in `web/`. */
 export const SVELTE_WEB: readonly string[] = [
+  'accounts-sidebar.spec.ts',
   'harness.spec.ts',
   'load-failure.spec.ts',
   'navigation.spec.ts',
@@ -14,4 +15,9 @@ export const SVELTE_WEB: readonly string[] = [
 ];
 
 /** Files in `qa/`. */
-export const SVELTE_QA: readonly string[] = ['contrast.spec.ts', 'discover.spec.ts', 'layout.spec.ts'];
+export const SVELTE_QA: readonly string[] = [
+  'contrast.spec.ts',
+  'discover.spec.ts',
+  'layout.spec.ts',
+  'sidebar-figures.spec.ts',
+];
