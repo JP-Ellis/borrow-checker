@@ -1,7 +1,33 @@
 /** That values cross the `bc-wasm` boundary intact. Its rules have Rust tables. */
 import { expect, test } from 'vitest';
-import type { DecimalString, Period } from '#lib/api/generated/contract.ts';
-import { type DisplayMeta, formatAmount, type Notation, periodWindow } from '#lib/wasm.ts';
+import type {
+  Amount,
+  CommodityInfo,
+  Cost,
+  DecimalString,
+  MetaEntryDto,
+  Period,
+} from '#lib/api/generated/contract.ts';
+import {
+  type CostDraft,
+  costDraft,
+  costText,
+  type DisplayMeta,
+  defaultSpread,
+  formatAmount,
+  type LegDraft,
+  legText,
+  liftCostBlock,
+  metaText,
+  type Notation,
+  periodWindow,
+  quoteText,
+  type SettledLeg,
+  seedMeta,
+  settleLegs,
+  settleMeta,
+  spreadLabel,
+} from '#lib/wasm.ts';
 
 const AUD: DisplayMeta = {
   code: 'AUD',
@@ -49,4 +75,143 @@ test.each<[string, Period, string, string]>([
   ['a fortnight', { type: 'fortnightly', anchor: '2026-03-02' }, '2026-03-16', '2026-03-30'],
 ])('periodWindow bounds %s', (_, period, start, until) => {
   expect(periodWindow(period, '2026-03-20')).toEqual({ start, until });
+});
+
+const commodity = (code: string, symbol: string | null): CommodityInfo => ({
+  id: code,
+  code,
+  symbol,
+  aliases: [],
+  decimals: 2,
+  is_iso: symbol !== null,
+  symbol_after: false,
+});
+const CURRENCIES = [commodity('AUD', 'A$'), commodity('AAPL', null)];
+
+const amount = (value: string, currency_code = 'AUD'): Amount => ({
+  value: value as DecimalString,
+  currency_code,
+});
+const leg = (text: string, cost: CostDraft | null = null): LegDraft => ({
+  amount: text,
+  currency: 'AUD',
+  cost,
+});
+
+const LOT: Cost = { basis: { per_unit: amount('105.00') }, date: '2024-03-01', label: 'lot-a' };
+const LOT_DRAFT: CostDraft = {
+  is_total: false,
+  basis: 'AUD 105.00',
+  date: '2024-03-01',
+  label: 'lot-a',
+};
+
+test('settleLegs reads a split with a price, a cost and an elided leg', () => {
+  const legs = [leg('AAPL -20 @ A$1,150.00', LOT_DRAFT), leg('23,000.00'), leg('')];
+  expect(settleLegs(legs, CURRENCIES)).toEqual({
+    legs: [
+      {
+        state: 'stated',
+        amount: amount('-20', 'AAPL'),
+        price: { per_unit: amount('1150.00') },
+        cost: LOT,
+        weight: amount('-2100.00'),
+      },
+      {
+        state: 'stated',
+        amount: amount('23000.00'),
+        price: null,
+        cost: null,
+        weight: amount('23000.00'),
+      },
+      { state: 'elided', cost: null },
+    ],
+    balance: { state: 'inferred', remainder: [amount('-20900.00')] },
+  });
+});
+
+test.each<[string, LegDraft, SettledLeg]>([
+  [
+    'an amount',
+    leg('X$5'),
+    { state: 'invalid', field: 'amount', error: "unknown currency 'X$'", units: null },
+  ],
+  [
+    'a cost',
+    leg('AAPL 2', { ...LOT_DRAFT, basis: '105' }),
+    {
+      state: 'invalid',
+      field: 'cost',
+      error: 'amount needs a currency (e.g. A$100)',
+      units: amount('2', 'AAPL'),
+    },
+  ],
+])('settleLegs returns the fault of %s', (_, draft, expected) => {
+  expect(settleLegs([draft], CURRENCIES)).toEqual({
+    legs: [expected],
+    balance: { state: 'invalid' },
+  });
+});
+
+test('settleLegs sums past the digits a float holds', () => {
+  const { balance } = settleLegs([leg('12345678901234567.89'), leg('0.01')], CURRENCIES);
+  expect(balance).toEqual({ state: 'unbalanced', delta: [amount('12345678901234567.90')] });
+});
+
+test('a stored leg becomes its editor text', () => {
+  expect(legText(amount('4.00', 'USD'), { total: amount('6.37') })).toBe('USD 4.00 @@ AUD 6.37');
+  expect(legText(amount('4.00', 'USD'), null)).toBe('USD 4.00');
+  expect(costDraft(LOT)).toEqual(LOT_DRAFT);
+});
+
+test('a cost and a price have labels', () => {
+  expect(costText(LOT, AUD)).toBe('{ +A$105.00 · 2024-03-01 · "lot-a" }');
+  expect(quoteText({ total: amount('6.37') }, AUD)).toBe('@@ +A$6.37');
+});
+
+test('liftCostBlock parts a block, and leaves a malformed one', () => {
+  expect(liftCostBlock('2 AAPL {AUD 105.00, 2024-03-01, "lot-a"} @ A$110')).toEqual({
+    amount: '2 AAPL @ A$110',
+    cost: LOT_DRAFT,
+  });
+  expect(liftCostBlock('2 AAPL {A$105')).toBeNull();
+  expect(liftCostBlock('2 AAPL')).toBeNull();
+});
+
+test('a spread takes its dates from the date box', () => {
+  expect(defaultSpread('2026-06-12')).toEqual({ from: '2026-06-12', until: '2026-09-12' });
+  expect(defaultSpread('12 June')).toBeNull();
+  expect(spreadLabel('2026-06-12', '2026-09-30', '2026-06-12')).toBe('↳ 30 Sep 2026');
+  expect(spreadLabel('2026-06-12', '2026-09-30', '12 June')).toBe('12 Jun 2026 ↳ 30 Sep 2026');
+});
+
+test('a metadata entry survives its row', () => {
+  const entry: MetaEntryDto = {
+    key: 'budgeted',
+    value: { amount: amount('42.00') },
+    mismatched: false,
+  };
+  const draft = seedMeta(entry, [{ key: 'budgeted', ty: 'amount' }], 'USD');
+  expect(settleMeta(draft, false)).toEqual({
+    entry,
+    blank: false,
+    key_error: null,
+    value_error: null,
+  });
+  expect(metaText(entry.value)).toBe('42.00 AUD');
+});
+
+test('settleMeta returns what is wrong with a row', () => {
+  const draft = {
+    ...seedMeta(null, [], 'AUD'),
+    key: 'due date',
+    ty: 'date',
+    text: 'soon',
+  } as const;
+  expect(settleMeta(draft, false)).toEqual({
+    entry: null,
+    blank: false,
+    key_error: "a metadata key may only contain letters, digits, '_' and '-', found ' '",
+    value_error: 'not a date',
+  });
 });
