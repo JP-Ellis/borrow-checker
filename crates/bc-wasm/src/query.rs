@@ -319,7 +319,8 @@ pub fn remove_conjunct(query: &str, target: &str) -> String {
 
 /// What the pages read from a query.
 ///
-/// A query that is blank or does not parse sets no dates and narrows nothing.
+/// A blank query sets no dates and narrows nothing. One that does not parse
+/// passes through as typed, so the server refuses it and the page says why.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
 #[non_exhaustive]
@@ -366,7 +367,17 @@ pub struct BudgetFacts {
 #[must_use = "returns the query's facts and leaves the query unchanged"]
 pub fn facts(query: &str) -> QueryFacts {
     let Some(expr) = query_expr(query) else {
-        return QueryFacts::default();
+        if query.trim().is_empty() {
+            return QueryFacts::default();
+        }
+        return QueryFacts {
+            membership: Some(query.to_owned()),
+            budget: BudgetFacts {
+                query: query.to_owned(),
+                ..BudgetFacts::default()
+            },
+            ..QueryFacts::default()
+        };
     };
     let window = shape::date_window(&expr);
     let budget = shape::budget_query(&expr);
@@ -813,7 +824,8 @@ mod tests {
 
     #[rstest]
     #[case::blank("", None)]
-    #[case::unparsable("(open", None)]
+    #[case::spaces("  ", None)]
+    #[case::unparsable(" date:2026 (open", Some(" date:2026 (open"))]
     #[case::dates_only("date:2026", None)]
     #[case::text("coles", Some("coles"))]
     #[case::status("status:unbalanced", Some("status:unbalanced"))]
@@ -825,6 +837,7 @@ mod tests {
 
     #[rstest]
     #[case::none("coles", false, None, None)]
+    #[case::unparsable("date:2026 (open", false, None, None)]
     #[case::lower_bound("date:>=2026-03-10 coles", true, Some(date(2026, 3, 10)), None)]
     #[case::whole_year("date:2026", true, Some(date(2026, 1, 1)), Some(date(2027, 1, 1)))]
     #[case::nested("coffee or date:2026", true, None, None)]
@@ -848,6 +861,8 @@ mod tests {
     #[case("rent or date:2026", "rent or date:2026", &[], true)]
     #[case("rent (x date:2026)", "rent x", &["date:2026"], false)]
     #[case("status:reconciled", "status:reconciled", &[], false)]
+    #[case("  ", "", &[], false)]
+    #[case(" date:2026 (open", " date:2026 (open", &[], false)]
     fn the_budget_sets_aside_top_level_inert_terms(
         #[case] query: &str,
         #[case] sent: &str,

@@ -386,7 +386,7 @@ pub fn Accounts() -> impl IntoView {
         let win = window.get();
         let rollup_on = include_descendants.get();
         let Some(id) = selected_id.get() else {
-            return Ok::<_, bc_api::BcError>((win, None));
+            return Ok::<_, String>((win, None));
         };
         let (from, until, filter) = filter_store.filter.with_untracked(|f| {
             let (from, until) = crate::pages::accounts::query::stats_window(f, &win);
@@ -421,7 +421,11 @@ pub fn Accounts() -> impl IntoView {
             filter.as_ref(),
         )
         .await
-        .inspect_err(|e| leptos::logging::warn!("account stats fetch failed: {e:?}"))?;
+        .map_err(|e| {
+            leptos::logging::warn!("account stats fetch failed: {e:?}");
+            let query = filter.as_ref().map_or("", |f| f.query.as_str());
+            load_error_text("Couldn't load the account's figures", &e, query)
+        })?;
         Ok((win, Some(stats)))
     });
 
@@ -429,6 +433,7 @@ pub fn Accounts() -> impl IntoView {
         let (_, stats) = stats_resource.get().and_then(Result::ok)?;
         stats
     });
+    let stats_error = Signal::derive(move || stats_resource.get().and_then(Result::err));
     let stats_busy = Signal::derive(move || {
         let current = window.get();
         stats_resource
@@ -665,6 +670,7 @@ pub fn Accounts() -> impl IntoView {
                                 node=node.clone()
                                 has_children=has_children
                                 stats=stats_signal
+                                stats_error=stats_error
                                 data_version=data_version.read_only()
                                 window=window.into()
                                 busy=stats_busy
