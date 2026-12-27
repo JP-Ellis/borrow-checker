@@ -53,15 +53,21 @@ at `bc-api`.
 ## `bc-wasm`
 
 `bc-wasm` holds the browser logic that must match the server: money formatting,
-amount parsing and period windows. `bc-ui` links it as a Rust library.
+amount parsing, period windows and what the pages do with the transaction
+query. `bc-ui` links it as a Rust library.
 `mise run build:wasm` builds it for the Svelte app into `web/src/lib/wasm/`,
 which is gitignored.
 
-- `money.rs` and `period.rs` compile natively and carry the test tables.
-  `intl.rs` and `bindings.rs` compile only for WASM.
+- `money.rs`, `period.rs`, `query.rs` and `offsets.rs` compile natively and
+  carry the test tables. `intl.rs` and `bindings.rs` compile only for WASM.
 - `bindings.rs` holds conversions only. A decimal or date crosses as a string,
   and a contract type is named from `contract.ts`. A failure the user can cause
   is part of the return value. A thrown error means a bug in the caller.
+- `bc-query` counts bytes and JavaScript counts UTF-16 units. An offset the
+  browser uses goes through `offsets.rs`. A `QueryProblem` keeps the server's
+  byte offsets, which only `queryFailure` reads.
+- An optional handle parameter is `Option<CatalogRef>`. An
+  `Option<CatalogHandle>` would free the caller's handle.
 - No money value becomes a float. `fraction` returns one, for CSS widths only.
 
 ## Code conventions
