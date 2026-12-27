@@ -1,6 +1,6 @@
 /**
- * A budget's detail panel: its revisions and actions, archiving the budget and
- * editing its revisions.
+ * A budget's detail panel: its revisions and actions, archiving the budget,
+ * editing its revisions and creating a budget.
  *
  * The seed's Groceries budget has two revisions: A$600 from six months ago and
  * A$700 from three months ago.
@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
-import { budgetDetail, budgetName, budgetTree, isoDate, openBudget } from './support/budget.js';
+import { budgetDetail, budgetName, budgetTree, createBudget, isoDate, openBudget } from './support/budget.js';
 import { monthsAgo } from './support/query.js';
 
 // MARK: Database reads
@@ -66,8 +66,8 @@ function revisionForm(page: Page): Locator {
   return page.getByLabel('revision form');
 }
 
-function target(page: Page): Locator {
-  return revisionForm(page).getByRole('textbox', { name: 'target amount' });
+function target(page: Page, form = revisionForm(page)): Locator {
+  return form.getByRole('textbox', { name: 'target amount' });
 }
 
 // MARK: Detail panel
@@ -179,4 +179,46 @@ test('amending marks the revision, previews an expression and warns on a sign fl
   const [stored] = dbRevisions(app.dbPath, 'Groceries');
   expect(Number(stored!.target_amount)).toBe(-7.5);
   expect(stored!.target_expr).toBe('-(30 / 4)');
+});
+
+test('renaming a revision keeps the rest of it as stored', async ({ page, app }) => {
+  const from = isoDate(new Date(new Date().getFullYear(), 0, 1));
+  const id = createBudget(app, 'Tolls', from, '(30.00 / 4)');
+  const columns = 'effective_from, name, target_amount, target_currency, target_expr, period, rollover, intent, tag_filter';
+  const read = () => {
+    const db = new Database(app.dbPath, { readonly: true });
+    try {
+      return db.prepare(`SELECT ${columns} FROM budget_revisions WHERE budget_id = ?`).all(id);
+    } finally {
+      db.close();
+    }
+  };
+  const [before] = read() as Record<string, unknown>[];
+  expect(before).toMatchObject({ name: null, target_expr: '(30.00 / 4)', target_currency: 'AUD' });
+
+  await openDetail(page, 'Tolls');
+  await revisions(page).click();
+  // The name is the first text box.
+  await revisionForm(page).locator('input[type="text"]').first().fill('Motorways');
+  await revisionForm(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(revisionForm(page)).toBeHidden();
+  expect(read()).toEqual([{ ...before, name: 'Motorways' }]);
+});
+
+// MARK: Create
+
+test('a new budget stores its target on the account chosen', async ({ page, app }) => {
+  app.cli('account', 'create', 'Expenses:Parking');
+  await openBudget(page);
+  await page.getByRole('button', { name: 'New budget', exact: true }).click();
+  const form = page.getByLabel('new budget');
+  const parking = form.locator('option', { hasText: 'Parking' });
+  await form.locator('select').first().selectOption(await parking.getAttribute('value'));
+  await target(page, form).fill('(100 / 8)');
+  await form.getByRole('button', { name: 'Create', exact: true }).click();
+
+  await expect(budgetName(page, 'Parking')).toBeVisible();
+  expect(dbRevisions(app.dbPath, 'Parking')).toMatchObject([
+    { target_amount: expect.stringMatching(/^12\.50?$/), target_expr: '(100 / 8)' },
+  ]);
 });
