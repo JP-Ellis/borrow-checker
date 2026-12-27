@@ -69,6 +69,12 @@ const CARDS = [
     path: '/__test/component/toast',
     description: 'Top-layer transient notifications with optional actions.',
   },
+  {
+    title: 'TransactionRow',
+    path: '/__test/component/transaction-row',
+    description:
+      'Collapsed rows across glyphs, tags, splits, commodities and prices; one expanded.',
+  },
 ];
 </script>
 

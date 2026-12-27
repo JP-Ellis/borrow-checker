@@ -1,0 +1,128 @@
+<script lang="ts">
+import { onDestroy } from 'svelte';
+import { on } from 'svelte/events';
+import { type AccountNode, call } from '#lib/api/generated/contract.ts';
+import { accountPaths } from '#lib/components/account-path.ts';
+import { loadErrorText } from '#lib/load-error.ts';
+import { asApiError, resource } from '#lib/resource.svelte.ts';
+import { useFilter } from '#lib/stores/filter.svelte.ts';
+import { useToasts } from '#lib/stores/toasts.svelte.ts';
+import { latestWindow } from '#lib/url-state.ts';
+import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
+import AccountBar from './AccountBar.svelte';
+import Register from './Register.svelte';
+import { registerPages } from './register-pages.svelte.ts';
+import { registerFilter, statsArgs } from './register-query.ts';
+import { descendantsOf } from './tree.ts';
+
+interface Props {
+  node: AccountNode;
+  /** Every account. */
+  nodes: readonly AccountNode[];
+  includeDescendants: boolean;
+  /** The element that scrolls the view. */
+  scroller: HTMLElement;
+}
+
+/**
+ * The bar and register of one account. Mount one per account, so nothing of
+ * the last account shows under the next.
+ */
+const { node, nodes, includeDescendants, scroller }: Props = $props();
+
+const filter = useFilter();
+const toasts = useToasts();
+const writes = useWriteEpoch();
+const query = $derived(filter.filter.query ?? '');
+
+const path = $derived(accountPaths(nodes).find(({ id }) => id === node.id)?.name ?? node.name);
+
+const stats = resource(
+  () => ({
+    args: statsArgs(query, filter.window, node, includeDescendants),
+    writes: writes.value,
+  }),
+  async ({ args }) => (await call('get_account_stats', args)).value,
+);
+
+const register = registerPages(
+  () => ({
+    filter: registerFilter(query, filter.window),
+    account_id: node.id,
+    include_descendants: includeDescendants,
+  }),
+  () => writes.value,
+);
+
+/** Follows the rows on screen, so a category never belongs to other figures. */
+const focalAccounts = $derived(
+  new Set([node.id, ...(register.scope?.include_descendants ? descendantsOf(nodes, node.id) : [])]),
+);
+
+const failure = $derived(
+  register.error && loadErrorText("Couldn't load transactions", register.error, query),
+);
+$effect(() => {
+  if (failure !== undefined) toasts.push('error', failure);
+});
+
+// Another window may have changed the ledger.
+$effect(() =>
+  on(window, 'focus', () => {
+    stats.refetch();
+    register.refetch();
+  }),
+);
+
+// Asks two screens before the end, so the rows arrive before the user does.
+$effect(() =>
+  on(scroller, 'scroll', () => {
+    const { scrollHeight, scrollTop, clientHeight } = scroller;
+    if (scrollHeight - scrollTop - clientHeight < clientHeight * 2) register.extend('scroll');
+  }),
+);
+
+// MARK: Jump to latest
+
+let jumping = $state(false);
+let mounted = true;
+onDestroy(() => (mounted = false));
+
+/** Shows the period of the newest row that all time would list. */
+async function jumpToLatest() {
+  const { window } = filter;
+  if (window.kind === 'all_time') return;
+  const asked = query;
+  jumping = true;
+  try {
+    const request = {
+      filter: registerFilter(asked, { kind: 'all_time' }),
+      account_id: node.id,
+      include_descendants: includeDescendants,
+      cursor: null,
+      limit: 1,
+    };
+    const { rows } = (await call('register_page', { request })).value;
+    // The answer is for a view the user has left.
+    if (!mounted || query !== asked || filter.window !== window) return;
+    if (rows[0] === undefined) {
+      toasts.push('info', 'No matching transactions');
+    } else {
+      filter.setWindow(latestWindow(window.period, rows[0].transaction.date), 'replace');
+    }
+  } catch (cause) {
+    toasts.push('error', loadErrorText("Couldn't load transactions", asApiError(cause), asked));
+  } finally {
+    jumping = false;
+  }
+}
+</script>
+
+<AccountBar {path} {stats} />
+<Register
+  {register}
+  {failure}
+  {focalAccounts}
+  latest={{ run: () => void jumpToLatest(), busy: jumping }}
+  {scroller}
+/>
