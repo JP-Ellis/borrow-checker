@@ -29,7 +29,7 @@ pub struct Args {
 /// or a filesystem/database operation fails.
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     bc_core::BackupService::validate(&args.path).await?;
-    // Refuses while the desktop app or the server has the database open.
+    // Refuses while the server has the database open.
     let _lock = bc_core::DbLock::acquire(&ctx.db_path)?;
     ctx.backup.pre_restore_snapshot().await?;
     ctx.backup.close_pool().await;

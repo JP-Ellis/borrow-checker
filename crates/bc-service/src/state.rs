@@ -11,7 +11,7 @@ use crate::commands::plugins::load_plugin_registry;
 
 /// How long [`AppState::open`] waits for another process to release the lock.
 ///
-/// A desktop restart spawns the new process before the old one exits.
+/// A server started to replace another can overlap its exit.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// Pause between lock attempts while waiting.
@@ -20,9 +20,9 @@ const LOCK_RETRY: Duration = Duration::from_millis(100);
 /// Services and startup snapshot shared by every command.
 ///
 /// Pre-built services share the underlying SQLite pool via internal cloning.
-/// Stored here rather than a raw pool so hosts need not name `sqlx` types.
+/// Stored here rather than a raw pool so `bc-server` need not name `sqlx` types.
 ///
-/// Both hosts share one state across threads, so every field is
+/// `bc-server` shares one state across threads, so every field is
 /// `Send + Sync`.
 #[expect(
     clippy::field_scoped_visibility_modifiers,
@@ -73,7 +73,7 @@ pub struct AppState {
     pub(crate) auto_pre_discard: bool,
     /// The open ledger's backup pool as of startup; a restore is confined to it.
     startup_backup_dir: PathBuf,
-    /// Held for the life of the state: keeps a second host off the database.
+    /// Held for the life of the state: keeps a second server off the database.
     _lock: bc_core::DbLock,
 }
 
@@ -315,7 +315,7 @@ async fn apply_pending_restore(db_path: &Path) {
 ///
 /// # Arguments
 ///
-/// * `settings` - The settings the host loaded at startup.
+/// * `settings` - The settings the server loaded at startup.
 ///
 /// # Returns
 ///
@@ -376,7 +376,7 @@ mod tests {
         settings
     }
 
-    /// Compiles only for a value both hosts can share across threads.
+    /// Compiles only for a value the server can share across threads.
     fn assert_send_sync<T>(_: &T)
     where
         T: Send + Sync,

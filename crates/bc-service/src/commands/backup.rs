@@ -49,7 +49,7 @@ pub fn list_backups(state: &AppState) -> Result<Vec<bc_ipc::BackupInfo>, bc_ipc:
 
 /// Validates a backup, snapshots the current DB and writes the restore marker.
 ///
-/// The caller restarts the host after success, so [`crate::AppState::open`]
+/// The caller restarts the server after success, so [`crate::AppState::open`]
 /// swaps the file in before any connection opens.
 ///
 /// # Errors

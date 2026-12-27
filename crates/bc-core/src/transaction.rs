@@ -5636,7 +5636,7 @@ mod tests {
             .expect("the mismatched flag alone must not conflict");
     }
 
-    /// `model_from_edit` (the `bc-app` command layer) always stamps `base`
+    /// `model_from_edit` (in `bc-service`) always stamps `base`
     /// with a fresh `created_at`, since the IPC DTO carries no timestamp: a
     /// `base` differing from the stored transaction only in `created_at` is
     /// what production always sends, so it must not conflict.

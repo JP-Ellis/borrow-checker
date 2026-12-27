@@ -11,8 +11,8 @@ use crate::BcResult;
 
 /// Holds an exclusive lock on `<db>.lock` until dropped.
 ///
-/// The desktop app and the web server each hold one for their lifetime, and
-/// `borrow-checker restore` holds one across its swap: replacing the database
+/// The web server holds one for its lifetime, and `borrow-checker restore`
+/// holds one across its swap: replacing the database
 /// file under a live process would send that process's writes to the
 /// unlinked file. The kernel releases the lock when the holder exits, crashes
 /// included.

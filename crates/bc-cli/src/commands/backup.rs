@@ -39,7 +39,7 @@ pub enum Command {
     Rekey,
 }
 
-/// JSON representation of a completed backup, mirroring `bc-app`'s
+/// JSON representation of a completed backup, mirroring `bc-service`'s
 /// `BackupInfo` mapping for cross-surface consistency.
 #[non_exhaustive]
 #[derive(Debug, serde::Serialize)]

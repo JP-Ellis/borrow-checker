@@ -3,7 +3,6 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/bc-app",
   "crates/bc-cli",
   "crates/bc-config",
   "crates/bc-core",

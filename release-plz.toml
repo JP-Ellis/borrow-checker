@@ -20,11 +20,7 @@ pr_draft = true
 name = "bc-cli"
 publish = false
 
-[[package]]
-name = "bc-app"
-publish = false
-
-# Importer plugins: shipped as WASM artifacts bundled inside the app.
+# Importer plugins: WASM artifacts shipped beside the server.
 #
 # `publish = false` is permanent — these are WASM binaries, never crates.io
 # crates, and they path-depend on bc-sdk. It must match the `publish = false`
@@ -32,7 +28,7 @@ publish = false
 #
 # `release = false` is temporary — it suppresses the version bump, changelog,
 # tag and GitHub release. Flip it to `true` once the .wasm artifacts are
-# attached to GitHub releases, giving the same shape as bc-cli/bc-app: no
+# attached to GitHub releases, giving the same shape as bc-cli: no
 # crates.io publish, but GitHub releases that carry binaries.
 [[package]]
 name = "bc-plugin-beancount"

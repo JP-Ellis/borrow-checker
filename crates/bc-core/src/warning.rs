@@ -426,7 +426,7 @@ impl std::fmt::Display for Warning {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_structs,
-    reason = "stable two-field carrier, exhaustively destructured by bc-cli and bc-app"
+    reason = "stable two-field carrier, exhaustively destructured by its callers"
 )]
 pub struct Warned<T> {
     /// The value produced.
