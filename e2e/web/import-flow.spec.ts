@@ -1,8 +1,8 @@
 /**
  * The import page against the real server and csv plugin, in one run: a
  * blocker the CLI clears, a write-time warning, a source that changes before commit,
- * the batch in History, a re-preview of already-imported rows, and a discard
- * whose snapshot link lands on the highlighted backup.
+ * the batch in History, a re-preview of already-imported rows, and a discard.
+ * `import-settings.spec.ts` follows the discard's snapshot link.
  */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -122,13 +122,5 @@ test('preview, fix, commit, re-preview and discard one profile', async ({ app, p
     await expect(batch).toContainText('discarded');
     await expect(batch).toContainText('Removed 4 postings; 4 transactions were left empty and removed.');
     await expect(batch.getByTestId('restore-snapshot-link')).toBeVisible();
-  });
-
-  await test.step('the snapshot link opens Settings → Backup on that backup', async () => {
-    await page.getByTestId(batchTestId).getByTestId('restore-snapshot-link').click();
-    await expect(page).toHaveURL(/\/settings\?section=backup&backup=/);
-    await expect(page.getByTestId('backup-list').locator('li[data-highlighted="true"]')).toContainText(
-      'pre-discard',
-    );
   });
 });
