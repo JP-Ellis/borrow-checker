@@ -1,5 +1,6 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
@@ -8,6 +9,8 @@ export default defineConfig(({ mode }) => ({
     sveltekit({
       // The server answers a path without an extension with `index.html`.
       adapter: adapter({ fallback: 'index.html' }),
+      // Without it, `<style lang="scss">` reaches the browser uncompiled.
+      preprocess: vitePreprocess(),
     }),
   ],
   define: { __QA__: JSON.stringify(mode !== 'production') },

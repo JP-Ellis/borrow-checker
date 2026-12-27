@@ -4,7 +4,14 @@
  */
 
 /** Files in `web/`. */
-export const SVELTE_WEB: readonly string[] = ['harness.spec.ts', 'load-failure.spec.ts'];
+export const SVELTE_WEB: readonly string[] = [
+  'harness.spec.ts',
+  'load-failure.spec.ts',
+  'navigation.spec.ts',
+  'stale-chunk.spec.ts',
+  'top-bar.spec.ts',
+  'url-canonical.spec.ts',
+];
 
 /** Files in `qa/`; `discover.spec.ts` must join with the first of them. */
 export const SVELTE_QA: readonly string[] = [];

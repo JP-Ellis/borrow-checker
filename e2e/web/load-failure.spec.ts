@@ -8,5 +8,5 @@ test('an app whose WASM module does not arrive says so and offers a reload', asy
 
   await page.unroute('**/*.wasm');
   await page.getByRole('button', { name: 'Reload' }).click();
-  await expect(page.getByRole('heading', { name: 'borrow-checker' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'main navigation' })).toBeVisible();
 });
