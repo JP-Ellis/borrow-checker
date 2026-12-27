@@ -15,6 +15,10 @@ use jiff::civil::Date;
 #[cfg(feature = "api")]
 mod api;
 mod source;
+mod token;
+
+pub use token::Token;
+pub use token::TokenError;
 
 /// Returns the user-local plugin directory.
 ///
@@ -296,8 +300,8 @@ struct RawPluginsSection {
     dirs: Vec<String>,
 }
 
-/// Raw deserialized `[server]` settings.
-#[derive(Debug, Clone, serde::Deserialize)]
+/// Raw deserialized `[server]` settings. No `Debug`: it holds the token as text.
+#[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RawServerSection {
     /// Address `borrow-checker-server` listens on.
@@ -305,6 +309,18 @@ struct RawServerSection {
     /// Hostnames the server answers besides IP literals and `localhost`.
     #[serde(default)]
     allowed_hosts: RawHostList,
+    /// Bearer token the server accepts.
+    token: Option<String>,
+}
+
+/// Raw deserialized `[remote]` settings. No `Debug`: it holds the token as text.
+#[derive(Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct RawRemoteSection {
+    /// URL of the server the CLI calls; empty means none.
+    url: Option<String>,
+    /// Bearer token the CLI sends; empty means none.
+    token: Option<String>,
 }
 
 /// `allowed-hosts` as a TOML array or, from the environment, one
@@ -365,6 +381,10 @@ pub struct ServerSection {
     /// `localhost`.
     #[serde(default)]
     allowed_hosts: Vec<String>,
+    /// Bearer token the server accepts. It serialises redacted, so reading it
+    /// back would make the placeholder a valid token.
+    #[serde(skip_deserializing)]
+    token: Option<Token>,
 }
 
 impl ServerSection {
@@ -386,6 +406,13 @@ impl ServerSection {
     pub fn allowed_hosts(&self) -> &[String] {
         &self.allowed_hosts
     }
+
+    /// Returns the bearer token the server accepts, if one is configured.
+    #[inline]
+    #[must_use = "returns the token the server accepts, if any"]
+    pub fn token(&self) -> Option<&Token> {
+        self.token.as_ref()
+    }
 }
 
 impl Default for ServerSection {
@@ -394,12 +421,92 @@ impl Default for ServerSection {
         Self {
             bind: std::net::SocketAddr::from(([127, 0, 0, 1], 7171)),
             allowed_hosts: Vec::new(),
+            token: None,
         }
     }
 }
 
-/// Raw deserialized settings before validation.
-#[derive(Debug, Clone, serde::Deserialize)]
+/// The server the CLI calls, from the `[remote]` section.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct RemoteSection {
+    /// URL of the server.
+    #[serde(default)]
+    url: Option<String>,
+    /// Bearer token to send. It serialises redacted and is not read back.
+    #[serde(skip_deserializing)]
+    token: Option<Token>,
+}
+
+impl RemoteSection {
+    /// Returns the server's URL as configured, or `None` for the local
+    /// database.
+    ///
+    /// `BC_SERVER` overrides `[remote] url`, and an empty value means `None`.
+    #[inline]
+    #[must_use = "returns the configured server URL without connecting to it"]
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    /// Returns the bearer token to send, if one is configured.
+    ///
+    /// `BC_TOKEN` overrides `[remote] token`, and an empty value means `None`.
+    #[inline]
+    #[must_use = "returns the token to send, if any"]
+    pub fn token(&self) -> Option<&Token> {
+        self.token.as_ref()
+    }
+}
+
+impl RawServerSection {
+    /// Parses the address, hostnames and token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Validation`] naming the first key whose value is
+    /// not valid.
+    fn validate(self) -> Result<ServerSection, ConfigError> {
+        let bind = self.bind.parse::<std::net::SocketAddr>().map_err(|e| {
+            ConfigError::Validation(format!("invalid server.bind '{}': {e}", self.bind))
+        })?;
+        Ok(ServerSection {
+            bind,
+            allowed_hosts: self.allowed_hosts.normalise()?,
+            token: parse_token("server.token", self.token)?,
+        })
+    }
+}
+
+impl RawRemoteSection {
+    /// Drops empty values and parses the token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Validation`] when the token is not valid.
+    fn validate(self) -> Result<RemoteSection, ConfigError> {
+        Ok(RemoteSection {
+            url: self.url.filter(|url| !url.is_empty()),
+            token: parse_token("remote.token", self.token.filter(|token| !token.is_empty()))?,
+        })
+    }
+}
+
+/// Validates the token at `key`, whose value the error does not quote.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Validation`] naming `key` when `raw` is not a valid
+/// token.
+fn parse_token(key: &str, raw: Option<String>) -> Result<Option<Token>, ConfigError> {
+    raw.map(Token::new)
+        .transpose()
+        .map_err(|e| ConfigError::Validation(format!("{key} {e}")))
+}
+
+/// Raw deserialized settings before validation. No `Debug`: it holds tokens as
+/// text.
+#[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RawSettings {
     /// Display commodity code string.
@@ -425,6 +532,9 @@ struct RawSettings {
     backup: RawBackupSection,
     /// `[server]` table.
     server: RawServerSection,
+    /// `[remote]` table.
+    #[serde(default)]
+    remote: RawRemoteSection,
 }
 
 /// Validated application-wide settings.
@@ -474,6 +584,9 @@ pub struct Settings {
     /// Web server settings from the `[server]` section.
     #[serde(default)]
     server: ServerSection,
+    /// The server the CLI calls, from the `[remote]` section.
+    #[serde(default)]
+    remote: RemoteSection,
 }
 
 /// Resolves the ordered plugin search directories.
@@ -558,7 +671,56 @@ const TABLES: &[&str] = &[
     "cli",
     "backup",
     "server",
+    "remote",
 ];
+
+/// Rejects a table name that holds something other than a table.
+///
+/// serde's own error would quote the value, which for `server = "…"` may be a
+/// misplaced token.
+///
+/// # Arguments
+///
+/// * `table` - The merged top-level table from every source.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Validation`] naming the source and the key.
+fn reject_non_tables(table: &config::Map<String, config::Value>) -> Result<(), ConfigError> {
+    for section in TABLES {
+        if let Some(value) = table.get(*section)
+            && !matches!(value.kind, config::ValueKind::Table(_))
+        {
+            let origin = value.origin().unwrap_or("the configuration");
+            return Err(ConfigError::Validation(format!(
+                "{origin}: `{section}` must be a table"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Takes `name` out of `env`, matched case-insensitively as the environment
+/// source does.
+///
+/// # Arguments
+///
+/// * `env` - Environment variables; every spelling of `name` is removed.
+/// * `name` - The variable, in upper case.
+///
+/// # Returns
+///
+/// The value, from the upper-case spelling when there are several.
+fn take_var(env: &mut config::Map<String, String>, name: &str) -> Option<String> {
+    let key = env
+        .keys()
+        .filter(|k| k.eq_ignore_ascii_case(name))
+        .min()?
+        .clone();
+    let value = env.remove(&key);
+    env.retain(|k, _| !k.eq_ignore_ascii_case(name));
+    value
+}
 
 /// Rejects a top-level key that names a table and one of its keys.
 ///
@@ -662,6 +824,7 @@ impl Settings {
     /// 4. `./borrow-checker.toml`
     /// 5. Environment variables: `BC_` then the key, with `__` between a
     ///    table and its key (`BC_DB__PATH`, `BC_BACKUP__RETAIN_COUNT`)
+    /// 6. `BC_SERVER` and `BC_TOKEN`, which set `[remote]` `url` and `token`
     ///
     /// Keys are kebab-case; `snake_case` is accepted. A relative path in a
     /// file resolves against the directory of that file's canonical path; one
@@ -691,13 +854,19 @@ impl Settings {
     /// # Errors
     ///
     /// As for [`Settings::load`].
-    fn load_from(files: &[PathBuf], env: config::Map<String, String>) -> Result<Self, ConfigError> {
+    fn load_from(
+        files: &[PathBuf],
+        mut env: config::Map<String, String>,
+    ) -> Result<Self, ConfigError> {
         if env.keys().any(|k| k.eq_ignore_ascii_case("BC_DB_PATH")) {
             return Err(ConfigError::Validation(
                 "BC_DB_PATH is no longer read; set BC_DB__PATH instead".to_owned(),
             ));
         }
 
+        // Left in `env`, `BC_SERVER` would replace the whole `[server]` table.
+        let remote_url = take_var(&mut env, "BC_SERVER");
+        let remote_token = take_var(&mut env, "BC_TOKEN");
         let mut builder = config::Config::builder()
             .set_default("display-commodity", "AUD")?
             .set_default("financial-year.start-month", 7_i64)?
@@ -710,7 +879,9 @@ impl Settings {
             .set_default("backup.auto-pre-migration", true)?
             .set_default("backup.auto-pre-import", true)?
             .set_default("backup.auto-pre-discard", true)?
-            .set_default("server.bind", "127.0.0.1:7171")?;
+            .set_default("server.bind", "127.0.0.1:7171")?
+            .set_override_option("remote.url", remote_url)?
+            .set_override_option("remote.token", remote_token)?;
 
         for path in files {
             tracing::debug!(path = %path.display(), "config: adding source");
@@ -729,6 +900,7 @@ impl Settings {
         let top_level = merged.collect()?;
         reject_retired_keys(&top_level)?;
         reject_flattened_table_keys(&top_level)?;
+        reject_non_tables(&top_level)?;
         let raw: RawSettings = merged.try_deserialize()?;
         Self::validate(raw)
     }
@@ -819,22 +991,13 @@ impl Settings {
             "config: backup section"
         );
 
-        let server_bind = raw
-            .server
-            .bind
-            .parse::<std::net::SocketAddr>()
-            .map_err(|e| {
-                ConfigError::Validation(format!("invalid server.bind '{}': {e}", raw.server.bind))
-            })?;
-        let server = ServerSection {
-            bind: server_bind,
-            allowed_hosts: raw.server.allowed_hosts.normalise()?,
-        };
+        let server = raw.server.validate()?;
         tracing::debug!(
             server.bind = %server.bind,
             server.allowed_hosts = ?server.allowed_hosts,
             "config: server section"
         );
+        let remote = raw.remote.validate()?;
 
         Ok(Self {
             financial_year_start_month: start_month,
@@ -847,6 +1010,7 @@ impl Settings {
             cli,
             backup,
             server,
+            remote,
         })
     }
 
@@ -970,6 +1134,13 @@ impl Settings {
     pub fn server(&self) -> &ServerSection {
         &self.server
     }
+
+    /// Returns the server the CLI calls, from the `[remote]` config section.
+    #[inline]
+    #[must_use = "returns the `[remote]` settings and changes nothing"]
+    pub fn remote(&self) -> &RemoteSection {
+        &self.remote
+    }
 }
 
 impl Default for Settings {
@@ -986,6 +1157,7 @@ impl Default for Settings {
             cli: CliSection::default(),
             backup: BackupSection::default(),
             server: ServerSection::default(),
+            remote: RemoteSection::default(),
         }
     }
 }
@@ -1095,9 +1267,12 @@ fn write_backup_table(
             )));
         }
     };
-    let mut doc = existing
-        .parse::<toml_edit::DocumentMut>()
-        .map_err(|e| ConfigError::Validation(format!("config is not valid TOML: {e}")))?;
+    let mut doc = existing.parse::<toml_edit::DocumentMut>().map_err(|e| {
+        ConfigError::Validation(format!(
+            "config is not valid TOML: {}",
+            source::toml_problem(&existing, &e)
+        ))
+    })?;
 
     let backup_item = doc
         .entry("backup")
@@ -1232,7 +1407,9 @@ mod tests {
             server: RawServerSection {
                 bind: "127.0.0.1:7171".into(),
                 allowed_hosts: RawHostList::default(),
+                token: None,
             },
+            remote: RawRemoteSection::default(),
         }
     }
 
@@ -1949,5 +2126,141 @@ mod tests {
         let err =
             Settings::load_from(&[], env(&[("BC_SERVER__ALLOWED_HOSTS", value)])).expect_err("bad");
         assert!(err.to_string().contains("server.allowed-hosts"), "{err}");
+    }
+
+    /// An invented token that no output may contain.
+    const SECRET: &str = "not-a-real-token-123456789";
+
+    #[test]
+    fn remote_variables_leave_the_server_table_alone() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            dir.path(),
+            "c.toml",
+            "[server]\nbind = \"127.0.0.1:7200\"\nallowed-hosts = [\"nas\"]\ntoken = \"example-server-token\"\n\
+             [remote]\nurl = \"http://other:7171\"\ntoken = \"example-other-token\"\n",
+        );
+        let vars = [
+            ("BC_SERVER", "http://nas:7171"),
+            ("BC_TOKEN", "example-client-token"),
+        ];
+
+        let s = Settings::load_from(&[file], env(&vars)).expect("load");
+
+        assert_eq!(s.server().bind(), "127.0.0.1:7200".parse().expect("addr"));
+        assert_eq!(s.server().allowed_hosts(), ["nas"]);
+        assert_eq!(
+            s.server().token().map(Token::expose),
+            Some("example-server-token")
+        );
+        assert_eq!(s.remote().url(), Some("http://nas:7171"));
+        assert_eq!(
+            s.remote().token().map(Token::expose),
+            Some("example-client-token")
+        );
+    }
+
+    #[test]
+    fn empty_remote_variables_unset_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            dir.path(),
+            "c.toml",
+            "[remote]\nurl = \"http://nas:7171\"\ntoken = \"example-token\"\n",
+        );
+        let s = Settings::load_from(&[file], env(&[("BC_SERVER", ""), ("BC_TOKEN", "")]))
+            .expect("load");
+        assert_eq!(s.remote().url(), None);
+        assert!(s.remote().token().is_none());
+    }
+
+    #[test]
+    fn server_token_env_overrides_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(dir.path(), "c.toml", "[server]\ntoken = \"example-file\"\n");
+        let s = Settings::load_from(&[file], env(&[("BC_SERVER__TOKEN", "example-env")]))
+            .expect("load");
+        assert_eq!(s.server().token().map(Token::expose), Some("example-env"));
+    }
+
+    #[rstest]
+    #[case::empty("BC_SERVER__TOKEN", "", "server.token must not be empty")]
+    #[case::spaced(
+        "BC_SERVER__TOKEN",
+        "not-a-real-token-123456789 ",
+        "server.token must be"
+    )]
+    #[case::client("BC_TOKEN", "not-a-real-token-123456789\n", "remote.token must be")]
+    fn an_unusable_token_is_rejected(
+        #[case] name: &str,
+        #[case] value: &str,
+        #[case] expected: &str,
+    ) {
+        let err = Settings::load_from(&[], env(&[(name, value)])).expect_err("bad token");
+        let msg = err.to_string();
+        assert!(msg.contains(expected), "{msg}");
+        assert!(!msg.contains(SECRET), "{msg}");
+    }
+
+    #[test]
+    fn loaded_tokens_are_redacted_in_debug_and_serialised_settings() {
+        let s = Settings::load_from(
+            &[],
+            env(&[("BC_SERVER__TOKEN", SECRET), ("BC_TOKEN", SECRET)]),
+        )
+        .expect("load");
+        let json = serde_json::to_string(&s).expect("serialise");
+        for text in [format!("{s:?}"), format!("{s:#?}"), json.clone()] {
+            assert_eq!(text.matches("[redacted]").count(), 2, "{text}");
+            assert!(!text.contains(SECRET), "{text}");
+        }
+        let read: Settings = serde_json::from_str(&json).expect("deserialise");
+        assert!(
+            read.server().token().is_none(),
+            "the placeholder must not become a token"
+        );
+    }
+
+    #[rstest]
+    #[case::unclosed("[server]\ntoken = \"SECRET\n")]
+    #[case::unquoted("[server]\ntoken = SECRET\n")]
+    #[case::no_equals("[server]\ntoken \"SECRET\"\n")]
+    #[case::trailing("[server]\ntoken = \"x\" SECRET\n")]
+    #[case::bad_escape("[server]\ntoken = \"\\qSECRET\"\n")]
+    #[case::repeated("[server]\ntoken = \"a\"\ntoken = \"SECRET\"\n")]
+    #[case::bare("SECRET\n")]
+    #[case::array("[server]\ntoken = [\"SECRET\"]\n")]
+    #[case::nested("[server]\ntoken = { value = \"SECRET\" }\n")]
+    #[case::not_a_table("server = \"SECRET\"\n")]
+    #[case::flattened("server-token = \"SECRET\"\n")]
+    #[case::elsewhere("[server]\ntoken = \"SECRET\"\nbind = 5 5\n")]
+    fn a_config_error_does_not_quote_the_token(#[case] template: &str) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(dir.path(), "c.toml", &template.replace("SECRET", SECRET));
+        let err = Settings::load_from(&[file], env(&[])).expect_err("bad config");
+        for text in [err.to_string(), format!("{err:?}")] {
+            assert!(!text.contains(SECRET), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_syntax_error_names_its_line() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(dir.path(), "c.toml", "[server]\ntoken = \"unclosed\n");
+        let err = Settings::load_from(&[file], env(&[])).expect_err("bad config");
+        let msg = err.to_string();
+        assert!(msg.contains("c.toml: line 2: "), "{msg}");
+    }
+
+    #[test]
+    fn the_writer_does_not_quote_the_token_of_a_malformed_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            dir.path(),
+            "c.toml",
+            &format!("[server]\ntoken = \"{SECRET}\n"),
+        );
+        let err = write_backup_table(&file, None, Some(5), None, true).expect_err("malformed");
+        assert!(!err.to_string().contains(SECRET), "{err}");
     }
 }
