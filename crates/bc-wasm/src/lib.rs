@@ -1,6 +1,6 @@
 //! Logic the browser needs and must share with the server: money formatting,
-//! amount parsing, the transaction editor's arithmetic, period windows and the
-//! transaction query.
+//! amount parsing, the transaction editor's arithmetic, period windows, the
+//! transaction query and the command palette that edits it.
 //!
 //! The pure modules compile on every target. `bindings` exposes them to
 //! TypeScript, and `mise run build:wasm` builds the module for `web/`.
@@ -16,6 +16,7 @@ pub mod legs;
 pub mod meta;
 pub mod money;
 pub mod offsets;
+pub mod palette;
 pub mod period;
 pub mod query;
 pub mod spread;

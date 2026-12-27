@@ -1,6 +1,7 @@
 //! Shell components: [`ConsoleShell`] wrapper and [`top_bar::TopBar`].
 //! The [`palette`] module contains a [`palette::CommandPalette`] wired into [`ConsoleShell`].
 
+#[cfg(target_arch = "wasm32")]
 pub mod palette;
 #[cfg(target_arch = "wasm32")]
 pub mod top_bar;

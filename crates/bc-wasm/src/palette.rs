@@ -1,5 +1,6 @@
-//! The palette's behaviour, free of Leptos: what the input shows, what the
-//! hint line says, what the dropdown offers, and what Tab and Enter do.
+//! The command palette's behaviour: what the input shows, what the hint line
+//! says, what the dropdown offers, and what Tab and Enter do. A component
+//! renders it and routes keys.
 
 use bc_query::Catalog;
 use bc_query::Expr;
@@ -24,21 +25,22 @@ use bc_query::suggest::text_values;
 use jiff::civil::Date;
 
 /// The hint line for an empty palette.
-pub const EMPTY_HINT: &str = "Type to search descriptions, or a field: account: tag: @payee: …";
+const EMPTY_HINT: &str = "Type to search descriptions, or a field: account: tag: @payee: …";
 
 /// The hint line for input starting with `>`, which is reserved for commands.
-pub const COMMAND_HINT: &str = "'>' starts a command; there are none yet";
+const COMMAND_HINT: &str = "'>' starts a command; there are none yet";
 
 /// The hint line when the catalog failed to load and a term needed it.
-pub const CATALOG_FAILED_HINT: &str =
+const CATALOG_FAILED_HINT: &str =
     "Couldn't load accounts, tags, commodities and keys; the server will check this query.";
 
 /// The hint line while the first catalog fetch is in flight and a term needed it.
-pub const CATALOG_LOADING_HINT: &str =
+const CATALOG_LOADING_HINT: &str =
     "Still loading accounts, tags, commodities and keys; the server will check this query.";
 
 /// Whether the catalog that terms resolve against is the ledger's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Load {
     /// A snapshot exists.
     Ready,
@@ -68,6 +70,7 @@ impl Load {
 
 /// A run of the input drawn in one style.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Segment {
     /// The text.
     pub text: String,
@@ -79,6 +82,7 @@ pub struct Segment {
 
 /// One line of the hint area.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct HintLine {
     /// The diagnostic's severity; `None` for plain guidance.
     pub severity: Option<Severity>,
@@ -98,6 +102,7 @@ impl HintLine {
 
 /// What Enter would commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Ready {
     /// Nothing: the input is blank.
     Blank,
@@ -109,6 +114,7 @@ pub enum Ready {
 
 /// Everything the palette shows for one text and cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Analysis {
     /// The input, split into styled runs.
     pub segments: Vec<Segment>,
@@ -155,6 +161,7 @@ const SUGGESTION_LIMIT: usize = 50;
 
 /// The server's reply to a text-value fetch.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ValueReply {
     /// The key fetched.
     pub key: String,
@@ -162,6 +169,23 @@ pub struct ValueReply {
     pub needle: String,
     /// The values, in the server's order.
     pub values: Vec<StoredValue>,
+}
+
+impl ValueReply {
+    /// Creates a reply.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - The key and needle fetched.
+    /// * `values` - The values, in the server's order.
+    #[must_use = "constructs a `ValueReply` without applying it"]
+    pub fn new(query: TextQuery, values: Vec<StoredValue>) -> Self {
+        Self {
+            key: query.key,
+            needle: query.needle,
+            values,
+        }
+    }
 }
 
 /// Whether `reply` answers what the caret asks for now. A reply for an older
@@ -450,8 +474,7 @@ fn widen(text: &str, span: Span) -> Span {
 /// * `text` - The input.
 /// * `tokens` - Its tokens.
 /// * `marks` - The spans to underline, with their severity.
-#[must_use = "splits the text into styled runs without rendering them"]
-pub fn segments(text: &str, tokens: &[Token], marks: &[(Span, Severity)]) -> Vec<Segment> {
+fn segments(text: &str, tokens: &[Token], marks: &[(Span, Severity)]) -> Vec<Segment> {
     let mut cuts: Vec<usize> = vec![0, text.len()];
     for token in tokens {
         cuts.extend([token.span.start, token.span.end]);
@@ -538,6 +561,7 @@ fn needs_space(before: &str, suggestion: &Suggestion) -> bool {
 
 /// What Enter does.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "the palette handles every outcome")]
 pub enum Enter {
     /// Commit this query; `None` for blank input.
     Commit(Option<Expr>),
