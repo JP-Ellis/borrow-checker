@@ -1,30 +1,8 @@
 // Pure display-metadata resolution for monetary formatting. No Leptos or WASM
 // here, so it is host-tested natively.
 
-use core::cmp::Ordering;
-
 use bc_api::CommodityInfo;
-use rust_decimal::Decimal;
-use rust_decimal::RoundingStrategy;
-
-/// Formatting metadata resolved for a single currency code.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "DisplayMeta is the canonical type name; the crate-level expect for this lint is wasm32-gated and does not reach the native `components_tests` shim used to test this pure module"
-)]
-pub struct DisplayMeta {
-    /// Canonical code (e.g. `"AUD"`).
-    pub code: String,
-    /// Display symbol; falls back to the code when none is recorded.
-    pub symbol: String,
-    /// Minor-unit digits.
-    pub decimals: u8,
-    /// Whether this is an ISO 4217 currency.
-    pub is_iso: bool,
-    /// Whether the symbol follows the amount.
-    pub symbol_after: bool,
-}
+use bc_wasm::money::DisplayMeta;
 
 /// Resolves formatting metadata for `code` against the served currency set.
 ///
@@ -64,23 +42,10 @@ pub fn display_meta_for(code: &str, currencies: &[CommodityInfo]) -> DisplayMeta
     }
 }
 
-/// The sign `value` shows once rounded to `decimals` places.
-///
-/// Rounds half away from zero, as `Intl.NumberFormat` does, so a value
-/// that displays as zero carries no sign.
-#[must_use = "returns the sign `value` shows once rounded"]
-pub fn display_sign(value: &Decimal, decimals: u8) -> Ordering {
-    value
-        .round_dp_with_strategy(u32::from(decimals), RoundingStrategy::MidpointAwayFromZero)
-        .cmp(&Decimal::ZERO)
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
-    use rstest::rstest;
-    use rust_decimal_macros::dec;
 
     use super::*;
 
@@ -117,21 +82,5 @@ mod tests {
     fn unknown_non_iso_code_is_not_iso() {
         let m = display_meta_for("DOGE", &[]);
         assert!(!m.is_iso);
-    }
-
-    #[rstest]
-    #[case::rounds_to_zero_below(dec!(-0.004), 2, Ordering::Equal)]
-    #[case::rounds_to_zero_above(dec!(0.004), 2, Ordering::Equal)]
-    #[case::midpoint_rounds_away(dec!(-0.005), 2, Ordering::Less)]
-    #[case::whole_units(dec!(0.4), 0, Ordering::Equal)]
-    #[case::positive(dec!(1.25), 2, Ordering::Greater)]
-    #[case::negative(dec!(-1.25), 2, Ordering::Less)]
-    #[case::zero(dec!(0), 2, Ordering::Equal)]
-    fn sign_follows_the_rounded_value(
-        #[case] value: Decimal,
-        #[case] decimals: u8,
-        #[case] expected: Ordering,
-    ) {
-        assert_eq!(display_sign(&value, decimals), expected);
     }
 }

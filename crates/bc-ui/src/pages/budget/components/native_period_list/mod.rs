@@ -5,6 +5,7 @@ pub(crate) mod qa;
 
 use bc_api::BcError;
 use bc_api::NativePeriodRow;
+use bc_wasm::money::format_percent;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -14,7 +15,6 @@ use crate::components::period_nav;
 use crate::components::status_pill::StatusPill;
 use crate::components::status_pill::Tone;
 use crate::pages::budget::BudgetPageCtx;
-use crate::pages::budget::pct::pct_label;
 use crate::pages::budget::unvalued::unvalued_label;
 use crate::pages::budget::verdict::VerdictTone;
 use crate::pages::budget::verdict::verdict_tone;
@@ -56,7 +56,7 @@ fn actual_str(
     currencies: &[bc_api::CommodityInfo],
 ) -> String {
     if pct_mode && row.effective_target.is_some() {
-        pct_label(row.ratio)
+        format_percent(row.ratio)
     } else {
         row.spent.as_ref().map_or_else(
             || "\u{2014}".to_owned(),

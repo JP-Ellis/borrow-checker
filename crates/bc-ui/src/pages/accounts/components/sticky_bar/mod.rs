@@ -37,7 +37,7 @@ pub fn StickyAccountBar(
         let cur = currencies.get();
         let fmt = |a: &bc_api::Amount| {
             let meta = crate::components::num::meta::display_meta_for(&a.currency_code, &cur);
-            crate::components::num::format_amount(&a.value, &meta)
+            bc_wasm::intl::format_amount(&a.value, &meta)
         };
         let (closing, real) = match stats.get() {
             Some(s) => (fmt(&s.closing_balance), s.real_closing.as_ref().map(fmt)),

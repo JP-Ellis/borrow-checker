@@ -1,0 +1,175 @@
+//! Money rules shared by the browser's display and its amount fields.
+
+use core::cmp::Ordering;
+
+use bc_api::CommodityInfo;
+use bc_query::currency::MarkerError;
+use bc_query::currency::resolve_marker;
+use bc_query::currency::split_marked_amount;
+use rust_decimal::Decimal;
+use rust_decimal::RoundingStrategy;
+use rust_decimal::prelude::ToPrimitive as _;
+
+// MARK: Display
+
+/// Formatting metadata resolved for a single currency code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "each user interface builds one from a commodity"
+)]
+pub struct DisplayMeta {
+    /// Canonical code (e.g. `"AUD"`).
+    pub code: String,
+    /// Display symbol; falls back to the code when none is recorded.
+    pub symbol: String,
+    /// Minor-unit digits.
+    pub decimals: u8,
+    /// Whether this is an ISO 4217 currency.
+    pub is_iso: bool,
+    /// Whether the symbol follows the amount.
+    pub symbol_after: bool,
+}
+
+/// The sign `value` shows once rounded to `decimals` places.
+///
+/// Rounds half away from zero, as `Intl.NumberFormat` does, so a value
+/// that displays as zero carries no sign.
+#[must_use = "returns the sign `value` shows once rounded"]
+pub fn display_sign(value: &Decimal, decimals: u8) -> Ordering {
+    value
+        .round_dp_with_strategy(u32::from(decimals), RoundingStrategy::MidpointAwayFromZero)
+        .cmp(&Decimal::ZERO)
+}
+
+/// The ACTUAL cell in percent mode: core's paced `ratio` as an integer
+/// percentage, or an en dash when core sent none.
+#[must_use = "returns the percentage label without rendering it"]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "ratio is bounded by budget magnitudes; the product cannot overflow"
+)]
+pub fn format_percent(ratio: Option<Decimal>) -> String {
+    ratio.map_or_else(
+        || "\u{2013}".into(),
+        |r| {
+            let pct = (r * Decimal::from(100_u32)).round().to_i64().unwrap_or(0);
+            format!("{pct}%")
+        },
+    )
+}
+
+// MARK: Parsing
+
+/// Guesses the marker a caller was attempting when [`split_marked_amount`]
+/// gives up entirely (`MarkerError::Missing`): the run of non-numeric
+/// characters leading the (optionally signed) input, if any.
+///
+/// `split_marked_amount` only accepts a glued marker immediately followed by
+/// a number, so a *registered* marker typed alone (`"AAPL"`, mid-edit, no
+/// amount yet) falls through to `Missing` exactly like a *genuinely
+/// unregistered* one (`"X$6.37"`) — this only extracts the candidate text;
+/// [`parse_marked_amount`] then runs it back through [`resolve_marker`] to
+/// tell the two apart. A bare number (`6.37`) has no such prefix.
+#[must_use = "returns the marker text without resolving it"]
+pub fn leading_marker_guess(input: &str) -> Option<&str> {
+    let trimmed = input.trim();
+    let unsigned = trimmed.trim_prefix(['-', '+']);
+    let end = unsigned
+        .char_indices()
+        .find(|&(_, c)| c.is_ascii_digit() || c == '.')
+        .map_or(unsigned.len(), |(i, _)| i);
+    #[expect(
+        clippy::string_slice,
+        reason = "`end` is a char boundary: either `unsigned.len()` or the byte index of an ASCII digit/dot"
+    )]
+    let prefix = unsigned[..end].trim();
+    if prefix.is_empty() {
+        None
+    } else {
+        Some(prefix)
+    }
+}
+
+/// Parses one marked amount into `(value, canonical_code)`.
+///
+/// Shared by the amount box (units and price) and the cost chip's basis, so
+/// every field that takes a marked amount reports the same messages.
+///
+/// # Arguments
+///
+/// * `currencies` - The set of known commodities used to resolve markers.
+/// * `input` - The raw text, e.g. `A$105` or `AUD 105`.
+///
+/// # Returns
+///
+/// The value and the canonical currency code.
+///
+/// # Errors
+///
+/// A message naming the missing, unknown or ambiguous marker, `empty
+/// amount`, or the decimal parse failure.
+pub fn parse_marked_amount(
+    currencies: &[CommodityInfo],
+    input: &str,
+) -> Result<(Decimal, String), String> {
+    let (number, code) = split_marked_amount(currencies, input).map_err(|e| match e {
+        MarkerError::Missing => {
+            // `split_marked_amount` gave up on the whole input, not just a
+            // marker — check whether it merely lacks an amount (a registered
+            // marker typed alone) before naming a bad marker.
+            match leading_marker_guess(input).map(|m| resolve_marker(currencies, m)) {
+                Some(Err(MarkerError::Unknown(m))) => format!("unknown currency '{m}'"),
+                None | Some(Ok(_) | Err(MarkerError::Missing | MarkerError::Ambiguous(_))) => {
+                    "amount needs a currency (e.g. A$100)".to_owned()
+                }
+            }
+        }
+        MarkerError::Unknown(m) => format!("unknown currency '{m}'"),
+        MarkerError::Ambiguous(m) => format!("ambiguous currency '{m}'"),
+    })?;
+    let cleaned: String = number
+        .chars()
+        .filter(|c| *c != ',' && !c.is_whitespace())
+        .collect();
+    if cleaned.is_empty() {
+        return Err("empty amount".to_owned());
+    }
+    let value = cleaned.parse::<Decimal>().map_err(|e| e.to_string())?;
+    Ok((value, code))
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use rstest::rstest;
+    use rust_decimal_macros::dec;
+
+    use super::*;
+
+    #[rstest]
+    #[case::rounds_to_zero_below(dec!(-0.004), 2, Ordering::Equal)]
+    #[case::rounds_to_zero_above(dec!(0.004), 2, Ordering::Equal)]
+    #[case::midpoint_rounds_away(dec!(-0.005), 2, Ordering::Less)]
+    #[case::whole_units(dec!(0.4), 0, Ordering::Equal)]
+    #[case::positive(dec!(1.25), 2, Ordering::Greater)]
+    #[case::negative(dec!(-1.25), 2, Ordering::Less)]
+    #[case::zero(dec!(0), 2, Ordering::Equal)]
+    fn sign_follows_the_rounded_value(
+        #[case] value: Decimal,
+        #[case] decimals: u8,
+        #[case] expected: Ordering,
+    ) {
+        assert_eq!(display_sign(&value, decimals), expected);
+    }
+
+    #[rstest]
+    #[case(Some(Decimal::new(9, 1)), "90%")]
+    #[case(Some(Decimal::new(1005, 3)), "100%")]
+    #[case(Some(Decimal::new(-5, 1)), "-50%")]
+    #[case(None, "\u{2013}")]
+    fn pct_reads_core_ratio(#[case] ratio: Option<Decimal>, #[case] expected: &str) {
+        assert_eq!(format_percent(ratio), expected);
+    }
+}

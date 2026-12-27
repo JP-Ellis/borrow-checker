@@ -9,6 +9,7 @@ use bc_api::Amount;
 use bc_api::BudgetTreeNode;
 use bc_api::RowKind;
 use bc_api::Verdict;
+use bc_wasm::money::format_percent;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use stylance::import_style;
@@ -20,7 +21,6 @@ use crate::pages::budget::bar;
 use crate::pages::budget::components::budget_detail::BudgetDetail;
 use crate::pages::budget::components::native_period_list::NativePeriodList;
 use crate::pages::budget::money;
-use crate::pages::budget::pct::pct_label;
 use crate::pages::budget::unvalued::unvalued_label;
 use crate::pages::budget::verdict::VerdictTone;
 use crate::pages::budget::verdict::verdict_color;
@@ -265,7 +265,7 @@ pub fn BudgetRow(
     // its ` · ` separators to fit the column.
     let actual_view = move || -> AnyView {
         if ctx.is_some_and(|c| c.pct_mode.get()) {
-            return pct_label(node_ratio).into_any();
+            return format_percent(node_ratio).into_any();
         }
         let Some(figure) = node_actual.as_ref() else {
             return if node_mixed { "mixed" } else { "\u{2013}" }.into_any();
