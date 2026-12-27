@@ -42,11 +42,7 @@ impl Handle<bc_api::commands::ListMetadataKeys> for AppState {
         &self,
         _args: bc_api::commands::NoArgs,
     ) -> Result<Reply<Vec<bc_api::MetaKeyDefDto>>, bc_api::BcError> {
-        let defs = self
-            .metadata
-            .list()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let defs = self.metadata.list().await?;
         Ok(Reply::new(
             defs.iter().map(bc_api::MetaKeyDefDto::from).collect(),
         ))

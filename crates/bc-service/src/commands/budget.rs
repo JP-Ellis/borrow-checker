@@ -43,8 +43,7 @@ impl Handle<bc_api::commands::GetBudgetOverview> for AppState {
                 query.as_ref(),
                 jiff::ZonedDateTime::now().date(),
             )
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
 
         Ok(Reply::new(bc_api::BudgetOverview::from(&overview)))
     }
@@ -64,7 +63,10 @@ impl Handle<bc_api::commands::GetBudgetOverview> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if the budget ID is invalid, or if a service call fails.
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID,
+/// [`bc_api::BcError::NotFound`] if no active budget has it,
+/// [`bc_api::BcError::Query`] if the filter's query does not parse or resolve,
+/// or [`bc_api::BcError::Internal`] if a service call fails.
 impl Handle<bc_api::commands::GetNativePeriods> for AppState {
     async fn handle(
         &self,
@@ -81,11 +83,7 @@ impl Handle<bc_api::commands::GetNativePeriods> for AppState {
             .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
         let query = budget_query(self, filter).await?;
 
-        let budget = self
-            .budgets
-            .get(&bid)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let budget = self.budgets.get(&bid).await?;
 
         let native = self
             .budget_tree
@@ -96,8 +94,7 @@ impl Handle<bc_api::commands::GetNativePeriods> for AppState {
                 query.as_ref(),
                 jiff::ZonedDateTime::now().date(),
             )
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
 
         Ok(Reply::new(
             native
@@ -220,35 +217,18 @@ impl Handle<bc_api::commands::GetBudgetRowTransactions> for AppState {
         }
         let posting_ids: Vec<String> = by_posting.keys().cloned().collect();
 
-        let tx_ids = self
-            .transactions
-            .ids_for_postings(&posting_ids)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let tx_ids = self.transactions.ids_for_postings(&posting_ids).await?;
         let mut txns = Vec::with_capacity(tx_ids.len());
         for id in &tx_ids {
-            txns.push(
-                self.transactions
-                    .find_by_id(id)
-                    .await
-                    .map_err(|e| bc_api::BcError::Internal(e.to_string()))?,
-            );
+            txns.push(self.transactions.find_by_id(id).await?);
         }
         newest_first(&mut txns);
 
-        let accounts = self
-            .accounts
-            .list_active()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let accounts = self.accounts.list_active().await?;
         let account_map: HashMap<String, &bc_models::Account> =
             accounts.iter().map(|a| (a.id().to_string(), a)).collect();
 
-        let forest = self
-            .tags
-            .forest()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let forest = self.tags.forest().await?;
 
         Ok(Reply::new(
             txns.iter()
@@ -315,17 +295,9 @@ impl Handle<bc_api::commands::ListBudgetRevisions> for AppState {
             .parse::<bc_models::BudgetId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
 
-        let revs = self
-            .budgets
-            .revisions(&bid)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let revs = self.budgets.revisions(&bid).await?;
         let flips = bc_core::sign_flips(&revs);
-        let forest = self
-            .tags
-            .forest()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let forest = self.tags.forest().await?;
 
         revs.iter()
             .enumerate()
@@ -396,11 +368,7 @@ impl Handle<bc_api::commands::ResolveEffectiveDate> for AppState {
             .transpose()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid revision_id: {e}")))?;
 
-        let revs = self
-            .budgets
-            .revisions(&bid)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let revs = self.budgets.revisions(&bid).await?;
 
         Ok(Reply::new(bc_api::commands::EffectiveDate(
             bc_models::snap_to_grid_boundary(&revs, date, exclude.as_ref()),
@@ -580,8 +548,9 @@ fn write_error(e: bc_core::BcError) -> bc_api::BcError {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if an ID is invalid, the revision is the last one,
-/// or the service call fails.
+/// Returns [`bc_api::BcError::Validation`] if an ID is malformed or the revision
+/// is the last one, or [`bc_api::BcError::NotFound`] if the budget has no such
+/// revision.
 impl Handle<bc_api::commands::RemoveBudgetRevision> for AppState {
     async fn handle(
         &self,
@@ -598,21 +567,11 @@ impl Handle<bc_api::commands::RemoveBudgetRevision> for AppState {
             .parse::<bc_models::BudgetRevisionId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid revision_id: {e}")))?;
 
-        self
-        .budgets
-        .remove_revision(&bid, &rid)
-        .await
-        .map_err(|e| {
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "bc_core::BcError is #[non_exhaustive]; all non-validation errors map to Internal"
-            )]
-            match e {
-                bc_core::BcError::InvalidInput(m) => bc_api::BcError::Validation(m),
-                other => bc_api::BcError::Internal(other.to_string()),
-            }
-        })
-            .map(Reply::new)
+        self.budgets
+            .remove_revision(&bid, &rid)
+            .await
+            .map_err(write_error)?;
+        Ok(Reply::new(()))
     }
 }
 
@@ -620,7 +579,8 @@ impl Handle<bc_api::commands::RemoveBudgetRevision> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if the budget ID is invalid or the service call fails.
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID, or
+/// [`bc_api::BcError::NotFound`] if no active budget has it.
 impl Handle<bc_api::commands::ArchiveBudget> for AppState {
     async fn handle(
         &self,
@@ -631,11 +591,8 @@ impl Handle<bc_api::commands::ArchiveBudget> for AppState {
             .parse::<bc_models::BudgetId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid budget_id: {e}")))?;
 
-        self.budgets
-            .archive(&bid)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))
-            .map(Reply::new)
+        self.budgets.archive(&bid).await?;
+        Ok(Reply::new(()))
     }
 }
 
@@ -716,7 +673,9 @@ impl Handle<bc_api::commands::CreateBudget> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if the posting ID is invalid, or the service call fails.
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID, a window that ends
+/// before it starts or a posting of a reversal, or
+/// [`bc_api::BcError::NotFound`] if no posting has the ID.
 impl Handle<bc_api::commands::SetPostingSpread> for AppState {
     async fn handle(
         &self,
@@ -733,9 +692,8 @@ impl Handle<bc_api::commands::SetPostingSpread> for AppState {
 
         self.transactions
             .set_posting_spread(&pid, spread_from, spread_until)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))
-            .map(Reply::new)
+            .await?;
+        Ok(Reply::new(()))
     }
 }
 
@@ -747,7 +705,8 @@ impl Handle<bc_api::commands::SetPostingSpread> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if the posting ID is invalid or the service call fails.
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID or a posting of a
+/// reversal, or [`bc_api::BcError::NotFound`] if no posting has the ID.
 impl Handle<bc_api::commands::ClearPostingSpread> for AppState {
     async fn handle(
         &self,
@@ -758,11 +717,8 @@ impl Handle<bc_api::commands::ClearPostingSpread> for AppState {
             .parse::<bc_models::PostingId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid posting_id: {e}")))?;
 
-        self.transactions
-            .clear_posting_spread(&pid)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))
-            .map(Reply::new)
+        self.transactions.clear_posting_spread(&pid).await?;
+        Ok(Reply::new(()))
     }
 }
 

@@ -1091,4 +1091,78 @@ mod tests {
         .expect_err("prefix");
         assert!(matches!(invalid, BcError::Validation(_)), "{invalid:?}");
     }
+
+    #[rstest]
+    #[case::create_without_postings(
+        commands::CreateTransaction::NAME,
+        json!({ "tx": bc_api::NewTransaction::new(
+            jiff::civil::date(2026, 1, 3),
+            "Supermarket",
+            Vec::new(),
+            bc_api::Reconciliation::Unreconciled,
+            Vec::new(),
+            Vec::new(),
+        ) }),
+        "validation"
+    )]
+    #[case::reverse(commands::ReverseTransaction::NAME, json!({ "id": unknown("transaction") }), "not_found")]
+    #[case::rename_tag(
+        commands::RenameTag::NAME,
+        json!({ "id": unknown("tag"), "new_name": "food" }),
+        "not_found"
+    )]
+    #[case::delete_tag(commands::DeleteTag::NAME, json!({ "id": unknown("tag") }), "not_found")]
+    #[case::native_periods(
+        commands::GetNativePeriods::NAME,
+        json!({
+            "budget_id": unknown("budget"),
+            "display_start": "2026-01-01",
+            "display_end": "2026-02-01",
+        }),
+        "not_found"
+    )]
+    #[case::archive_budget(commands::ArchiveBudget::NAME, json!({ "budget_id": unknown("budget") }), "not_found")]
+    #[case::remove_revision(
+        commands::RemoveBudgetRevision::NAME,
+        json!({ "budget_id": unknown("budget"), "revision_id": unknown("budget_rev") }),
+        "not_found"
+    )]
+    #[case::set_spread(
+        commands::SetPostingSpread::NAME,
+        json!({
+            "posting_id": unknown("posting"),
+            "spread_from": "2026-01-01",
+            "spread_until": "2026-01-31",
+        }),
+        "not_found"
+    )]
+    #[case::clear_spread(
+        commands::ClearPostingSpread::NAME,
+        json!({ "posting_id": unknown("posting") }),
+        "not_found"
+    )]
+    #[case::delete_backup(
+        commands::DeleteBackup::NAME,
+        json!({ "file_name": "20000101-000000000.manual.sqlite" }),
+        "not_found"
+    )]
+    #[tokio::test]
+    async fn a_refused_command_answers_with_its_own_kind(
+        #[case] cmd: &str,
+        #[case] args: Value,
+        #[case] kind: &str,
+    ) {
+        let dir = tempfile::tempdir().expect("dir");
+        let state = open_state(&dir).await;
+
+        let error = dispatch(&state, cmd, args).await.expect_err("refused");
+
+        let wire = serde_json::to_value(&error).expect("serialises");
+        assert_eq!(wire.get("kind"), Some(&json!(kind)), "{error:?}");
+    }
+
+    /// A well-formed ID with `prefix` that nothing carries.
+    fn unknown(prefix: &str) -> String {
+        format!("{prefix}_01h2xcejqtf2nbrexx3vqjhp41")
+    }
 }

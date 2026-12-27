@@ -325,8 +325,7 @@ async fn pre_discard_snapshot(state: &AppState) -> Result<Option<PathBuf>, BcErr
     let record = state
         .backup
         .backup(bc_core::BackupKind::PreDiscard, None)
-        .await
-        .map_err(|e| BcError::Internal(e.to_string()))?;
+        .await?;
     tracing::info!(path = %record.path.display(), "pre-discard snapshot taken");
     Ok(Some(record.path))
 }

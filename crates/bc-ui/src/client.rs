@@ -945,8 +945,9 @@ pub async fn restore_database(path: &str) -> Result<(), BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Validation`] if `file_name` is not a backup in the pool,
-/// or [`BcError::Internal`] if the request fails.
+/// Returns [`BcError::Validation`] if `file_name` is not a backup's file name,
+/// [`BcError::NotFound`] if the pool holds no such backup, or
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn delete_backup(file_name: &str) -> Result<(), BcError> {
     call::<commands::DeleteBackup>(&DeleteBackupArgs {

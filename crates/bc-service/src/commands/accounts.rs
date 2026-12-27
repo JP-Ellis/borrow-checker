@@ -34,11 +34,7 @@ async fn scope_ids(
     if !include_descendants {
         return Ok(vec![id.clone()]);
     }
-    state
-        .accounts
-        .subtree_ids(id)
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))
+    Ok(state.accounts.subtree_ids(id).await?)
 }
 
 // MARK: Display context
@@ -62,16 +58,8 @@ impl DisplayContext {
     ///
     /// Returns [`bc_api::BcError::Internal`] if either lookup fails.
     async fn load(state: &AppState) -> Result<Self, bc_api::BcError> {
-        let accounts = state
-            .accounts
-            .list_active()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        let forest = state
-            .tags
-            .forest()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let accounts = state.accounts.list_active().await?;
+        let forest = state.tags.forest().await?;
         Ok(Self { accounts, forest })
     }
 
@@ -108,16 +96,9 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
     ) -> Result<Reply<Vec<bc_api::AccountNode>>, bc_api::BcError> {
         let ctx = DisplayContext::load(self).await?;
 
-        let totals = self
-            .balance_engine
-            .account_totals()
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let totals = self.balance_engine.account_totals().await?;
         let balances: HashMap<_, _> = totals.defaults().collect();
-        let rollups: HashMap<_, _> = totals
-            .rollups()
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
-            .collect();
+        let rollups: HashMap<_, _> = totals.rollups()?.collect();
 
         let nodes = ctx
             .accounts
@@ -181,11 +162,7 @@ async fn resolve_commodity_codes(
     if codes.is_empty() {
         return Ok(Vec::new());
     }
-    let registry = state
-        .commodities
-        .list_all()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+    let registry = state.commodities.list_all().await?;
     let by_code: HashMap<&str, &bc_models::CommodityId> =
         registry.iter().map(|c| (c.code(), c.id())).collect();
     codes
@@ -218,11 +195,7 @@ async fn resolve_tag_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let forest = state
-        .tags
-        .forest()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+    let forest = state.tags.forest().await?;
     ids.iter()
         .map(|raw| {
             let id = raw
@@ -236,15 +209,6 @@ async fn resolve_tag_ids(
             Ok(id)
         })
         .collect()
-}
-
-/// Wraps a core failure as [`bc_api::BcError::Internal`].
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "`map_err` hands the error over by value"
-)]
-fn internal(error: bc_core::BcError) -> bc_api::BcError {
-    bc_api::BcError::Internal(error.to_string())
 }
 
 /// Everything an account detail needs beyond the account itself.
@@ -279,15 +243,11 @@ impl DetailContext {
     /// Returns [`bc_api::BcError::Internal`] if a lookup fails.
     async fn load(state: &AppState) -> Result<Self, bc_api::BcError> {
         let mut counts = HashMap::new();
-        for account in state.accounts.list_all().await.map_err(internal)? {
-            let count = state
-                .accounts
-                .event_count(account.id())
-                .await
-                .map_err(internal)?;
+        for account in state.accounts.list_all().await? {
+            let count = state.accounts.event_count(account.id()).await?;
             counts.insert(account.id().clone(), count);
         }
-        let mut accounts = state.accounts.list_all().await.map_err(internal)?;
+        let mut accounts = state.accounts.list_all().await?;
         accounts.retain(|a| counts.contains_key(a.id()));
         Self::finish(state, accounts, counts).await
     }
@@ -312,8 +272,8 @@ impl DetailContext {
         state: &AppState,
         id: &bc_models::AccountId,
     ) -> Result<Self, bc_api::BcError> {
-        let count = state.accounts.event_count(id).await.map_err(internal)?;
-        let accounts = state.accounts.list_all().await.map_err(internal)?;
+        let count = state.accounts.event_count(id).await?;
+        let accounts = state.accounts.list_all().await?;
         let counts = HashMap::from([(id.clone(), count)]);
         Self::finish(state, accounts, counts).await
     }
@@ -335,12 +295,11 @@ impl DetailContext {
         accounts: Vec<bc_models::Account>,
         counts: HashMap<bc_models::AccountId, u64>,
     ) -> Result<Self, bc_api::BcError> {
-        let forest = state.tags.forest().await.map_err(internal)?;
+        let forest = state.tags.forest().await?;
         let codes = state
             .commodities
             .list_all()
-            .await
-            .map_err(internal)?
+            .await?
             .into_iter()
             .map(|c| (c.id().clone(), c.code().to_owned()))
             .collect();
@@ -793,8 +752,7 @@ impl Handle<bc_api::commands::ListTransactions> for AppState {
         let txs = self
             .transactions
             .list_for_account_in_range(&id, date_from, date_until)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
 
         Ok(Reply::new(txs.map(|tx| to_api(&tx)).collect()))
     }
@@ -831,8 +789,9 @@ impl Handle<bc_api::commands::GetTransaction> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if the service call fails, a field fails
-/// validation, or an account ID cannot be parsed.
+/// Returns [`bc_api::BcError::Validation`] for an unparsable account ID, an
+/// unknown tag or postings the ledger refuses, or
+/// [`bc_api::BcError::Internal`] on a service failure.
 impl Handle<bc_api::commands::CreateTransaction> for AppState {
     async fn handle(
         &self,
@@ -881,11 +840,7 @@ impl Handle<bc_api::commands::CreateTransaction> for AppState {
             .collect();
         ensure_tags_exist(&self.tags, &wanted).await?;
 
-        let warned = self
-            .transactions
-            .create(model_tx)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let warned = self.transactions.create(model_tx).await?;
 
         Ok(Reply::with_warnings(
             bc_api::CreatedTransaction::new(warned.value.to_string()),
@@ -1038,7 +993,9 @@ impl Handle<bc_api::commands::SetReconciliation> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError`] if `id` is malformed or no such transaction exists.
+/// Returns [`bc_api::BcError::Validation`] for a malformed ID or a transaction
+/// that cannot be reversed, or [`bc_api::BcError::NotFound`] if no such
+/// transaction exists.
 impl Handle<bc_api::commands::ReverseTransaction> for AppState {
     async fn handle(
         &self,
@@ -1049,11 +1006,7 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
             .parse::<bc_models::TransactionId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid id: {e}")))?;
 
-        let reversal_id = self
-            .transactions
-            .reverse(&tx_id)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let reversal_id = self.transactions.reverse(&tx_id).await?;
 
         Ok(Reply::new(reversal_id.to_string()))
     }
@@ -1077,11 +1030,7 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
 ///
 /// Returns [`bc_api::BcError::Validation`] if the account ID is malformed,
 /// [`bc_api::BcError::Query`] if the filter's query does not parse or resolve,
-/// and [`bc_api::BcError::Internal`] if the balance or scope lookups fail.
-/// The filtered stats propagate a core error through
-/// `From<bc_core::BcError> for bc_api::BcError`: `BadData` becomes
-/// [`bc_api::BcError::Validation`], and a database failure becomes
-/// [`bc_api::BcError::Internal`].
+/// or [`bc_api::BcError::Internal`] if a balance or scope lookup fails.
 impl Handle<bc_api::commands::GetAccountStats> for AppState {
     async fn handle(
         &self,
@@ -1104,8 +1053,7 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
             None => self
                 .balance_engine
                 .default_commodity_for(&id)
-                .await
-                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
+                .await?
                 .unwrap_or_default(),
         };
 
@@ -1113,16 +1061,14 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
         let first_activity = self
             .transactions
             .earliest_activity_date_for_set(&ids)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
 
         // Real (unfiltered) window stats — cheap SQL, always computed so the
         // filtered branch can attach them for reference.
         let real = self
             .balance_engine
             .account_period_stats_for_set(&ids, &commodity_code, date_from, date_until)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            .await?;
 
         let Some(active_filter) = filter else {
             return Ok(Reply::new(
@@ -1211,9 +1157,7 @@ impl Handle<bc_api::commands::SearchTransactions> for AppState {
 ///
 /// Returns [`bc_api::BcError::Validation`] for a malformed account or cursor
 /// id, [`bc_api::BcError::Query`] if the filter's query does not parse or
-/// resolve, [`bc_api::BcError::Internal`] if the account or tag lookups fail,
-/// and the API mapping of the core error (`BadData` becomes `Validation`) if
-/// the register query itself fails.
+/// resolve, or [`bc_api::BcError::Internal`] if a lookup fails.
 impl Handle<bc_api::commands::RegisterPage> for AppState {
     async fn handle(
         &self,
@@ -1321,10 +1265,7 @@ async fn ensure_tags_exist(
     if wanted.is_empty() {
         return Ok(());
     }
-    let forest = tags
-        .forest()
-        .await
-        .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+    let forest = tags.forest().await?;
     for t in wanted {
         let id = t
             .id
@@ -1449,11 +1390,7 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
         let tx_id = id
             .parse::<bc_models::TransactionId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid transaction id: {e}")))?;
-        let trail = self
-            .transactions
-            .audit_trail(&tx_id)
-            .await
-            .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+        let trail = self.transactions.audit_trail(&tx_id).await?;
 
         #[expect(
             clippy::wildcard_enum_match_arm,
@@ -1471,11 +1408,7 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
 
         let mut account_names = std::collections::HashMap::new();
         for account_id in source_account_ids.into_iter().collect::<Vec<_>>() {
-            let account = self
-                .accounts
-                .find_by_id(&account_id)
-                .await
-                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
+            let account = self.accounts.find_by_id(&account_id).await?;
             account_names.insert(account_id, account.name().to_owned());
         }
 
@@ -1512,11 +1445,7 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
 ///
 /// Returns [`bc_api::BcError::Validation`] if the account ID is malformed,
 /// [`bc_api::BcError::Query`] if the filter's query does not parse or resolve,
-/// and [`bc_api::BcError::Internal`] if the balance or scope lookups fail.
-/// The filtered buckets propagate a core error through
-/// `From<bc_core::BcError> for bc_api::BcError`: `BadData` becomes
-/// [`bc_api::BcError::Validation`], and a database failure becomes
-/// [`bc_api::BcError::Internal`].
+/// or [`bc_api::BcError::Internal`] if a balance or scope lookup fails.
 impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
     async fn handle(
         &self,
@@ -1540,8 +1469,7 @@ impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
             None => self
                 .balance_engine
                 .default_commodity_for(&id)
-                .await
-                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?
+                .await?
                 .unwrap_or_default(),
         };
 
@@ -1562,11 +1490,17 @@ impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
         let anchor = as_of.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
 
         let buckets = match filter {
-            None => self
-                .balance_engine
-                .posting_buckets_for_set(&ids, &commodity_code, &model_period, bucket_count, anchor)
-                .await
-                .map_err(|e| bc_api::BcError::Internal(e.to_string()))?,
+            None => {
+                self.balance_engine
+                    .posting_buckets_for_set(
+                        &ids,
+                        &commodity_code,
+                        &model_period,
+                        bucket_count,
+                        anchor,
+                    )
+                    .await?
+            }
             Some(active_filter) => {
                 let query = self.transactions.query_from_filter(active_filter).await?;
                 self.transactions
