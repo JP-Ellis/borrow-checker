@@ -404,7 +404,10 @@ Keys are kebab-case (`display-commodity`, `[db] path`, `[backup] retain-count`);
 snake_case is accepted, and one file spelling a key both ways is an error. An
 environment variable puts `__` between a table and its key: `BC_DB__PATH`,
 `BC_BACKUP__RETAIN_COUNT`; the single-underscore `BC_BACKUP_DIR` is an error
-naming its replacement. A relative path in a file resolves against the
+naming its replacement. `BC_SERVER` and `BC_TOKEN` set `[remote] url` and
+`[remote] token`, and never touch the `[server]` table. A token prints as
+`[redacted]`, and a syntax error names its line without quoting it. A relative
+path in a file resolves against the
 directory of that file's canonical path, so a symlinked user config anchors
 paths beside its target; a relative path from the environment or `--db-path`
 resolves against the working directory. A config that fails to load stops the
@@ -837,7 +840,7 @@ Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (s
 
 ### 8.2 Web UI (`bc-ui`, `bc-server`)
 
-`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}`. It has no authentication; see `docs/deploy/server.md`.
+`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}`. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a matching contract hash; see `docs/deploy/server.md`.
 
 Layout: **icon rail + context-sensitive content**.
 

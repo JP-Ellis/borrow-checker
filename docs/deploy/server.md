@@ -1,8 +1,9 @@
 # Run the web server
 
-`borrow-checker server` serves the ledger to browsers on your network. It has
-no authentication: bind it only to an interface you trust (loopback, or a
-Tailscale address), and never to a public interface.
+`borrow-checker server` serves the ledger to browsers on your network. Browsers
+do not sign in: bind it only to an interface you trust (loopback, or a
+Tailscale address), and never to a public interface. A
+[bearer token](#bearer-token) does not change that.
 
 ## Build
 
@@ -54,12 +55,17 @@ browser:
   your server's address, so its requests carry that hostname and fail.
   Behind a reverse proxy, every `X-Forwarded-Host` entry must pass the
   same check.
-- **Same origin.** An RPC request whose `Origin` matches neither its `Host`
-  nor its `X-Forwarded-Host` gets 403. So does one marked
-  `Sec-Fetch-Site: cross-site`.
+- **Bearer token.** An RPC request with `Authorization: Bearer <token>` must
+  carry the server's token. Any other token gets 401, even from the same
+  origin. See [Bearer token](#bearer-token).
+- **Same origin.** An RPC request without a bearer token gets 403 when its
+  `Origin` matches neither its `Host` nor its `X-Forwarded-Host`. So does one
+  marked `Sec-Fetch-Site: cross-site`.
 - **JSON only.** An RPC request must send `Content-Type: application/json`.
   Anything else gets 415. A browser sends that content type to another site
   only after a CORS preflight. The server answers no preflight.
+
+An RPC body may hold up to 64 MiB. A larger one gets 413.
 
 To reach the server by name, list the name without a scheme or port. For a
 Tailscale MagicDNS name:
@@ -75,6 +81,48 @@ the server matches an `https://` `Origin` against it on port 443.
 
 `BC_SERVER__ALLOWED_HOSTS` replaces the list with comma-separated names, for
 example `BC_SERVER__ALLOWED_HOSTS=ledger.example.ts.net,ledger`.
+
+## Bearer token
+
+A token identifies a client that is not a browser, such as a script on another
+machine:
+
+```toml
+[server]
+token = "example-only-generate-your-own"
+```
+
+Generate one with `openssl rand -hex 32`. It must be printable ASCII without
+spaces, and an empty one stops the server from starting. `BC_SERVER__TOKEN`
+overrides the config file. The file holds the token as plain text, so make it
+readable only by you: `chmod 600 ~/.config/borrow-checker/config.toml`.
+
+The token replaces only the same-origin check. The `Host` allowlist and the
+JSON rule still apply.
+
+**The token does not lock the server.** The web UI sends none, so the server
+still answers a request without one. Anybody who can reach the port can read
+and change the ledger. The server logs a warning whenever it listens beyond
+loopback, with or without a token.
+
+A request with a token must also send `X-Contract-Hash`, the hash of the API
+the client was built with. A missing or different hash gets 409. Install the
+same version on both machines. In a checkout, the hash is in
+`crates/bc-api/src/contract.sha256`:
+
+```sh
+curl http://100.64.0.10:7171/rpc/list_tags \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Contract-Hash: $(cat crates/bc-api/src/contract.sha256)" \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+The token crosses the network in clear over `http://`. Use it over Tailscale or
+behind a proxy that terminates TLS.
+
+`[remote] url` and `[remote] token` are the client's side: the server that the
+CLI calls and the token it sends. `BC_SERVER` and `BC_TOKEN` override them. No
+command uses them yet.
 
 ## Run under systemd
 
@@ -154,8 +202,8 @@ the container's user can write. It holds:
 - `documents/`, the files that imports read
 
 The server listens on loopback unless told otherwise, so set `BC_SERVER__BIND`
-in a container. The server has no authentication. Publish the port only to a
-reverse proxy, and let the proxy supply sign-in. If browsers reach the proxy by
+in a container. Browsers do not sign in to the server. Publish the port only to
+a reverse proxy, and let the proxy supply sign-in. If browsers reach the proxy by
 name, list that name in `BC_SERVER__ALLOWED_HOSTS` (see
 [Request checks](#request-checks)).
 

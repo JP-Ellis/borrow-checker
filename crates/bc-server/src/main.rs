@@ -42,8 +42,10 @@ async fn main() {
     let _otel = init_tracing();
 
     let bind = args.bind.unwrap_or_else(|| settings.server().bind());
+    let token = settings.server().token().cloned();
+    // A token does not lock the server: a request without one is still answered.
     if !bind.ip().is_loopback() {
-        tracing::warn!(%bind, "listening beyond loopback with no authentication");
+        tracing::warn!(%bind, "listening beyond loopback, and requests need no sign-in");
     }
     let app = match bc_service::AppState::open(&settings).await {
         Ok(app) => app,
@@ -53,7 +55,7 @@ async fn main() {
         }
     };
     let (shared, restart_rx) =
-        bc_server::Shared::new(app, settings.server().allowed_hosts().to_vec());
+        bc_server::Shared::new(app, settings.server().allowed_hosts().to_vec(), token);
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(l) => l,
         Err(e) => {
@@ -73,6 +75,9 @@ async fn main() {
     let served = axum::serve(listener, bc_server::router(Arc::clone(&shared)))
         .with_graceful_shutdown(shutdown(restart_rx))
         .await;
+    // A command whose client has gone holds no connection open.
+    shared.running.close();
+    shared.running.wait().await;
     shared.app.close().await;
     if let Err(e) = served {
         eprintln!("error: {e}");

@@ -1,12 +1,14 @@
-//! Request guards against DNS rebinding and cross-site RPC.
+//! Request guards against DNS rebinding and cross-site RPC, and the bearer
+//! token of a client that is not a browser.
 //!
-//! The server has no authentication, so a page on another site must not
-//! reach it through the visitor's browser. [`host`] refuses a `Host` that a
-//! rebinding attack would carry. [`rpc`] refuses a request a browser would
-//! send cross-site without a CORS preflight.
+//! Browsers do not sign in, so a page on another site must not reach the
+//! server through the visitor's browser. [`host`] refuses a `Host` that a
+//! rebinding attack would carry. [`rpc`] then checks a bearer token when the
+//! request has one, and otherwise refuses what a browser would send cross-site
+//! without a CORS preflight.
 //!
-//! Each refusal is a `BcError::Validation` JSON body under its own status
-//! (403 or 415), so the WASM client decodes it like any other error.
+//! Each refusal is a `BcError` JSON body under its own status (401, 403, 409
+//! or 415), so a client decodes it like any other error.
 
 use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
@@ -15,6 +17,7 @@ use std::sync::Arc;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::HeaderValue;
 use axum::http::Method;
 use axum::http::StatusCode;
 use axum::http::header;
@@ -23,6 +26,8 @@ use axum::middleware::Next;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use bc_api::BcError;
+use bc_config::Token;
+use subtle::ConstantTimeEq as _;
 
 use crate::Shared;
 
@@ -63,21 +68,122 @@ pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: 
     }
 }
 
-/// Refuses an RPC request that is cross-site or not JSON.
+/// Refuses an RPC request that has a wrong bearer token, is cross-site or is
+/// not JSON.
+///
+/// A request with a bearer token passes or fails on it: a wrong one is 401
+/// however same-origin the request looks. The right one stands in for the
+/// same-origin check, and the client must then have been built from this
+/// server's API contract (409).
 ///
 /// A cross-site HTML form or `fetch` without a preflight can send only
 /// `text/plain`, `multipart/form-data` or `application/x-www-form-urlencoded`.
 /// Requiring `application/json` forces a preflight, which the server never
 /// answers. The `Sec-Fetch-Site` and `Origin` checks refuse a cross-site
 /// request outright. An `Origin` must match `Host` or `X-Forwarded-Host`.
-pub(crate) async fn rpc(req: Request, next: Next) -> Response {
+pub(crate) async fn rpc(State(shared): State<Arc<Shared>>, req: Request, next: Next) -> Response {
     // Other methods reach no handler; the router answers them 405.
     if req.method() != Method::POST {
         return next.run(req).await;
     }
     let headers = req.headers();
+    let refusal = match bearer(headers, shared.token.as_ref()) {
+        Bearer::Absent => cross_site(&req),
+        Bearer::Valid => contract_mismatch(headers),
+        Bearer::Invalid => Some(unauthorized(shared.token.is_some())),
+    };
+    if let Some(response) = refusal {
+        return response;
+    }
+    if !is_json(headers) {
+        return refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "RPC requests must have Content-Type: application/json",
+        );
+    }
+    next.run(req).await
+}
+
+// MARK: Bearer token
+
+/// What a request's `Authorization` headers amount to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bearer {
+    /// No bearer token. Another scheme counts as none, because a browser
+    /// repeats the `Basic` sign-in of a proxy in front of the server.
+    Absent,
+    /// The server's token.
+    Valid,
+    /// Some other token, or any token when the server has none.
+    Invalid,
+}
+
+/// Compares every bearer token in `headers` with the server's.
+fn bearer(headers: &HeaderMap, token: Option<&Token>) -> Bearer {
+    let mut found = Bearer::Absent;
+    for value in headers.get_all(header::AUTHORIZATION) {
+        let Some(presented) = bearer_value(value) else {
+            continue;
+        };
+        // Takes the same time wherever the two first differ. Only a difference
+        // in length shows.
+        let matches = token.is_some_and(|t| bool::from(t.expose().as_bytes().ct_eq(presented)));
+        if !matches {
+            return Bearer::Invalid;
+        }
+        found = Bearer::Valid;
+    }
+    found
+}
+
+/// The token of a `Bearer` credential, or `None` under another scheme.
+fn bearer_value(value: &HeaderValue) -> Option<&[u8]> {
+    let bytes = value.as_bytes();
+    let (scheme, rest) =
+        bytes.split_at(bytes.iter().position(|&b| b == b' ').unwrap_or(bytes.len()));
+    scheme
+        .eq_ignore_ascii_case(b"bearer")
+        .then(|| rest.trim_ascii())
+}
+
+/// The 401 for a wrong token, which neither the body nor the log repeats.
+fn unauthorized(configured: bool) -> Response {
+    let message = if configured {
+        "the bearer token is not this server's [server] token"
+    } else {
+        "this server accepts no bearer token; set [server] token in its config"
+    };
+    tracing::warn!("refused an RPC request: {message}");
+    let mut response = refuse(StatusCode::UNAUTHORIZED, message);
+    response
+        .headers_mut()
+        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    response
+}
+
+/// The 409 for a client whose contract hash is missing or not this server's.
+fn contract_mismatch(headers: &HeaderMap) -> Option<Response> {
+    let problem = match header_str(headers, bc_api::CONTRACT_HASH_HEADER) {
+        Some(hash) if hash == bc_api::contract_hash() => return None,
+        Some(_) => "the client and the server were built from different versions",
+        None => "the request has no X-Contract-Hash header",
+    };
+    let error = BcError::ContractMismatch(format!(
+        "{problem}; install the same BorrowChecker version on both machines"
+    ));
+    Some((crate::status_for(&error), axum::Json(error)).into_response())
+}
+
+// MARK: Same origin
+
+/// The 403 for a request that another site made through a browser.
+fn cross_site(req: &Request) -> Option<Response> {
+    let headers = req.headers();
     if header_str(headers, "sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
-        return refuse(StatusCode::FORBIDDEN, "cross-site RPC requests are refused");
+        return Some(refuse(
+            StatusCode::FORBIDDEN,
+            "cross-site RPC requests are refused",
+        ));
     }
     if headers.contains_key(header::ORIGIN) {
         let origin = header_str(headers, header::ORIGIN.as_str());
@@ -88,25 +194,19 @@ pub(crate) async fn rpc(req: Request, next: Next) -> Response {
             .and_then(|h| h.split(',').next())
             .map(str::trim);
         let same = origin.is_some_and(|o| {
-            request_host(&req)
+            request_host(req)
                 .into_iter()
                 .chain(forwarded)
                 .any(|h| same_origin(o, h))
         });
         if !same {
-            return refuse(
+            return Some(refuse(
                 StatusCode::FORBIDDEN,
                 "the Origin header does not match the Host; cross-origin RPC requests are refused",
-            );
+            ));
         }
     }
-    if !is_json(headers) {
-        return refuse(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "RPC requests must have Content-Type: application/json",
-        );
-    }
-    next.run(req).await
+    None
 }
 
 // MARK: Helpers
