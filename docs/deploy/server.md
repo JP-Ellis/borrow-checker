@@ -121,7 +121,7 @@ restoring from the new directory.
 When a push to `main` passes CI and its image passes a smoke test, its last
 commit is published as
 `ghcr.io/jp-ellis/borrow-checker-server:<full commit hash>`. The `deploy`
-branch points at the newest published commit. Only the newest 100 images are
+branch points at the newest published commit. Only the newest 500 images are
 kept.
 
 The image holds `borrow-checker-server`, which it runs by default, the
