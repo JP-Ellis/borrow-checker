@@ -1,4 +1,7 @@
-/** The generated client against a real server, and against replies no server of ours sends. */
+/**
+ * The generated client against a real server, and its error messages against
+ * Rust's. `web/src/lib/api/client.test.ts` covers replies the server never sends.
+ */
 import { ApiError, type BcError, call, decimalString } from '../../web/src/lib/api/generated/contract.js';
 import { errorMessages } from '../contract/samples.js';
 import { expect, test } from './support/app.js';
@@ -59,47 +62,3 @@ for (const { error, message } of errorMessages) {
     await expect(call('list_accounts')).rejects.toMatchObject({ error, message });
   });
 }
-
-const SIGN_IN = '<html>Sign in</html>';
-for (const { name, status, body, error } of [
-  { name: 'a 401 whatever its body', status: 401, body: SIGN_IN, error: { kind: 'signed_out' } },
-  {
-    name: 'an error page',
-    status: 502,
-    body: SIGN_IN,
-    error: { kind: 'internal', detail: `HTTP 502: ${SIGN_IN}` },
-  },
-  {
-    name: 'JSON that is no BcError',
-    status: 500,
-    body: '{"kind":"teapot"}',
-    error: { kind: 'internal', detail: 'HTTP 500: {"kind":"teapot"}' },
-  },
-  {
-    name: 'a sign-in page with a success status',
-    status: 200,
-    body: SIGN_IN,
-    error: { kind: 'internal', detail: 'HTTP 200: undecodable response' },
-  },
-  {
-    name: 'a success body without the envelope',
-    status: 200,
-    body: '[]',
-    error: { kind: 'internal', detail: 'HTTP 200: undecodable response' },
-  },
-]) {
-  test(`the client reports ${name}`, async () => {
-    globalThis.fetch = async () => new Response(body, { status });
-    expect(await failure(call('list_accounts'))).toEqual(error);
-  });
-}
-
-test('the client reports a request that never arrived', async () => {
-  globalThis.fetch = async () => {
-    throw new TypeError('Failed to fetch');
-  };
-  expect(await failure(call('list_accounts'))).toEqual({
-    kind: 'internal',
-    detail: 'network error: TypeError: Failed to fetch',
-  });
-});
