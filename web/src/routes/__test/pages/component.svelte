@@ -30,6 +30,11 @@ const CARDS = [
       'unknown-account, untyped, keyless and rejected-key states.',
   },
   {
+    title: 'Sparkline',
+    path: '/__test/component/sparkline',
+    description: 'SVG cash-flow sparkline: inflow vs outflow over time.',
+  },
+  {
     title: 'StatCard',
     path: '/__test/component/stat-card',
     description: 'KPI tile: label, value, optional sub-line, tone variants.',
