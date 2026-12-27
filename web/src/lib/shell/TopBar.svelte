@@ -2,6 +2,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
+import { usePalette } from '#lib/stores/palette.svelte.ts';
 import { chips } from '#lib/wasm.ts';
 import FilterChips from './FilterChips.svelte';
 
@@ -22,6 +23,7 @@ const OVERFLOW = [
 ] as const;
 
 const filter = useFilter();
+const palette = usePalette();
 const filterCount = $derived(chips(filter.filter.query ?? '', null).length);
 
 function isActive(href: string): boolean {
@@ -37,6 +39,11 @@ const closing: Attachment<HTMLElement> = (menu) => {
   void pathname;
   menu.hidePopover();
   return on(menu, 'click', () => menu.hidePopover());
+};
+
+/** Closes the folded chips once the palette opens, which they would cover. */
+const underPalette: Attachment<HTMLElement> = (menu) => {
+  if (palette.edit !== null) menu.hidePopover();
 };
 </script>
 
@@ -100,7 +107,7 @@ const closing: Attachment<HTMLElement> = (menu) => {
     >
       {filterCount} ▾
     </button>
-    <div id="bc-filter-more" class="top-bar__menu" popover="auto">
+    <div id="bc-filter-more" class="top-bar__menu" popover="auto" {@attach underPalette}>
       <FilterChips testid="filter-more-chips" />
     </div>
   {/if}
@@ -115,7 +122,12 @@ const closing: Attachment<HTMLElement> = (menu) => {
     <span class="top-bar__new-label">New transaction</span>
   </button>
 
-  <button type="button" class="top-bar__search" aria-label="open command palette (⌘K)">
+  <button
+    type="button"
+    class="top-bar__search"
+    aria-label="open command palette (⌘K)"
+    onclick={() => palette.openBlank()}
+  >
     <span class="top-bar__search-icon" aria-hidden="true">⌕</span>
     <span class="top-bar__search-prompt">› search, filter, or ⌘K…</span>
     <kbd class="top-bar__kbd">⌘K</kbd>

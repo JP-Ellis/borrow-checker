@@ -32,11 +32,13 @@ import { catalogStore, provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { currencyStore, provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
 import { metaKeyStore, provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
+import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import CommandPalette from './CommandPalette.svelte';
 import TopBar from './TopBar.svelte';
 
 interface Props {
@@ -54,11 +56,13 @@ provideCurrencies(currencyStore());
 provideMetaKeys(metaKeyStore());
 provideCatalog(catalogStore());
 provideWriteEpoch(new WriteEpoch());
+providePalette(new PaletteStore());
 const toasts = provideToasts(new ToastStore());
 const filter = provideFilter(
   new FilterStore(
     () => page.url,
-    (url, history) => void goto(url, { replace: history === 'replace' }),
+    // The palette stays focused through a commit, and a page keeps its scroll.
+    (url, history) => void goto(url, { replace: history === 'replace', reset: false }),
     periodDefaults,
   ),
 );
@@ -105,5 +109,6 @@ onMount(() => {
 <div class="console-shell" data-sveltekit-reset="false">
   <TopBar pathname={page.url.pathname} />
   <main class="console-main">{@render children()}</main>
+  <CommandPalette />
   <ToastHost />
 </div>

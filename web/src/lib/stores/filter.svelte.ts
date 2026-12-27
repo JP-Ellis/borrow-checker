@@ -8,7 +8,7 @@ import {
   type UrlState,
   withoutTx,
 } from '#lib/url-state.ts';
-import { removeConjunct } from '#lib/wasm.ts';
+import { commitQuery, type EditTarget, removeConjunct } from '#lib/wasm.ts';
 
 /** Whether a write adds a history entry or overwrites the current one. */
 export type HistoryMode = 'push' | 'replace';
@@ -75,8 +75,19 @@ export class FilterStore {
 
   /** Removes the chip whose `text` is `conjunct`. */
   removeChip(conjunct: string): void {
-    const { current } = this;
-    this.set({ ...withoutTx(current), query: removeConjunct(current.query, conjunct) }, 'push');
+    this.#setQuery(removeConjunct(this.current.query, conjunct));
+  }
+
+  /**
+   * Puts `added`, a query that parses, where `target` points in the stored one.
+   * A blank `added` removes what `target` names.
+   */
+  commit(target: EditTarget, added: string): void {
+    this.#setQuery(commitQuery(this.current.query, target, added));
+  }
+
+  #setQuery(query: string): void {
+    this.set({ ...withoutTx(this.current), query }, 'push');
   }
 
   /** Drops the transaction to open from the current history entry. */

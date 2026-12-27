@@ -18,6 +18,11 @@ const CARDS = [
     description: 'Removable chips, one per top-level term of the global filter query.',
   },
   {
+    title: 'CommandPalette',
+    path: '/__test/component/command-palette',
+    description: 'The query editor: highlighting, hints and suggestions.',
+  },
+  {
     title: 'MetaEditor',
     path: '/__test/component/meta-editor',
     description:

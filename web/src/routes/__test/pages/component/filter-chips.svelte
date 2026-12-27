@@ -1,9 +1,11 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
+import CommandPalette from '#lib/shell/CommandPalette.svelte';
 import FilterChips from '#lib/shell/FilterChips.svelte';
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { FilterStore, provideFilter } from '#lib/stores/filter.svelte.ts';
+import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { EMPTY_URL_STATE } from '#lib/url-state.ts';
 import { CatalogHandle } from '#lib/wasm.ts';
 import { goto } from '$app/navigation';
@@ -21,11 +23,12 @@ const catalog = new CatalogHandle({
 });
 onDestroy(() => catalog.free());
 provideCatalog({ snapshot: catalog, failed: false, refresh: () => {} });
+providePalette(new PaletteStore());
 
 const filter = provideFilter(
   new FilterStore(
     () => page.url,
-    (url, history) => void goto(url, { replace: history === 'replace' }),
+    (url, history) => void goto(url, { replace: history === 'replace', reset: false }),
     FALLBACK_PERIOD_DEFAULTS,
   ),
 );
@@ -43,6 +46,7 @@ onMount(() => filter.set({ ...filter.current, query: QUERY }, 'replace'));
   <FilterChips />
   <button type="button" onclick={() => filter.set(EMPTY_URL_STATE, 'push')}>clear all</button>
 </div>
+<CommandPalette />
 
 <style lang="scss">
 .showcase {

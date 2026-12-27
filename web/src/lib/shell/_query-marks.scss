@@ -1,0 +1,12 @@
+/* The underline of query text with a problem, in the palette and on a chip. */
+@mixin classes {
+  .mark_error {
+    text-decoration: underline wavy var(--bc-bad);
+    text-underline-offset: 3px;
+  }
+
+  .mark_warning {
+    text-decoration: underline dotted var(--bc-warn);
+    text-underline-offset: 3px;
+  }
+}
