@@ -3,6 +3,11 @@ import CardIndex from '../CardIndex.svelte';
 
 const CARDS = [
   {
+    title: 'AccountPicker',
+    path: '/__test/component/account-picker',
+    description: 'Account autocomplete with substring filtering.',
+  },
+  {
     title: 'Chip',
     path: '/__test/component/chip',
     description: 'Removable chip atom and ChipRow wrapper.',
