@@ -22,6 +22,9 @@ export const SVELTE_WEB: readonly string[] = [
   'accounts-sidebar-tree.spec.ts',
   'accounts-sidebar.spec.ts',
   'accounts-transaction-display.spec.ts',
+  'budget-global-filter.spec.ts',
+  'budget-mixed.spec.ts',
+  'budget.spec.ts',
   'conflict.spec.ts',
   'dashboard-global-filter.spec.ts',
   'delete-reverse.spec.ts',
@@ -57,6 +60,7 @@ export const SVELTE_WEB: readonly string[] = [
 
 /** Files in `qa/`. */
 export const SVELTE_QA: readonly string[] = [
+  'budget-native-totals.spec.ts',
   'contrast.spec.ts',
   'discover.spec.ts',
   'layout.spec.ts',
