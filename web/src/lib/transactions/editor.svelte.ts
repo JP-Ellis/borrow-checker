@@ -13,6 +13,7 @@ import { useToasts } from '#lib/stores/toasts.svelte.ts';
 import { useWriteEpoch } from '#lib/write-epoch.svelte.ts';
 import { actionErrorText } from './actions.ts';
 import {
+  accountsOf,
   baseOf,
   contentKey,
   type DraftContent,
@@ -35,6 +36,8 @@ import { answerCopy, KnownCopies } from './server-copy.ts';
 export interface Saved {
   id: string;
   date: IsoDate;
+  /** The accounts it posts to, in leg order. */
+  accounts: readonly string[];
   warnings: readonly SaveWarning[];
 }
 
@@ -109,6 +112,11 @@ export class StoredEditor {
   /** What the server said about the last save. */
   get warnings(): readonly SaveWarning[] {
     return this.#warnings;
+  }
+
+  /** Shows what the server said about a save that this editor did not make. */
+  warn(warnings: readonly SaveWarning[]): void {
+    this.#warnings = warnings;
   }
 
   discard(): void {
@@ -198,7 +206,12 @@ export class StoredEditor {
     }
     this.#saving = false;
     this.#announce();
-    this.#onsaved({ id: this.#id, date: content.date, warnings: this.#warnings });
+    this.#onsaved({
+      id: this.#id,
+      date: content.date,
+      accounts: accountsOf(content),
+      warnings: this.#warnings,
+    });
   }
 
   /**

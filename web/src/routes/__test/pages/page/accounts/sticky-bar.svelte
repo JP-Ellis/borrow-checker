@@ -40,7 +40,7 @@ const CASES: readonly [caption: string, stats: ComponentProps<typeof AccountBar>
 <div class="showcase">
   {#each CASES as [caption, stats] (caption)}
     <Specimen {caption}>
-      <AccountBar path="Assets :: Bank :: Smart Access" {stats} />
+      <AccountBar path="Assets :: Bank :: Smart Access" {stats} onadd={() => {}} />
     </Specimen>
   {/each}
 </div>

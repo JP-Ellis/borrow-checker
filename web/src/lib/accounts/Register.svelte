@@ -1,11 +1,15 @@
 <script lang="ts">
 import { onDestroy, onMount, tick, untrack } from 'svelte';
-import type { AccountNode, Posting } from '#lib/api/generated/contract.ts';
+import { on } from 'svelte/events';
+import type { AccountNode, AccountRef, Posting } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import WindowNav from '#lib/components/WindowNav.svelte';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
 import { useToasts } from '#lib/stores/toasts.svelte.ts';
+import { useTransactionLink } from '#lib/stores/transaction-link.ts';
 import type { Saved } from '#lib/transactions/editor.svelte.ts';
+import NewTransaction from '#lib/transactions/NewTransaction.svelte';
+import { type SaveWarning, warningsText } from '#lib/transactions/save-text.ts';
 import TransactionRow from '#lib/transactions/TransactionRow.svelte';
 import { latestWindow } from '#lib/url-state.ts';
 import { periodWindow, queryFacts, windowLabel } from '#lib/wasm.ts';
@@ -19,6 +23,8 @@ interface Props {
   register: Omit<RegisterPages, 'scope' | 'refetch'>;
   /** What to say about `register.error`. */
   failure: string | undefined;
+  /** The account, which a new transaction starts in. */
+  node: AccountRef;
   /** Every account. */
   nodes: readonly AccountNode[];
   /** The accounts whose postings make up the rows' amounts. */
@@ -34,10 +40,11 @@ interface Props {
  * and the balance column. Mount one per account. It opens the transaction the
  * URL names once its rows settle.
  */
-const { register, failure, nodes, focalAccounts, latest, scroller }: Props = $props();
+const { register, failure, node, nodes, focalAccounts, latest, scroller }: Props = $props();
 
 const filter = useFilter();
 const toasts = useToasts();
+const link = useTransactionLink();
 const balances = new BalanceColumn();
 
 const rows = $derived(register.rows);
@@ -53,54 +60,101 @@ const count = $derived.by(() => {
 let element: HTMLElement;
 /** The transaction under the keyboard cursor. */
 let selected = $state<string | null>(null);
-let expanded = $state<string | null>(null);
+/** The open transaction, with what a save elsewhere raised about it. */
+let expanded = $state.raw<{ id: string; warnings: readonly SaveWarning[] } | null>(null);
 
 function isFocal({ account }: Posting): boolean {
   return focalAccounts.has(account.id);
 }
 
 function toggle(id: string) {
-  expanded = expanded === id ? null : id;
+  expanded = expanded?.id === id ? null : { id, warnings: [] };
   selected = id;
 }
 
-function isLoaded(id: string | null): boolean {
+/** Opens the row of `id` on `warnings` and scrolls to it. */
+function open(id: string, warnings: readonly SaveWarning[]) {
+  expanded = { id, warnings };
+  selected = id;
+  void tick().then(() => revealRow(element, id));
+}
+
+function isLoaded(id: string): boolean {
   return rows.some((row) => row.transaction.id === id);
 }
 
 // An id whose row has gone must not act if the row comes back.
 $effect(() => {
   if (!settled) return;
-  if (!isLoaded(selected)) selected = null;
-  if (!isLoaded(expanded)) expanded = null;
+  if (selected !== null && !isLoaded(selected)) selected = null;
+  if (expanded !== null && !isLoaded(expanded.id)) expanded = null;
 });
+
+// MARK: New transaction
+
+let drafting = $state(false);
+let draftRow = $state<HTMLElement>();
+let draft = $state<NewTransaction>();
+
+/** Starts a new transaction above the rows, or returns to the one begun. */
+export function openDraft() {
+  if (drafting) draft?.focus();
+  drafting = true;
+}
+
+/** The elements that Enter means something else to. */
+const TAKES_ENTER = 'a, button, input, select, textarea, [role="button"], [role="dialog"]';
+
+// Enter that nothing else on the page takes.
+$effect(() =>
+  on(window, 'keydown', ({ key, defaultPrevented, target }) => {
+    if (key !== 'Enter' || defaultPrevented) return;
+    if (target instanceof Element && target.closest(TAKES_ENTER) !== null) return;
+    drafting = true;
+  }),
+);
+
+function oncreated(saved: Saved) {
+  drafting = false;
+  if (saved.warnings.length === 0) toasts.push('success', 'Transaction saved');
+  onsaved(saved, true);
+}
 
 // MARK: Saves
 
 let mounted = true;
 onDestroy(() => (mounted = false));
 /** A save that warned, until the rows have reloaded. */
-let warned = $state.raw<Saved>();
+let warned = $state.raw<{ saved: Saved; created: boolean }>();
 
-function onsaved(saved: Saved) {
+function onsaved(saved: Saved, created = false) {
+  const raised = saved.warnings.length > 0;
   if (mounted) {
-    warned = saved.warnings.length > 0 ? saved : undefined;
+    warned = raised ? { saved, created } : undefined;
     sayIfOutside(saved);
-  } else if (saved.warnings.length > 0) {
+  } else if (raised) {
     showWarnings(saved);
   }
 }
 
-// An open editor shows the warnings itself. A closed one cannot.
+// An editor on screen shows what its own save raised. A new transaction has
+// none until its row opens.
 $effect(() => {
-  if (warned === undefined || !settled) return;
-  if (expanded !== warned.id || !isLoaded(warned.id)) showWarnings(warned);
+  if (warned === undefined || register.busy) return;
+  const { saved, created } = warned;
+  const shown = settled && isLoaded(saved.id);
+  if (shown && created) {
+    open(saved.id, saved.warnings);
+    toasts.push('warn', warningsText(saved.warnings));
+  } else if (!shown || expanded?.id !== saved.id) {
+    showWarnings(saved);
+  }
   warned = undefined;
 });
 
-function showWarnings({ warnings }: Saved) {
-  const lines = ['Transaction saved with warnings', ...warnings.map(({ text }) => text)];
-  toasts.pushSticky('warn', lines.join('\n'));
+/** Keeps the warnings of `saved` on screen, for no row here shows them. */
+function showWarnings(saved: Saved) {
+  toasts.pushSticky('warn', warningsText(saved.warnings), link.view(saved));
 }
 
 /** Says where a transaction went when its new date is not in the window. */
@@ -123,7 +177,7 @@ onMount(() => scrollUpTo(scroller, element));
 
 $effect.pre(() => {
   void rows;
-  const anchors = untrack(() => captureAnchors(scroller, expanded));
+  const anchors = untrack(() => captureAnchors(scroller, expanded?.id ?? null));
   void tick().then(() => restoreAnchor(scroller, anchors));
 });
 
@@ -133,11 +187,10 @@ $effect(() => {
   const id = filter.tx;
   if (id === null || !settled) return;
   untrack(() => {
-    if (isLoaded(id)) {
-      expanded = id;
-      selected = id;
-      void tick().then(() => revealRow(element, id));
-    }
+    const warnings = link.take(id);
+    if (isLoaded(id)) open(id, warnings);
+    // The toast that led here has gone, and no row shows what it said.
+    else if (warnings.length > 0) toasts.pushSticky('warn', warningsText(warnings));
     filter.clearTx();
   });
 });
@@ -162,6 +215,8 @@ function onkeydown(event: KeyboardEvent) {
   // A focused row has already toggled itself on Enter.
   if (event.defaultPrevented || rows.length === 0) return;
   const target = event.target as HTMLElement;
+  // The draft is no row.
+  if (draftRow?.contains(target)) return;
   if (target.isContentEditable || target.closest('input, textarea, select') !== null) return;
 
   switch (event.key) {
@@ -239,6 +294,20 @@ function step(by: 1 | -1) {
     <span></span>
   </div>
 
+  {#if drafting}
+    <div bind:this={draftRow} class="draft" data-testid="register-draft">
+      <NewTransaction
+        bind:this={draft}
+        account={node}
+        {nodes}
+        onsaved={oncreated}
+        onclose={() => {
+          drafting = false;
+        }}
+      />
+    </div>
+  {/if}
+
   {#if failure !== undefined && !register.current}
     <div class="failure">
       <ErrorBanner
@@ -267,9 +336,10 @@ function step(by: 1 | -1) {
         balance={amount && axis ? { amount, axis } : null}
         {year}
         selected={selected === row.transaction.id}
-        expanded={expanded === row.transaction.id}
+        expanded={expanded?.id === row.transaction.id}
         ontoggle={() => toggle(row.transaction.id)}
         {onsaved}
+        warnings={expanded?.warnings ?? []}
       />
     {/each}
   </div>
@@ -368,6 +438,8 @@ function step(by: 1 | -1) {
   .col_category { display: block; }
   [data-balance='hidden'] .col_headers { grid-template-columns: var(--bc-date-col, 40px) 2fr 1fr 110px 20px; }
 }
+
+.draft { border-bottom: 1px solid var(--bc-border); }
 
 .failure { padding: var(--bc-space-4) var(--bc-space-7); }
 

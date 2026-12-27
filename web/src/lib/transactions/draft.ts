@@ -8,6 +8,7 @@ import type {
   EditPosting,
   EditTransaction,
   IsoDate,
+  NewTransaction,
   Posting,
   Quote,
   Reconciliation,
@@ -16,6 +17,7 @@ import type {
 } from '#lib/api/generated/contract.ts';
 import {
   emitRows,
+  insertBlank,
   isEmpty,
   type MetaRow,
   rowKey,
@@ -118,6 +120,31 @@ export function blankLeg(uid: number, currency: string): DraftLeg {
   };
 }
 
+/**
+ * The draft of a new transaction: a payee to fill in and two blank legs. The
+ * first is on `account`, if there is one, and starts in `currency`.
+ */
+export function newDraft(
+  account: AccountRef | null,
+  currency: string,
+  date: IsoDate,
+): TransactionDraft {
+  const { rows } = insertBlank([], currency);
+  return {
+    date,
+    description: '',
+    reconciliation: 'Unreconciled',
+    tags: [],
+    metadata: rows.map((row) =>
+      row.draft === null ? row : { ...row, draft: { ...row.draft, key: 'payee' } },
+    ),
+    legs: [
+      { ...blankLeg(0, currency), account, accountText: account?.name ?? '' },
+      blankLeg(1, ''),
+    ],
+  };
+}
+
 /** A uid that no leg of `legs` has. */
 export function nextUid(legs: readonly DraftLeg[]): number {
   return Math.max(-1, ...legs.map(({ uid }) => uid)) + 1;
@@ -168,6 +195,16 @@ function carryRowUids(before: readonly MetaRow[], next: readonly MetaRow[]): rea
 
 /** What a save sends, apart from the id. */
 export type DraftContent = Omit<EditTransaction, 'id'>;
+
+/** What creates a transaction with `content`, whose legs are all new. */
+export function creationOf({ postings, ...content }: DraftContent): NewTransaction {
+  return { ...content, postings: postings.map(({ id: _, ...posting }) => posting) };
+}
+
+/** The accounts that `content` posts to, in leg order. */
+export function accountsOf({ postings }: DraftContent): string[] {
+  return postings.map(({ account_id }) => account_id);
+}
 
 /** The stored transaction, as a save names the copy that it changes. */
 export function baseOf(transaction: Transaction): EditTransaction {

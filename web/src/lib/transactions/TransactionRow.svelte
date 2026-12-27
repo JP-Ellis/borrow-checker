@@ -9,6 +9,7 @@ import { quoteText } from '#lib/wasm.ts';
 import { SPLIT_LABEL } from './category.ts';
 import type { Saved } from './editor.svelte.ts';
 import { dateText, rowView } from './row-view.ts';
+import type { SaveWarning } from './save-text.ts';
 import TransactionDetail from './TransactionDetail.svelte';
 
 interface Props {
@@ -28,14 +29,26 @@ interface Props {
   ontoggle: () => void;
   /** Runs after each save, even one that the row closed on. */
   onsaved?: (saved: Saved) => void;
+  /** What a save made elsewhere raised, for the editor to show. */
+  warnings?: readonly SaveWarning[];
 }
 
 /**
  * One transaction of a list, and below it the editor while `expanded`. The
  * list is a `txlist` size container and sets `--bc-date-col`.
  */
-const { row, nodes, isFocal, balance, year, selected, expanded, ontoggle, onsaved }: Props =
-  $props();
+const {
+  row,
+  nodes,
+  isFocal,
+  balance,
+  year,
+  selected,
+  expanded,
+  ontoggle,
+  onsaved,
+  warnings,
+}: Props = $props();
 
 const currencies = useCurrencies();
 const transaction = $derived(row.transaction);
@@ -126,7 +139,7 @@ function onkeydown(event: KeyboardEvent) {
   <span class="chevron" aria-hidden="true">{expanded ? '↓' : '›'}</span>
 </div>
 {#if expanded}
-  <TransactionDetail {transaction} {nodes} matched={row.matched_postings} {onsaved} />
+  <TransactionDetail {transaction} {nodes} matched={row.matched_postings} {onsaved} {warnings} />
 {/if}
 
 <style lang="scss">

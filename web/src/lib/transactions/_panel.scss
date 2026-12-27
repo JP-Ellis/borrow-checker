@@ -1,4 +1,4 @@
-/* The buttons of a transaction's panel. */
+/* The panel around a transaction's form. */
 @use 'mixins/focus';
 
 @mixin button {
@@ -22,5 +22,42 @@
   &:disabled {
     opacity: 0.6;
     cursor: default;
+  }
+}
+
+@mixin panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bc-space-5);
+  padding: var(--bc-space-6) var(--bc-space-7) 0;
+  outline: none;
+  background: var(--bc-surface);
+  font-size: var(--bc-text-body);
+}
+
+/* A strip at the panel's end. Strips reach both edges and touch each other. */
+@mixin band {
+  margin-inline: calc(-1 * var(--bc-space-7));
+  padding: var(--bc-space-3) var(--bc-space-7);
+  border-top: 1px solid var(--bc-border);
+}
+
+/* The band with a note, of the class `failure` when it is one, and the buttons. */
+@mixin save-bar {
+  @include band;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--bc-space-3);
+  background: var(--bc-surface-accent);
+
+  p {
+    margin: 0 auto 0 0;
+    color: var(--bc-ink-mute);
+    font-size: var(--bc-text-caption);
+  }
+
+  .failure {
+    color: var(--bc-bad);
   }
 }

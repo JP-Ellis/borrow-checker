@@ -35,6 +35,11 @@ const CARDS = [
       'unknown-account, untyped, keyless and rejected-key states.',
   },
   {
+    title: 'NewTransaction',
+    path: '/__test/component/new-transaction',
+    description: 'The new-transaction dialog: blank, seeded, loading, refused and failed.',
+  },
+  {
     title: 'Sparkline',
     path: '/__test/component/sparkline',
     description: 'SVG cash-flow sparkline: inflow vs outflow over time.',

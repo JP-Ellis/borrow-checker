@@ -2,6 +2,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
 import { useFilter } from '#lib/stores/filter.svelte.ts';
+import { useNewTransaction } from '#lib/stores/new-transaction.svelte.ts';
 import { usePalette } from '#lib/stores/palette.svelte.ts';
 import { chips } from '#lib/wasm.ts';
 import FilterChips from './FilterChips.svelte';
@@ -24,6 +25,7 @@ const OVERFLOW = [
 
 const filter = useFilter();
 const palette = usePalette();
+const newTransaction = useNewTransaction();
 const filterCount = $derived(chips(filter.filter.query ?? '', null).length);
 
 function isActive(href: string): boolean {
@@ -117,6 +119,7 @@ const underPalette: Attachment<HTMLElement> = (menu) => {
     class="top-bar__new"
     aria-label="New transaction"
     data-testid="new-transaction"
+    onclick={() => newTransaction.open()}
   >
     <span aria-hidden="true">+</span>
     <span class="top-bar__new-label">New transaction</span>
