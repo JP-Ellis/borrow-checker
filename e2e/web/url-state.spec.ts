@@ -14,7 +14,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/app.js';
-import { openAccount, searchParams } from './support/nav.js';
+import { openAccount, routeTo, searchParams } from './support/nav.js';
 import { chipLabels, commitTagToken, monthsAgo, register, runQuery } from './support/query.js';
 
 let pageErrors: Error[] = [];
@@ -294,14 +294,6 @@ test('a cold start announces the restored window, and Clear undoes it', async ({
   await expect(fresh.getByLabel('transaction register')).toHaveCount(0);
   await expect(restoredToast(fresh)).toHaveCount(0);
 });
-
-/** Navigates in-app, as a router link or back/forward would. */
-async function routeTo(page: Page, path: string): Promise<void> {
-  await page.evaluate((to) => {
-    window.history.pushState(null, '', to);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, path);
-}
 
 test('a QA route never overwrites the mirrored location', async ({ page }) => {
   await page.goto('/accounts');

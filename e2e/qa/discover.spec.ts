@@ -1,16 +1,17 @@
 /**
  * Crawls the `/__test` QA index breadth-first and writes every reachable route
- * to `qa/.routes.json`, which the `qa` project reads at collection time.
+ * to `ROUTES_FILE`, which the `qa` project reads at collection time.
  *
- * The routes exist only in debug builds of `bc-ui`; a `--release` bundle
- * renders the app's not-found page instead, and this spec fails loudly.
+ * The routes exist only in debug builds of `bc-ui` and `--qa` builds of
+ * `web/`. Any other bundle renders the app's not-found page instead, and this
+ * spec fails loudly.
  */
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '../web/support/app.js';
 import { ROUTES_FILE } from './routes.js';
 
 const START   = process.env.QA_ROOT ?? '/__test';
-const MISSING = 'QA routes missing — was the web bundle built with --release?';
+const MISSING = 'QA routes missing — was the web bundle a release build?';
 
 test('discover QA routes', async ({ page, baseURL }) => {
   // One test visits every route in turn.

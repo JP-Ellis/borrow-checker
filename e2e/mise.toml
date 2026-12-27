@@ -13,14 +13,17 @@ run = [
   "aubx tsc --noEmit -p contract/tsconfig.json",
 ]
 
+# Shared by both UIs. Each `test:*` task also depends on its own UI's bundle.
 [tasks."web:prepare"]
-description = "Seed the browser suite's template database and build borrow-checker-server"
-depends = [":setup", "//:build-plugins", "//crates/bc-server:build:web"]
+description = "Seed the browser suite's template database and build the plugins, server and CLI"
+depends = [":setup", "//:build-plugins"]
+# The server embeds the Leptos bundle, so a run that builds it does so first.
+wait_for = ["//crates/bc-server:build:web"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p fixtures
-rm -f qa/.routes.json
+rm -f qa/.routes.json qa/.routes.svelte.json
 cargo run -p bc-seed -- --db-path fixtures/template.db --force
 # Tests copy the `.db` alone, so fold the write-ahead log into it.
 node --input-type=module -e '
@@ -33,8 +36,8 @@ cargo build -p bc-server -p bc-cli
 '''
 
 [tasks."test:web"]
-description = "Run the Playwright browser suite (flows and QA pages) against borrow-checker-server"
-depends = [":web:prepare"]
+description = "Run the Playwright browser suite (flows and QA pages) against the Leptos UI"
+depends = [":web:prepare", "//crates/bc-server:build:web"]
 run = '''
 #!/usr/bin/env bash
 # Discovery runs before `qa` collects its specs. A failure in either half
@@ -46,10 +49,32 @@ aubx playwright test --project web || status=1
 exit $status
 '''
 
+[tasks."test:web:svelte"]
+description = "Run the specs in svelte-specs.ts against the Svelte UI"
+depends = [":web:prepare", "//web:build --qa"]
+run = '''
+#!/usr/bin/env bash
+# As `test:web`. `svelte-specs.ts` may list no QA specs.
+set -uo pipefail
+pw() { aubx playwright test --config playwright.svelte.config.ts "$@"; }
+status=0
+pw --project web || status=1
+{ pw --project qa-discover --pass-with-no-tests && pw --project qa --pass-with-no-tests; } || status=1
+exit $status
+'''
+
 [tasks."test:qa"]
-description = "Run only the QA-page contrast and layout checks"
-depends = [":web:prepare"]
+description = "Run only the QA-page contrast and layout checks against the Leptos UI"
+depends = [":web:prepare", "//crates/bc-server:build:web"]
 run = [
   "aubx playwright test --project qa-discover",
   "aubx playwright test --project qa",
+]
+
+[tasks."test:qa:svelte"]
+description = "Run only the QA specs in svelte-specs.ts against the Svelte UI"
+depends = [":web:prepare", "//web:build --qa"]
+run = [
+  "aubx playwright test --config playwright.svelte.config.ts --project qa-discover --pass-with-no-tests",
+  "aubx playwright test --config playwright.svelte.config.ts --project qa --pass-with-no-tests",
 ]

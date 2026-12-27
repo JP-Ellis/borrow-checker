@@ -1,13 +1,13 @@
 /**
  * Route list and theme helpers shared by the `qa` specs. `ROUTES` is read
  * synchronously at collection time from the file the `qa-discover` project
- * writes.
+ * writes. Each UI's run has its own file.
  */
 import { test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const ROUTES_FILE = join(import.meta.dirname, '.routes.json');
+export const ROUTES_FILE = join(import.meta.dirname, process.env['QA_ROUTES_FILE'] ?? '.routes.json');
 
 export const ROUTES_MISSING = !existsSync(ROUTES_FILE);
 
@@ -23,7 +23,7 @@ export function requireRoutes(): void {
   if (ROUTES_MISSING) {
     test('QA routes discovered', () => {
       throw new Error(
-        `${ROUTES_FILE} is missing: run \`aubx playwright test --project qa-discover\` first, or use \`mise run test:qa\`.`,
+        `${ROUTES_FILE} is missing: run the \`qa-discover\` project first, or use \`mise run test:qa\` or \`test:qa:svelte\`.`,
       );
     });
   }

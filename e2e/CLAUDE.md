@@ -1,7 +1,8 @@
 # CLAUDE.md — e2e/
 
 Guidance for AI agents working on end-to-end tests: Playwright against
-`borrow-checker-server`.
+`borrow-checker-server`. One suite covers two UIs: the Leptos bundle the server
+embeds, and the Svelte app in `web/`.
 
 ## Package manager
 
@@ -22,14 +23,17 @@ mise run //e2e:lint   # type-check the specs and the API contract
 From the repo root:
 
 ```sh
-mise run test:web     # build the plugins, web bundle, server and CLI; seed; run every project
-mise run test:qa      # the same build, then only the QA checks
+mise run test:web          # build the plugins, Leptos bundle, server and CLI; seed; run every project
+mise run test:qa           # the same build, then only the QA checks
+mise run test:web:svelte   # build `web/` in place of the Leptos bundle; run the specs in svelte-specs.ts
+mise run test:qa:svelte    # the same build, then only the QA checks among them
 ```
 
-To run part of it once `web:prepare` has built and seeded, from this directory:
+To run part of it once one of them has built and seeded, from this directory:
 
 ```sh
 aubx playwright test --project=web web/editor.spec.ts   # `--project web <file>` reads the file as a project
+aubx playwright test -c playwright.svelte.config.ts --project=web web/harness.spec.ts
 ```
 
 Each Playwright version needs `aubx playwright install chromium` once.
@@ -41,6 +45,12 @@ Each Playwright version needs `aubx playwright install chromium` once.
   `borrow-checker-server` on the copy and points `baseURL` at it. Writes never
   reach another test, so assert exact counts, edit any seeded row and pick
   plain names.
+- **A spec serves both UIs unchanged.** The Leptos run collects every spec.
+  The Svelte run collects those in `svelte-specs.ts`, and the change that ports
+  a page adds its specs there. For the Svelte run, `web/support/front.ts` serves
+  `web/build` and forwards `/rpc/` to the test's own server. To change page
+  without a load, use `routeTo` from `web/support/nav.ts`, which works with
+  either router.
 - **Set state up per test, with `beforeEach`.** A `beforeAll` hook gets a server
   of its own, which is gone before the first test starts.
 - **`app` reaches behind the UI.** `app.cli(…)` runs `borrow-checker` on the
@@ -50,10 +60,12 @@ Each Playwright version needs `aubx playwright install chromium` once.
   into the server and the CLI. Each process then takes seconds to start, so
   only specs that import for real ask for it, with a longer timeout.
 - **A failed test keeps its files.** The database, backups and `server.log` stay
-  in `test-results/<project>/<test>/app-*/`; the report links the log.
+  in `test-results/<project>/<test>/app-*/`, or under `test-results/svelte/` for
+  the Svelte run; the report links the log.
 - **Three projects.** `web` drives the flows. `qa` checks the `/__test` QA pages
   (APCA contrast floors, layout at 375 and 1440 px in both themes).
-  `qa-discover` crawls `/__test` into `qa/.routes.json` and must run first in
+  `qa-discover` crawls `/__test` into `qa/.routes.json` (`.routes.svelte.json`
+  for the Svelte run) and must run first in
   its own invocation, because Playwright collects every spec before any test
   runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
 - **The client uses `fetch`,** so `page.route('**/rpc/<command>', …)` can hold
