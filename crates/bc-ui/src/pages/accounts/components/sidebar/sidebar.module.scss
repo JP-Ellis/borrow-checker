@@ -177,9 +177,9 @@
   /* Slide-in from left — closed state */
   translate: -100% 0;
   transition:
-    translate var(--bc-duration-normal) var(--bc-ease-out),
-    display var(--bc-duration-normal) var(--bc-ease-out) allow-discrete,
-    overlay var(--bc-duration-normal) var(--bc-ease-out) allow-discrete;
+    translate var(--bc-duration) var(--bc-ease-out),
+    display var(--bc-duration) var(--bc-ease-out) allow-discrete,
+    overlay var(--bc-duration) var(--bc-ease-out) allow-discrete;
 
   /* Open state */
   &:popover-open {
