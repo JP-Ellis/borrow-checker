@@ -9,7 +9,7 @@
  */
 import { expect, test } from './support/app.js';
 import { budgetTree, monthLabel, openBudget, stepBackTo } from './support/budget.js';
-import { chipLabels, monthsAgo, runQuery } from './support/query.js';
+import { chipLabels, failCatalog, monthsAgo, runQuery } from './support/query.js';
 
 test('a text filter recomputes the spend, and removing it restores the total', async ({ page }) => {
   const lastMonth = monthLabel(new Date(), -1);
@@ -47,4 +47,16 @@ test('a query that does not parse shows an error and no figures', async ({ page 
   await expect(page.getByText('The filter didn’t run: unclosed \'(\' (at “(”).')).toBeVisible();
   await expect(budgetTree(page)).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('A$');
+});
+
+test('the server\'s complaint about a filter shows in the banner', async ({ page }) => {
+  await failCatalog(page);
+  await page.goto('/');
+  await runQuery(page, 'account:NoSuchAccount');
+
+  await page.getByRole('navigation', { name: 'main navigation' }).getByRole('link', { name: 'Budget' }).click();
+
+  await expect(page.getByText('The filter didn’t run')).toContainText(
+    "no account matches 'NoSuchAccount' (at “NoSuchAccount”)",
+  );
 });

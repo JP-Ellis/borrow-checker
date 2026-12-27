@@ -26,10 +26,12 @@ export const SVELTE_WEB: readonly string[] = [
   'palette-status-filter.spec.ts',
   'palette-values.spec.ts',
   'register-dto.spec.ts',
+  'register-global-filter.spec.ts',
   'register-link.spec.ts',
   'stale-chunk.spec.ts',
   'top-bar.spec.ts',
   'url-canonical.spec.ts',
+  'url-state.spec.ts',
   'url-window.spec.ts',
 ];
 
