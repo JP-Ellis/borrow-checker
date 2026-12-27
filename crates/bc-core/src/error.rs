@@ -96,6 +96,9 @@ pub enum BcError {
     /// of the text it concerns.
     #[error("invalid query: {}", query_message(.0))]
     Query(Vec<bc_query::Diagnostic>),
+    /// A file could not be read or written.
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
     /// A database error.
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),

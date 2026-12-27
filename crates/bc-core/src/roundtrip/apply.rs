@@ -618,6 +618,7 @@ fn refusal(error: BcError) -> BcResult<String> {
         | BcError::EmptyCommodityCode
         | BcError::NotMerged(_)
         | BcError::Query(_)
+        | BcError::Io(_)
         | BcError::Database(_)
         | BcError::Serialisation(_)
         | BcError::Migration(_)

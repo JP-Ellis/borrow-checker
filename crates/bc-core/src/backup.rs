@@ -181,11 +181,6 @@ pub fn prune_indices(
 /// recover `created_at`.
 const TS_FMT: &str = "%Y%m%d-%H%M%S%3f";
 
-/// Maps an I/O error into a [`BcError`].
-fn io_err(e: &std::io::Error) -> BcError {
-    BcError::InvalidInput(e.to_string())
-}
-
 /// Backup service: snapshots the SQLite database and rotates old snapshots.
 ///
 /// Unlike the projection services this owns the database **file path** (not just
@@ -349,7 +344,7 @@ impl Service {
         let live_id = read_file_ledger_id(db_path).await;
         let tmp = sibling(db_path, ".restore-tmp");
         remove_with_sidecars(&tmp)?;
-        std::fs::copy(candidate, &tmp).map_err(|e| io_err(&e))?;
+        std::fs::copy(candidate, &tmp)?;
         if let Some(id) = live_id
             && let Err(e) = stamp_ledger_id(&tmp, &id).await
         {
@@ -359,7 +354,7 @@ impl Service {
         for suffix in ["-wal", "-shm"] {
             remove_if_present(&sibling(db_path, suffix))?;
         }
-        std::fs::rename(&tmp, db_path).map_err(|e| io_err(&e))?;
+        std::fs::rename(&tmp, db_path)?;
         Ok(())
     }
 
@@ -427,7 +422,7 @@ impl Service {
     async fn write_managed_snapshot(&self, kind: BackupKind) -> BcResult<BackupRecord> {
         let stamp = jiff::ZonedDateTime::now().strftime(TS_FMT).to_string();
         let dir = self.pool_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| io_err(&e))?;
+        std::fs::create_dir_all(&dir)?;
         let target = dir.join(format!("{stamp}.{}.sqlite", kind.suffix()));
         self.vacuum_into(&target).await?;
         record_from(target, kind, &stamp)
@@ -445,7 +440,7 @@ impl Service {
         sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{escaped}'")))
             .execute(&self.pool)
             .await?;
-        std::fs::rename(&tmp, target).map_err(|e| io_err(&e))?;
+        std::fs::rename(&tmp, target)?;
         Ok(())
     }
 
@@ -465,10 +460,10 @@ impl Service {
             Ok(e) => e,
             // A not-yet-created backup dir simply has no backups.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
-            Err(e) => return Err(io_err(&e)),
+            Err(e) => return Err(e.into()),
         };
         for entry_result in entries {
-            let dir_entry = entry_result.map_err(|e| io_err(&e))?;
+            let dir_entry = entry_result?;
             let path = dir_entry.path();
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -486,7 +481,7 @@ impl Service {
     #[cfg_attr(coverage_nightly, coverage(off))]
     async fn write_snapshot_for_test(&self, kind: BackupKind, stamp: &str) -> BcResult<()> {
         let dir = self.pool_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| io_err(&e))?;
+        std::fs::create_dir_all(&dir)?;
         let target = dir.join(format!("{stamp}.{}.sqlite", kind.suffix()));
         self.vacuum_into(&target).await
     }
@@ -507,9 +502,9 @@ impl Service {
     /// missing the expected schema.
     #[inline]
     pub async fn validate(candidate: &Path) -> BcResult<()> {
-        let dir = tempfile::TempDir::new().map_err(|e| io_err(&e))?;
+        let dir = tempfile::TempDir::new()?;
         let tmp = dir.path().join("candidate.sqlite");
-        std::fs::copy(candidate, &tmp).map_err(|e| io_err(&e))?;
+        std::fs::copy(candidate, &tmp)?;
         let pool = crate::open_db_at(&tmp).await?;
         // Sentinel: the events table must exist in any real BorrowChecker DB.
         sqlx::query("SELECT count(*) FROM events")
@@ -548,7 +543,7 @@ impl Service {
             let ages: Vec<i64> = group.iter().map(|r| age_days(&now, r.created_at)).collect();
             for i in prune_indices(&ages, policy.retain_count, policy.retain_days) {
                 if let Some(record) = group.get(i) {
-                    std::fs::remove_file(&record.path).map_err(|e| io_err(&e))?;
+                    std::fs::remove_file(&record.path)?;
                 }
             }
         }
@@ -592,7 +587,7 @@ impl Service {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Err(BcError::NotFound(format!("backup {file_name}")))
             }
-            Err(e) => Err(io_err(&e)),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -633,7 +628,7 @@ fn remove_if_present(path: &Path) -> BcResult<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(io_err(&e)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -735,7 +730,7 @@ fn age_days(now: &jiff::ZonedDateTime, created_at: jiff::civil::DateTime) -> i64
 /// Builds a [`BackupRecord`] for a just-written file from its path, kind and the
 /// timestamp string used in its name.
 fn record_from(path: PathBuf, kind: BackupKind, stamp: &str) -> BcResult<BackupRecord> {
-    let size_bytes = std::fs::metadata(&path).map_err(|e| io_err(&e))?.len();
+    let size_bytes = std::fs::metadata(&path)?.len();
     let created_at = jiff::civil::DateTime::strptime(TS_FMT, stamp)
         .map_err(|e| BcError::BadData(format!("bad timestamp: {e}")))?;
     Ok(BackupRecord {

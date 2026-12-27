@@ -434,11 +434,15 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::TagInUse`] if a subtree tag is a budget filter;
+    /// Returns [`BcError::NotFound`] if the tag does not exist;
+    /// [`BcError::TagInUse`] if a subtree tag is a budget filter;
     /// [`BcError::Database`] on failure; [`BcError::BadData`] on row parse failure.
     #[inline]
     pub async fn delete(&self, id: &TagId) -> BcResult<()> {
         let forest = self.forest().await?;
+        if forest.get(id).is_none() {
+            return Err(BcError::NotFound(format!("tag '{id}'")));
+        }
         // Root first, then descendants in pre-order: every parent precedes its children.
         let mut subtree: Vec<TagId> = vec![id.clone()];
         subtree.extend(forest.descendants_of(id).map(|t| t.id().clone()));
