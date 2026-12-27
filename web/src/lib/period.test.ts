@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest';
 import type { SettingsInfo } from '#lib/api/generated/contract.ts';
-import { isIsoDate, periodDefaults } from '#lib/period.ts';
+import {
+  FALLBACK_PERIOD_DEFAULTS,
+  isIsoDate,
+  periodDefaults,
+  periodFromName,
+  periodOptions,
+} from '#lib/period.ts';
 
 test.each([
   ['a date', '2026-03-02', '2026-03-02'],
@@ -28,4 +34,27 @@ test.each([
   ['20250101', false],
 ])('%s is a date: %s', (text, expected) => {
   expect(isIsoDate(text)).toBe(expected);
+});
+
+const ALWAYS = [
+  'weekly',
+  'monthly',
+  'quarterly',
+  'financial_quarter',
+  'financial_year',
+  'calendar_year',
+];
+
+test.each([
+  ['no anchor', null, ALWAYS, null],
+  [
+    'an anchor',
+    '2026-03-02',
+    ALWAYS.toSpliced(1, 0, 'fortnightly'),
+    { type: 'fortnightly', anchor: '2026-03-02' },
+  ],
+])('with %s, the periods on offer', (_, fortnightlyAnchor, names, fortnight) => {
+  const defaults = { ...FALLBACK_PERIOD_DEFAULTS, fortnightlyAnchor };
+  expect(periodOptions(defaults).map(([name]) => name)).toEqual(names);
+  expect(periodFromName('fortnightly', defaults)).toEqual(fortnight);
 });

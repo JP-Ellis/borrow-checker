@@ -33,6 +33,11 @@ const CARDS = [
     description: 'Running balance over an in-cell bar: straddling, one-sided, degenerate, mixed.',
   },
   {
+    title: 'PeriodNav',
+    path: '/__test/component/period-nav',
+    description: 'Shared period stepper: prev/next window nav + granularity select.',
+  },
+  {
     title: 'StatusPill',
     path: '/__test/component/status-pill',
     description: 'Semantic status badge: Good, Warn, Bad, Muted tones.',

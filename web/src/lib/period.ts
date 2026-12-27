@@ -62,3 +62,29 @@ export function periodFromName(name: string, defaults: PeriodDefaults): Period |
 export function periodName(period: Period): string {
   return period.type === 'daily' || period.type === 'custom' ? 'monthly' : period.type;
 }
+
+/** Every name `periodFromName` reads, in the order a `<select>` lists them. */
+const PERIOD_OPTIONS: readonly PeriodOption[] = [
+  ['weekly', 'Weekly'],
+  ['fortnightly', 'Fortnightly'],
+  ['monthly', 'Monthly'],
+  ['quarterly', 'Quarterly'],
+  ['financial_quarter', 'Financial Quarter'],
+  ['financial_year', 'Financial Year'],
+  ['calendar_year', 'Calendar Year'],
+];
+
+/** A period's name, and the text that stands for it. */
+export type PeriodOption = readonly [name: string, label: string];
+
+/** The periods to offer. `defaults` with no anchor cannot start a fortnight. */
+export function periodOptions(defaults: PeriodDefaults): PeriodOption[] {
+  return PERIOD_OPTIONS.filter(([name]) => periodFromName(name, defaults) !== null);
+}
+
+/** Today in the browser's time zone. */
+export function today(): IsoDate {
+  const now = new Date();
+  const pad = (part: number, width: number) => String(part).padStart(width, '0');
+  return [pad(now.getFullYear(), 4), pad(now.getMonth() + 1, 2), pad(now.getDate(), 2)].join('-');
+}
