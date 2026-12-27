@@ -2181,30 +2181,38 @@ fn edit_json_output_snapshot() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// The paths `tag list --json` reports.
+/// The `(id, path)` of every tag `tag list --json` reports.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn tag_paths(ctx: &TestContext) -> Vec<String> {
-    let rows = json_of(ctx.command().args(["--json", "tag", "list"]));
-    rows.as_array()
-        .expect("rows")
+fn tags(ctx: &TestContext) -> Vec<(String, String)> {
+    let reply = json_of(ctx.command().args(["--json", "tag", "list"]));
+    let field = |tag: &serde_json::Value, name: &str| {
+        tag.get(name)
+            .and_then(serde_json::Value::as_str)
+            .expect("a string field")
+            .to_owned()
+    };
+    reply
+        .get("value")
+        .and_then(serde_json::Value::as_array)
+        .expect("tags")
         .iter()
-        .filter_map(|row| row.get(1).and_then(serde_json::Value::as_str))
-        .map(ToOwned::to_owned)
+        .map(|tag| (field(tag, "id"), field(tag, "path")))
         .collect()
+}
+
+/// The paths `tag list --json` reports.
+fn tag_paths(ctx: &TestContext) -> Vec<String> {
+    tags(ctx).into_iter().map(|(_, path)| path).collect()
 }
 
 /// The ID `tag list --json` reports for `path`.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn tag_id(ctx: &TestContext, path: &str) -> String {
-    let rows = json_of(ctx.command().args(["--json", "tag", "list"]));
-    rows.as_array()
-        .expect("rows")
-        .iter()
-        .find(|row| row.get(1).and_then(serde_json::Value::as_str) == Some(path))
-        .and_then(|row| row.get(0))
-        .and_then(serde_json::Value::as_str)
-        .expect("tag listed")
-        .to_owned()
+    let (id, _) = tags(ctx)
+        .into_iter()
+        .find(|(_, listed)| listed == path)
+        .expect("tag listed");
+    id
 }
 
 #[test]

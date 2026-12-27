@@ -122,7 +122,8 @@ fn parse(ctx: &AppContext, file: &Path) -> CliResult<ImportOutput> {
     // plugin reads the file back.
     let plugin = ctx
         .plugin_registry
-        .exporter(FORMAT)
+        .as_ref()
+        .and_then(|plugins| plugins.exporter(FORMAT))
         .ok_or_else(|| CliError::Arg(format!("the {FORMAT} plugin is not loaded")))?;
     let absolute = std::path::absolute(file)?;
     let (Some(dir), Some(name)) = (

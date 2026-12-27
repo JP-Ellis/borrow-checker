@@ -1,10 +1,11 @@
 //! Tag management sub-commands: create, rename, delete, list.
 
+use bc_api::commands;
 use clap::Subcommand;
 
 use crate::context::AppContext;
-use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `tag` subcommand.
 #[non_exhaustive]
@@ -55,90 +56,62 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
 }
 
 /// Creates a tag hierarchy from a colon-separated path string.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if the path is not a valid [`bc_models::TagPath`],
-/// or propagates [`CliError::Core`] from the tag service.
 async fn create(ctx: &AppContext, path: String) -> CliResult<()> {
-    let parsed = path
-        .parse::<bc_models::TagPath>()
-        .map_err(|e| CliError::Arg(format!("invalid tag path '{path}': {e}")))?;
-    let id = ctx.tags.create_path(&parsed).await?;
-    if ctx.json {
-        return crate::output::print_json(&id.to_string());
-    }
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Created tag {path} ({id})");
-    }
-    Ok(())
+    let args = commands::CreateTagArgs { path: path.clone() };
+    let reply = ctx.backend.call::<commands::CreateTag>(args).await?;
+    emit(ctx, &reply, |id| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Created tag {path} ({id})");
+        }
+    })
 }
 
 /// Renames a tag's leaf segment.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if the ID is not a valid [`bc_models::TagId`],
-/// or propagates [`CliError::Core`] from the tag service.
 async fn rename(ctx: &AppContext, id: String, new_name: String) -> CliResult<()> {
-    let tag_id = id
-        .parse::<bc_models::TagId>()
-        .map_err(|e| CliError::Arg(format!("invalid tag id '{id}': {e}")))?;
-    ctx.tags.rename(&tag_id, &new_name).await?;
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Renamed {id} to {new_name}");
-    }
-    Ok(())
+    let args = commands::RenameTagArgs {
+        id: id.clone(),
+        new_name: new_name.clone(),
+    };
+    let reply = ctx.backend.call::<commands::RenameTag>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Renamed {id} to {new_name}");
+        }
+    })
 }
 
 /// Deletes a tag and its entire subtree.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] if the ID is not a valid [`bc_models::TagId`],
-/// or propagates [`CliError::Core`] from the tag service.
 async fn delete(ctx: &AppContext, id: String) -> CliResult<()> {
-    let tag_id = id
-        .parse::<bc_models::TagId>()
-        .map_err(|e| CliError::Arg(format!("invalid tag id '{id}': {e}")))?;
-    ctx.tags.delete(&tag_id).await?;
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!("Deleted tag {id}");
-    }
-    Ok(())
+    let args = commands::DeleteTagArgs { id: id.clone() };
+    let reply = ctx.backend.call::<commands::DeleteTag>(args).await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Deleted tag {id}");
+        }
+    })
 }
 
 /// Lists all tags as a table of ID and resolved path.
-///
-/// # Errors
-///
-/// Propagates [`CliError::Core`] from the tag service or [`CliError::Json`]
-/// from JSON serialisation.
 async fn list(ctx: &AppContext) -> CliResult<()> {
-    let forest = ctx.tags.forest().await?;
-    let tags = ctx.tags.list().await?;
-    let rows: Vec<Vec<String>> = tags
-        .iter()
-        .map(|t| {
-            let path = forest
-                .path_of(t.id())
-                .map_or_else(|| t.name().to_owned(), |p| p.to_string());
-            vec![t.id().to_string(), path]
-        })
-        .collect();
-    if ctx.json {
-        return crate::output::print_json(&rows);
-    }
-    if rows.is_empty() {
-        #[expect(clippy::print_stdout, reason = "CLI output")]
-        {
-            println!("No tags.");
+    let reply = ctx
+        .backend
+        .call::<commands::ListTags>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |tags| {
+        if tags.is_empty() {
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("No tags.");
+            }
+            return;
         }
-        return Ok(());
-    }
-    crate::output::print_table(&["ID", "PATH"], &rows);
-    Ok(())
+        let rows: Vec<Vec<String>> = tags
+            .iter()
+            .map(|tag| vec![tag.id.clone(), tag.path.clone()])
+            .collect();
+        crate::output::print_table(&["ID", "PATH"], &rows);
+    })
 }

@@ -21,10 +21,10 @@ impl Handle<bc_api::commands::MergeTransactions> for AppState {
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::MergeTransactionsArgs { survivor, absorbed } = args;
         let survivor_id = bc_models::TransactionId::from_str(&survivor).map_err(|e| {
-            bc_api::BcError::Validation(format!("invalid transaction id '{survivor}': {e}"))
+            bc_api::BcError::Validation(format!("invalid transaction ID '{survivor}': {e}"))
         })?;
         let absorbed_id = bc_models::TransactionId::from_str(&absorbed).map_err(|e| {
-            bc_api::BcError::Validation(format!("invalid transaction id '{absorbed}': {e}"))
+            bc_api::BcError::Validation(format!("invalid transaction ID '{absorbed}': {e}"))
         })?;
         let warned = self.transfers.merge(&survivor_id, &absorbed_id).await?;
         Ok(Reply::with_warnings((), &warned.warnings))
@@ -45,7 +45,7 @@ impl Handle<bc_api::commands::UnmergeTransaction> for AppState {
     ) -> Result<Reply<String>, bc_api::BcError> {
         let bc_api::commands::UnmergeTransactionArgs { transaction } = args;
         let tx_id = bc_models::TransactionId::from_str(&transaction).map_err(|e| {
-            bc_api::BcError::Validation(format!("invalid transaction id '{transaction}': {e}"))
+            bc_api::BcError::Validation(format!("invalid transaction ID '{transaction}': {e}"))
         })?;
         let restored = self.transfers.unmerge(&tx_id).await?;
         Ok(Reply::new(restored.to_string()))

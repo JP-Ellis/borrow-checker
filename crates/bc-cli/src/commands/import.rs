@@ -2454,21 +2454,31 @@ mod tests {
         home: &std::path::Path,
         auto_pre_import: bool,
     ) -> (crate::context::AppContext, std::path::PathBuf) {
-        let db_path = home.join("test.db");
-        let backup_dir = home.join("backups");
-        let policy =
-            bc_core::BackupPolicy::new(backup_dir.clone(), Some(5_u32), Some(30_u32), false);
-        let pool = bc_core::open_db_with_backup(&db_path, &policy)
+        let mut settings = bc_config::Settings::default();
+        settings.set_db_path(home.join("test.db"));
+        settings.set_backup_dir(home.join("backups"));
+        let mut ctx = crate::context::AppContext::open(&settings, false)
             .await
-            .expect("open database");
-        let ledger_id = bc_core::ensure_ledger_id(&pool).await.expect("ledger id");
+            .expect("open");
 
+        // Plugins are WASM components that need their own build, so the engine
+        // runs a native importer.
         let mut importer_registry = bc_core::ImporterRegistry::new();
         importer_registry.register(bc_core::ImporterFactory::new("stub", make_stub));
-        let importers = std::sync::Arc::new(importer_registry);
-
-        let profiles = bc_core::ImportProfileService::new(pool.clone());
-        profiles
+        ctx.importers = std::sync::Arc::new(importer_registry);
+        ctx.engine = bc_core::ImportEngine::builder()
+            .transactions(ctx.transactions.clone())
+            .sources(ctx.sources.clone())
+            .accounts(ctx.accounts.clone())
+            .commodities(ctx.commodities.clone())
+            .tags(ctx.tags.clone())
+            .batches(ctx.batches.clone())
+            .profiles(ctx.profiles.clone())
+            .importers(std::sync::Arc::clone(&ctx.importers))
+            .backup(std::sync::Arc::clone(&ctx.backup))
+            .snapshot_before_write(auto_pre_import)
+            .build();
+        ctx.profiles
             .create(
                 "nightly",
                 "stub",
@@ -2476,60 +2486,6 @@ mod tests {
             )
             .await
             .expect("create profile");
-        let transactions = bc_core::TransactionService::new(pool.clone());
-        let sources = bc_core::SourceService::new(pool.clone());
-        let accounts = bc_core::AccountService::new(pool.clone());
-        let tags = bc_core::TagService::new(pool.clone());
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let backup = std::sync::Arc::new(bc_core::BackupService::new(
-            pool.clone(),
-            db_path.clone(),
-            ledger_id,
-            policy,
-        ));
-        let engine = bc_core::ImportEngine::builder()
-            .transactions(transactions.clone())
-            .sources(sources.clone())
-            .accounts(accounts.clone())
-            .commodities(bc_core::CommodityService::new(pool.clone()))
-            .tags(tags.clone())
-            .batches(batches.clone())
-            .profiles(profiles.clone())
-            .importers(std::sync::Arc::clone(&importers))
-            .backup(std::sync::Arc::clone(&backup))
-            .snapshot_before_write(auto_pre_import)
-            .build();
-
-        let ctx = crate::context::AppContext {
-            json: false,
-            fortnightly_anchor: None,
-            fy_start_month: 7,
-            fy_start_day: 1,
-            plugin_registry: bc_plugins::PluginRegistry::load(&[], None)
-                .expect("empty plugin registry"),
-            importers,
-            accounts,
-            commodities: bc_core::CommodityService::new(pool.clone()),
-            transactions,
-            sources,
-            balances: bc_core::BalanceEngine::new(pool.clone()),
-            profiles,
-            assets: bc_core::AssetService::new(pool.clone()),
-            loans: bc_core::LoanService::new(pool.clone()),
-            budgets: bc_core::BudgetService::new(pool.clone()),
-            tags,
-            metadata: bc_core::MetadataService::new(pool.clone()),
-            backup,
-            db_path,
-            transfers: bc_core::TransferService::new(pool.clone()),
-            batches,
-            engine,
-            auto_pre_import,
-            auto_pre_discard: true,
-            round_trip: bc_core::roundtrip::RoundTripService::new(pool.clone()),
-            budget_status: bc_core::BudgetStatusEngine::new(pool, bc_core::noop_fx()),
-            fx: bc_core::noop_fx(),
-        };
         let pool_dir = ctx.backup.pool_dir();
         (ctx, pool_dir)
     }
@@ -2970,7 +2926,9 @@ mod tests {
         // Failing the batch close stops the run at the engine stage, after
         // the batch opened. A second handle on the same file plants the
         // trigger; the context's own pool is not reachable from here.
-        let side = bc_core::open_db_at(&ctx.db_path).await.expect("open");
+        let side = bc_core::open_db_at(ctx.backup.db_path())
+            .await
+            .expect("open");
         sqlx::query(
             "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
              BEGIN SELECT RAISE(ABORT, 'disk full'); END",
@@ -3005,7 +2963,9 @@ mod tests {
     async fn import_run_that_stops_after_opening_keeps_the_batch_and_the_error() {
         let home = tempfile::tempdir().expect("tempdir");
         let (ctx, _backup_dir) = context_in(home.path(), false).await;
-        let side = bc_core::open_db_at(&ctx.db_path).await.expect("open");
+        let side = bc_core::open_db_at(ctx.backup.db_path())
+            .await
+            .expect("open");
         sqlx::query(
             "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
              BEGIN SELECT RAISE(ABORT, 'disk full'); END",
@@ -3044,7 +3004,9 @@ mod tests {
     async fn sync_over_every_profile_reports_failures_as_one_error() {
         let home = tempfile::tempdir().expect("tempdir");
         let (ctx, _backup_dir) = context_in(home.path(), false).await;
-        let side = bc_core::open_db_at(&ctx.db_path).await.expect("open");
+        let side = bc_core::open_db_at(ctx.backup.db_path())
+            .await
+            .expect("open");
         sqlx::query(
             "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
              BEGIN SELECT RAISE(ABORT, 'disk full'); END",
@@ -4002,7 +3964,7 @@ mod tests {
         let (ctx, backup_dir, older) = context_with_a_batch(home.path(), true).await;
         // The test helpers build their services from a pool; the context
         // exposes only the path, so open a second pool on the same file.
-        let pool = SqlitePool::connect(&format!("sqlite:{}", ctx.db_path.display()))
+        let pool = SqlitePool::connect(&format!("sqlite:{}", ctx.backup.db_path().display()))
             .await
             .expect("open the context's database");
         let newer = ctx.batches.open(None, "ledger").await.expect("open newer");

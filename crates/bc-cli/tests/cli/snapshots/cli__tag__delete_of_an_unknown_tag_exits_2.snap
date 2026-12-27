@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/tag.rs
+expression: output
+---
+success: false
+exit_code: 2
+----- stdout -----
+----- stderr -----
+error: not found: tag 'tag_01h455vb4pex5vsknk084sn02q'

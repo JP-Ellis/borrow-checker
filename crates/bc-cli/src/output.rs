@@ -5,7 +5,37 @@
     reason = "CLI binary: stdout is the intended output channel"
 )]
 
+use bc_api::Reply;
+
+use crate::context::AppContext;
 use crate::error::CliResult;
+
+/// Prints a command's reply.
+///
+/// Each warning goes to stderr. Stdout gets the whole reply as JSON under
+/// `--json`, warnings included, and otherwise whatever `render` prints.
+///
+/// # Arguments
+///
+/// * `ctx` - The application context, which knows whether `--json` is set.
+/// * `reply` - What the command answered.
+/// * `render` - Prints the value for a person.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError::Json`] if serialisation fails.
+pub fn emit<T>(ctx: &AppContext, reply: &Reply<T>, render: impl FnOnce(&T)) -> CliResult<()>
+where
+    T: serde::Serialize,
+{
+    let warnings: Vec<&str> = reply.warnings.iter().map(|w| w.message.as_str()).collect();
+    warn_all(&warnings);
+    if ctx.json {
+        return print_json(reply);
+    }
+    render(&reply.value);
+    Ok(())
+}
 
 /// Serialises `value` to pretty-printed JSON and prints it to stdout.
 ///

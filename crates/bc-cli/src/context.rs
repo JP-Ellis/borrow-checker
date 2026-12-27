@@ -1,18 +1,22 @@
-//! Application context: shared database pool and service handles.
+//! Application context: the command backend and the core service handles.
+
+use crate::backend::Backend;
 
 /// Shared application context threaded through every command handler.
 #[non_exhaustive]
 pub struct AppContext {
     /// Whether to emit JSON instead of human-readable output.
     pub json: bool,
+    /// Runs the commands of `bc-api`.
+    pub backend: Backend,
     /// Fortnightly anchor date from config.
     pub fortnightly_anchor: Option<jiff::civil::Date>,
     /// 1-based month the financial year starts in, from config.
     pub fy_start_month: u8,
     /// 1-based day of `fy_start_month` the financial year starts on, from config.
     pub fy_start_day: u8,
-    /// Raw plugin registry — retains manifest metadata for `plugin list`.
-    pub plugin_registry: bc_plugins::PluginRegistry,
+    /// The loaded plugins, or `None` when the registry failed to initialise.
+    pub plugin_registry: Option<bc_plugins::PluginRegistry>,
     /// Loaded importer plugins (WASM + any native adapters).
     pub importers: std::sync::Arc<bc_core::ImporterRegistry>,
     /// Account service.
@@ -45,8 +49,6 @@ pub struct AppContext {
     pub backup: std::sync::Arc<bc_core::BackupService>,
     /// Resolved database file path (used by restore to swap the file).
     pub db_path: std::path::PathBuf,
-    /// Transfer resolution service (merge / unmerge / suggest).
-    pub transfers: bc_core::TransferService,
     /// Import batch provenance service.
     pub batches: bc_core::ImportBatchService,
     /// Runs import profiles: `import run` and `sync` both go through it.
@@ -60,13 +62,12 @@ pub struct AppContext {
 }
 
 impl AppContext {
-    /// Opens the SQLite database (creating it and its parent directories if
-    /// they do not exist), loads plugins from the configured search paths, and
-    /// initialises all core services.
+    /// Opens the ledger named by [`bc_config::Settings::db_path`], creating it
+    /// if it does not exist.
     ///
-    /// A restore that a server left pending is applied first.
-    ///
-    /// The database path is resolved via [`bc_config::Settings::db_path`].
+    /// The core handles share the backend's connection pool and plugins, so
+    /// the ledger opens once. A plugin registry that fails to initialise is
+    /// logged, and the CLI runs without plugins.
     ///
     /// # Arguments
     ///
@@ -76,94 +77,40 @@ impl AppContext {
     /// # Errors
     ///
     /// Returns [`bc_api::BcError::Conflict`] if a restore is pending while a
-    /// server holds the database, or another [`crate::error::CliError`] if that
-    /// restore fails, the database directory cannot be created, the database
-    /// cannot be opened, migrations fail, or the plugin registry cannot
-    /// initialise.
+    /// server holds the database, or [`bc_api::BcError::Internal`] if that
+    /// restore fails or the database cannot be opened or migrated.
     #[inline]
     pub async fn open(settings: &bc_config::Settings, json: bool) -> crate::error::CliResult<Self> {
-        let db_path = settings.db_path();
-        tracing::info!(db_path = %db_path.display(), "opening database");
-
-        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| bc_core::BcError::InvalidInput(e.to_string()))?;
-        }
-
-        bc_service::settle_pending_restore(&db_path).await?;
-
-        let backup_section = settings.backup();
-        let policy = bc_core::BackupPolicy::new(
-            backup_section.resolved_dir(),
-            backup_section.retain_count(),
-            backup_section.retain_days(),
-            backup_section.auto_pre_migration(),
-        );
-        let pool = bc_core::open_db_with_backup(&db_path, &policy).await?;
-        let ledger_id = bc_core::ensure_ledger_id(&pool).await?;
-
-        let plugin_registry =
-            bc_plugins::PluginRegistry::load(settings.plugin_paths(), settings.documents_root())
-                .map_err(|e| bc_core::BcError::InvalidInput(e.to_string()))?;
-        let importers = std::sync::Arc::new(plugin_registry.build_importer_registry());
-
-        let commodities = bc_core::CommodityService::new(pool.clone());
-        commodities.seed_defaults().await?;
-
-        let transactions = bc_core::TransactionService::new(pool.clone());
-        let sources = bc_core::SourceService::new(pool.clone());
-        let accounts = bc_core::AccountService::new(pool.clone());
-        let tags = bc_core::TagService::new(pool.clone());
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let profiles = bc_core::ImportProfileService::new(pool.clone());
-        let backup = std::sync::Arc::new(bc_core::BackupService::new(
-            pool.clone(),
-            db_path.clone(),
-            ledger_id,
-            policy,
-        ));
-        let engine = bc_core::ImportEngine::builder()
-            .transactions(transactions.clone())
-            .sources(sources.clone())
-            .accounts(accounts.clone())
-            .commodities(commodities.clone())
-            .tags(tags.clone())
-            .batches(batches.clone())
-            .profiles(profiles.clone())
-            .importers(std::sync::Arc::clone(&importers))
-            .backup(std::sync::Arc::clone(&backup))
-            .snapshot_before_write(backup_section.auto_pre_import())
-            .build();
-
-        let fx = bc_core::noop_fx();
+        let state = bc_service::AppState::open_shared(settings).await?;
+        let core = state.core_handles();
         Ok(Self {
             json,
+            backend: Backend::Local(Box::new(state)),
             fortnightly_anchor: settings.fortnightly_anchor(),
             fy_start_month: settings.financial_year_start_month(),
             fy_start_day: settings.financial_year_start_day(),
-            plugin_registry,
-            importers,
-            accounts,
-            commodities,
-            transactions,
-            sources,
-            balances: bc_core::BalanceEngine::new(pool.clone()),
-            profiles,
-            assets: bc_core::AssetService::new(pool.clone()),
-            loans: bc_core::LoanService::new(pool.clone()),
-            budgets: bc_core::BudgetService::new(pool.clone()),
-            tags,
-            metadata: bc_core::MetadataService::new(pool.clone()),
-            backup,
-            db_path,
-            transfers: bc_core::TransferService::new(pool.clone()),
-            batches,
-            engine,
-            auto_pre_import: backup_section.auto_pre_import(),
-            auto_pre_discard: backup_section.auto_pre_discard(),
-            round_trip: bc_core::roundtrip::RoundTripService::new(pool.clone()),
-            budget_status: bc_core::BudgetStatusEngine::new(pool, std::sync::Arc::clone(&fx)),
-            fx,
+            plugin_registry: core.plugin_registry,
+            importers: core.importers,
+            accounts: core.accounts,
+            commodities: core.commodities,
+            transactions: core.transactions,
+            sources: core.sources,
+            balances: core.balances,
+            profiles: core.profiles,
+            assets: core.assets,
+            loans: core.loans,
+            budgets: core.budgets,
+            budget_status: core.budget_status,
+            fx: core.fx,
+            tags: core.tags,
+            metadata: core.metadata,
+            db_path: settings.db_path(),
+            backup: core.backup,
+            batches: core.batches,
+            engine: core.engine,
+            auto_pre_import: core.auto_pre_import,
+            auto_pre_discard: core.auto_pre_discard,
+            round_trip: core.round_trip,
         })
     }
 }

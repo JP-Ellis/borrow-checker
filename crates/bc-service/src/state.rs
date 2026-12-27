@@ -73,23 +73,17 @@ pub struct AppState {
     /// read a file.
     pub(crate) documents_root_set: bool,
     /// Asset valuation and depreciation service.
-    #[expect(dead_code, reason = "no command values an asset yet")]
     pub(crate) assets: bc_core::AssetService,
     /// Loan terms and amortisation service.
-    #[expect(dead_code, reason = "no command reads loan terms yet")]
     pub(crate) loans: bc_core::LoanService,
     /// Budget status engine.
-    #[expect(dead_code, reason = "no command reports budget status yet")]
     pub(crate) budget_status: bc_core::BudgetStatusEngine,
     /// Rate source for reports that value one commodity in another.
-    #[expect(dead_code, reason = "no command converts between commodities yet")]
     pub(crate) fx: Arc<dyn bc_core::FxRateService>,
     /// Builds export snapshots and applies edited exports.
-    #[expect(dead_code, reason = "no command exports or applies a file yet")]
     pub(crate) round_trip: bc_core::roundtrip::RoundTripService,
     /// Whether to snapshot before an import or an apply writes
     /// (`backup.auto-pre-import`).
-    #[expect(dead_code, reason = "the import engine holds its own copy")]
     pub(crate) auto_pre_import: bool,
     /// Whether to snapshot before discarding an import batch
     /// (`backup.auto-pre-discard`).
@@ -250,8 +244,11 @@ impl AppState {
             policy,
         ));
         let startup_backup_dir = backup.pool_dir();
-        // A missing pool only disables restore, which refuses it at call time.
-        if let Err(e) = std::fs::create_dir_all(&startup_backup_dir) {
+        // A server confines restores to this directory, so it must exist. A
+        // missing one only disables restore, which refuses it at call time.
+        if lock.is_some()
+            && let Err(e) = std::fs::create_dir_all(&startup_backup_dir)
+        {
             tracing::warn!(
                 path = %startup_backup_dir.display(),
                 error = %e,

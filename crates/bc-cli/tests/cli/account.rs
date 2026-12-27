@@ -287,7 +287,12 @@ fn create_tag(ctx: &TestContext, path: &str) -> String {
         .output()
         .expect("tag create");
     assert!(output.status.success(), "tag create {path} failed");
-    serde_json::from_slice::<String>(&output.stdout).expect("tag id as JSON string")
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    reply
+        .get("value")
+        .and_then(serde_json::Value::as_str)
+        .expect("the reply's value is the tag id")
+        .to_owned()
 }
 
 /// Returns the tag IDs on the account at `path`, sorted, from `account list --json`.

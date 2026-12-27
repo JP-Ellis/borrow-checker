@@ -121,7 +121,7 @@ fn merge_unequal_legs_warns() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// The `warnings` array's entries, as strings.
+/// The message of each entry in the reply's `warnings`.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn warning_strings(merged: &serde_json::Value) -> Vec<&str> {
     merged
@@ -129,7 +129,11 @@ fn warning_strings(merged: &serde_json::Value) -> Vec<&str> {
         .and_then(serde_json::Value::as_array)
         .expect("warnings array")
         .iter()
-        .map(|w| w.as_str().expect("warning is a string"))
+        .map(|w| {
+            w.get("message")
+                .and_then(serde_json::Value::as_str)
+                .expect("warning has a message")
+        })
         .collect()
 }
 

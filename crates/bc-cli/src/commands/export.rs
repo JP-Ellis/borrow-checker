@@ -118,7 +118,8 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     }
     let exporter = ctx
         .plugin_registry
-        .exporter(&args.format)
+        .as_ref()
+        .and_then(|plugins| plugins.exporter(&args.format))
         .ok_or_else(|| CliError::Arg(format!("no exporter named '{}' is loaded", args.format)))?;
 
     let (from, until) = window(&args, ctx)?;
