@@ -1,4 +1,4 @@
-//! Budget types shared between Tauri backend and Leptos frontend.
+//! Budget types shared between the native backend and the WASM frontend.
 
 use rust_decimal::Decimal;
 use serde::Deserialize;

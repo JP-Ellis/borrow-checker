@@ -1,10 +1,9 @@
-//! WASM-only typed wrappers for Tauri IPC commands.
+//! WASM-only typed wrappers for the commands `bc-server` serves.
 //!
 //! Each function corresponds to a command `bc_service::dispatch` routes. The command
 //! name strings come from [`crate::commands`] so a rename on either side is a
 //! compile error, not a silent runtime mismatch. Every wrapper builds an
-//! owned argument struct and routes through [`call`], which will later swap
-//! its transport without touching a single wrapper.
+//! owned argument struct and routes through [`call`].
 //!
 //! # Usage
 //!
@@ -14,13 +13,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-// Cargo features only add dependencies, so `http` cannot drop `tauri-sys`;
-// this marks it used for `cargo::unused_dependencies`.
-#[cfg(feature = "http")]
-use tauri_sys as _;
-#[cfg(feature = "http")]
 use wasm_bindgen::JsCast as _;
-#[cfg(feature = "http")]
 use wasm_bindgen_futures::JsFuture;
 
 use crate::AccountDetail;
@@ -114,9 +107,9 @@ use crate::commands::UpdateCurrencyArgs;
 
 /// Empty args struct for commands that take no parameters.
 ///
-/// Tauri 2 IPC requires args to serialise as a JSON Object (`{}`), not `null`.
-/// A unit struct (`struct NoArgs;`) serialises to `null`; an empty record
-/// struct (`struct NoArgs {}`) serialises to `{}` as required.
+/// Every command's arguments are a JSON object. An empty record struct
+/// (`struct NoArgs {}`) serialises to `{}`; a unit struct (`struct NoArgs;`)
+/// serialises to `null`.
 #[derive(Serialize)]
 #[expect(
     clippy::empty_structs_with_brackets,
@@ -124,44 +117,15 @@ use crate::commands::UpdateCurrencyArgs;
 )]
 struct NoArgs {}
 
-/// Envelope for the desktop host's single `rpc` command.
-#[cfg(not(feature = "http"))]
-#[derive(Serialize)]
-struct RpcArgs<'a, A> {
-    /// Command name.
-    cmd: &'a str,
-    /// The command's argument object.
-    args: &'a A,
-}
-
-/// Sends `cmd` with `args` to the backend and decodes the reply.
-///
-/// The desktop host exposes one Tauri command, `rpc`, which routes `cmd`
-/// to its implementation.
-///
-/// # Errors
-///
-/// Returns [`BcError::Internal`] if the underlying transport call fails.
-#[cfg(not(feature = "http"))]
-async fn call<T, A>(cmd: &str, args: &A) -> Result<T, BcError>
-where
-    T: DeserializeOwned + 'static,
-    A: Serialize,
-{
-    tauri_sys::core::invoke_result::<T, BcError>("rpc", RpcArgs { cmd, args }).await
-}
-
 /// Sends `cmd` with `args` to `bc-server` over HTTP and decodes the reply.
 ///
-/// Posts `args` as the JSON body to `/rpc/{cmd}`, matching the desktop
-/// transport's single-endpoint shape.
+/// Posts `args` as the JSON body to `/rpc/{cmd}`.
 ///
 /// # Errors
 ///
 /// Returns [`BcError::Internal`] if the request cannot be built, the fetch
 /// fails (network down, server restarting) or the response body does not
 /// decode; otherwise returns the server's [`BcError`].
-#[cfg(feature = "http")]
 async fn call<T, A>(cmd: &str, args: &A) -> Result<T, BcError>
 where
     T: DeserializeOwned,
@@ -200,7 +164,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_accounts() -> Result<Vec<AccountNode>, BcError> {
     call(commands::LIST_ACCOUNTS, &NoArgs {}).await
@@ -379,7 +343,7 @@ pub async fn preview_archive_account(id: &str) -> Result<ArchivePreviewDto, BcEr
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_transactions(
     account_id: &str,
@@ -406,7 +370,7 @@ pub async fn list_transactions(
 /// # Errors
 ///
 /// Returns a [`BcError`] from the backend if validation fails, or
-/// [`BcError::Internal`] if the Tauri invoke itself fails.
+/// [`BcError::Internal`] if the request itself fails.
 #[inline]
 pub async fn create_transaction(tx: &NewTransaction) -> Result<CreatedTransaction, BcError> {
     call(
@@ -420,7 +384,7 @@ pub async fn create_transaction(tx: &NewTransaction) -> Result<CreatedTransactio
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_tags() -> Result<Vec<TagInfo>, BcError> {
     call(commands::LIST_TAGS, &NoArgs {}).await
@@ -435,7 +399,7 @@ pub async fn list_tags() -> Result<Vec<TagInfo>, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_metadata_keys() -> Result<Vec<MetaKeyDefDto>, BcError> {
     call(commands::LIST_METADATA_KEYS, &NoArgs {}).await
@@ -451,7 +415,7 @@ pub async fn list_metadata_keys() -> Result<Vec<MetaKeyDefDto>, BcError> {
 ///
 /// Returns [`BcError::Validation`] for a key that breaks the charset, leading
 /// character or length rules, [`BcError::NotFound`] for a key that is not
-/// registered, or [`BcError::Internal`] if the invoke fails.
+/// registered, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn retype_metadata_key(key: &str, ty: MetaTypeDto) -> Result<MetaTypeDto, BcError> {
     call(
@@ -470,7 +434,7 @@ pub async fn retype_metadata_key(key: &str, ty: MetaTypeDto) -> Result<MetaTypeD
 ///
 /// Returns [`BcError::Validation`] for a malformed name or a target that is
 /// already registered, [`BcError::NotFound`] when the source key is not
-/// registered, or [`BcError::Internal`] if the invoke fails.
+/// registered, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn rename_metadata_key(from: &str, to: &str) -> Result<(), BcError> {
     call(
@@ -488,7 +452,7 @@ pub async fn rename_metadata_key(from: &str, to: &str) -> Result<(), BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails or the catalog cannot be
+/// Returns [`BcError::Internal`] if the request fails or the catalog cannot be
 /// read.
 #[inline]
 pub async fn query_catalog() -> Result<QueryCatalog, BcError> {
@@ -500,7 +464,7 @@ pub async fn query_catalog() -> Result<QueryCatalog, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails or the values cannot be
+/// Returns [`BcError::Internal`] if the request fails or the values cannot be
 /// read.
 #[inline]
 pub async fn metadata_values(
@@ -534,7 +498,7 @@ pub async fn list_currencies() -> Result<Vec<CommodityInfo>, BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] on a marker conflict, or [`BcError::Internal`]
-/// if the invoke fails.
+/// if the request fails.
 #[inline]
 pub async fn create_currency(info: &CommodityInfo) -> Result<CommodityInfo, BcError> {
     call(
@@ -549,7 +513,7 @@ pub async fn create_currency(info: &CommodityInfo) -> Result<CommodityInfo, BcEr
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] on a marker conflict or code change, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn update_currency(info: &CommodityInfo) -> Result<(), BcError> {
     call(
@@ -564,7 +528,7 @@ pub async fn update_currency(info: &CommodityInfo) -> Result<(), BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if the commodity is referenced, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn delete_currency(id: &str) -> Result<(), BcError> {
     call(
@@ -581,7 +545,7 @@ pub async fn delete_currency(id: &str) -> Result<(), BcError> {
 /// # Errors
 ///
 /// Returns a [`BcError`] from the backend if the path is invalid, or
-/// [`BcError::Internal`] if the Tauri invoke itself fails.
+/// [`BcError::Internal`] if the request itself fails.
 #[inline]
 pub async fn create_tag(path: &str) -> Result<String, BcError> {
     call(
@@ -677,7 +641,7 @@ pub async fn get_account_sparkline(
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_plugins() -> Result<Vec<PluginInfo>, BcError> {
     call(commands::LIST_PLUGINS, &NoArgs {}).await
@@ -687,7 +651,7 @@ pub async fn list_plugins() -> Result<Vec<PluginInfo>, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails or the config
+/// Returns [`BcError::Internal`] if the request fails or the config
 /// cannot be loaded.
 #[inline]
 pub async fn get_settings() -> Result<SettingsInfo, BcError> {
@@ -923,7 +887,7 @@ pub async fn resolve_effective_date(
 /// Returns [`BcError`] if the backend call fails.
 #[expect(
     clippy::too_many_arguments,
-    reason = "IPC wrapper mirrors the Tauri command's flat argument list"
+    reason = "IPC wrapper mirrors the command's flat argument list"
 )]
 #[inline]
 pub async fn revise_budget(
@@ -1025,7 +989,7 @@ pub async fn transaction_provenance(id: &str) -> Result<crate::TransactionProven
 ///
 /// # Errors
 ///
-/// Returns [`BcError`] if the account id is invalid or the invoke fails.
+/// Returns [`BcError`] if the account id is invalid or the request fails.
 #[inline]
 pub async fn list_rejected_sources(
     account: Option<&str>,
@@ -1090,7 +1054,7 @@ pub async fn edit_transaction(
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] for a malformed ID, [`BcError::NotFound`]
-/// if no transaction has that ID, or [`BcError::Internal`] if the invoke
+/// if no transaction has that ID, or [`BcError::Internal`] if the request
 /// fails.
 #[inline]
 pub async fn get_transaction(id: &str) -> Result<Transaction, BcError> {
@@ -1146,7 +1110,7 @@ pub async fn get_transaction_audit(id: &str) -> Result<Vec<AuditEntry>, BcError>
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn backup_database() -> Result<BackupInfo, BcError> {
     call(commands::BACKUP_DATABASE, &NoArgs {}).await
@@ -1156,18 +1120,19 @@ pub async fn backup_database() -> Result<BackupInfo, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn list_backups() -> Result<Vec<BackupInfo>, BcError> {
     call(commands::LIST_BACKUPS, &NoArgs {}).await
 }
 
-/// Restores the database from `path`; the backend relaunches the app on success.
+/// Restores the database from `path`; the server exits on success, for its
+/// supervisor to restart.
 ///
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if the file is not a valid backup, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn restore_database(path: &str) -> Result<(), BcError> {
     call(
@@ -1184,7 +1149,7 @@ pub async fn restore_database(path: &str) -> Result<(), BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if `file_name` is not a backup in the pool,
-/// or [`BcError::Internal`] if the invoke fails.
+/// or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn delete_backup(file_name: &str) -> Result<(), BcError> {
     call(
@@ -1200,7 +1165,7 @@ pub async fn delete_backup(file_name: &str) -> Result<(), BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn get_backup_settings() -> Result<BackupSettings, BcError> {
     call(commands::GET_BACKUP_SETTINGS, &NoArgs {}).await
@@ -1210,7 +1175,7 @@ pub async fn get_backup_settings() -> Result<BackupSettings, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn update_backup_settings(settings: &BackupSettings) -> Result<(), BcError> {
     call(
@@ -1237,7 +1202,7 @@ pub async fn suggest_transfers() -> Result<Vec<TransferSuggestion>, BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if an id is invalid or the pair is not
-/// mergeable, or [`BcError::Internal`] if the invoke fails.
+/// mergeable, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<(), BcError> {
     call(
@@ -1255,7 +1220,7 @@ pub async fn merge_transactions(survivor: &str, absorbed: &str) -> Result<(), Bc
 /// # Errors
 ///
 /// Returns [`BcError::Validation`] if the id is invalid or there is no merge to
-/// reverse, or [`BcError::Internal`] if the invoke fails.
+/// reverse, or [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn unmerge_transaction(transaction: &str) -> Result<String, BcError> {
     call(
@@ -1271,7 +1236,7 @@ pub async fn unmerge_transaction(transaction: &str) -> Result<String, BcError> {
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn search_transactions(filter: &Filter) -> Result<Vec<FilteredTransaction>, BcError> {
     call(
@@ -1291,7 +1256,7 @@ pub async fn search_transactions(filter: &Filter) -> Result<Vec<FilteredTransact
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Internal`] if the Tauri invoke fails.
+/// Returns [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn register_page(request: &RegisterRequest) -> Result<RegisterPage, BcError> {
     call(
@@ -1308,7 +1273,7 @@ pub async fn register_page(request: &RegisterRequest) -> Result<RegisterPage, Bc
 /// # Errors
 ///
 /// Returns [`BcError::Internal`] if the profiles cannot be read or the
-/// invoke fails.
+/// request fails.
 #[inline]
 pub async fn list_import_profiles() -> Result<ImportProfiles, BcError> {
     call(commands::LIST_IMPORT_PROFILES, &NoArgs {}).await
@@ -1323,7 +1288,7 @@ pub async fn list_import_profiles() -> Result<ImportProfiles, BcError> {
 /// # Errors
 ///
 /// Returns [`BcError::NotFound`] if no profile has that name, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
     call(
@@ -1344,7 +1309,7 @@ pub async fn preview_import(profile: &str) -> Result<PreviewResult, BcError> {
 ///
 /// Returns [`BcError::Validation`] for a malformed fingerprint,
 /// [`BcError::NotFound`] if no profile has that name, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn commit_import(profile: &str, fingerprint: &str) -> Result<CommitResult, BcError> {
     call(
@@ -1362,7 +1327,7 @@ pub async fn commit_import(profile: &str, fingerprint: &str) -> Result<CommitRes
 /// # Errors
 ///
 /// Returns [`BcError::Internal`] if the batches cannot be read or the
-/// invoke fails.
+/// request fails.
 #[inline]
 pub async fn list_import_batches() -> Result<Vec<ImportBatchInfo>, BcError> {
     call(commands::LIST_IMPORT_BATCHES, &NoArgs {}).await
@@ -1376,7 +1341,7 @@ pub async fn list_import_batches() -> Result<Vec<ImportBatchInfo>, BcError> {
 ///
 /// Returns [`BcError::Validation`] for a malformed id or a batch already
 /// discarded, [`BcError::NotFound`] for an unknown batch, or
-/// [`BcError::Internal`] if the invoke fails.
+/// [`BcError::Internal`] if the request fails.
 #[inline]
 pub async fn preview_discard(batch: &str) -> Result<DiscardPreview, BcError> {
     call(
@@ -1396,7 +1361,7 @@ pub async fn preview_discard(batch: &str) -> Result<DiscardPreview, BcError> {
 /// (call [`preview_discard`] for the dependants), [`BcError::Validation`]
 /// for a malformed id or a batch already discarded, [`BcError::NotFound`]
 /// for an unknown batch, or [`BcError::Internal`] if the snapshot or the
-/// invoke fails.
+/// request fails.
 #[inline]
 pub async fn discard_batch(batch: &str) -> Result<DiscardInfo, BcError> {
     call(

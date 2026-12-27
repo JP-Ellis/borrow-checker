@@ -49,7 +49,7 @@ fn mock_currencies() -> Vec<CommodityInfo> {
 }
 
 /// Renders [`CurrenciesPanel`] against a mock [`CurrencyStore`] seeded in
-/// context, so the panel renders without going through Tauri IPC.
+/// context, so the panel renders without calling the server.
 #[component]
 pub fn CurrenciesPanelQa() -> impl IntoView {
     let signal = RwSignal::new(mock_currencies());

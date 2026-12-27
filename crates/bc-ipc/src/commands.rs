@@ -1,4 +1,4 @@
-//! Command name constants shared between the Tauri backend and the WASM client.
+//! Command name constants shared between the native backend and the WASM client.
 //!
 //! Both sides reference the same constant strings so a rename on either end
 //! produces a compile error rather than a silent runtime mismatch.
@@ -144,7 +144,7 @@ pub const CREATE_TAG: &str = "create_tag";
 /// Command: snapshot the database to the managed backup directory.
 pub const BACKUP_DATABASE: &str = "backup_database";
 
-/// Command: restore the database from a backup file (relaunches the app).
+/// Command: restore the database from a backup file (restarts the server).
 pub const RESTORE_DATABASE: &str = "restore_database";
 
 /// Command: list existing backups.

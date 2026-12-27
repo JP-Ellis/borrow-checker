@@ -2,7 +2,7 @@
 
 [package]
 name = "bc-ipc"
-description = "BorrowChecker IPC types — shared between bc-app (native) and bc-ui (WASM)"
+description = "BorrowChecker IPC types — shared between bc-service (native) and bc-ui (WASM)"
 
 version.workspace = true
 edition.workspace = true
@@ -13,8 +13,6 @@ license.workspace = true
 publish = false
 
 [features]
-# Send RPC calls over HTTP to `bc-server` instead of the Tauri host.
-http = ["dep:web-sys"]
 models = ["dep:bc-models"]
 
 [dependencies]
@@ -34,18 +32,11 @@ rstest = { workspace = true }
 rust_decimal_macros = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# tauri-sys is not on crates.io; requires `esbuild` (provided via mise).
-tauri-sys = {
-  git = "https://github.com/JonasKruckenberg/tauri-sys",
-  branch = "v2",
-  features = ["core"]
-}
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = {
   version = "0.3",
-  features = ["Headers", "Request", "RequestInit", "Response", "Window"],
-  optional = true
+  features = ["Headers", "Request", "RequestInit", "Response", "Window"]
 }
 
 [lints]

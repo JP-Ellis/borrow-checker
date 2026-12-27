@@ -1,4 +1,4 @@
-//! Backup IPC types shared between the Tauri backend and the WASM frontend.
+//! Backup IPC types shared between the native backend and the WASM frontend.
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -24,7 +24,7 @@ impl BackupInfo {
     ///
     /// A constructor is required because the struct is `#[non_exhaustive]`,
     /// which blocks struct-literal construction from other crates (e.g.
-    /// `bc-app`, the only crate that builds these from `bc_core` records).
+    /// `bc-service`, the only crate that builds these from `bc_core` records).
     #[inline]
     #[must_use = "constructs a `BackupInfo` record; creates no backup file"]
     pub fn new(

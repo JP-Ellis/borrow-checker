@@ -1,7 +1,7 @@
 //! Currency metadata shared between the native backend and WASM frontend.
 //!
-//! Currency/commodity metadata ([`CommodityInfo`]) is served over IPC by
-//! `bc-app` rather than hardcoded here.
+//! Currency/commodity metadata ([`CommodityInfo`]) is served by
+//! `bc-server` rather than hardcoded here.
 
 use serde::Deserialize;
 use serde::Serialize;

@@ -5,7 +5,7 @@ use serde::Serialize;
 
 /// IPC contract type for application settings.
 ///
-/// Produced by the native `get_settings` Tauri command and consumed by the
+/// Produced by the native `get_settings` command and consumed by the
 /// WASM frontend to render the settings page. This type lives in `bc-ipc`
 /// (the WASM-safe IPC boundary crate) because `bc-config::Settings` cannot
 /// be used directly on the WASM side — it carries native-only dependencies.

@@ -1,10 +1,10 @@
-//! Serialisable error types returned by Tauri commands.
+//! Serialisable error types returned by commands.
 
 use serde::Deserialize;
 use serde::Serialize;
 use thiserror::Error;
 
-/// Serialisable error type returned by all Tauri commands.
+/// Serialisable error type returned by every command.
 ///
 /// Every payload is owned data, so the type stays `Send + Sync` and
 /// serialises cleanly across the IPC boundary without native-only error sources.

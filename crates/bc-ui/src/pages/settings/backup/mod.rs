@@ -530,8 +530,6 @@ fn backup_row(
                             }
                         });
                     };
-                    // The desktop app relaunches before the restore call
-                    // returns; the server's reply starts the reload poll.
                     view! {
                         <button
                             class=style::abtn

@@ -33,7 +33,7 @@ import_style!(style, "settings.module.scss");
 /// Inner panel component that renders a [`SettingsInfo`] snapshot.
 ///
 /// Separated from [`Settings`] so that QA harness pages can render the panel
-/// directly with mock data without going through the Tauri IPC layer.
+/// directly with mock data without calling the server.
 #[component]
 pub fn SettingsPanel(
     /// The settings snapshot to display.

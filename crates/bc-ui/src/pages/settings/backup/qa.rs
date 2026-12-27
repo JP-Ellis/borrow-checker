@@ -2,9 +2,9 @@
 //!
 //! Renders four fixed, deterministic states (clean / dirty / error /
 //! empty-list) directly from in-memory data, reusing the panel's own
-//! `style::` classes and `backup_row` renderer. This avoids the live IPC
-//! calls that [`super::BackupPanel`] performs on mount, which would not
-//! resolve outside a Tauri host.
+//! `style::` classes and `backup_row` renderer. This avoids the calls
+//! [`super::BackupPanel`] makes on mount, which would show the server's own
+//! backups or an error in place of the fixed states.
 
 use leptos::prelude::*;
 

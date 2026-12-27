@@ -25,7 +25,7 @@ use crate::period_defaults::PeriodDefaults;
 pub const LAST_LOCATION_KEY: &str = "bc.last_location";
 
 /// `sessionStorage` key marking a tab that has loaded the app. A reload keeps
-/// the mark; a new tab or an app restart starts without it.
+/// the mark; a new tab starts without it.
 #[cfg_attr(
     not(target_arch = "wasm32"),
     expect(dead_code, reason = "only the wasm shell marks the tab")
