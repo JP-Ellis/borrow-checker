@@ -1,13 +1,12 @@
-//! One session run twice, on a local ledger and through a server on a copy of
-//! it. Stdout and exit codes must match.
+//! Sessions that each run twice, on a local ledger and through a server on a
+//! copy of it. Stdout and exit codes must match.
 //!
-//! The session loads the importer and exporter plugins, which come from
+//! A debug build compiles every plugin it loads at each start, which takes most
+//! of the time. Each group of commands is a test of its own, so that they run
+//! side by side.
+//!
+//! The sessions load the importer and exporter plugins, which come from
 //! `mise run build-plugins`.
-
-#![expect(
-    clippy::tests_outside_test_module,
-    reason = "integration test file — tests/ directory is implicitly cfg(test)"
-)]
 
 use core::fmt::Write as _;
 use std::path::Path;
@@ -16,7 +15,9 @@ use assert_cmd::Command;
 use assert_fs::TempDir;
 use pretty_assertions::assert_eq;
 use regex::Regex;
+use rstest::rstest;
 
+use crate::common;
 use crate::common::TestContext;
 use crate::config::ledger_config;
 use crate::config::write_user_config;
@@ -92,21 +93,15 @@ impl<'a> Session<'a> {
 
     /// Runs `args`, which must exit with `code`, and returns the raw stdout.
     #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+    #[expect(clippy::print_stderr, reason = "shown when the test fails")]
     fn exits(&mut self, code: i32, args: &[&str]) -> String {
-        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("borrow-checker"));
-        cmd.env_clear()
-            .env("TZ", "UTC")
-            .env("HOME", self.home)
+        let mut cmd = Command::from_std(common::cli());
+        cmd.env("HOME", self.home)
             .env("XDG_CONFIG_HOME", self.home.join(".config"))
             .current_dir(self.files.path())
             .args(args);
-        for name in ["SystemRoot", "LLVM_PROFILE_FILE"] {
-            if let Some(value) = std::env::var_os(name) {
-                cmd.env(name, value);
-            }
-        }
-        // A debug build compiles every plugin it loads at each start, so a
-        // command gets those it uses. On the client the directory is absent.
+        // A command gets only the plugins it uses. On the client the directory
+        // is absent.
         let has = |words: &[&str]| args.iter().any(|arg| words.contains(arg));
         let plugins = if has(&["plugin"]) {
             "plugins"
@@ -118,7 +113,10 @@ impl<'a> Session<'a> {
             "none"
         };
         cmd.env("BORROW_CHECKER_PLUGIN_DIR", self.home.join(plugins));
+        // A test that times out shows the command that did not return.
+        eprint!("{} ...", args.join(" "));
         let output = cmd.output().expect("command ran");
+        eprintln!(" {}", output.status);
         let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
         assert_eq!(
             output.status.code(),
@@ -188,17 +186,6 @@ fn first_match(text: &str, pattern: &str) -> String {
 /// The first ID in `text` with `prefix`.
 fn first_id(text: &str, prefix: &str) -> String {
     first_match(text, &format!("{prefix}_[0-9a-z]{{26}}"))
-}
-
-/// Uses every command group, and each exit code from 0 to 5.
-fn session(s: &mut Session<'_>) {
-    accounts_and_assets(s);
-    names(s);
-    let shop = transactions(s);
-    reports_and_budgets(s);
-    imports(s);
-    export_and_apply(s, &shop);
-    backups(s);
 }
 
 /// `account` and `asset`.
@@ -330,9 +317,9 @@ fn add(s: &mut Session<'_>, date: &str, from: &str, to: &str) -> String {
     first_id(&added, "transaction")
 }
 
-/// `transaction`, `merge`, `unmerge` and `suggest-transfers`. Returns the ID
-/// of a purchase that is still stored.
-fn transactions(s: &mut Session<'_>) -> String {
+/// `transaction`, `merge`, `unmerge` and `suggest-transfers`.
+fn transactions(s: &mut Session<'_>) {
+    s.ok(&["account", "create", "Assets:Savings"]);
     let shop = add(s, "2026-03-02", "Assets:Everyday", "Expenses:Food");
     let extra = add(s, "2026-03-03", "Assets:Everyday", "Expenses:Food");
     s.ok(&["transaction", "edit", &shop, "--description", "Greengrocer"]);
@@ -350,11 +337,12 @@ fn transactions(s: &mut Session<'_>) -> String {
     s.ok(&["transaction", "delete", &out]);
     s.show(&["transaction", "list"]);
     s.show(&["account", "balance"]);
-    shop
 }
 
 /// `report` and `budget`, whose defaults come from the ledger's settings.
 fn reports_and_budgets(s: &mut Session<'_>) {
+    add(s, "2026-03-02", "Assets:Everyday", "Expenses:Food");
+    add(s, "2026-03-05", "Assets:Everyday", "Expenses:Food");
     s.show(&["report", "net-worth"]);
     s.show(&["report", "categories", "--fy", "2026"]);
     s.show(&[
@@ -390,8 +378,9 @@ fn reports_and_budgets(s: &mut Session<'_>) {
     s.ok(&["budget", "archive", &budget]);
 }
 
-/// `profile`, `import`, `sync` and `plugin list`.
-fn imports(s: &mut Session<'_>) {
+/// Creates the profile `daily`, which reads the statement on the ledger's
+/// machine. Its config stays in `everyday.toml`.
+fn create_profile(s: &mut Session<'_>) {
     s.write(
         "everyday.toml",
         r#"
@@ -415,11 +404,32 @@ commodity = "AUD"
         "--config",
         "everyday.toml",
     ]);
+}
+
+/// `profile` and `plugin list`.
+fn profiles(s: &mut Session<'_>) {
+    create_profile(s);
     s.ok(&["profile", "edit", "daily", "--name", "everyday"]);
     s.ok(&["--json", "profile", "list"]);
     s.show(&["profile", "show", "everyday"]);
-    s.show(&["import", "run", "--profile", "everyday", "--dry-run"]);
-    s.ok(&["import", "run", "--profile", "everyday"]);
+    s.ok(&[
+        "profile",
+        "edit",
+        "everyday",
+        "--name",
+        "mixed",
+        "--config",
+        "everyday.toml",
+    ]);
+    s.ok(&["profile", "remove", "mixed"]);
+    s.ok(&["plugin", "list"]);
+}
+
+/// `import` and `sync`.
+fn imports(s: &mut Session<'_>) {
+    create_profile(s);
+    s.show(&["import", "run", "--profile", "daily", "--dry-run"]);
+    s.ok(&["import", "run", "--profile", "daily"]);
     let batches = s.show(&["import", "list"]);
     s.ok(&["import", "discard", &first_id(&batches, "import_batch")]);
     s.ok(&["sync", "--all"]);
@@ -430,22 +440,12 @@ commodity = "AUD"
     s.ok(&["transaction", "delete", &imported]);
     s.show(&["import", "rejected"]);
     s.ok(&["import", "rejected", "release", &imported]);
-
-    s.ok(&[
-        "profile",
-        "edit",
-        "everyday",
-        "--name",
-        "mixed",
-        "--config",
-        "everyday.toml",
-    ]);
-    s.ok(&["plugin", "list"]);
 }
 
 /// `export` and `transaction apply`, whose files stay on the client.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn export_and_apply(s: &mut Session<'_>, shop: &str) {
+fn export_and_apply(s: &mut Session<'_>) {
+    let shop = add(s, "2026-03-02", "Assets:Everyday", "Expenses:Food");
     s.ok(&["export", "--format", "beancount", "-o", "slice.bean"]);
     let sidecar: serde_json::Value =
         serde_json::from_str(&s.read("slice.bean.bc.json")).expect("sidecar is JSON");
@@ -467,8 +467,7 @@ fn export_and_apply(s: &mut Session<'_>, shop: &str) {
     s.ok(&["transaction", "apply", "slice.bean"]);
     s.write("slice.bean", &exported.replace("42.50", "forty"));
     s.exits(5, &["transaction", "apply", "slice.bean"]);
-    s.ok(&["transaction", "edit", shop, "--date", "2026-03-04"]);
-    s.ok(&["profile", "remove", "mixed"]);
+    s.ok(&["transaction", "edit", &shop, "--date", "2026-03-04"]);
 }
 
 /// `backup` and `restore <name>`.
@@ -485,9 +484,9 @@ fn backups(s: &mut Session<'_>) {
 }
 
 /// Creates the machine that holds a ledger: its config, statements and
-/// plugins.
+/// `plugins`, all in one directory and each in one of its own.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn machine() -> TestContext {
+fn machine(plugins: &[&str]) -> TestContext {
     let ctx = TestContext::new();
     let home = ctx.home_dir.path();
     write_user_config(&ctx, &format!("{LEDGER_SETTINGS}{}", ledger_config(&ctx)));
@@ -498,20 +497,33 @@ fn machine() -> TestContext {
         "Date,Description,Amount\n2026-03-07,Cinema,-18.00\n",
     )
     .expect("write statement");
-    let plugins = stage_plugins(&ctx, &["beancount", "csv"]);
-    for name in ["beancount", "csv"] {
+    let together = stage_plugins(&ctx, plugins);
+    for name in plugins {
         let alone = home.join(name);
         std::fs::create_dir_all(&alone).expect("create plugin dir");
         let file = format!("{name}.wasm");
-        std::fs::copy(plugins.join(&file), alone.join(&file)).expect("stage plugin");
+        std::fs::copy(together.join(&file), alone.join(&file)).expect("stage plugin");
     }
     ctx
 }
 
-#[test]
-fn a_session_through_a_server_prints_and_exits_as_on_a_local_ledger() {
-    let local = machine();
-    let remote = machine();
+/// Together the sessions use every command group, and each exit code from 0 to
+/// 5.
+#[rstest]
+#[case::accounts_and_assets(accounts_and_assets, &[])]
+#[case::names(names, &[])]
+#[case::transactions(transactions, &[])]
+#[case::reports_and_budgets(reports_and_budgets, &[])]
+#[case::profiles(profiles, &["beancount", "csv"])]
+#[case::imports(imports, &["csv"])]
+#[case::export_and_apply(export_and_apply, &["beancount"])]
+#[case::backups(backups, &[])]
+fn a_session_through_a_server_prints_and_exits_as_on_a_local_ledger(
+    #[case] session: fn(&mut Session<'_>),
+    #[case] plugins: &[&str],
+) {
+    let local = machine(plugins);
+    let remote = machine(plugins);
     let copy = remote.db_path.to_str().expect("UTF-8 path");
     for args in [
         ["account", "create", "Assets:Everyday"],

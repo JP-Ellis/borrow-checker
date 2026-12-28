@@ -1,6 +1,7 @@
 //! Shared test helpers for CLI integration tests.
 
 use std::path::PathBuf;
+use std::process::Command as StdCommand;
 
 use assert_cmd::Command;
 use assert_fs::TempDir;
@@ -23,6 +24,23 @@ const IDS: [(&str, &str); 14] = [
     ("tag", "[TAG_ID]"),
     ("commodity", "[COMMODITY_ID]"),
 ];
+
+/// Returns a command for the `borrow-checker` binary with a minimal environment.
+///
+/// Every test starts the binary through this function. Only `LANG` and `TZ` are
+/// set, beside two variables the process needs: on Windows, `SystemRoot`, from
+/// which it loads DLLs and opens sockets, and under `cargo llvm-cov` the path of
+/// its coverage profile.
+pub(crate) fn cli() -> StdCommand {
+    let mut cmd = StdCommand::new(assert_cmd::cargo::cargo_bin("borrow-checker"));
+    cmd.env_clear().env("LANG", "C").env("TZ", "UTC");
+    for name in ["SystemRoot", "LLVM_PROFILE_FILE"] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    cmd
+}
 
 /// Isolated test environment: fresh SQLite database in a temp directory.
 #[expect(
@@ -125,29 +143,11 @@ impl TestContext {
         }
     }
 
-    /// Returns a `Command` for the `borrow-checker` binary with a minimal,
-    /// isolated environment and no `--db-path`.
-    ///
-    /// The environment is cleared, then `LANG`, `TZ` and `HOME` are set. On
-    /// Windows, `SystemRoot` is preserved so the spawned process can load
-    /// system DLLs.
-    #[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+    /// Returns [`cli`] with this test's home and no `--db-path`.
     pub fn bare_command(&self) -> Command {
-        let mut cmd = Command::cargo_bin("borrow-checker").expect("borrow-checker binary");
-        cmd.env_clear()
-            .env("LANG", "C")
-            .env("TZ", "UTC")
-            .env("HOME", self.home_dir.path());
-        #[cfg(windows)]
-        if let Some(v) = std::env::var_os("SystemRoot") {
-            cmd.env("SystemRoot", v);
-        }
-        // Propagate the LLVM coverage profile path so the spawned binary writes
-        // its instrumentation data when running under `cargo llvm-cov`.
-        if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
-            cmd.env("LLVM_PROFILE_FILE", v);
-        }
-        cmd
+        let mut cmd = cli();
+        cmd.env("HOME", self.home_dir.path());
+        Command::from_std(cmd)
     }
 
     /// Returns a configured `Command` pointing at the `borrow-checker` binary.
