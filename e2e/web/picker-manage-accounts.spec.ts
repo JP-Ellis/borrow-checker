@@ -54,7 +54,7 @@ test('the link opens Settings → Accounts in a new tab and keeps the draft', as
   await account.press('End');
   await account.press('Space');
   await account.press('Backspace');
-  await expect(leg(root, 0).getByRole('listitem').filter({ hasText: 'Quokka Fund' })).toContainText('Assets');
+  await expect(leg(root, 0).locator('li').filter({ hasText: 'Quokka Fund' })).toContainText('Assets');
   await expect(account).toHaveValue('quokka fund');
 });
 
