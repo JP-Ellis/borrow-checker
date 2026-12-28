@@ -26,7 +26,8 @@ borrow-checker serve --open   # the same, and opens it in your browser
 
 Ctrl-C or SIGTERM stops it, once the commands in progress are done. The log goes
 to stderr at level `info`. `-v` and `-q` change the level, and `RUST_LOG`
-overrides both. `[cli] log` does not apply. `serve` prints no result, so `--json`
+overrides both. `[cli] log` does not apply. A log that goes to a file or a pipe
+has no colour codes. `serve` prints no result, so `--json`
 changes nothing.
 
 `--open` opens the loopback address when the server listens on every interface.

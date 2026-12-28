@@ -1,8 +1,8 @@
 # Component Standards
 
-> Read after `architecture.md`. `web/` is a Svelte app. The sections on
-> resources, skeletons, mutations, `unwrap`, naming, Clippy and Leptos traps
-> describe a Leptos app and do not apply to it.
+> Read after `architecture.md`. These are the conventions of `web/` that one
+> component does not show. [Where a test goes](development.md#where-a-test-goes)
+> covers tests and QA pages.
 
 ## File Layout
 
@@ -13,141 +13,172 @@ web/src/
   lib/components/   — components that several pages use
   lib/<page>/       — components of one page
   lib/stores/       — state read from context
+  lib/testing/      — fixtures and the test harness
   styles/           — global SCSS: tokens, base, mixins, shell, utilities
 ```
 
-## Resource Pattern
+A component starts in the directory of the page that uses it. Move it to
+`lib/components/` when a second page needs it.
 
-Every component that fetches remote data uses `LocalResource` (required because
-`crate::client` futures are not `Send`). Pass the API client function directly
-when no reactive signals are captured; use a closure when the fetch depends on
-signals:
+A file's extension says what it holds:
 
-```rust
-// Simple case — no reactive dependencies
-let plugins = LocalResource::new(crate::client::list_plugins);
+| File | Holds |
+| --- | --- |
+| `*.svelte` | Markup, and the state that only this markup needs |
+| `*.svelte.ts` | State with rules of its own, as a class or a function that uses runes |
+| `*.ts` | Pure functions, tested in Node |
 
-// Reactive case — re-fetches when a signal changes
-let audit = LocalResource::new(move || async move {
-    data_version.get(); // subscribe
-    crate::client::get_transaction_audit(&tx_id).await
-});
+## Loaders and Views
 
-// Match on the resource in the view
-{move || match plugins.get() {
-    None          => view! { <PluginsSkeleton /> }.into_any(),
-    Some(Err(e))  => view! { <ErrorBanner message=format!("…: {e}") /> }.into_any(),
-    Some(Ok(data)) => view! { <PluginsTable plugins=data /> }.into_any(),
-}}
+A `+page.svelte` or a `*Section.svelte` loads data and gives it to a view. The
+view takes everything through its props. A QA page or a test can then show any
+state of the view without a server. `BackupSection.svelte` loads for
+`Backup.svelte`, and `CurrenciesSection.svelte` for `Currencies.svelte`.
+
+Edits that wait for Save are a class in a `.svelte.ts` file, such as
+`CurrencyDrafts`. It holds only what the user changed, so a reload of the list
+keeps every edit.
+
+## Loading Data
+
+`resource(key, load)` in `web/src/lib/resource.svelte.ts` runs a read command
+and repeats it when the key changes:
+
+```ts
+const stats = resource(
+  () => ({ args: statsArgs(query, window), writes: writes.value }),
+  async ({ args }) => (await call('get_account_stats', args)).value,
+);
 ```
 
-No `<Suspense>` wrapper is needed — the `None` arm renders the skeleton directly.
+- Call it while the component initialises.
+- Put everything the request depends on in the key. Keys compare by their JSON.
+- Return `undefined` from the key to load nothing.
+- `value` stays while a new key loads and after a failure. It can therefore
+  answer the previous key. Compare `valueKey` with the current key before you
+  show a figure under a new heading.
+- Put `useWriteEpoch().value` in the key of a page's data. The page then reloads
+  after a write made outside it, such as in the new-transaction overlay.
+- Call `refetch()` when the window regains focus, if another window could have
+  changed the data.
 
-The exception is state that a fetch *appends to* rather than replaces. The
-accounts register (`pages/accounts/register_pages.rs`) keeps loaded pages in an
-`RwSignal` and issues each request from an `Effect` via `spawn_local`, tagging
-it with a generation counter so a stale response is dropped: `LocalResource`
-replaces its value on every refetch and cannot express "extend what is loaded".
+A list that grows a page at a time has its own class, because a resource
+replaces its value. `web/src/lib/accounts/register-pages.svelte.ts` holds the
+register's rows.
 
-## Skeleton Components
+While data loads, set `aria-busy` and dim the last value. When there is no last
+value, show a `SkeletonBar` or a line of text. An empty list has its own text,
+so that it never looks like a failure or a load.
 
-- Match the loaded content's exact dimensions to prevent layout shift
-- Background: animated gradient over `--bc-surface-alt`
-- Naming: `<ComponentNameSkeleton />` — one per data-fetching component
+## Writing Data
 
-## Mutation Pattern
+A component shows a change once the server has confirmed it. No update is
+optimistic.
 
-After any write command (create, amend, void, allocate):
+1. Disable the control while the command runs, so that a second press sends
+   nothing.
+1. On success, call `writes.bump()`. Refresh each store the write can change,
+   such as the catalog after an account is renamed.
+1. On failure, show the message beside the control and keep what the user typed.
 
-1. `crate::client::<command>(&args).await`
-1. `Ok`: call `.refetch()` on every affected `Resource`
-1. `Err`: surface the `BcError` display string in a dismissible inline banner
+`ApiError.mayHaveRun` is true when no answer arrived. Say that the change may
+have been made, and do not send it again by itself.
 
-No optimistic updates.
+A command can finish after the user has left the page. `onDestroy` sets a flag,
+and a failure that arrives later goes to `toasts.pushSticky`.
+`web/src/lib/account-lifecycle/write.svelte.ts` is a short example of all of
+this.
 
-## No unwrap()
+`asApiError(cause)` turns any rejection into an `ApiError`. `ErrorBanner` shows
+one inline. `loadErrorText` words a failed load, and quotes the part of the
+filter at fault when the server refused the filter.
 
-- Never `.unwrap()` in component or command code
-- Map `BcError` from `crate::client`: `.map_err(|e| e.to_string())`
-- Surface errors via inline `ErrorBanner`, never panic
+## Stores
 
-## Naming Conventions
+A store in `web/src/lib/stores/` is a context with a `use…` and a `provide…`
+function. `Shell.svelte` provides every store. A test or a QA page provides only
+the ones its component reads.
 
-| Item | Convention |
-| --------------------- | --------------------------------- |
-| Component function | `PascalCase` |
-| Skeleton component | `<NameSkeleton />` |
-| Fetch function | API client fn passed directly (no wrapper needed) |
-| Resource signal | `<resource>` (snake_case) |
-| CSS classes | `kebab-case`, BEM preferred |
-| CSS custom properties | `--bc-<token>` |
+The filter and the period are in the URL, and `FilterStore` reads them from
+there. Build a link to a page that reads them with `filter.href(path)`, which
+keeps both.
 
-## CSS Conventions
+## Money and Dates
+
+An amount is a `DecimalString`, and it stays a string. Arithmetic, comparison
+and formatting go through `bc-wasm`, imported from `#lib/wasm.ts`. Biome rejects
+`Number` and `parseFloat`. `fraction` returns a float, for the width of a bar
+only.
+
+`Num` shows an amount, coloured by its sign. For plain text, call `formatAmount`
+with what `displayMetaFor` returns for the currency.
+
+## Styles
 
 A component's styles are in its own `<style lang="scss">`, which Svelte scopes
-to it.
+to it. Class names are `snake_case`. The global shell styles use
+`.top-bar__tab--active`, because no scope keeps those names apart.
 
-### Shared imports
-
-`web/src/styles/` is on the Sass load path. A component names what it needs with
-`@use`. Never hard-code a breakpoint or copy the focus-ring style.
+`web/src/styles/` is on the Sass load path:
 
 ```scss
 @use 'mixins/focus';
 @use 'tokens/breakpoints' as bp;
 
-.container {
-  @media (min-width: bp.$bp-lg) {
-    padding: var(--bc-space-6);
-  }
-}
+.actions {
+  @media (max-width: #{bp.$bp-md - 1px}) { display: none; }
 
-.action:focus-visible {
-  @include focus.focus-ring;
+  &:focus-visible { @include focus.focus-ring; }
 }
 ```
 
-### Design token reference
+A partial such as `budget/_columns.scss` holds the styles that several
+components of one page share.
 
-Always reference `var(--bc-*)` custom properties for colours, spacing, radii, and typography. Never hard-code colour values or pixel sizes that exist in the token system. Token definitions live in `web/src/styles/tokens/`.
+### Tokens
 
-## Clippy in WASM Context
+Colours, spacing, radii and font sizes come from the `--bc-*` custom properties
+in `web/src/styles/tokens/`. Two kinds of value are written out:
 
-All workspace lints apply. Key implications:
+- A size that belongs to one component, such as a column width or a bar height.
+- The black of a shadow or of an overlay's backdrop, which is the same in both
+  themes.
 
-- `#[expect(reason = "...")]` — never `#[allow]`
-- `missing_docs`: all public items need rustdoc
-- `module_name_repetitions`: name types without their module prefix
+Pass a colour to a component as the name of a token, as `TagToken` does with
+`tone`.
 
-## Leptos Traps
+### Breakpoints
 
-**`attr:` is for components only.** In `view!`, the `attr:` prefix spreads a DOM
-attribute onto a *component* (e.g. leptos_router's `<A>`). On a native element
-(`<div>`, `<button>`, `<tr>`) it is wrong — the prefix leaks into the attribute
-*name*, rendering literally as `attr:data-testid="…"`, so `[data-testid=…]`
-selectors never match. Use a plain `data-testid=…` on native elements. This
-compiles and passes clippy; only an e2e run or a DOM dump catches it.
+Use `@media` with a `$bp-*` variable when the layout depends on the window. Use
+`@container` when it depends on the width that the sidebar and the page leave.
 
-**A keyed `<For>` does not re-render on non-key changes.** `<For each … key=|r| r.key>`
-reuses the row view when a non-key field changes, so a captured `row` snapshot
-freezes at first render — staged state like a `deleted` flag or a struck-through
-class never appears. Derive per-row state from the shared signal instead:
+**A variable in a `@container` condition needs `#{…}`.** Sass copies the
+condition as it stands, so `(min-width: bp.$bp-md)` reaches the browser as those
+words and never matches. The build gives no error. In `@media`, Sass evaluates
+the variable with or without `#{…}`. The transaction list and form name their
+widths in pixels: 420, 560 and 760.
 
-```rust
-let row = Signal::derive(move || rows.get().iter().find(|r| r.key == key).cloned());
-```
+### Responsive Grids
 
-**An `Effect` that reads a `NodeRef` must never write a signal that re-renders
-that node.** Doing so is an infinite reactive loop: the write re-renders the
-node, the new node updates the `NodeRef` signal, which re-runs the effect. In a
-real webview this presents as a hard hang — and headless Blink with
-`--virtual-time-budget` still captures a frame, so a screenshot probe will *not*
-reproduce it. Split such work into two effects: one that writes state, one that
-only focuses.
+A list draws its header and each of its rows as separate grids. They line up
+only while all of them have the same columns.
+
+- Give the main text column `minmax(0, 1fr)`, so that long text is cut off
+  instead of widening the grid.
+- Give amount columns a fixed width. With `auto`, each row would size its own.
+- When a narrow layout drops a column, set `display: none` on its cell in the
+  same condition that removes it from `grid-template-columns`. A cell left in
+  place moves every cell after it.
+- Change the header and the rows together. Where both can include one mixin, as
+  in `budget/_columns.scss`, they cannot differ.
 
 ## Accessibility Baseline
 
-- Semantic HTML (`<header>`, `<nav>`, `<main>`, `<button>`)
-- `aria-label` on icon-only buttons and the logo mark
-- `aria-live="polite"` on dynamic status elements
-- Keyboard navigation for the command palette: ↑↓ Tab Enter Esc
+- Use the element for the job: `<button>`, `<a>`, `<nav>`, `<main>`
+  or a `popover`. A Biome or Svelte accessibility rule that is wrong for one line
+  gets a `biome-ignore` with the reason.
+- Put `aria-label` on a control that shows only an icon.
+- Put `role="status"` or `aria-live="polite"` on text that changes by itself,
+  and `role="alert"` on a failure.
+- A list box keeps the focus in its input and names the current option with
+  `aria-activedescendant`. ↑ and ↓ move, Enter picks and Escape closes.

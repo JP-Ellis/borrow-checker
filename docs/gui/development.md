@@ -33,8 +33,9 @@ A change to a Rust crate, `bc-wasm` included, needs the task restarted.
 Global styles are in `web/src/styles/`. A component's styles are in its own
 `<style lang="scss">`.
 
-To test dark mode during development, add `data-theme="dark"` to the `<html>`
-element in `web/src/app.html` temporarily.
+The app follows the system's light or dark setting. To see the other theme, change
+the setting in the browser's developer tools, or press the theme button on a QA
+page.
 
 ## Where a test goes
 
@@ -54,8 +55,8 @@ Each component and page state has a QA page: a file under
 `web/src/routes/__test/pages/`, shown at the same path under `/__test`. Add a
 card for it to the index page above, because the layout checks visit only the
 pages they can reach by link. A QA page reads fixed values and calls no
-command. SvelteKit warns about a file named `page.svelte` or `error.svelte`, so such
-a page is an `index.svelte` in a directory of that name.
+command. SvelteKit warns about a file named `page.svelte` or `error.svelte`, so
+such a page is an `index.svelte` in a directory of that name.
 
 ## Building a release
 
