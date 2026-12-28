@@ -155,11 +155,13 @@ function restore(action: 'reopen' | 'unarchive') {
 {#if shown !== null}
   <tr>
     <td class="panel" colspan="10">
-      {#if shown === 'close'}
-        <CloseAccount account={ref} {write} ondone={() => onpanel(null)} />
-      {:else}
-        <ArchiveAccount account={ref} {write} ondone={() => onpanel(null)} />
-      {/if}
+      <div>
+        {#if shown === 'close'}
+          <CloseAccount account={ref} {write} ondone={() => onpanel(null)} />
+        {:else}
+          <ArchiveAccount account={ref} {write} ondone={() => onpanel(null)} />
+        {/if}
+      </div>
     </td>
   </tr>
 {/if}
@@ -188,5 +190,14 @@ td.closed { color: var(--bc-ink-mute); }
 td.archived { color: var(--bc-ink-dim); }
 
 .error { @include accounts.notice; }
-.panel { padding: 0 0 var(--bc-space-2); }
+.panel {
+  padding: 0 0 var(--bc-space-2);
+
+  /* The button that opens it is at the far end of a table that scrolls. */
+  div {
+    position: sticky;
+    left: 0;
+    width: 100cqi;
+  }
+}
 </style>

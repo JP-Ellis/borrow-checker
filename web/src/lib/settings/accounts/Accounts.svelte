@@ -159,7 +159,10 @@ h1 { @include settings.title; }
 }
 
 /* Ten columns are wider than the panel. */
-.scroll { overflow-x: auto; }
+.scroll {
+  overflow-x: auto;
+  container-type: inline-size;
+}
 
 table {
   width: 100%;
