@@ -8,6 +8,8 @@ use bc_core::api::balances_to_amounts;
 use crate::AppState;
 use crate::Handle;
 use crate::commands::accounts::resolve_tag_paths;
+use crate::currencies::CREATE_FIRST;
+use crate::currencies::Currencies;
 
 impl AppState {
     /// Resolves the commodity a report is in to its registered spelling.
@@ -30,9 +32,9 @@ impl AppState {
     /// alias, or [`BcError::Internal`] if the registry fails to load.
     async fn report_commodity(&self, typed: Option<&str>) -> Result<String, BcError> {
         let text = typed.unwrap_or(&self.settings.display_commodity).trim();
-        let registry = bc_core::CommodityResolver::load(&self.commodities).await?;
-        registry
-            .resolve(&bc_models::CommodityCode::new(text))
+        Currencies::load(&self.commodities)
+            .await?
+            .marked(text)
             .map(str::to_owned)
             .ok_or_else(|| {
                 let source = if typed.is_some() {
@@ -40,7 +42,7 @@ impl AppState {
                 } else {
                     ", the display-commodity setting"
                 };
-                BcError::NotFound(format!("registered commodity '{text}'{source}"))
+                BcError::NotFound(format!("currency '{text}'{source}; {CREATE_FIRST}"))
             })
     }
 }

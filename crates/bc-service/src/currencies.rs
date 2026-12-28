@@ -3,6 +3,10 @@
 
 use bc_api::BcError;
 
+/// What to do about a currency that is not registered.
+pub(crate) const CREATE_FIRST: &str = "create it first, in the currency settings or with \
+                                       `borrow-checker commodity create`";
+
 /// The registered currencies, read once per command.
 #[derive(Debug)]
 pub(crate) struct Currencies(bc_core::CommodityResolver);
@@ -30,6 +34,16 @@ impl Currencies {
         self.0.resolve_code(typed.trim())
     }
 
+    /// Returns the registered code of the currency `marker` names, by its code
+    /// in any case, or by its exact symbol or alias.
+    ///
+    /// For a command that stores nothing. A stored code goes through
+    /// [`Self::registered`].
+    #[must_use = "returns the registered code and changes nothing"]
+    pub(crate) fn marked(&self, marker: &str) -> Option<&str> {
+        self.0.resolve(&bc_models::CommodityCode::new(marker))
+    }
+
     /// Returns the registered spelling of `typed`, for a command that stores
     /// it.
     ///
@@ -43,10 +57,7 @@ impl Currencies {
             return Err(BcError::Validation("the currency code is blank".to_owned()));
         }
         self.find(code).ok_or_else(|| {
-            BcError::Validation(format!(
-                "currency '{code}' does not exist; create it first, in the currency settings or \
-                 with `borrow-checker commodity create`"
-            ))
+            BcError::Validation(format!("currency '{code}' does not exist; {CREATE_FIRST}"))
         })
     }
 
