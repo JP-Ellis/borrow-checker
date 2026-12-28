@@ -112,7 +112,7 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
   type-checks against the generated types.
 - A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
 - In-process callers use `AppState::call::<C>(args)`
-- `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`
+- `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`, and `PUT /uploads/{profile}/{filename}` to `AppState::store_upload`
 
 ## Settings → Backup Panel
 

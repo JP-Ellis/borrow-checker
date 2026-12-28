@@ -1,11 +1,11 @@
-//! Request guards against DNS rebinding and cross-site RPC, and the bearer
+//! Request guards against DNS rebinding and cross-site calls, and the bearer
 //! token of a client that is not a browser.
 //!
 //! Browsers do not sign in, so a page on another site must not reach the
 //! server through the visitor's browser. [`host`] refuses a `Host` that a
-//! rebinding attack would carry. [`rpc`] then checks a bearer token when the
-//! request has one, and otherwise refuses what a browser would send cross-site
-//! without a CORS preflight.
+//! rebinding attack would carry. [`rpc`] and [`upload`] then check a bearer
+//! token when the request has one, and otherwise refuse what a browser would
+//! send cross-site without a CORS preflight.
 //!
 //! Each refusal is a `BcError` JSON body under its own status (401, 403, 409
 //! or 415), so a client decodes it like any other error.
@@ -18,7 +18,6 @@ use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
-use axum::http::Method;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::uri::Authority;
@@ -82,26 +81,43 @@ pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: 
 /// answers. The `Sec-Fetch-Site` and `Origin` checks refuse a cross-site
 /// request outright. An `Origin` must match `Host` or `X-Forwarded-Host`.
 pub(crate) async fn rpc(State(shared): State<Arc<Shared>>, req: Request, next: Next) -> Response {
-    // Other methods reach no handler; the router answers them 405.
-    if req.method() != Method::POST {
-        return next.run(req).await;
-    }
-    let headers = req.headers();
-    let refusal = match bearer(headers, shared.token.as_ref()) {
-        Bearer::Absent => cross_site(&req),
-        Bearer::Valid => contract_mismatch(headers),
-        Bearer::Invalid => Some(unauthorized(shared.token.is_some())),
-    };
-    if let Some(response) = refusal {
+    if let Some(response) = refusal(&shared, &req) {
         return response;
     }
-    if !is_json(headers) {
+    if !is_json(req.headers()) {
         return refuse(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "RPC requests must have Content-Type: application/json",
         );
     }
     next.run(req).await
+}
+
+/// Refuses an upload that has a wrong bearer token or is cross-site, as
+/// [`rpc`] does.
+///
+/// It takes any content type. A browser sends a cross-site `PUT` only after a
+/// preflight.
+pub(crate) async fn upload(
+    State(shared): State<Arc<Shared>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    match refusal(&shared, &req) {
+        Some(response) => response,
+        None => next.run(req).await,
+    }
+}
+
+/// The answer to a request whose bearer token, contract hash or origin is
+/// refused.
+fn refusal(shared: &Shared, req: &Request) -> Option<Response> {
+    let headers = req.headers();
+    match bearer(headers, shared.token.as_ref()) {
+        Bearer::Absent => cross_site(req),
+        Bearer::Valid => contract_mismatch(headers),
+        Bearer::Invalid => Some(unauthorized(shared.token.is_some())),
+    }
 }
 
 // MARK: Bearer token
@@ -153,7 +169,7 @@ fn unauthorized(configured: bool) -> Response {
     } else {
         "this server accepts no bearer token; set [server] token in its config"
     };
-    tracing::warn!("refused an RPC request: {message}");
+    tracing::warn!("refused a request: {message}");
     let mut response = refuse(StatusCode::UNAUTHORIZED, message);
     response
         .headers_mut()
@@ -182,7 +198,7 @@ fn cross_site(req: &Request) -> Option<Response> {
     if header_str(headers, "sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
         return Some(refuse(
             StatusCode::FORBIDDEN,
-            "cross-site RPC requests are refused",
+            "cross-site requests are refused",
         ));
     }
     if headers.contains_key(header::ORIGIN) {
@@ -202,7 +218,7 @@ fn cross_site(req: &Request) -> Option<Response> {
         if !same {
             return Some(refuse(
                 StatusCode::FORBIDDEN,
-                "the Origin header does not match the Host; cross-origin RPC requests are refused",
+                "the Origin header does not match the Host; cross-origin requests are refused",
             ));
         }
     }
