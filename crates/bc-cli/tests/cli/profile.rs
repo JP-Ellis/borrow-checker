@@ -6,8 +6,12 @@
 )]
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
+use pretty_assertions::assert_eq;
+use rstest::rstest;
+
 use crate::cmd_snapshot;
 use crate::common::TestContext;
+use crate::set_snapshot_suffix;
 
 /// A minimal, obviously-fake CSV importer config used across these tests.
 const BANK_CONFIG: &str = "account = \"Assets:Bank:Checking\"\n\
@@ -412,4 +416,81 @@ fn profile_edit_unknown_name_errors() {
     let mut cmd = ctx.command();
     cmd.args(["profile", "edit", "nonexistent", "--importer", "ofx"]);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+/// Runs `profile` with `args`, its config read from `stdin`.
+fn profile_from_stdin(ctx: &TestContext, args: &[&str], stdin: &str) -> String {
+    let mut cmd = ctx.command();
+    cmd.arg("profile")
+        .args(args)
+        .args(["--config", "-"])
+        .write_stdin(stdin);
+    ctx.run(&mut cmd)
+}
+
+/// Runs `profile` with `args`.
+fn profile(ctx: &TestContext, args: &[&str]) -> String {
+    let mut cmd = ctx.command();
+    cmd.arg("profile").args(args);
+    ctx.run(&mut cmd)
+}
+
+#[rstest]
+#[case::toml(
+    "toml",
+    "integer = 9223372036854775807\ndecimal = 0.1\nlong = 123456.789012345\nwhole = 100.0\n"
+)]
+#[case::json(
+    "json",
+    r#"{"integer": 18446744073709551615, "decimal": 0.1, "long": 123456.789012345, "whole": 100.0}"#
+)]
+fn numbers_in_a_config_come_back_as_written(#[case] name: &str, #[case] config: &str) {
+    let ctx = TestContext::new();
+    let create = ["create", "--name", "bank", "--importer", "csv"];
+    let created = profile_from_stdin(&ctx, &create, config);
+    assert!(created.contains("success: true"), "{created}");
+
+    let text = profile(&ctx, &["show", "bank"]);
+    let json = profile(&ctx, &["show", "bank", "--json"]);
+    set_snapshot_suffix!("{name}");
+    insta::assert_snapshot!(format!("{text}\n{json}"));
+}
+
+#[test]
+fn an_edit_changes_only_what_it_names() {
+    let ctx = ctx_with_bank_profile();
+    let session = [
+        ["edit", "bank", "--importer", "ofx"].as_slice(),
+        &["show", "bank"],
+        &["edit", "bank", "--name", "savings", "--json"],
+        &["show", "savings"],
+    ]
+    .map(|args| format!("$ {}\n{}\n", args.join(" "), profile(&ctx, args)))
+    .concat();
+    insta::assert_snapshot!(session);
+}
+
+#[rstest]
+#[case("empty", &["create", "--name", "third", "--importer", "csv"], "{}")]
+#[case("duplicate-name", &["edit", "bank", "--name", "cards"], "account = \"Assets:Cards\"")]
+#[case("unknown-name", &["edit", "nonexistent"], "account = \"Assets:Cards\"")]
+#[case("unknown-name-and-malformed", &["edit", "nonexistent"], "account = = 1")]
+#[case("malformed-after-a-secret", &["edit", "bank"], "password = \"hunter2\"\naccount = = 1\n")]
+fn a_refused_config_changes_nothing(
+    #[case] name: &str,
+    #[case] args: &[&str],
+    #[case] config: &str,
+) {
+    let ctx = ctx_with_bank_profile();
+    let cards = ["create", "--name", "cards", "--importer", "csv"];
+    let created = profile_from_stdin(&ctx, &cards, BANK_CONFIG);
+    assert!(created.contains("success: true"), "{created}");
+    let stored = || [&["list"][..], &["show", "bank"]].map(|query| profile(&ctx, query));
+    let before = stored();
+
+    let refused = profile_from_stdin(&ctx, args, config);
+
+    assert_eq!(stored(), before);
+    set_snapshot_suffix!("{name}");
+    insta::assert_snapshot!(refused);
 }

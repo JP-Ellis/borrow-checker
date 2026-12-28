@@ -1,0 +1,44 @@
+---
+source: crates/bc-cli/tests/cli/profile.rs
+expression: session
+---
+$ edit bank --importer ofx
+success: true
+exit_code: 0
+----- stdout -----
+Updated import profile 'bank'.
+----- stderr -----
+warning: no installed importer named 'ofx' (installed: none)
+
+$ show bank
+success: true
+exit_code: 0
+----- stdout -----
+# profile: bank ([PROFILE_ID])
+# importer: ofx
+account = "Assets:Bank:Checking"
+date_column = "Date"
+source_dir = "Assets/Bank/Checking"
+----- stderr -----
+
+$ edit bank --name savings --json
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "id": "[PROFILE_ID]",
+  "importer": "ofx",
+  "name": "savings"
+}
+----- stderr -----
+
+$ show savings
+success: true
+exit_code: 0
+----- stdout -----
+# profile: savings ([PROFILE_ID])
+# importer: ofx
+account = "Assets:Bank:Checking"
+date_column = "Date"
+source_dir = "Assets/Bank/Checking"
+----- stderr -----

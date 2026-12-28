@@ -1,0 +1,31 @@
+---
+source: crates/bc-cli/tests/cli/profile.rs
+expression: "format!(\"{text}\\n{json}\")"
+---
+success: true
+exit_code: 0
+----- stdout -----
+# profile: bank ([PROFILE_ID])
+# importer: csv
+decimal = 0.1
+integer = 18446744073709551615
+long = 123456.789012345
+whole = 100.0
+----- stderr -----
+
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "config": {
+    "decimal": 0.1,
+    "integer": 18446744073709551615,
+    "long": 123456.789012345,
+    "whole": 100.0
+  },
+  "created_at": "[TIMESTAMP]",
+  "id": "[PROFILE_ID]",
+  "importer": "csv",
+  "name": "bank"
+}
+----- stderr -----
