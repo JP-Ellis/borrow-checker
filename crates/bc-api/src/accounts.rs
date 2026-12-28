@@ -268,9 +268,8 @@ pub struct AcquisitionDto {
     /// Date the asset was acquired.
     #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub date: Option<Date>,
-    /// Cost of acquisition, in the account's default commodity.
-    #[ts(as = "Option<crate::typescript::DecimalString>")]
-    pub cost: Option<rust_decimal::Decimal>,
+    /// Cost of acquisition, in the currency it was paid in.
+    pub cost: Option<crate::Amount>,
     /// Depreciation method.
     pub depreciation_policy: Option<DepreciationPolicyDto>,
 }

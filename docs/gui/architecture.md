@@ -170,11 +170,15 @@ and nudges when the account has no close date. A non-empty cascade needs its "th
 ticked before confirm. Reopen and unarchive run at once. The actions stay disabled while the row
 is dirty or a save runs.
 
-In the Svelte app (`web/src/lib/settings/accounts/`) a cost is read as an amount: grouping, an
-expression and a marker all work. The server keeps the bare number in the account's default
-commodity, or the display currency when the account names none, so a marker for another currency
-blocks the row. The panel re-reads the list after every save, a failed one included. A write that got
-no answer stays staged and says so, until the list shows that it landed.
+A cost is read as an amount: grouping, an expression and a currency marker all work. A bare number
+is in the account's default commodity, or the display currency when the account names none, and the
+row shows that currency before the save. A stored cost keeps its currency when the account's
+default commodity changes. The box shows every stored digit with the currency's marker, such as
+`A$12,000`.
+
+In the Svelte app (`web/src/lib/settings/accounts/`) the panel re-reads the list after every save, a
+failed one included. A write that got no answer stays staged and says so, until the list shows that
+it landed.
 
 ## Settings → Transfers Panel
 

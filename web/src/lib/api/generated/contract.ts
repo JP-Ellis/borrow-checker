@@ -183,8 +183,8 @@ export type AccountType = "Asset" | "Liability" | "Equity" | "Income" | "Expense
 export type AcquisitionDto = {
   /** Date the asset was acquired. */
   date: IsoDate | null,
-  /** Cost of acquisition, in the account's default commodity. */
-  cost: DecimalString | null,
+  /** Cost of acquisition, in the currency it was paid in. */
+  cost: Amount | null,
   /** Depreciation method. */
   depreciation_policy: DepreciationPolicyDto | null,
 };
@@ -455,8 +455,6 @@ export type BcError =
 export type BookValueArgs = {
   /** The account to report on. */
   account: string,
-  /** Commodity code of the depreciation to subtract. */
-  commodity: string,
 };
 
 /** A budget with one of its revisions. */
@@ -2340,8 +2338,6 @@ export type RecordDepreciationArgs = {
   account: string,
   /** The expense account to debit. */
   expense_account: string,
-  /** Commodity code of the depreciation. */
-  commodity: string,
   /** Last day of the depreciation period. */
   as_of: IsoDate,
 };
@@ -3021,6 +3017,7 @@ export type WarningKind =
   | "inverted_spread"
   | "later_valuation_exists"
   | "other_commodity_held"
+  | "depreciation_in_other_commodity"
   | "declaration_conflict"
   | "balance_drift"
   | "declaration_not_applied"

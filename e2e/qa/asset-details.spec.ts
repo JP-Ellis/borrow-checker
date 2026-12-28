@@ -27,7 +27,7 @@ test('an expense account has no Asset details section', async ({ page }) => {
 test('an asset with an acquisition starts with Asset details open', async ({ page }) => {
   const details = page.getByRole('row', { name: 'Car', exact: true }).locator('details');
   await expect(details).toHaveAttribute('open', '');
-  await expect(details.getByLabel('cost')).toHaveValue('12000');
+  await expect(details.getByLabel('cost')).toHaveValue(/^(A\$|AUD )12,000$/);
 });
 
 test('a new asset draft offers a collapsed Asset details section', async ({ page }) => {

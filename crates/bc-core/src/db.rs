@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use bc_models::CommodityCode;
 use sqlx::SqlitePool;
 use sqlx::migrate::MigrateError;
 use sqlx::migrate::Migrator;
@@ -16,7 +17,7 @@ use crate::BcError;
 use crate::BcResult;
 
 /// The migrations bundled into this build.
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// Opens (or creates) the SQLite database at `url` and runs all pending migrations.
 ///
@@ -85,7 +86,8 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
 }
 
 /// Opens the database, taking an automatic snapshot before applying pending
-/// migrations, then runs migrations.
+/// migrations, then runs migrations and names the currency of each acquisition
+/// cost stored without one.
 ///
 /// The snapshot is taken only when all of the following hold: the policy has
 /// `auto_pre_migration` enabled, the database file already existed and was
@@ -99,6 +101,7 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
 ///
 /// * `path` - Filesystem path to the SQLite database file.
 /// * `policy` - Backup directory and retention policy.
+/// * `display` - The configured display currency.
 ///
 /// # Returns
 ///
@@ -109,8 +112,14 @@ pub async fn open_db_at(path: &std::path::Path) -> BcResult<SqlitePool> {
 /// Returns [`BcError::Database`](crate::BcError::Database) if the pool cannot be
 /// created, the snapshot fails, or migrations fail.
 #[inline]
-pub async fn open_db_with_backup(path: &Path, policy: &BackupPolicy) -> BcResult<SqlitePool> {
-    open_with_backup(path, policy, &MIGRATOR).await
+pub async fn open_db_with_backup(
+    path: &Path,
+    policy: &BackupPolicy,
+    display: &CommodityCode,
+) -> BcResult<SqlitePool> {
+    let pool = open_with_backup(path, policy, &MIGRATOR).await?;
+    crate::cost_currency::complete(&pool, display).await?;
+    Ok(pool)
 }
 
 /// Runs [`open_db_with_backup`] with the given migrations.
@@ -314,7 +323,7 @@ mod tests {
         }
 
         let policy = BackupPolicy::new(backups.clone(), Some(5), None, true);
-        let pool = crate::open_db_with_backup(&db_path, &policy)
+        let pool = crate::open_db_with_backup(&db_path, &policy, &"AUD".into())
             .await
             .expect("open with backup");
         let id = crate::ensure_ledger_id(&pool).await.expect("ledger id");
@@ -335,7 +344,7 @@ mod tests {
         let backups = dir.path().join("backups");
         let policy = BackupPolicy::new(backups.clone(), Some(5), None, true);
 
-        let pool = crate::open_db_with_backup(&db_path, &policy)
+        let pool = crate::open_db_with_backup(&db_path, &policy, &"AUD".into())
             .await
             .expect("open fresh");
         pool.close().await;

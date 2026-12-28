@@ -470,6 +470,38 @@ fn export_archive_writes_layout() {
 }
 
 #[test]
+fn export_archive_keeps_the_currency_of_an_asset_cost() {
+    let ctx = TestContext::new();
+    run_ok(
+        ctx.command(),
+        &[
+            "account",
+            "create",
+            "Assets:Car",
+            "--acquisition-cost",
+            "12000.00",
+            "usd",
+        ],
+    );
+    let dir = ctx.home_dir.path().join("archive");
+    export(
+        &ctx,
+        &[
+            "--level",
+            "archive",
+            "-o",
+            dir.to_str().expect("UTF-8 path"),
+        ],
+    );
+
+    let accounts = std::fs::read_to_string(dir.join("accounts.bean")).expect("accounts.bean");
+    assert!(
+        accounts.contains("bc-acquisition-cost: 12000.00 USD\n"),
+        "{accounts}"
+    );
+}
+
+#[test]
 fn export_unspellable_lists_names() {
     let ctx = TestContext::new();
     run_ok(ctx.command(), &["account", "create", "Assets:Checking"]);

@@ -164,6 +164,35 @@ test('an unparsed cost blocks only its own row', async ({ page }) => {
   await expect(field(page, 'Car', 'cost')).not.toHaveValue('12,00');
 });
 
+test('a cost shows its currency and outlives a new default', async ({ page }) => {
+  const id = await createUnderAssets(page, 'Rowboat', { commodity_codes: ['USD'] });
+  await openAccountsSettings(page);
+  await row(page, 'Rowboat').getByText('Asset details', { exact: true }).click();
+  const cost = field(page, 'Rowboat', 'cost');
+  await cost.fill('12,000');
+  await cost.blur();
+  // The Leptos page rewrites the box. The Svelte page reads the cost beside it.
+  await expect
+    .poll(() =>
+      row(page, 'Rowboat')
+        .locator('details')
+        .evaluate((el) => `${el.querySelector<HTMLInputElement>('[aria-label=cost]')?.value} ${el.textContent}`),
+    )
+    .toContain('$12,000');
+  await page.getByRole('button', { name: 'save 1 change' }).click();
+  await expect(page.getByTestId('accounts-savebar')).toBeHidden();
+  await expect(cost).toHaveValue('$12,000');
+
+  const { event_count } = await rpc<Detail>(page, 'get_account_detail', { id });
+  await rpc(page, 'update_account', {
+    id,
+    expected_events: event_count,
+    patch: { commodity_codes: ['AUD'] },
+  });
+  await page.reload();
+  await expect(cost).toHaveValue('$12,000');
+});
+
 test('add an account under a parent', async ({ page }) => {
   await createUnderAssets(page, 'Sabbatical');
   await openAccountsSettings(page);

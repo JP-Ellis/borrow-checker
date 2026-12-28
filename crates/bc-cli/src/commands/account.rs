@@ -6,6 +6,7 @@ use bc_api::AccountDetail;
 use bc_api::AccountPatchDto;
 use bc_api::AccountType;
 use bc_api::AcquisitionDto;
+use bc_api::Amount;
 use bc_api::BcError;
 use bc_api::DepreciationPolicyDto;
 use bc_api::Reply;
@@ -52,9 +53,10 @@ pub enum Command {
         /// Date the asset was acquired (YYYY-MM-DD).
         #[arg(long, value_name = "YYYY-MM-DD")]
         acquisition_date: Option<String>,
-        /// Cost of acquiring the asset (decimal).
-        #[arg(long)]
-        acquisition_cost: Option<String>,
+        /// Cost of acquiring the asset, and the currency it was paid in
+        /// (e.g. `12000 AUD`).
+        #[arg(long, num_args = 2, value_names = ["AMOUNT", "CURRENCY"])]
+        acquisition_cost: Option<Vec<String>>,
         /// Depreciation method for the asset.
         #[arg(long, value_enum)]
         depreciation_policy: Option<DepreciationPolicyArg>,
@@ -266,6 +268,23 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
     })
 }
 
+/// Reads the two values of `--acquisition-cost`.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if the first is not a decimal, or if there are not
+/// two.
+fn cost_of(values: &[String]) -> CliResult<Amount> {
+    let [value, currency] = values else {
+        return Err(CliError::Arg(
+            "--acquisition-cost takes an amount and a currency".to_owned(),
+        ));
+    };
+    let cost = Decimal::from_str(value)
+        .map_err(|e| CliError::Arg(format!("invalid acquisition_cost: {e}")))?;
+    Ok(Amount::new(cost, currency))
+}
+
 /// Creates an account from a colon-path, minting any missing ancestors.
 ///
 /// # Errors
@@ -282,7 +301,7 @@ async fn create(
     account_type: Option<TypeArg>,
     description: Option<String>,
     acquisition_date: Option<String>,
-    acquisition_cost: Option<String>,
+    acquisition_cost: Option<Vec<String>>,
     depreciation_policy: Option<DepreciationPolicyArg>,
     annual_rate: Option<String>,
     opened_on: Option<Date>,
@@ -293,11 +312,7 @@ async fn create(
         .map(Date::from_str)
         .transpose()
         .map_err(|e| CliError::Arg(format!("invalid acquisition_date: {e}")))?;
-    let acq_cost = acquisition_cost
-        .as_deref()
-        .map(Decimal::from_str)
-        .transpose()
-        .map_err(|e| CliError::Arg(format!("invalid acquisition_cost: {e}")))?;
+    let acq_cost = acquisition_cost.as_deref().map(cost_of).transpose()?;
     let policy = depreciation_policy
         .map(|arg| depreciation(&arg, annual_rate.as_deref()))
         .transpose()?;

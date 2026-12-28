@@ -52,14 +52,14 @@ impl Handle<bc_api::commands::RecordValuation> for AppState {
     }
 }
 
-/// Calculates and records depreciation up to a date.
+/// Calculates and records depreciation up to a date, in the currency of the
+/// asset's cost.
 ///
 /// # Errors
 ///
 /// As [`AppState::resolve_account`] for either account;
 /// [`bc_api::BcError::Validation`] for an account that is not an asset, has no
-/// complete acquisition record or is already depreciated past the date, or a
-/// currency that is not registered; or
+/// complete acquisition record or is already depreciated past the date; or
 /// [`bc_api::BcError::Internal`] if the write fails.
 impl Handle<bc_api::commands::RecordDepreciation> for AppState {
     async fn handle(
@@ -69,17 +69,15 @@ impl Handle<bc_api::commands::RecordDepreciation> for AppState {
         let bc_api::commands::RecordDepreciationArgs {
             account,
             expense_account,
-            commodity,
             as_of,
         } = args;
         let account_id = self.resolve_account(&account).await?;
         let expense_id = self.resolve_account(&expense_account).await?;
-        let currencies = Currencies::load(&self.commodities).await?;
-        let code = currencies.registered(&commodity)?;
-        self.assets
-            .record_depreciation(&account_id, code, as_of, &expense_id)
+        let warned = self
+            .assets
+            .record_depreciation(&account_id, as_of, &expense_id)
             .await?;
-        Ok(Reply::new(()))
+        Ok(Reply::with_warnings((), &warned.warnings))
     }
 }
 
@@ -170,10 +168,10 @@ impl Handle<bc_api::commands::AmortizationSchedule> for AppState {
     }
 }
 
-/// Reports an account's book value.
+/// Reports an account's book value, in the currency of its cost.
 ///
-/// A registered currency is found whatever its case, as
-/// [`bc_api::commands::RecordDepreciation`] stores it.
+/// Depreciation recorded in another currency is left out, with a warning that
+/// states it.
 ///
 /// # Errors
 ///
@@ -184,12 +182,13 @@ impl Handle<bc_api::commands::BookValue> for AppState {
         &self,
         args: bc_api::commands::BookValueArgs,
     ) -> Result<Reply<Option<bc_api::Amount>>, bc_api::BcError> {
-        let bc_api::commands::BookValueArgs { account, commodity } = args;
+        let bc_api::commands::BookValueArgs { account } = args;
         let account_id = self.resolve_account(&account).await?;
-        let currencies = Currencies::load(&self.commodities).await?;
-        let code = currencies.find(&commodity).unwrap_or(&commodity);
-        let value = self.assets.book_value(&account_id, code).await?;
-        Ok(Reply::new(value.map(|v| bc_api::Amount::new(v, code))))
+        let warned = self.assets.book_value(&account_id).await?;
+        Ok(Reply::with_warnings(
+            warned.value.as_ref().map(bc_api::Amount::from),
+            &warned.warnings,
+        ))
     }
 }
 
@@ -301,26 +300,30 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
         let day = jiff::civil::date(2026, 1, 1);
-        state
-            .call::<commands::CreateAccountPath>(
-                commands::CreateAccountPathArgs::builder()
-                    .path("Assets:Car".to_owned())
-                    .tags(Vec::new())
-                    .acquisition(
-                        bc_api::AcquisitionDto::builder()
-                            .date(day)
-                            .cost(dec!(1000))
-                            .depreciation_policy(bc_api::DepreciationPolicyDto::StraightLine {
-                                annual_rate: dec!(0.2),
-                            })
-                            .build(),
-                    )
-                    .build(),
-            )
+        let acquisition = bc_api::AcquisitionDto::builder()
+            .date(day)
+            .cost(Amount::new(dec!(1000), typed))
+            .depreciation_policy(bc_api::DepreciationPolicyDto::StraightLine {
+                annual_rate: dec!(0.2),
+            })
+            .build();
+        let offset = state
+            .resolve_account("Assets:Offset")
             .await
-            .expect("Assets:Car");
+            .expect("offset");
+        let expected_events = state.accounts.event_count(&offset).await.expect("count");
 
         let outcomes = [
+            state
+                .call::<commands::UpdateAccount>(commands::UpdateAccountArgs {
+                    id: offset.to_string(),
+                    expected_events,
+                    patch: bc_api::AccountPatchDto::builder()
+                        .acquisition(acquisition.clone())
+                        .build(),
+                })
+                .await
+                .map(|_detail| ()),
             state
                 .call::<commands::RecordValuation>(commands::RecordValuationArgs {
                     account: "Assets:Offset".to_owned(),
@@ -332,14 +335,27 @@ mod tests {
                 .await
                 .map(|_id| ()),
             state
-                .call::<commands::RecordDepreciation>(commands::RecordDepreciationArgs {
-                    account: "Assets:Car".to_owned(),
-                    expense_account: "Equity:Opening".to_owned(),
-                    commodity: typed.to_owned(),
-                    as_of: jiff::civil::date(2026, 12, 31),
-                })
+                .call::<commands::CreateAccountPath>(
+                    commands::CreateAccountPathArgs::builder()
+                        .path("Assets:Car".to_owned())
+                        .tags(Vec::new())
+                        .acquisition(acquisition.clone())
+                        .build(),
+                )
                 .await
-                .map(|_reply| ()),
+                .map(|_created| ()),
+            state
+                .call::<commands::CreateAccount>(
+                    commands::CreateAccountArgs::builder()
+                        .name("Boat".to_owned())
+                        .account_type(bc_api::AccountType::Asset)
+                        .commodity_codes(Vec::new())
+                        .tag_ids(Vec::new())
+                        .acquisition(acquisition)
+                        .build(),
+                )
+                .await
+                .map(|_detail| ()),
             state
                 .call::<commands::SetLoanTerms>(
                     commands::SetLoanTermsArgs::builder()
@@ -374,23 +390,80 @@ mod tests {
             .collect();
         let loan = state.resolve_account("Assets:Loan").await.expect("loan");
         let terms = state.loans.loan_terms_for(&loan).await.expect("terms");
+        let costs: Vec<String> = state
+            .accounts
+            .list_all()
+            .await
+            .expect("accounts")
+            .iter()
+            .filter_map(bc_models::Account::acquisition_cost)
+            .map(|cost| cost.commodity().to_string())
+            .collect();
+        if accepted {
+            assert_eq!(currencies, ["AUD"; 2]);
+            assert_eq!(terms.expect("stored").commodity(), "AUD");
+            assert_eq!(costs, ["AUD"; 3]);
+        } else {
+            assert_eq!(currencies, Vec::<&str>::new());
+            assert!(terms.is_none(), "{terms:?}");
+            assert_eq!(costs, Vec::<String>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_asset_keeps_the_currency_of_its_cost() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let created = state
+            .call::<commands::CreateAccount>(
+                commands::CreateAccountArgs::builder()
+                    .name("Car".to_owned())
+                    .account_type(bc_api::AccountType::Asset)
+                    .commodity_codes(vec!["AUD".to_owned()])
+                    .tag_ids(Vec::new())
+                    .acquisition(
+                        bc_api::AcquisitionDto::builder()
+                            .date(jiff::civil::date(2030, 1, 1))
+                            .cost(Amount::new(dec!(12000), "AUD"))
+                            .depreciation_policy(bc_api::DepreciationPolicyDto::StraightLine {
+                                annual_rate: dec!(0.25),
+                            })
+                            .build(),
+                    )
+                    .build(),
+            )
+            .await
+            .expect("Car")
+            .value;
+
+        state
+            .call::<commands::UpdateAccount>(commands::UpdateAccountArgs {
+                id: created.id.clone(),
+                expected_events: created.event_count,
+                patch: bc_api::AccountPatchDto::builder()
+                    .commodity_codes(vec!["USD".to_owned()])
+                    .build(),
+            })
+            .await
+            .expect("a new default currency");
+        state
+            .call::<commands::RecordDepreciation>(commands::RecordDepreciationArgs {
+                account: created.id.clone(),
+                expense_account: "Equity:Opening".to_owned(),
+                as_of: jiff::civil::date(2030, 1, 1),
+            })
+            .await
+            .expect("depreciate");
+
         let book = state
             .call::<commands::BookValue>(commands::BookValueArgs {
-                account: "Assets:Car".to_owned(),
-                commodity: typed.to_owned(),
+                account: created.id,
             })
             .await
             .expect("book value")
             .value
-            .expect("an acquisition cost");
-        if accepted {
-            assert_eq!(currencies, ["AUD"; 4]);
-            assert_eq!(terms.expect("stored").commodity(), "AUD");
-            assert_eq!(book.currency_code, "AUD");
-            assert!(book.value < dec!(1000), "depreciated: {}", book.value);
-        } else {
-            assert_eq!(currencies, Vec::<&str>::new());
-            assert!(terms.is_none(), "{terms:?}");
-        }
+            .expect("a cost");
+        assert_eq!(book.currency_code, "AUD");
+        assert!(book.value < dec!(12000), "depreciated: {}", book.value);
     }
 }

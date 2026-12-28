@@ -110,9 +110,9 @@ pub struct Account {
     /// date. Setting any acquisition field marks the account as a physical asset.
     acquisition_date: Option<jiff::civil::Date>,
 
-    /// Cost of acquisition in the account's primary commodity. Used as the
+    /// Cost of acquisition, in the currency it was paid in. Used as the
     /// straight-line depreciation basis.
-    acquisition_cost: Option<rust_decimal::Decimal>,
+    acquisition_cost: Option<crate::Amount>,
 
     /// Depreciation method applied to this asset. `None` means no depreciation is
     /// tracked.
@@ -251,8 +251,8 @@ impl Account {
     /// Returns the asset acquisition cost, if recorded.
     #[inline]
     #[must_use = "returns the asset's acquisition cost, if recorded"]
-    pub fn acquisition_cost(&self) -> Option<rust_decimal::Decimal> {
-        self.acquisition_cost
+    pub fn acquisition_cost(&self) -> Option<&crate::Amount> {
+        self.acquisition_cost.as_ref()
     }
 
     /// Returns the depreciation policy, if set.
@@ -470,13 +470,16 @@ mod tests {
             .name("House")
             .account_type(Type::Asset)
             .acquisition_date(date(2020, 6, 1))
-            .acquisition_cost(dec!(650_000))
+            .acquisition_cost(crate::Amount::new(dec!(650_000), "AUD"))
             .depreciation_policy(DepreciationPolicy::StraightLine {
                 annual_rate: dec!(0.025),
             })
             .build();
         assert_eq!(acct.acquisition_date(), Some(date(2020, 6, 1)));
-        assert_eq!(acct.acquisition_cost(), Some(dec!(650_000)));
+        assert_eq!(
+            acct.acquisition_cost(),
+            Some(&crate::Amount::new(dec!(650_000), "AUD"))
+        );
         assert!(matches!(
             acct.depreciation_policy(),
             Some(DepreciationPolicy::StraightLine { .. })

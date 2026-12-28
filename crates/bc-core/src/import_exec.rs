@@ -514,6 +514,7 @@ impl WarningKey {
             | Warning::InvertedSpread { .. }
             | Warning::LaterValuationExists { .. }
             | Warning::OtherCommodityHeld { .. }
+            | Warning::DepreciationInOtherCommodity { .. }
             | Warning::Unbalanced { .. }
             | Warning::UnbalancedMerge { .. }
             | Warning::BalanceDrift(_)
@@ -4815,6 +4816,7 @@ mod tests {
                 | Warning::InvertedSpread { .. }
                 | Warning::LaterValuationExists { .. }
                 | Warning::OtherCommodityHeld { .. }
+                | Warning::DepreciationInOtherCommodity { .. }
                 | Warning::Unbalanced { .. }
                 | Warning::UnbalancedMerge { .. }
                 | Warning::BalanceDrift(_)

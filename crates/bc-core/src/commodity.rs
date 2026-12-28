@@ -248,6 +248,12 @@ impl Service {
                 .bind(&id_str)
                 .fetch_one(&mut *tx)
                 .await?;
+        let asset_costs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM accounts WHERE acquisition_cost_commodity = ?",
+        )
+        .bind(code)
+        .fetch_one(&mut *tx)
+        .await?;
         let postings: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM postings \
              WHERE commodity = ? OR cost_commodity = ? OR price_commodity = ?",
@@ -283,6 +289,7 @@ impl Service {
             .await?;
 
         if accounts > 0
+            || asset_costs > 0
             || postings > 0
             || depreciations > 0
             || budgets > 0
@@ -291,7 +298,7 @@ impl Service {
             || balances > 0
         {
             return Err(BcError::CommodityInUse(format!(
-                "{code}: {accounts} account(s), {postings} posting(s), {depreciations} depreciation(s), {budgets} budget(s), {valuations} valuation(s), {loan_terms} loan term(s), {balances} balance(s)"
+                "{code}: {accounts} account(s), {asset_costs} acquisition cost(s), {postings} posting(s), {depreciations} depreciation(s), {budgets} budget(s), {valuations} valuation(s), {loan_terms} loan term(s), {balances} balance(s)"
             )));
         }
 
@@ -508,6 +515,7 @@ fn parse_opt_date(s: Option<String>) -> BcResult<Option<jiff::civil::Date>> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
     use super::*;
 
@@ -821,8 +829,20 @@ mod tests {
         assert!(matches!(err, BcError::CommodityInUse(_)));
     }
 
+    #[rstest]
+    #[case::valuation(
+        "INSERT INTO asset_valuations \
+         (id, account_id, market_value, commodity, source, recorded_at, created_at) \
+         VALUES ('v1', 'a1', '100', 'JPY', 'manual_estimate', '2024-01-01', '2024-01-01T00:00:00Z')"
+    )]
+    #[case::acquisition_cost(
+        "UPDATE accounts SET acquisition_cost = '100', acquisition_cost_commodity = 'JPY'"
+    )]
     #[sqlx::test(migrations = "./migrations")]
-    async fn delete_blocked_by_asset_valuation(pool: sqlx::SqlitePool) {
+    async fn delete_blocked_by_an_asset(
+        #[case] reference: &'static str,
+        #[ignore] pool: sqlx::SqlitePool,
+    ) {
         let svc = Service::new(pool.clone());
         let jpy = bc_models::Commodity::builder()
             .code("JPY")
@@ -838,19 +858,15 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed account");
-        sqlx::query(
-            "INSERT INTO asset_valuations \
-             (id, account_id, market_value, commodity, source, recorded_at, created_at) \
-             VALUES ('v1', 'a1', '100', 'JPY', 'manual_estimate', '2024-01-01', '2024-01-01T00:00:00Z')",
-        )
-        .execute(&pool)
-        .await
-        .expect("seed valuation");
+        sqlx::query(reference)
+            .execute(&pool)
+            .await
+            .expect("seed the reference");
 
         let err = svc
             .delete(stored.id())
             .await
-            .expect_err("referenced by valuation blocked");
+            .expect_err("a referenced commodity stays");
         assert!(matches!(err, BcError::CommodityInUse(_)));
     }
 

@@ -322,12 +322,15 @@ describe('accounts', () => {
     expect(sent('update_account')).toHaveLength(1);
 
     await cost.fill('12,000');
+    await expect.element(screen.getByTestId('cost-reading')).toHaveTextContent('= $12,000');
     await save(screen).click();
     await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
     expect(sent('update_account')[1]).toEqual({
       id: 'boat',
       expected_events: 1,
-      patch: { acquisition: { date: null, cost: '12000', depreciation_policy: null } },
+      patch: {
+        acquisition: { date: null, cost: amount('12000', 'USD'), depreciation_policy: null },
+      },
     });
   });
 

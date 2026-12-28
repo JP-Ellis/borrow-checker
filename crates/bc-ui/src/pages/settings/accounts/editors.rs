@@ -7,6 +7,7 @@ use std::str::FromStr as _;
 use bc_api::AcquisitionDto;
 use bc_api::DepreciationPolicyDto;
 use bc_api::TagInfo;
+use bc_wasm::money::marked_text;
 use jiff::civil::Date;
 use leptos::prelude::*;
 use rust_decimal::Decimal;
@@ -20,6 +21,9 @@ use crate::components::ChipVariant;
 use crate::components::chip::Chip;
 use crate::components::chip::ChipRow;
 use crate::components::tag_picker::TagPicker;
+use crate::currency_ctx::use_currency_store;
+use crate::period_defaults::fallback_settings;
+use crate::period_defaults::use_settings;
 
 /// Resets an input to `value` after a change the draft ignored, so the
 /// field never shows a value the draft does not hold.
@@ -236,6 +240,47 @@ pub(super) fn acquisition_editor(target: Target, draft: Signal<RowDraft>) -> imp
         });
     };
 
+    let currencies = use_currency_store();
+    let display = StoredValue::new(
+        use_settings()
+            .unwrap_or_else(fallback_settings)
+            .display_commodity,
+    );
+    let read_cost = move |text: &str, codes: &[String]| {
+        display
+            .with_value(|code| currencies.with(|known| rows::read_cost(text, codes, code, known)))
+    };
+    let cost_text = move || {
+        draft.with(|d| d.unparsed_cost.clone()).unwrap_or_else(|| {
+            acquisition()
+                .cost
+                .map_or_default(|cost| currencies.with(|known| marked_text(&cost, known)))
+        })
+    };
+    let rate_error = move || {
+        draft
+            .with(|d| {
+                Some(
+                    rows::parse_decimal(d.unparsed_rate.as_deref()?)
+                        .err()
+                        .unwrap_or_default(),
+                )
+            })
+            .map(field_error)
+    };
+    let cost_error = move || {
+        draft
+            .with(|d| {
+                let text = d.unparsed_cost.as_deref()?;
+                Some(
+                    read_cost(text, &d.commodity_codes)
+                        .err()
+                        .unwrap_or_default(),
+                )
+            })
+            .map(field_error)
+    };
+
     // Open on first render only when an acquisition is already recorded; the
     // browser then keeps the user's toggle across edits.
     let open = draft.with_untracked(|d| d.acquisition.is_some());
@@ -255,29 +300,26 @@ pub(super) fn acquisition_editor(target: Target, draft: Signal<RowDraft>) -> imp
                     }
                 />
                 <input
-                    class=format!("{} {}", style::fld, style::fld_num)
+                    class=format!("{} {}", style::fld, style::fld_cost)
                     inputmode="decimal"
                     aria-label="cost"
                     placeholder="cost"
                     aria-invalid=move || draft.with(|d| d.unparsed_cost.is_some()).to_string()
-                    prop:value=move || {
-                        draft
-                            .with(|d| d.unparsed_cost.clone())
-                            .unwrap_or_else(|| acquisition().cost.map_or_default(|c| c.to_string()))
-                    }
+                    prop:value=cost_text
                     on:change=move |ev| {
                         let text = event_target_value(&ev);
                         target
-                            .edit(|d| match rows::parse_decimal(&text) {
+                            .edit(|d| match read_cost(&text, &d.commodity_codes) {
                                 Ok(cost) => {
                                     d.unparsed_cost = None;
                                     d.acquisition.get_or_insert_with(Default::default).cost = cost;
                                 }
                                 Err(_) => d.unparsed_cost = Some(text),
                             });
+                        reset_input(&ev, &untrack(cost_text));
                     }
                 />
-                {move || field_error(draft.with(|d| d.unparsed_cost.clone()))}
+                {cost_error}
                 <select
                     class=style::fld
                     aria-label="depreciation"
@@ -359,7 +401,7 @@ pub(super) fn acquisition_editor(target: Target, draft: Signal<RowDraft>) -> imp
                                         }
                                     }
                                 />
-                                {move || field_error(draft.with(|d| d.unparsed_rate.clone()))}
+                                {rate_error}
                             }
                         })
                 }}
@@ -389,14 +431,11 @@ fn set_rate(draft: &mut RowDraft, text: &str) {
     }
 }
 
-/// The inline message for a field holding `unparsed` text, if any.
-fn field_error(unparsed: Option<String>) -> Option<impl IntoView> {
-    unparsed.map(|text| {
-        let message = rows::parse_decimal(&text).err().unwrap_or_default();
-        view! {
-            <span class=style::field_err role="alert">
-                {message}
-            </span>
-        }
-    })
+/// The inline message for a field whose text is refused.
+fn field_error(message: String) -> impl IntoView {
+    view! {
+        <span class=style::field_err role="alert">
+            {message}
+        </span>
+    }
 }

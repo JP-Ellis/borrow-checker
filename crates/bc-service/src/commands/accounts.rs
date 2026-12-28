@@ -239,6 +239,32 @@ async fn resolve_commodity_codes(
         .collect()
 }
 
+/// Converts an acquisition record a client sent, giving its cost's currency its
+/// registered spelling.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+/// * `sent` - The record, or `None` when the client sent none.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] for a cost whose currency is blank
+/// or not registered, or [`bc_api::BcError::Internal`] if the registry fails to
+/// load.
+async fn resolve_acquisition(
+    state: &AppState,
+    sent: Option<bc_api::AcquisitionDto>,
+) -> Result<Option<bc_core::Acquisition>, bc_api::BcError> {
+    let Some(mut acquisition) = sent else {
+        return Ok(None);
+    };
+    if let Some(cost) = acquisition.cost.as_mut() {
+        Currencies::load(&state.commodities).await?.settle(cost)?;
+    }
+    Ok(Some(bc_core::Acquisition::from(&acquisition)))
+}
+
 /// Resolves tag ID strings to existing tag IDs, keeping their order.
 ///
 /// # Arguments
@@ -521,7 +547,7 @@ impl Handle<bc_api::commands::CreateAccount> for AppState {
         let parent = parent_id.as_deref().map(parse_account_id).transpose()?;
         let commodity_ids = resolve_commodity_codes(self, &commodity_codes).await?;
         let tag_ids = resolve_tag_ids(self, &raw_tag_ids).await?;
-        let acquisition = raw_acquisition.as_ref().map(bc_core::Acquisition::from);
+        let acquisition = resolve_acquisition(self, raw_acquisition).await?;
 
         let id = self
             .accounts
@@ -533,7 +559,7 @@ impl Handle<bc_api::commands::CreateAccount> for AppState {
             .commodity_ids(&commodity_ids)
             .tag_ids(&tag_ids)
             .maybe_acquisition_date(acquisition.as_ref().and_then(|a| a.date))
-            .maybe_acquisition_cost(acquisition.as_ref().and_then(|a| a.cost))
+            .maybe_acquisition_cost(acquisition.as_ref().and_then(|a| a.cost.as_ref()))
             .maybe_depreciation_policy(
                 acquisition
                     .as_ref()
@@ -571,9 +597,9 @@ impl Handle<bc_api::commands::CreateAccountPath> for AppState {
         let path = parse_account_path(&raw_path)?;
         let rendered = path.to_string();
         let tag_ids = resolve_tag_paths(self, &tags).await?;
-        let acquisition = raw_acquisition
-            .as_ref()
-            .map_or_default(bc_core::Acquisition::from);
+        let acquisition = resolve_acquisition(self, raw_acquisition)
+            .await?
+            .unwrap_or_default();
 
         let spec = bc_core::PathSpec::builder()
             .path(path)
@@ -642,6 +668,7 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
             Some(ids) => Some(resolve_tag_ids(self, &ids).await?),
             None => None,
         };
+        let acquisition = resolve_acquisition(self, patch.acquisition).await?;
         let core_patch = bc_core::AccountPatch::builder()
             .maybe_name(patch.name)
             .maybe_parent(parent)
@@ -650,7 +677,7 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
             .maybe_commodity_ids(commodity_ids)
             .maybe_opened_on(patch.opened_on)
             .maybe_closed_on(patch.closed_on)
-            .maybe_acquisition(patch.acquisition.as_ref().map(bc_core::Acquisition::from))
+            .maybe_acquisition(acquisition)
             .build();
 
         self.accounts
@@ -2420,7 +2447,7 @@ mod tests {
                 "opened_on": "2026-01-15",
                 "acquisition": {
                     "date": "2026-01-15",
-                    "cost": "12345.00",
+                    "cost": { "value": "12345.00", "currency_code": "USD" },
                     "depreciation_policy": { "type": "straight_line", "annual_rate": "0.25" },
                 },
             }),
@@ -2446,7 +2473,7 @@ mod tests {
             Some(
                 bc_api::AcquisitionDto::builder()
                     .date(jiff::civil::date(2026, 1, 15))
-                    .cost(dec!(12345.00))
+                    .cost(bc_api::Amount::new(dec!(12345.00), "USD"))
                     .depreciation_policy(bc_api::DepreciationPolicyDto::StraightLine {
                         annual_rate: dec!(0.25),
                     })
@@ -2971,7 +2998,7 @@ mod tests {
                 "commodity_codes": ["AUD"],
                 "tag_ids": [tag.to_string()],
                 "opened_on": "2026-01-15",
-                "acquisition": { "date": "2026-01-15", "cost": "12345.00" },
+                "acquisition": { "date": "2026-01-15", "cost": { "value": "12345.00", "currency_code": "AUD" } },
             }),
         )
         .await
@@ -3075,7 +3102,7 @@ mod tests {
             json!({
                 "acquisition": {
                     "date": "2026-02-01",
-                    "cost": "9999.00",
+                    "cost": { "value": "9999.00", "currency_code": "AUD" },
                     "depreciation_policy": { "type": "straight_line", "annual_rate": "0.20" },
                 },
             }),
@@ -3088,7 +3115,7 @@ mod tests {
             Some(
                 bc_api::AcquisitionDto::builder()
                     .date(jiff::civil::date(2026, 2, 1))
-                    .cost(dec!(9999.00))
+                    .cost(bc_api::Amount::new(dec!(9999.00), "AUD"))
                     .depreciation_policy(bc_api::DepreciationPolicyDto::StraightLine {
                         annual_rate: dec!(0.20),
                     })
@@ -3114,7 +3141,7 @@ mod tests {
         patch(
             &state,
             &bank.to_string(),
-            json!({ "acquisition": { "date": "2026-02-01", "cost": "100.00" } }),
+            json!({ "acquisition": { "date": "2026-02-01", "cost": { "value": "100.00", "currency_code": "AUD" } } }),
         )
         .await
         .expect("any account carries acquisition details");

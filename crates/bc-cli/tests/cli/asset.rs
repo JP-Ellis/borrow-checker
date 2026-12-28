@@ -36,6 +36,7 @@ fn create_acquired_asset(ctx: &TestContext, name: &str) -> String {
             "2020-01-01",
             "--acquisition-cost",
             "500000.00",
+            "AUD",
             "--depreciation-policy",
             "straight-line",
             "--annual-rate",
@@ -62,6 +63,7 @@ fn create_acquired_asset_no_policy(ctx: &TestContext, name: &str) -> String {
             "2020-01-01",
             "--acquisition-cost",
             "500000.00",
+            "AUD",
         ])
         .output()
         .expect("create acquired asset without policy");
@@ -326,8 +328,6 @@ fn depreciate_without_acquisition_details_fails() {
         "depreciate",
         "--account",
         &deposit_id,
-        "--commodity",
-        "AUD",
         "--date",
         "2026-03-31",
         "--expense-account",
@@ -366,8 +366,6 @@ fn depreciate_no_policy_returns_error() {
         "depreciate",
         "--account",
         &asset_id,
-        "--commodity",
-        "AUD",
         "--date",
         "2026-03-31",
         "--expense-account",
@@ -392,14 +390,13 @@ fn an_asset_is_depreciated_by_path_or_id(#[case] by_path: bool) {
         .command()
         .args(["asset", "depreciate", "--account", car])
         .args(["--expense-account", "Expenses:Depreciation"])
-        .args(["--commodity", "AUD", "--date", "2020-12-31"])
+        .args(["--date", "2020-12-31"])
         .output()
         .expect("depreciate");
     assert!(recorded.status.success(), "{recorded:?}");
     let reported = ctx
         .command()
         .args(["asset", "book-value", "--account", car])
-        .args(["--commodity", "AUD"])
         .output()
         .expect("book value");
 
@@ -407,4 +404,13 @@ fn an_asset_is_depreciated_by_path_or_id(#[case] by_path: bool) {
         String::from_utf8_lossy(&reported.stdout),
         "Book value: 487474.33264887063655030800821 AUD\n"
     );
+}
+
+#[test]
+fn an_acquisition_cost_needs_its_currency() {
+    let ctx = TestContext::new();
+    let mut cmd = ctx.command();
+    cmd.args(["account", "create", "Assets:Car"])
+        .args(["--acquisition-cost", "12000"]);
+    cmd_snapshot!(ctx, &mut cmd);
 }

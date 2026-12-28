@@ -61,7 +61,10 @@ import type { Wire } from './wire.js';
   "closed_on": "2026-01-31",
   "acquisition": {
     "date": null,
-    "cost": "10.50",
+    "cost": {
+      "value": "10.50",
+      "currency_code": "AUD"
+    },
     "depreciation_policy": {
       "type": "straight_line",
       "annual_rate": "0.25"
