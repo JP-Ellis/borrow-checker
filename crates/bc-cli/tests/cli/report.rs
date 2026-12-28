@@ -613,6 +613,25 @@ fn a_report_over_a_mixed_ledger(#[case] name: &str, #[case] args: &[&str]) {
     cmd_snapshot!(ctx, &mut json);
 }
 
+/// Without `--commodity`, both reports take the `display-commodity` setting.
+#[rstest]
+#[case::net_worth("net-worth", "USD", &["net-worth"])]
+#[case::categories("categories", "USD", &["categories", "--date", "2026-03-15"])]
+#[case::unknown("unknown", "XYZ", &["net-worth"])]
+fn a_report_defaults_to_the_display_commodity(
+    #[case] name: &str,
+    #[case] commodity: &str,
+    #[case] args: &[&str],
+) {
+    set_snapshot_suffix!("{name}");
+    let ctx = mixed_ledger();
+    let mut cmd = ctx.command();
+    cmd.env("BC_DISPLAY_COMMODITY", commodity)
+        .arg("report")
+        .args(args);
+    cmd_snapshot!(ctx, &mut cmd);
+}
+
 /// A currency code the registry spells differently, or does not hold.
 #[rstest]
 #[case::net_worth_lower_case("net-worth-lower-case", &["net-worth", "--commodity", "aud"])]

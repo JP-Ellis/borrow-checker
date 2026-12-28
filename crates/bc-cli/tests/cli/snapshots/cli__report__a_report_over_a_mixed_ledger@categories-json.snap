@@ -6,90 +6,213 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "ambiguous_transactions": 0,
-  "commodity": "AUD",
-  "end": "2026-04-01",
-  "excluded_postings": 6,
-  "rows": [
-    {
-      "account": "Assets",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "1770.00"
+  "value": {
+    "start": "2026-03-01",
+    "end": "2026-04-01",
+    "rows": [
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "1770.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Bank"
+        },
+        "depth": 1,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "1720.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Bank :: Everyday"
+        },
+        "depth": 2,
+        "own": {
+          "value": "1720.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "1720.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: OldSavings"
+        },
+        "depth": 1,
+        "own": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "1260.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Food"
+        },
+        "depth": 1,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Food :: Groceries"
+        },
+        "depth": 2,
+        "own": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Insurance"
+        },
+        "depth": 1,
+        "own": {
+          "value": "1200.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "1200.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Travel"
+        },
+        "depth": 1,
+        "own": {
+          "value": "30.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Income"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "-3000.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Income :: Salary"
+        },
+        "depth": 1,
+        "own": {
+          "value": "-3000.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "-3000.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Liabilities"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "-30.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Liabilities :: Card"
+        },
+        "depth": 1,
+        "own": {
+          "value": "-30.005",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "-30.005",
+          "currency_code": "AUD"
+        }
+      }
+    ],
+    "total": {
+      "value": "0.000",
+      "currency_code": "AUD"
     },
-    {
-      "account": "Assets:Bank",
-      "depth": 1,
-      "own": "0",
-      "rolled_up": "1720.00"
-    },
-    {
-      "account": "Assets:Bank:Everyday",
-      "depth": 2,
-      "own": "1720.00",
-      "rolled_up": "1720.00"
-    },
-    {
-      "account": "Assets:OldSavings",
-      "depth": 1,
-      "own": "50.00",
-      "rolled_up": "50.00"
-    },
-    {
-      "account": "Expenses",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "1260.005"
-    },
-    {
-      "account": "Expenses:Food",
-      "depth": 1,
-      "own": "0",
-      "rolled_up": "30.005"
-    },
-    {
-      "account": "Expenses:Food:Groceries",
-      "depth": 2,
-      "own": "30.005",
-      "rolled_up": "30.005"
-    },
-    {
-      "account": "Expenses:Insurance",
-      "depth": 1,
-      "own": "1200.00",
-      "rolled_up": "1200.00"
-    },
-    {
-      "account": "Expenses:Travel",
-      "depth": 1,
-      "own": "30.00",
-      "rolled_up": "30.00"
-    },
-    {
-      "account": "Income",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "-3000.00"
-    },
-    {
-      "account": "Income:Salary",
-      "depth": 1,
-      "own": "-3000.00",
-      "rolled_up": "-3000.00"
-    },
-    {
-      "account": "Liabilities",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "-30.005"
-    },
-    {
-      "account": "Liabilities:Card",
-      "depth": 1,
-      "own": "-30.005",
-      "rolled_up": "-30.005"
-    }
-  ],
-  "start": "2026-03-01"
+    "excluded_postings": 6,
+    "ambiguous_transactions": 0
+  },
+  "warnings": []
 }
 ----- stderr -----

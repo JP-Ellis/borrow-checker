@@ -21,20 +21,12 @@ pub struct AppContext {
     pub importers: std::sync::Arc<bc_core::ImporterRegistry>,
     /// Account service.
     pub accounts: bc_core::AccountService,
-    /// Commodity registry service.
-    pub commodities: bc_core::CommodityService,
     /// Transaction service.
     pub transactions: bc_core::TransactionService,
-    /// Import source references, read to warn when an edit removes an imported leg.
+    /// Import source references, for releasing rejected rows.
     pub sources: bc_core::SourceService,
-    /// Balance computation engine.
-    pub balances: bc_core::BalanceEngine,
     /// Import profile service.
     pub profiles: bc_core::ImportProfileService,
-    /// Rate source for reports that value one commodity in another.
-    pub fx: std::sync::Arc<dyn bc_core::FxRateService>,
-    /// Tag service.
-    pub tags: bc_core::TagService,
     /// Backup service (snapshot + restore + rotation).
     pub backup: std::sync::Arc<bc_core::BackupService>,
     /// Import batch provenance service.
@@ -80,13 +72,9 @@ impl AppContext {
             plugin_registry: core.plugin_registry,
             importers: core.importers,
             accounts: core.accounts,
-            commodities: core.commodities,
             transactions: core.transactions,
             sources: core.sources,
-            balances: core.balances,
             profiles: core.profiles,
-            fx: core.fx,
-            tags: core.tags,
             backup: core.backup,
             batches: core.batches,
             engine: core.engine,

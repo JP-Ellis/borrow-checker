@@ -1,8 +1,10 @@
 //! Shared CLI period selection: the `--period` flag and its resolution into a
 //! [`bc_models::Period`].
 
+use bc_api::commands;
 use jiff::civil::Date;
 
+use crate::backend::Backend;
 use crate::error::CliError;
 use crate::error::CliResult;
 
@@ -57,6 +59,42 @@ pub struct PeriodInputs {
     pub fy_start_month: u8,
     /// 1-based day of `fy_start_month` the financial year starts on.
     pub fy_start_day: u8,
+}
+
+/// Reads the period settings of the ledger's own machine.
+///
+/// # Arguments
+///
+/// * `backend` - Where the ledger is.
+///
+/// # Returns
+///
+/// The configured anchor and financial-year start, with no custom duration.
+///
+/// # Errors
+///
+/// Returns [`CliError::Service`] if the settings cannot be read, or
+/// [`CliError::Arg`] if the anchor is not a date.
+pub async fn ledger_inputs(backend: &Backend) -> CliResult<PeriodInputs> {
+    let settings = backend
+        .call::<commands::GetSettings>(commands::NoArgs {})
+        .await?
+        .value;
+    let fortnightly_anchor = settings
+        .fortnightly_anchor
+        .map(|raw| {
+            raw.parse::<Date>()
+                .map_err(|e| CliError::Arg(format!("invalid fortnightly anchor '{raw}': {e}")))
+        })
+        .transpose()?;
+    Ok(PeriodInputs {
+        fortnightly_anchor,
+        duration_days: None,
+        duration_weeks: None,
+        duration_months: None,
+        fy_start_month: settings.financial_year_start_month,
+        fy_start_day: settings.financial_year_start_day,
+    })
 }
 
 /// Converts a CLI period selector into a [`bc_models::Period`].

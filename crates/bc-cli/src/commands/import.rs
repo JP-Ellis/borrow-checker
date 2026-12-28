@@ -2466,12 +2466,17 @@ mod tests {
         let mut importer_registry = bc_core::ImporterRegistry::new();
         importer_registry.register(bc_core::ImporterFactory::new("stub", make_stub));
         ctx.importers = std::sync::Arc::new(importer_registry);
+        let core = ctx
+            .backend
+            .local("import run")
+            .expect("a local ledger")
+            .core_handles();
         ctx.engine = bc_core::ImportEngine::builder()
-            .transactions(ctx.transactions.clone())
-            .sources(ctx.sources.clone())
+            .transactions(core.transactions)
+            .sources(core.sources)
             .accounts(ctx.accounts.clone())
-            .commodities(ctx.commodities.clone())
-            .tags(ctx.tags.clone())
+            .commodities(core.commodities)
+            .tags(core.tags)
             .batches(ctx.batches.clone())
             .profiles(ctx.profiles.clone())
             .importers(std::sync::Arc::clone(&ctx.importers))

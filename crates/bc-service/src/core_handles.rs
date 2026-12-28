@@ -22,12 +22,8 @@ pub struct CoreHandles {
     pub transactions: bc_core::TransactionService,
     /// Import-provenance service.
     pub sources: bc_core::SourceService,
-    /// Balance engine.
-    pub balances: bc_core::BalanceEngine,
     /// Import profile storage.
     pub profiles: bc_core::ImportProfileService,
-    /// Rate source for reports that value one commodity in another.
-    pub fx: Arc<dyn bc_core::FxRateService>,
     /// Tag service.
     pub tags: bc_core::TagService,
     /// Metadata key registry.
@@ -61,9 +57,7 @@ impl AppState {
             commodities: self.commodities.clone(),
             transactions: self.transactions.clone(),
             sources: self.sources.clone(),
-            balances: self.balance_engine.clone(),
             profiles: self.profiles.clone(),
-            fx: Arc::clone(&self.fx),
             tags: self.tags.clone(),
             metadata: self.metadata.clone(),
             backup: Arc::clone(&self.backup),

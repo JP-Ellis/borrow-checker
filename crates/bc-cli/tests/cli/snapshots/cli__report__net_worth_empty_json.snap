@@ -6,10 +6,15 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "accounts": [],
-  "commodity": "AUD",
-  "converted": {},
-  "total": "0",
-  "unvalued": {}
+  "value": {
+    "total": {
+      "value": "0",
+      "currency_code": "AUD"
+    },
+    "holdings": [],
+    "converted": [],
+    "unvalued": []
+  },
+  "warnings": []
 }
 ----- stderr -----

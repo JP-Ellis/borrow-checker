@@ -6,24 +6,48 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "ambiguous_transactions": 0,
-  "commodity": "AUD",
-  "end": "2026-04-01",
-  "excluded_postings": 0,
-  "rows": [
-    {
-      "account": "Assets",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "50.00"
+  "value": {
+    "start": "2026-03-01",
+    "end": "2026-04-01",
+    "rows": [
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: OldSavings"
+        },
+        "depth": 1,
+        "own": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        }
+      }
+    ],
+    "total": {
+      "value": "50.00",
+      "currency_code": "AUD"
     },
-    {
-      "account": "Assets:OldSavings",
-      "depth": 1,
-      "own": "50.00",
-      "rolled_up": "50.00"
-    }
-  ],
-  "start": "2026-03-01"
+    "excluded_postings": 0,
+    "ambiguous_transactions": 0
+  },
+  "warnings": []
 }
 ----- stderr -----
