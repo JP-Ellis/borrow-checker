@@ -136,6 +136,7 @@ pub use import::LegFateInfo;
 pub use import::PreviewLeg;
 pub use import::PreviewResult;
 pub use import::PreviewRow;
+pub use import::ProfileDetail;
 pub use import::RowFateInfo;
 pub use import::SourceOutcomeInfo;
 pub use import::SourceStatusInfo;

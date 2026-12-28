@@ -24,10 +24,12 @@ pub struct ImportProfiles {
     pub profiles: Vec<ImportProfileInfo>,
 }
 
-/// One import profile, read-only.
+/// One import profile, as the list shows it.
 #[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct ImportProfileInfo {
+    /// The profile's ID.
+    pub id: String,
     /// The profile's unique name.
     pub name: String,
     /// The importer the profile names.
@@ -36,6 +38,30 @@ pub struct ImportProfileInfo {
     pub installed: bool,
     /// The importer configuration, as pretty-printed JSON.
     pub config_text: String,
+    /// When the profile was created.
+    #[ts(as = "crate::typescript::IsoTimestamp")]
+    pub created_at: jiff::Timestamp,
+}
+
+/// One import profile with its configuration.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ProfileDetail {
+    /// The profile's ID.
+    pub id: String,
+    /// The profile's unique name.
+    pub name: String,
+    /// The importer the profile names, loaded or not.
+    pub importer: String,
+    /// The importer configuration.
+    ///
+    /// JavaScript rounds an integer past 2^53 when it parses this. The
+    /// `config_text` of `list_import_profiles` keeps every digit.
+    #[ts(type = "Record<string, unknown>")]
+    pub config: serde_json::Value,
+    /// When the profile was created.
+    #[ts(as = "crate::typescript::IsoTimestamp")]
+    pub created_at: jiff::Timestamp,
 }
 
 // MARK: Preview
@@ -872,10 +898,12 @@ mod tests {
         let dto = ImportProfiles {
             documents_root_set: true,
             profiles: vec![ImportProfileInfo {
+                id: "profile_1".to_owned(),
                 name: "groceries".to_owned(),
                 importer: "csv".to_owned(),
                 installed: false,
                 config_text: "{\n  \"account\": \"123456789\"\n}".to_owned(),
+                created_at: jiff::Timestamp::UNIX_EPOCH,
             }],
         };
         insta::assert_json_snapshot!(round_trip(&dto));

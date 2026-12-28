@@ -12,45 +12,6 @@ use bc_core::api::ImportResultExt as _;
 use crate::AppState;
 use crate::Handle;
 
-// MARK: Profiles
-
-/// Lists every import profile by name, with whether its importer is loaded
-/// and its config as pretty-printed JSON.
-///
-/// # Errors
-///
-/// Returns [`BcError::Validation`] if a stored profile will not parse, or
-/// [`BcError::Internal`] if the profiles cannot be read or a config cannot
-/// be rendered.
-impl Handle<bc_api::commands::ListImportProfiles> for AppState {
-    async fn handle(
-        &self,
-        _args: bc_api::commands::NoArgs,
-    ) -> Result<Reply<bc_api::ImportProfiles>, BcError> {
-        let mut stored = self.profiles.list_all().await?;
-        stored.sort_by(|left, right| left.name.cmp(&right.name));
-        let profiles = stored
-            .iter()
-            .map(|profile| {
-                let config_text = serde_json::to_string_pretty(profile.config.as_value())
-                    .map_err(|e| BcError::Internal(e.to_string()))?;
-                Ok(bc_api::ImportProfileInfo::builder()
-                    .name(profile.name.clone())
-                    .importer(profile.importer.clone())
-                    .installed(self.importers.names().any(|name| name == profile.importer))
-                    .config_text(config_text)
-                    .build())
-            })
-            .collect::<Result<Vec<_>, BcError>>()?;
-        Ok(Reply::new(
-            bc_api::ImportProfiles::builder()
-                .documents_root_set(self.documents_root_set)
-                .profiles(profiles)
-                .build(),
-        ))
-    }
-}
-
 // MARK: Run
 
 /// Dry-runs a profile and reports each row's fate.
@@ -554,41 +515,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn profiles_list_by_name_with_installation_and_config() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let state = open_state(&dir).await;
-        profile(&state, "legacy", "missing", json!({})).await;
-        profile(
-            &state,
-            "groceries",
-            "shop",
-            shop_config("Supermarket", "Groceries"),
-        )
-        .await;
-
-        let listed: bc_api::ImportProfiles =
-            call(&state, commands::ListImportProfiles::NAME, json!({})).await;
-
-        assert!(!listed.documents_root_set);
-        let summary: Vec<(&str, &str, bool)> = listed
-            .profiles
-            .iter()
-            .map(|p| (p.name.as_str(), p.importer.as_str(), p.installed))
-            .collect();
-        assert_eq!(
-            summary,
-            vec![("groceries", "shop", true), ("legacy", "missing", false)]
-        );
-        assert_eq!(
-            listed.profiles.first().map(|p| p.config_text.clone()),
-            Some(
-                serde_json::to_string_pretty(&shop_config("Supermarket", "Groceries"))
-                    .expect("render")
-            )
-        );
-    }
-
-    #[tokio::test]
     async fn a_preview_shows_each_row_and_its_blockers_and_writes_nothing() {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
@@ -817,9 +743,12 @@ mod tests {
             .profiles
             .update(
                 &stored.id,
-                "groceries",
-                "shop",
-                ImportConfig::from_value(shop_config("Corner store", "Groceries")),
+                None,
+                None,
+                Some(&ImportConfig::from_value(shop_config(
+                    "Corner store",
+                    "Groceries",
+                ))),
             )
             .await
             .expect("update profile");
@@ -926,6 +855,40 @@ mod tests {
             )
         );
         assert_eq!(only.discard, None);
+    }
+
+    /// A deleted profile's batch keeps its rows, so the same profile created
+    /// again does not import them twice.
+    #[tokio::test]
+    async fn a_deleted_profile_leaves_its_batches() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (state, batch) = committed(&dir).await;
+
+        let () = call(
+            &state,
+            commands::DeleteImportProfile::NAME,
+            json!({ "name": "groceries" }),
+        )
+        .await;
+
+        let kept: Vec<_> = batches(&state)
+            .await
+            .into_iter()
+            .map(|b| (b.id, b.profile, b.importer, b.state))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![(batch, None, "shop".to_owned(), bc_api::BatchState::Complete)]
+        );
+        profile(
+            &state,
+            "groceries",
+            "shop",
+            shop_config("Supermarket", "Groceries"),
+        )
+        .await;
+        let again = preview(&state, "groceries").await;
+        assert_eq!((again.new_transactions, again.already_imported), (0, 1));
     }
 
     #[tokio::test]
@@ -1163,9 +1126,12 @@ mod tests {
             .profiles
             .update(
                 &stored.id,
-                "groceries",
-                "shop",
-                ImportConfig::from_value(shop_config("Corner store", "Groceries")),
+                None,
+                None,
+                Some(&ImportConfig::from_value(shop_config(
+                    "Corner store",
+                    "Groceries",
+                ))),
             )
             .await
             .expect("update profile");

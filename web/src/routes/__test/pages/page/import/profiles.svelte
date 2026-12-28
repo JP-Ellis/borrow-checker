@@ -8,12 +8,21 @@ const run = new ImportRun({ written: () => {}, releaseFailed: () => {} });
 
 const PROFILES: ImportProfiles['profiles'] = [
   {
+    id: 'profile_1',
     name: 'Everyday & Bills',
     importer: 'csv',
     installed: true,
     config_text: '{\n  "account": "123456789",\n  "source_dir": "statements/everyday"\n}',
+    created_at: '2026-01-05T09:00:00Z',
   },
-  { name: 'card', importer: 'ofx', installed: false, config_text: '' },
+  {
+    id: 'profile_2',
+    name: 'card',
+    importer: 'ofx',
+    installed: false,
+    config_text: '',
+    created_at: '2026-01-05T09:00:00Z',
+  },
 ];
 const listed = (documents_root_set: boolean, profiles = PROFILES) => ({
   value: { documents_root_set, profiles },

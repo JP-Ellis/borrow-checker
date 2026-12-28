@@ -990,6 +990,21 @@ export type CreateCurrencyArgs = {
   info: CommodityInfo,
 };
 
+/** Arguments for the `create_import_profile` command. */
+export type CreateImportProfileArgs = {
+  /** Unique name for the profile. */
+  name: string,
+  /** Name of the importer that reads the profile's sources, such as `csv`. */
+  importer: string,
+  /**
+   * The importer's configuration: an object with at least one key.
+   *
+   * A number crosses as JSON, so one that a 64-bit integer or float cannot
+   * hold belongs in a string.
+   */
+  config: Record<string, unknown>,
+};
+
 /** Arguments for the `create_tag` command. */
 export type CreateTagArgs = {
   /** Colon-separated tag path. */
@@ -1057,6 +1072,12 @@ export type DeleteBackupArgs = {
 export type DeleteCurrencyArgs = {
   /** Commodity ID. */
   id: string,
+};
+
+/** Arguments for the `delete_import_profile` command. */
+export type DeleteImportProfileArgs = {
+  /** The profile's name. */
+  name: string,
 };
 
 /** Arguments for the `delete_metadata_key` command. */
@@ -1386,6 +1407,12 @@ export type GetBudgetRowTransactionsArgs = {
   filter: Filter | null,
 };
 
+/** Arguments for the `get_import_profile` command. */
+export type GetImportProfileArgs = {
+  /** The profile's name. */
+  name: string,
+};
+
 /** Arguments for the `get_native_periods` command. */
 export type GetNativePeriodsArgs = {
   /** Budget ID. */
@@ -1521,8 +1548,10 @@ export type ImportPreview = {
   other_diagnostics: Array<DiagnosticInfo>,
 };
 
-/** One import profile, read-only. */
+/** One import profile, as the list shows it. */
 export type ImportProfileInfo = {
+  /** The profile's ID. */
+  id: string,
   /** The profile's unique name. */
   name: string,
   /** The importer the profile names. */
@@ -1531,6 +1560,8 @@ export type ImportProfileInfo = {
   installed: boolean,
   /** The importer configuration, as pretty-printed JSON. */
   config_text: string,
+  /** When the profile was created. */
+  created_at: IsoTimestamp,
 };
 
 /** Every import profile, and whether any importer can read a file. */
@@ -2135,6 +2166,25 @@ export type PreviewRow = {
   diagnostics: Array<DiagnosticInfo>,
   /** The balance-drift warning that names this row, as its message. */
   drift: string | null,
+};
+
+/** One import profile with its configuration. */
+export type ProfileDetail = {
+  /** The profile's ID. */
+  id: string,
+  /** The profile's unique name. */
+  name: string,
+  /** The importer the profile names, loaded or not. */
+  importer: string,
+  /**
+   * The importer configuration.
+   *
+   * JavaScript rounds an integer past 2^53 when it parses this. The
+   * `config_text` of `list_import_profiles` keeps every digit.
+   */
+  config: Record<string, unknown>,
+  /** When the profile was created. */
+  created_at: IsoTimestamp,
 };
 
 /** Every fact query text resolves against: the server's query catalog. */
@@ -2802,6 +2852,25 @@ export type UpdateCurrencyArgs = {
 };
 
 /**
+ * Arguments for the `update_import_profile` command.
+ *
+ * A field left out, or `null`, keeps its stored value.
+ */
+export type UpdateImportProfileArgs = {
+  /** The profile's current name. */
+  name: string,
+  /** The name to give it. */
+  new_name?: string | null,
+  /** The importer to use instead. */
+  importer?: string | null,
+  /**
+   * The configuration that replaces the whole stored one. It takes the
+   * same values as in `create_import_profile`.
+   */
+  config?: Record<string, unknown> | null,
+};
+
+/**
  * Who or what a recorded market value comes from, matching
  * `bc_models::ValuationSource` 1:1.
  */
@@ -2838,7 +2907,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * All but the last three mirror `bc_core::Warning`'s variants.
+ * All but the last five mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -2857,7 +2926,9 @@ export type WarningKind =
   | "declaration_not_applied"
   | "tag_created"
   | "metadata_mismatch"
-  | "imported_posting_removed";
+  | "imported_posting_removed"
+  | "importer_not_installed"
+  | "profile_config_invalid";
 
 /**
  * The intersection of a revision's reign with a display window.
@@ -2959,6 +3030,13 @@ export interface Commands {
   create_budget: { args: CreateBudgetArgs; output: BudgetInfo };
   /** Creates a new commodity/currency. */
   create_currency: { args: CreateCurrencyArgs; output: CommodityInfo };
+  /**
+   * Creates an import profile.
+   *
+   * One whose importer is not loaded, or refuses the config, is saved with
+   * a warning.
+   */
+  create_import_profile: { args: CreateImportProfileArgs; output: ProfileDetail };
   /** Creates the full colon-path tag hierarchy, returning the leaf ID. */
   create_tag: { args: CreateTagArgs; output: string };
   /** Creates a new transaction. */
@@ -2967,6 +3045,13 @@ export interface Commands {
   delete_backup: { args: DeleteBackupArgs; output: null };
   /** Deletes a commodity/currency. */
   delete_currency: { args: DeleteCurrencyArgs; output: null };
+  /**
+   * Deletes an import profile.
+   *
+   * The batches it ran stay, without a profile name, and so do their
+   * transactions.
+   */
+  delete_import_profile: { args: DeleteImportProfileArgs; output: null };
   /** Deletes a metadata key, returning the entries removed with it. */
   delete_metadata_key: { args: DeleteMetadataKeyArgs; output: MetadataUsage };
   /** Deletes a tag. */
@@ -3003,6 +3088,8 @@ export interface Commands {
   get_budget_overview: { args: GetBudgetOverviewArgs; output: BudgetOverview };
   /** Gets the transactions behind one budget tree row. */
   get_budget_row_transactions: { args: GetBudgetRowTransactionsArgs; output: Array<BudgetRowTransaction> };
+  /** Gets one import profile with its config. */
+  get_import_profile: { args: GetImportProfileArgs; output: ProfileDetail };
   /** Gets native period breakdown for one budget in a display window. */
   get_native_periods: { args: GetNativePeriodsArgs; output: Array<NativePeriodRow> };
   /**
@@ -3147,6 +3234,13 @@ export interface Commands {
    * `patch_commodity` changes them.
    */
   update_currency: { args: UpdateCurrencyArgs; output: null };
+  /**
+   * Changes the given fields of an import profile and leaves the rest.
+   *
+   * The importer checks the config on every save, a rename included, and a
+   * refusal is a warning.
+   */
+  update_import_profile: { args: UpdateImportProfileArgs; output: ProfileDetail };
 }
 
 // MARK: Errors

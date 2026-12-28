@@ -60,8 +60,8 @@ export async function serveProfiles(page: Page, documentsRootSet = true): Promis
   await page.route('**/rpc/list_import_profiles', (route) => route.fulfill({ json: reply({
     documents_root_set: documentsRootSet,
     profiles: [
-      { name: 'mock-bank', importer: 'csv', installed: true, config_text: '{\n  "account": "123456789"\n}' },
-      { name: 'mock-card', importer: 'ofx', installed: false, config_text: '' },
+      { id: 'profile_1', created_at: '2026-01-05T09:00:00Z', name: 'mock-bank', importer: 'csv', installed: true, config_text: '{\n  "account": "123456789"\n}' },
+      { id: 'profile_2', created_at: '2026-01-05T09:00:00Z', name: 'mock-card', importer: 'ofx', installed: false, config_text: '' },
     ],
   }) }));
 }

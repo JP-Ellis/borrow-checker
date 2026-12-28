@@ -38,6 +38,7 @@ use bc_api::DiscardPreview;
 use bc_api::FailureStageInfo;
 use bc_api::HoldingValuation;
 use bc_api::ImportFailure;
+use bc_api::ImportProfileInfo;
 use bc_api::ImportResult;
 use bc_api::LegFateInfo;
 use bc_api::MetaKeyDefDto;
@@ -54,6 +55,7 @@ use bc_api::PostingDraft;
 use bc_api::PostingSelector;
 use bc_api::PostingStep;
 use bc_api::PreviewResult;
+use bc_api::ProfileDetail;
 use bc_api::QueryProblem;
 use bc_api::Quote;
 use bc_api::RejectedLeg;
@@ -502,8 +504,34 @@ fn reports(samples: &mut Samples) {
     );
 }
 
-/// The enums an import reports through.
+/// Import profiles, and the enums an import reports through.
 fn import(samples: &mut Samples) {
+    let config = serde_json::json!({ "account": "Assets:Cash", "header": { "lines": 3_i32 } });
+    samples.add(
+        &ImportProfileInfo::builder()
+            .id("profile_1".to_owned())
+            .name("everyday".to_owned())
+            .importer("csv".to_owned())
+            .installed(true)
+            .config_text(config.to_string())
+            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .build(),
+    );
+    samples.add(
+        &ProfileDetail::builder()
+            .id("profile_1".to_owned())
+            .name("everyday".to_owned())
+            .importer("csv".to_owned())
+            .config(config.clone())
+            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .build(),
+    );
+    samples.add(&commands::UpdateImportProfileArgs {
+        name: "everyday".to_owned(),
+        new_name: None,
+        importer: Some("ofx".to_owned()),
+        config: Some(config),
+    });
     samples.add(&SourceStatusInfo::Parsed { directives: 2 });
     samples.add(&SourceStatusInfo::Failed {
         reason: "unreadable".to_owned(),

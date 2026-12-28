@@ -957,12 +957,21 @@ mod tests {
             "documents_root_set": root_set,
             "profiles": [
                 {
+                    "id": "profile_1",
                     "name": "Everyday & Bills",
                     "importer": "csv",
                     "installed": true,
-                    "config_text": "{\n  \"account\": \"123456789\"\n}"
+                    "config_text": "{\n  \"account\": \"123456789\"\n}",
+                    "created_at": "2026-01-05T09:00:00Z"
                 },
-                { "name": "card", "importer": "ofx", "installed": false, "config_text": "" }
+                {
+                    "id": "profile_2",
+                    "name": "card",
+                    "importer": "ofx",
+                    "installed": false,
+                    "config_text": "",
+                    "created_at": "2026-01-05T09:00:00Z"
+                }
             ]
         }))
     }

@@ -60,8 +60,23 @@ const NOT_FOUND = new ApiError({ kind: 'not_found', detail: 'profile everyday' }
 // MARK: Profiles
 
 function listing(documents_root_set: boolean): ImportProfiles {
-  const everyday = { name: 'Everyday & Bills', importer: 'csv', installed: true, config_text: '' };
-  const card = { name: 'card', importer: 'ofx', installed: false, config_text: '' };
+  const created_at = '2026-01-05T09:00:00Z';
+  const everyday = {
+    id: 'profile_1',
+    created_at,
+    name: 'Everyday & Bills',
+    importer: 'csv',
+    installed: true,
+    config_text: '',
+  };
+  const card = {
+    id: 'profile_2',
+    created_at,
+    name: 'card',
+    importer: 'ofx',
+    installed: false,
+    config_text: '',
+  };
   return { documents_root_set, profiles: [everyday, card] };
 }
 
