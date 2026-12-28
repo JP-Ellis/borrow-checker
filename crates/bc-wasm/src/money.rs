@@ -82,6 +82,57 @@ pub fn fraction(part: Decimal, whole: Decimal) -> Option<f64> {
     ratio(part, whole)?.to_f64()
 }
 
+/// Writes an amount with its currency's marker and every digit it holds, for a
+/// box whose text [`parse_amount`] reads back: `A$12,000.50`.
+///
+/// The marker is the symbol, or the code when the symbol does not name the
+/// currency on its own.
+///
+/// # Arguments
+///
+/// * `amount` - The amount to write.
+/// * `currencies` - The set of known commodities used to resolve markers.
+///
+/// # Returns
+///
+/// The text.
+#[must_use = "returns the text without displaying it"]
+pub fn marked_text(amount: &Amount, currencies: &[CommodityInfo]) -> String {
+    let number = grouped(&amount.value);
+    currencies
+        .iter()
+        .find(|c| c.code == amount.currency_code)
+        .and_then(|c| {
+            let symbol = c.symbol.as_deref()?;
+            let text = if c.symbol_after {
+                format!("{number} {symbol}")
+            } else if let Some(digits) = number.strip_prefix('-') {
+                format!("-{symbol}{digits}")
+            } else {
+                format!("{symbol}{number}")
+            };
+            (parse_marked_amount(currencies, &text).as_ref()
+                == Ok(&(amount.value, amount.currency_code.clone())))
+            .then_some(text)
+        })
+        .unwrap_or_else(|| format!("{} {number}", amount.currency_code))
+}
+
+/// Writes `value` with a comma between each three digits of its whole part.
+fn grouped(value: &Decimal) -> String {
+    let text = value.to_string();
+    let whole_len = text.find('.').unwrap_or(text.len());
+    let mut out = String::with_capacity(text.len().saturating_mul(2));
+    for (at, c) in text.char_indices() {
+        let left = whole_len.saturating_sub(at);
+        if left > 0 && left.is_multiple_of(3) && out.ends_with(|last: char| last.is_ascii_digit()) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 // MARK: Parsing
 
 /// Guesses the marker a caller was attempting when [`split_marked_amount`]
@@ -285,6 +336,29 @@ mod tests {
             commodity("USD", "$"),
             commodity("NZD", "$"),
         ]
+    }
+
+    #[rstest]
+    #[case::symbol(dec!(12000), "AUD", "A$12,000")]
+    #[case::every_digit(dec!(1234567.0050), "AUD", "A$1,234,567.0050")]
+    #[case::under_a_thousand(dec!(-120.5), "AUD", "-A$120.5")]
+    #[case::negative(dec!(-1500), "AUD", "-A$1,500")]
+    #[case::shared_symbol(dec!(12000), "USD", "USD 12,000")]
+    #[case::symbol_after(dec!(1500), "XPT", "1,500 pt")]
+    fn marked_text_reads_back(#[case] value: Decimal, #[case] code: &str, #[case] text: &str) {
+        let mut known = currencies();
+        known.push(CommodityInfo::new(
+            "XPT",
+            "XPT",
+            Some("pt".to_owned()),
+            vec![],
+            0,
+            false,
+            true,
+        ));
+        let amount = Amount::new(value, code);
+        assert_eq!(marked_text(&amount, &known), text);
+        assert_eq!(parse_amount(text, None, &known), Ok(amount));
     }
 
     #[rstest]

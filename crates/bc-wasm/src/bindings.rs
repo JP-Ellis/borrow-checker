@@ -215,6 +215,17 @@ pub fn format_amount(
     ))
 }
 
+/// Writes an amount with its currency's marker and every digit, for a box whose
+/// text `parseAmount` reads back.
+#[wasm_bindgen(js_name = markedText)]
+pub fn marked_text(
+    #[wasm_bindgen(unchecked_param_type = "Amount")] amount: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly CommodityInfo[]")] currencies: &JsValue,
+) -> Result<String, JsError> {
+    let known = currencies.into_serde::<Vec<CommodityInfo>>()?;
+    Ok(money::marked_text(&amount.into_serde()?, &known))
+}
+
 /// The sign `value` shows once rounded to `decimals` places.
 #[wasm_bindgen(js_name = displaySign, unchecked_return_type = "-1 | 0 | 1")]
 pub fn display_sign(
