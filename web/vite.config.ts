@@ -21,7 +21,12 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     // The server compares `Origin` with `Host`, so the browser's `Host` must
     // reach it unchanged.
-    proxy: { '/rpc': { target: 'http://127.0.0.1:7171', changeOrigin: false } },
+    proxy: Object.fromEntries(
+      ['/rpc', '/uploads'].map((path) => [
+        path,
+        { target: 'http://127.0.0.1:7171', changeOrigin: false },
+      ]),
+    ),
   },
   test: {
     projects: [

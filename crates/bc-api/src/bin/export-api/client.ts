@@ -45,15 +45,29 @@ export async function call<N extends CommandName>(
   name: N,
   ...[args]: CallArgs<N>
 ): Promise<Reply<Commands[N]['output']>> {
-  const body = JSON.stringify(args ?? {});
+  return send(`/rpc/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args ?? {}),
+  });
+}
+
+/**
+ * Stores a statement under its own name where an import profile reads, and
+ * fails as `call` does. A repeat is safe: the same file again succeeds with
+ * `already_present`, and a different one is a `conflict`.
+ */
+export async function upload(profile: string, file: File): Promise<Reply<StoredUpload>> {
+  const path = [profile, file.name].map(encodeURIComponent).join('/');
+  return send(`/uploads/${path}`, { method: 'PUT', body: file });
+}
+
+/** Sends a request and decodes the reply, or throws the `ApiError` it amounts to. */
+async function send<T>(path: string, init: RequestInit): Promise<Reply<T>> {
   let status: number;
   let text: string;
   try {
-    const response = await fetch(`/rpc/${name}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
+    const response = await fetch(path, init);
     status = response.status;
     text = await response.text();
   } catch (cause) {
@@ -72,7 +86,7 @@ export async function call<N extends CommandName>(
     throw internal(detail, { cause, mayHaveRun });
   }
   if (ok) {
-    if (isReply(decoded)) return decoded as Reply<Commands[N]['output']>;
+    if (isReply(decoded)) return decoded as Reply<T>;
     throw internal(`HTTP ${status}: undecodable response`, { mayHaveRun });
   }
   if (isBcError(decoded)) throw new ApiError(decoded);

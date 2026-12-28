@@ -1,6 +1,6 @@
 /** The generated client against replies no server of ours sends. */
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiError, type BcError, call } from '#lib/api/generated/contract.ts';
+import { ApiError, type BcError, call, upload } from '#lib/api/generated/contract.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -78,5 +78,18 @@ test('the client reports a request that never arrived', async () => {
   await expect(call('list_accounts')).rejects.toMatchObject({
     error: { kind: 'internal', detail: 'network error: TypeError: Failed to fetch' },
     mayHaveRun: true,
+  });
+});
+
+test('an upload names its profile and file in the path', async () => {
+  const reply = { value: { file_name: 'a/b?#.csv', already_present: false }, warnings: [] };
+  const fetched = vi.fn(async () => new Response(JSON.stringify(reply)));
+  vi.stubGlobal('fetch', fetched);
+  const file = new File(['Date,Amount'], 'a/b?#.csv');
+
+  await expect(upload('everyday été', file)).resolves.toEqual(reply);
+  expect(fetched).toHaveBeenCalledWith('/uploads/everyday%20%C3%A9t%C3%A9/a%2Fb%3F%23.csv', {
+    method: 'PUT',
+    body: file,
   });
 });
