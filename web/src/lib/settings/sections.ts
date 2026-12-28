@@ -4,6 +4,7 @@ export const SECTIONS = [
   { id: 'currencies', label: 'Currencies' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'backup', label: 'Backup' },
+  { id: 'transfers', label: 'Transfers' },
 ] as const;
 
 export type SettingsSection = (typeof SECTIONS)[number]['id'];

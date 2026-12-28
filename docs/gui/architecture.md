@@ -176,6 +176,16 @@ commodity, or the display currency when the account names none, so a marker for 
 blocks the row. The panel re-reads the list after every save, a failed one included. A write that got
 no answer stays staged and says so, until the list shows that it landed.
 
+## Settings → Transfers Panel
+
+`/settings?section=transfers` lists pairs of one-posting transactions that look like two halves of
+one transfer. Merge keeps the debit's transaction and moves the credit's posting into it. The toast
+that follows offers Undo, and lists any warning. Dismiss hides a pair in this browser tab until
+Refresh or until the panel opens again; nothing is stored.
+
+`merge_transactions` takes no expected version. The Svelte app asks for the suggestions again just
+before it merges, and merges nothing when the pair changed or is gone.
+
 ## URL State
 
 `FilterStore` (`crates/bc-ui/src/filter_ctx.rs`) derives the global filter and the
