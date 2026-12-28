@@ -339,7 +339,7 @@ impl AccountTotals {
     /// The commodity that names `id`'s subtree when its roll-up nets to zero.
     ///
     /// The account's own default commodity, else the concrete commodity the
-    /// subtree's active accounts use most, ties to the lowest code.
+    /// subtree's accounts use most, ties to the lowest code.
     ///
     /// # Arguments
     ///
@@ -365,8 +365,7 @@ impl AccountTotals {
             reason = "counts are summed into a BTreeMap, so visit order cannot change the result"
         )]
         for (acc_id, own) in &self.own {
-            let active = self.accounts.get(acc_id).is_some_and(|row| row.active);
-            if active && self.is_in_subtree(acc_id, root) {
+            if self.is_in_subtree(acc_id, root) {
                 for (code, count) in &own.counts {
                     let entry = counts.entry(code.as_str()).or_default();
                     *entry = entry.saturating_add(*count);
@@ -420,11 +419,12 @@ impl AccountTotals {
             .map(|(id, own)| (id.as_str(), &own.balances))
     }
 
-    /// Per-commodity totals over every active account and its active descendants.
+    /// Per-commodity totals over every active account and its descendants,
+    /// archived ones included.
     ///
-    /// Each active account's own totals are added into itself and every
-    /// ancestor. Accounts whose whole subtree holds no legs are absent. No
-    /// commodity conversion takes place.
+    /// Each account's own totals are added into itself and every ancestor.
+    /// Accounts whose whole subtree holds no legs are absent. No commodity
+    /// conversion takes place.
     ///
     /// # Returns
     ///
@@ -436,22 +436,17 @@ impl AccountTotals {
     /// Returns [`BcError::BadData`] if a running total overflows.
     #[inline]
     pub fn rollups(&self) -> BcResult<impl Iterator<Item = (AccountId, Balances)>> {
-        // Only active accounts contribute their own totals; a leg on an id the
-        // accounts map lacks is skipped. A `BTreeMap` visits accounts in a
-        // fixed order, so each parent's roll-up folds its children's
-        // commodities in a stable order.
+        // A leg on an id the accounts map lacks is skipped. A `BTreeMap` visits
+        // accounts in a fixed order, so each parent's roll-up folds its
+        // children's commodities in a stable order.
         let own: BTreeMap<&str, &Balances> = self
             .own
             .iter()
-            .filter(|(id, _)| self.accounts.get(id.as_str()).is_some_and(|row| row.active))
+            .filter(|(id, _)| self.accounts.contains_key(id.as_str()))
             .map(|(id, own)| (id.as_str(), &own.balances))
             .collect();
 
         // Fold each account's own totals into itself and every ancestor.
-        // Parent links cover *every* account, active or archived: an archived
-        // account can still sit between two active ones in the tree (e.g.
-        // Assets -> Bank (archived) -> Savings), and the walk must pass
-        // through it to reach Assets.
         let mut rolled: HashMap<&str, Balances> = HashMap::new();
         for (acc_id, balances) in own {
             let mut cursor = Some(acc_id);
@@ -463,9 +458,8 @@ impl AccountTotals {
                     break;
                 }
                 let row = self.accounts.get(id);
-                // An archived account in the middle of the chain is skipped
-                // as a *result* entry, but the walk still passes through it
-                // to reach any active ancestor above it.
+                // An archived account gets no roll-up of its own, and the walk
+                // passes through it to the ancestors above it.
                 if row.is_some_and(|account| account.active) {
                     let entry = rolled.entry(id).or_default();
                     for (code, value) in balances.iter() {
@@ -1363,8 +1357,8 @@ impl Engine {
         Ok(self.account_totals().await?.defaults().collect())
     }
 
-    /// Computes per-commodity totals over every active account and its active
-    /// descendants.
+    /// Computes per-commodity totals over every active account and its
+    /// descendants, archived ones included.
     ///
     /// Own concrete postings and own elided residuals are summed per account,
     /// then each account's totals are added into every ancestor. Accounts
@@ -3381,9 +3375,9 @@ mod tests {
     }
 
     /// Each active account's roll-up equals the oracle's sum of the own totals
-    /// of every active account at or below it. The archived intermediate has
-    /// no roll-up of its own and contributes nothing, but Savings below it
-    /// still reaches Assets.
+    /// of every account at or below it. The archived intermediate has no
+    /// roll-up of its own, and its legs and those of Savings below it reach
+    /// Assets once each.
     #[sqlx::test(migrations = "./migrations")]
     async fn rollups_match_an_oracle_roll_up(pool: sqlx::SqlitePool) {
         let ledger = generate_oracle_ledger(&pool).await;
@@ -3393,7 +3387,7 @@ mod tests {
         for ancestor in ledger.parents.keys().filter(|id| active(id)) {
             let mut sum = Balances::new();
             for (id, balances) in &own {
-                if active(id) && ledger.is_ancestor_or_self(ancestor, id) {
+                if ledger.is_ancestor_or_self(ancestor, id) {
                     for (code, value) in balances {
                         sum.try_add(&Amount::new(*value, code.as_str()))
                             .expect("add");
@@ -4735,7 +4729,7 @@ mod tests {
         // tx_1: savings +100 AUD, income -100 AUD (concrete legs)
         // tx_2: broker +30 USD, income elided (residual -30 USD)
         // tx_3: bank +5 AUD, income -5 AUD (bank's own posting)
-        // tx_4: old +999 AUD, income -999 AUD (archived; must not roll up)
+        // tx_4: old +999 AUD, income -999 AUD (archived; rolls up into Assets)
         sqlx::query(
             "INSERT INTO transactions (id, date, description, reconciliation, created_at) VALUES \
             ('tx_1', '2026-01-01', 'a', 'reconciled', '2026-01-01T00:00:00Z'), \
@@ -4777,7 +4771,7 @@ mod tests {
         let rollup = engine.rollup_balances().await.expect("rollup");
 
         let assets_bal = rollup.get(&assets).expect("assets present");
-        assert_eq!(assets_bal.get("AUD"), Some(dec!(105.00)));
+        assert_eq!(assets_bal.get("AUD"), Some(dec!(1104.00)));
         assert_eq!(assets_bal.get("USD"), Some(dec!(30.00)));
         assert_eq!(assets_bal.len(), 2);
 

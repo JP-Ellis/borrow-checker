@@ -1972,10 +1972,10 @@ impl Service {
         account_rows.into_iter().map(Account::try_from).collect()
     }
 
-    /// Returns `id` followed by every active descendant.
+    /// Returns `id` followed by every descendant, archived included.
     ///
-    /// Archived accounts are skipped; their active descendants are kept, so
-    /// a roll-up over the result matches the sidebar's active-account set.
+    /// Archiving hides an account and keeps its postings, so a total over the
+    /// result misses none of the subtree's money.
     ///
     /// # Arguments
     ///
@@ -1983,20 +1983,11 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] on database read failure.
+    /// Returns [`BcError`] on database read failure or an unparsable id.
     #[inline]
     pub async fn subtree_ids(&self, id: &AccountId) -> BcResult<Vec<AccountId>> {
-        let mut conn = self.pool.acquire().await?;
         let mut ids = vec![id.clone()];
-        for d in descendants_of(&mut conn, id).await? {
-            if d.archived_at.is_some() {
-                continue;
-            }
-            let parsed =
-                d.id.parse::<AccountId>()
-                    .map_err(|e| BcError::BadData(format!("invalid account id '{}': {e}", d.id)))?;
-            ids.push(parsed);
-        }
+        ids.extend(self.descendant_ids(id).await?);
         Ok(ids)
     }
 
@@ -4472,7 +4463,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn subtree_ids_is_inclusive_and_skips_archived(pool: SqlitePool) {
+    async fn subtree_ids_is_inclusive_and_keeps_archived(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
         let root = svc
             .create()
@@ -4535,18 +4526,16 @@ mod tests {
         let ids = svc.subtree_ids(&root).await.expect("subtree");
 
         assert_eq!(ids.first(), Some(&root));
-        assert!(ids.contains(&child));
-        assert!(ids.contains(&grandchild));
-        assert!(!ids.contains(&archived));
-        assert!(
-            !ids.contains(&archived_mid),
-            "an archived account itself is excluded from the result"
-        );
-        assert!(
-            ids.contains(&under_archived),
-            "an active descendant under an archived intermediate is still kept"
-        );
-        assert_eq!(ids.len(), 4);
+        assert_eq!(ids.len(), 6, "each account once: {ids:?}");
+        for id in [
+            &child,
+            &grandchild,
+            &archived,
+            &archived_mid,
+            &under_archived,
+        ] {
+            assert!(ids.contains(id), "{id} is in the subtree");
+        }
     }
 
     mod update {
