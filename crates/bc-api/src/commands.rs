@@ -73,18 +73,32 @@ pub trait Command {
     const NAME: &'static str;
     /// What it does, from its doc comment in the `registry!` table.
     const DOCS: &'static str;
+    /// Whether it changes stored data, in the ledger, its backups or its
+    /// config. A command that only sometimes does counts as one that does.
+    const WRITES: bool;
     /// The arguments, a JSON object on the wire.
     type Args: Serialize + DeserializeOwned + TS + 'static;
     /// The result on success, sent as the `value` of a [`Reply`](crate::Reply).
     type Output: Serialize + DeserializeOwned + TS + 'static;
 }
 
-/// Declares the commands from `Marker = "wire_name", Args => Output;` entries.
+/// Reads the `read` or `write` that starts a `registry!` entry.
+macro_rules! writes {
+    (read) => {
+        false
+    };
+    (write) => {
+        true
+    };
+}
+
+/// Declares the commands from `read Marker = "wire_name", Args => Output;`
+/// entries, where a command that changes stored data says `write`.
 ///
 /// The leading `$` is passed in because a macro cannot otherwise write one into
 /// the macro it defines.
 macro_rules! registry {
-    ($d:tt $($(#[doc = $doc:literal])+ $name:ident = $wire:literal, $args:ty => $output:ty;)+) => {
+    ($d:tt $($(#[doc = $doc:literal])+ $access:ident $name:ident = $wire:literal, $args:ty => $output:ty;)+) => {
         $(
             $(#[doc = $doc])+
             #[derive(Debug, Clone, Copy)]
@@ -97,6 +111,7 @@ macro_rules! registry {
 
                 const NAME: &'static str = $wire;
                 const DOCS: &'static str = concat!($($doc, "\n"),+);
+                const WRITES: bool = writes!($access);
             }
         )+
 
@@ -115,45 +130,45 @@ registry! {
     // MARK: Accounts
 
     /// Lists all active accounts.
-    ListAccounts = "list_accounts", NoArgs => Vec<crate::AccountNode>;
+    read ListAccounts = "list_accounts", NoArgs => Vec<crate::AccountNode>;
 
     /// Lists every account, archived included, with its editable fields,
     /// in tree order.
-    ListAccountDetails = "list_account_details", NoArgs => Vec<crate::AccountDetail>;
+    read ListAccountDetails = "list_account_details", NoArgs => Vec<crate::AccountDetail>;
 
     /// Gets one account, named by ID or colon path, with its editable fields.
-    GetAccountDetail = "get_account_detail", GetAccountDetailArgs => crate::AccountDetail;
+    read GetAccountDetail = "get_account_detail", GetAccountDetailArgs => crate::AccountDetail;
 
     /// Creates an account.
-    CreateAccount = "create_account", CreateAccountArgs => crate::AccountDetail;
+    write CreateAccount = "create_account", CreateAccountArgs => crate::AccountDetail;
 
     /// Creates an account from a colon path, with any missing ancestors.
     ///
     /// An account already at the path is reused when every attribute given
     /// matches it, and refused when one differs. Ancestors get only a name and
     /// a type.
-    CreateAccountPath = "create_account_path", CreateAccountPathArgs => crate::CreatedAccounts;
+    write CreateAccountPath = "create_account_path", CreateAccountPathArgs => crate::CreatedAccounts;
 
     /// Applies a patch to an account whose event count is unchanged.
-    UpdateAccount = "update_account", UpdateAccountArgs => crate::AccountDetail;
+    write UpdateAccount = "update_account", UpdateAccountArgs => crate::AccountDetail;
 
     /// Closes an account on a date, optionally with its open descendants.
-    CloseAccount = "close_account", CloseAccountArgs => ();
+    write CloseAccount = "close_account", CloseAccountArgs => ();
 
     /// Reopens a closed account.
-    ReopenAccount = "reopen_account", ReopenAccountArgs => ();
+    write ReopenAccount = "reopen_account", ReopenAccountArgs => ();
 
     /// Archives an account, optionally with its active descendants.
-    ArchiveAccount = "archive_account", ArchiveAccountArgs => ();
+    write ArchiveAccount = "archive_account", ArchiveAccountArgs => ();
 
     /// Unarchives an archived account.
-    UnarchiveAccount = "unarchive_account", UnarchiveAccountArgs => ();
+    write UnarchiveAccount = "unarchive_account", UnarchiveAccountArgs => ();
 
     /// Previews what closing an account on a date would do.
-    PreviewCloseAccount = "preview_close_account", PreviewCloseAccountArgs => crate::ClosePreviewDto;
+    read PreviewCloseAccount = "preview_close_account", PreviewCloseAccountArgs => crate::ClosePreviewDto;
 
     /// Previews what archiving an account would do.
-    PreviewArchiveAccount = "preview_archive_account", PreviewArchiveAccountArgs => crate::ArchivePreviewDto;
+    read PreviewArchiveAccount = "preview_archive_account", PreviewArchiveAccountArgs => crate::ArchivePreviewDto;
 
     // MARK: Assets
 
@@ -162,36 +177,36 @@ registry! {
     ///
     /// The gap between `value` and the account's balance on `date` is posted
     /// against `counterpart`.
-    RecordValuation = "record_valuation", RecordValuationArgs => String;
+    write RecordValuation = "record_valuation", RecordValuationArgs => String;
 
     /// Records an asset account's depreciation since the last one recorded, or
     /// since it was acquired.
-    RecordDepreciation = "record_depreciation", RecordDepreciationArgs => ();
+    write RecordDepreciation = "record_depreciation", RecordDepreciationArgs => ();
 
     /// Sets the loan terms of an asset account, replacing any earlier ones.
-    SetLoanTerms = "set_loan_terms", SetLoanTermsArgs => ();
+    write SetLoanTerms = "set_loan_terms", SetLoanTermsArgs => ();
 
     /// Computes a loan's repayments from its latest terms and the current
     /// balances of its offset accounts.
-    AmortizationSchedule = "amortization_schedule", AmortizationScheduleArgs => crate::AmortizationSchedule;
+    read AmortizationSchedule = "amortization_schedule", AmortizationScheduleArgs => crate::AmortizationSchedule;
 
     /// Reports an asset account's acquisition cost less its recorded
     /// depreciation, or `None` without an acquisition cost.
-    BookValue = "book_value", BookValueArgs => Option<crate::Amount>;
+    read BookValue = "book_value", BookValueArgs => Option<crate::Amount>;
 
     // MARK: Transactions
 
     /// Lists transactions for a specific account.
-    ListTransactions = "list_transactions", ListTransactionsArgs => Vec<crate::Transaction>;
+    read ListTransactions = "list_transactions", ListTransactionsArgs => Vec<crate::Transaction>;
 
     /// Creates a new transaction.
-    CreateTransaction = "create_transaction", CreateTransactionArgs => crate::CreatedTransaction;
+    write CreateTransaction = "create_transaction", CreateTransactionArgs => crate::CreatedTransaction;
 
     /// Records a transaction whose accounts, tags and metadata are named as
     /// typed. It is stored reconciled, since a person entered it.
     ///
     /// Nothing is written, tags included, when any check fails.
-    RecordTransaction = "record_transaction", RecordTransactionArgs => crate::RecordedTransaction;
+    write RecordTransaction = "record_transaction", RecordTransactionArgs => crate::RecordedTransaction;
 
     /// Changes parts of a stored transaction, with accounts, tags, metadata and
     /// postings named as typed.
@@ -200,49 +215,49 @@ registry! {
     /// when any check fails. The write is refused with a conflict when the
     /// transaction changed since the command read it. Tags the command created
     /// by then stay, and the error names them.
-    AmendTransaction = "amend_transaction", AmendTransactionArgs => crate::AmendedTransaction;
+    write AmendTransaction = "amend_transaction", AmendTransactionArgs => crate::AmendedTransaction;
 
     /// Applies a desired transaction state (edit in place).
-    EditTransaction = "edit_transaction", EditTransactionArgs => ();
+    write EditTransaction = "edit_transaction", EditTransactionArgs => ();
 
     /// Sets a transaction's reconciliation state.
-    SetReconciliation = "set_reconciliation", SetReconciliationArgs => ();
+    write SetReconciliation = "set_reconciliation", SetReconciliationArgs => ();
 
     /// Reverses a transaction, creating a linked negated reversal transaction.
-    ReverseTransaction = "reverse_transaction", ReverseTransactionArgs => String;
+    write ReverseTransaction = "reverse_transaction", ReverseTransactionArgs => String;
 
     /// Deletes a transaction, keeping or forgetting its import provenance.
-    DeleteTransaction = "delete_transaction", DeleteTransactionArgs => crate::DeleteOutcome;
+    write DeleteTransaction = "delete_transaction", DeleteTransactionArgs => crate::DeleteOutcome;
 
     /// Summarises the import provenance a transaction carries.
-    TransactionProvenance = "transaction_provenance", TransactionProvenanceArgs => crate::TransactionProvenance;
+    read TransactionProvenance = "transaction_provenance", TransactionProvenanceArgs => crate::TransactionProvenance;
 
     /// Lists rejected statement rows.
-    ListRejectedSources = "list_rejected_sources", ListRejectedSourcesArgs => Vec<crate::RejectedRow>;
+    read ListRejectedSources = "list_rejected_sources", ListRejectedSourcesArgs => Vec<crate::RejectedRow>;
 
     /// Releases rejected statement rows so a re-import can offer them again.
-    ReleaseRejectedSources = "release_rejected_sources", ReleaseRejectedSourcesArgs => u64;
+    write ReleaseRejectedSources = "release_rejected_sources", ReleaseRejectedSourcesArgs => u64;
 
     /// Loads one transaction by ID.
-    GetTransaction = "get_transaction", GetTransactionArgs => crate::Transaction;
+    read GetTransaction = "get_transaction", GetTransactionArgs => crate::Transaction;
 
     /// Runs a structured transaction search.
-    SearchTransactions = "search_transactions", SearchTransactionsArgs => Vec<crate::FilteredTransaction>;
+    read SearchTransactions = "search_transactions", SearchTransactionsArgs => Vec<crate::FilteredTransaction>;
 
     /// Loads the audit trail for a transaction.
-    GetTransactionAudit = "get_transaction_audit", GetTransactionAuditArgs => Vec<crate::AuditEntry>;
+    read GetTransactionAudit = "get_transaction_audit", GetTransactionAuditArgs => Vec<crate::AuditEntry>;
 
     // MARK: Register and account figures
 
     /// Gets inflow, outflow, internal and balance stats for an account over
     /// the `date_from`–`date_until` window.
-    GetAccountStats = "get_account_stats", GetAccountStatsArgs => crate::AccountStats;
+    read GetAccountStats = "get_account_stats", GetAccountStatsArgs => crate::AccountStats;
 
     /// Fetches one page of the account register with running balances.
-    RegisterPage = "register_page", RegisterPageArgs => crate::RegisterPage;
+    read RegisterPage = "register_page", RegisterPageArgs => crate::RegisterPage;
 
     /// Gets period-bucketed cash-flow data for a sparkline chart.
-    GetAccountSparkline = "get_account_sparkline", GetAccountSparklineArgs => Vec<crate::SparkPoint>;
+    read GetAccountSparkline = "get_account_sparkline", GetAccountSparklineArgs => Vec<crate::SparkPoint>;
 
     // MARK: Reports
 
@@ -250,21 +265,21 @@ registry! {
     ///
     /// Archived accounts are included, and one is listed only while it holds
     /// something. An unregistered commodity is refused.
-    NetWorth = "net_worth", NetWorthArgs => crate::NetWorth;
+    read NetWorth = "net_worth", NetWorthArgs => crate::NetWorth;
 
     /// Totals postings by account over a window, rolled up the account tree.
     ///
     /// A posting counts on its transaction's date, and a spread does not move
     /// it. Archived accounts are included. An unregistered commodity is
     /// refused.
-    CategoryReport = "category_report", CategoryReportArgs => crate::CategoryReport;
+    read CategoryReport = "category_report", CategoryReportArgs => crate::CategoryReport;
 
     // MARK: Export
 
     /// Renders transactions through an exporter plugin and returns the files.
     ///
     /// Nothing is written on the server.
-    ExportLedger = "export_ledger", ExportLedgerArgs => crate::ExportedLedger;
+    read ExportLedger = "export_ledger", ExportLedgerArgs => crate::ExportedLedger;
 
     /// Applies an edited working export as one import batch.
     ///
@@ -273,27 +288,27 @@ registry! {
     /// deleted since the export is refused and the rest are written, each
     /// flagged for review. The file is read on its own: an `include` in it is
     /// a problem.
-    ApplyTransactions = "apply_transactions", ApplyTransactionsArgs => crate::ApplyReport;
+    write ApplyTransactions = "apply_transactions", ApplyTransactionsArgs => crate::ApplyReport;
 
     // MARK: Backup
 
     /// Snapshots the database to the managed backup directory.
-    BackupDatabase = "backup_database", NoArgs => crate::BackupInfo;
+    write BackupDatabase = "backup_database", NoArgs => crate::BackupInfo;
 
     /// Lists existing backups.
-    ListBackups = "list_backups", NoArgs => Vec<crate::BackupInfo>;
+    read ListBackups = "list_backups", NoArgs => Vec<crate::BackupInfo>;
 
     /// Deletes one backup from the open ledger's pool.
-    DeleteBackup = "delete_backup", DeleteBackupArgs => ();
+    write DeleteBackup = "delete_backup", DeleteBackupArgs => ();
 
     /// Restores the database from a backup file (restarts the server).
-    RestoreDatabase = "restore_database", RestoreDatabaseArgs => ();
+    write RestoreDatabase = "restore_database", RestoreDatabaseArgs => ();
 
     /// Reads the current backup settings.
-    GetBackupSettings = "get_backup_settings", NoArgs => crate::BackupSettings;
+    read GetBackupSettings = "get_backup_settings", NoArgs => crate::BackupSettings;
 
     /// Persists updated backup settings.
-    UpdateBackupSettings = "update_backup_settings", UpdateBackupSettingsArgs => ();
+    write UpdateBackupSettings = "update_backup_settings", UpdateBackupSettingsArgs => ();
 
     // MARK: Budget
 
@@ -304,28 +319,28 @@ registry! {
     /// do not line up with it has its target pro-rated over the overlap.
     /// `budget_status` reports each budget over its own period, so the two
     /// can show different figures for one budget on one day.
-    GetBudgetOverview = "get_budget_overview", GetBudgetOverviewArgs => crate::BudgetOverview;
+    read GetBudgetOverview = "get_budget_overview", GetBudgetOverviewArgs => crate::BudgetOverview;
 
     /// Gets native period breakdown for one budget in a display window.
-    GetNativePeriods = "get_native_periods", GetNativePeriodsArgs => Vec<crate::NativePeriodRow>;
+    read GetNativePeriods = "get_native_periods", GetNativePeriodsArgs => Vec<crate::NativePeriodRow>;
 
     /// Gets the transactions behind one budget tree row.
-    GetBudgetRowTransactions = "get_budget_row_transactions", GetBudgetRowTransactionsArgs => Vec<crate::BudgetRowTransaction>;
+    read GetBudgetRowTransactions = "get_budget_row_transactions", GetBudgetRowTransactionsArgs => Vec<crate::BudgetRowTransaction>;
 
     /// Lists a budget's revisions for a display window.
-    ListBudgetRevisions = "list_budget_revisions", ListBudgetRevisionsArgs => Vec<crate::BudgetRevisionView>;
+    read ListBudgetRevisions = "list_budget_revisions", ListBudgetRevisionsArgs => Vec<crate::BudgetRevisionView>;
 
     /// Resolves a snap effective date to the next grid boundary.
-    ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => EffectiveDate;
+    read ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => EffectiveDate;
 
     /// Adds or amends a budget revision.
-    ReviseBudget = "revise_budget", ReviseBudgetArgs => ();
+    write ReviseBudget = "revise_budget", ReviseBudgetArgs => ();
 
     /// Removes a budget revision.
-    RemoveBudgetRevision = "remove_budget_revision", RemoveBudgetRevisionArgs => ();
+    write RemoveBudgetRevision = "remove_budget_revision", RemoveBudgetRevisionArgs => ();
 
     /// Lists the active budgets, each with the revision governing a date.
-    ListBudgets = "list_budgets", ListBudgetsArgs => Vec<crate::BudgetInfo>;
+    read ListBudgets = "list_budgets", ListBudgetsArgs => Vec<crate::BudgetInfo>;
 
     /// Reports every active budget over its own period holding a date.
     ///
@@ -334,170 +349,170 @@ registry! {
     /// the 15th runs from the 15th to the 14th. `get_budget_overview` reports
     /// one calendar window for all budgets, so the two can show different
     /// figures for one budget on one day.
-    BudgetStatus = "budget_status", BudgetStatusArgs => Vec<crate::BudgetStatusRow>;
+    read BudgetStatus = "budget_status", BudgetStatusArgs => Vec<crate::BudgetStatusRow>;
 
     /// Changes some fields of one budget revision, and never adds a revision.
     ///
     /// It amends the revision governing `as_of`, or the first revision when
     /// `as_of` precedes them all. `governing` in the reply is the amended
     /// revision.
-    AmendBudget = "amend_budget", AmendBudgetArgs => crate::BudgetInfo;
+    write AmendBudget = "amend_budget", AmendBudgetArgs => crate::BudgetInfo;
 
     /// Archives a budget.
-    ArchiveBudget = "archive_budget", ArchiveBudgetArgs => ();
+    write ArchiveBudget = "archive_budget", ArchiveBudgetArgs => ();
 
     /// Creates a new budget on an account.
     ///
     /// `governing` in the reply is the budget's first revision, even when it
     /// takes effect later.
-    CreateBudget = "create_budget", CreateBudgetArgs => crate::BudgetInfo;
+    write CreateBudget = "create_budget", CreateBudgetArgs => crate::BudgetInfo;
 
     /// Sets an accrual spread on a posting.
-    SetPostingSpread = "set_posting_spread", SetPostingSpreadArgs => ();
+    write SetPostingSpread = "set_posting_spread", SetPostingSpreadArgs => ();
 
     /// Clears the accrual spread from a posting.
-    ClearPostingSpread = "clear_posting_spread", ClearPostingSpreadArgs => ();
+    write ClearPostingSpread = "clear_posting_spread", ClearPostingSpreadArgs => ();
 
     // MARK: Commodities
 
     /// Lists registered commodities/currencies.
-    ListCurrencies = "list_currencies", NoArgs => Vec<crate::CommodityInfo>;
+    read ListCurrencies = "list_currencies", NoArgs => Vec<crate::CommodityInfo>;
 
     /// Finds the commodity a code, symbol or alias names.
     ///
     /// A code matches in any case, a symbol or an alias exactly.
-    FindCommodity = "find_commodity", FindCommodityArgs => crate::CommodityInfo;
+    read FindCommodity = "find_commodity", FindCommodityArgs => crate::CommodityInfo;
 
     /// Creates a new commodity/currency.
-    CreateCurrency = "create_currency", CreateCurrencyArgs => crate::CommodityInfo;
+    write CreateCurrency = "create_currency", CreateCurrencyArgs => crate::CommodityInfo;
 
     /// Updates an existing commodity/currency from the web form.
     ///
     /// The form does not show `name`, `exchange`, `description`, `active_from`
     /// or `active_until`, so this ignores them and keeps the stored values.
     /// `patch_commodity` changes them.
-    UpdateCurrency = "update_currency", UpdateCurrencyArgs => ();
+    write UpdateCurrency = "update_currency", UpdateCurrencyArgs => ();
 
     /// Changes the given fields of a commodity and leaves the rest.
-    PatchCommodity = "patch_commodity", PatchCommodityArgs => crate::CommodityInfo;
+    write PatchCommodity = "patch_commodity", PatchCommodityArgs => crate::CommodityInfo;
 
     /// Deletes a commodity/currency.
-    DeleteCurrency = "delete_currency", DeleteCurrencyArgs => ();
+    write DeleteCurrency = "delete_currency", DeleteCurrencyArgs => ();
 
     // MARK: Metadata keys
 
     /// Lists every registered metadata key with its type.
-    ListMetadataKeys = "list_metadata_keys", NoArgs => Vec<crate::MetaKeyDefDto>;
+    read ListMetadataKeys = "list_metadata_keys", NoArgs => Vec<crate::MetaKeyDefDto>;
 
     /// Counts the entries stored under every registered metadata key.
-    MetadataUsage = "metadata_usage", NoArgs => Vec<crate::MetadataKeyUsage>;
+    read MetadataUsage = "metadata_usage", NoArgs => Vec<crate::MetadataKeyUsage>;
 
     /// Registers a metadata key with a type; an existing key keeps its own.
-    RegisterMetadataKey = "register_metadata_key", RegisterMetadataKeyArgs => crate::RegisteredKey;
+    write RegisterMetadataKey = "register_metadata_key", RegisterMetadataKeyArgs => crate::RegisteredKey;
 
     /// Changes a metadata key's registered type, re-asserting every stored
     /// value against it.
-    RetypeMetadataKey = "retype_metadata_key", RetypeMetadataKeyArgs => crate::RetypeCounts;
+    write RetypeMetadataKey = "retype_metadata_key", RetypeMetadataKeyArgs => crate::RetypeCounts;
 
     /// Renames a metadata key, returning how many entries moved with it.
-    RenameMetadataKey = "rename_metadata_key", RenameMetadataKeyArgs => u64;
+    write RenameMetadataKey = "rename_metadata_key", RenameMetadataKeyArgs => u64;
 
     /// Deletes a metadata key, returning the entries removed with it.
-    DeleteMetadataKey = "delete_metadata_key", DeleteMetadataKeyArgs => crate::MetadataUsage;
+    write DeleteMetadataKey = "delete_metadata_key", DeleteMetadataKeyArgs => crate::MetadataUsage;
 
     // MARK: Plugins and settings
 
     /// Lists installed plugins.
-    ListPlugins = "list_plugins", NoArgs => Vec<crate::PluginInfo>;
+    read ListPlugins = "list_plugins", NoArgs => Vec<crate::PluginInfo>;
 
     /// Gets the settings the ledger was opened with.
     ///
     /// An edit to the config file shows here once the server restarts.
-    GetSettings = "get_settings", NoArgs => crate::SettingsInfo;
+    read GetSettings = "get_settings", NoArgs => crate::SettingsInfo;
 
     // MARK: Tags
 
     /// Creates the full colon-path tag hierarchy, returning the leaf ID.
-    CreateTag = "create_tag", CreateTagArgs => String;
+    write CreateTag = "create_tag", CreateTagArgs => String;
 
     /// Renames a tag, keeping its subtree.
-    RenameTag = "rename_tag", RenameTagArgs => ();
+    write RenameTag = "rename_tag", RenameTagArgs => ();
 
     /// Deletes a tag.
-    DeleteTag = "delete_tag", DeleteTagArgs => ();
+    write DeleteTag = "delete_tag", DeleteTagArgs => ();
 
     /// Lists all tags as id/path pairs.
-    ListTags = "list_tags", NoArgs => Vec<crate::TagInfo>;
+    read ListTags = "list_tags", NoArgs => Vec<crate::TagInfo>;
 
     // MARK: Transfers
 
     /// Merges two single-posting transactions into one.
-    MergeTransactions = "merge_transactions", MergeTransactionsArgs => ();
+    write MergeTransactions = "merge_transactions", MergeTransactionsArgs => ();
 
     /// Reverses the most recent merge on a transaction.
-    UnmergeTransaction = "unmerge_transaction", UnmergeTransactionArgs => String;
+    write UnmergeTransaction = "unmerge_transaction", UnmergeTransactionArgs => String;
 
     /// Proposes candidate transfer pairs for review.
-    SuggestTransfers = "suggest_transfers", NoArgs => Vec<crate::TransferSuggestion>;
+    read SuggestTransfers = "suggest_transfers", NoArgs => Vec<crate::TransferSuggestion>;
 
     // MARK: Query
 
     /// Fetches every fact query text resolves against.
-    QueryCatalog = "query_catalog", NoArgs => crate::QueryCatalog;
+    read QueryCatalog = "query_catalog", NoArgs => crate::QueryCatalog;
 
     /// Lists a text metadata key's stored values containing a needle.
-    MetadataValues = "metadata_values", MetadataValuesArgs => Vec<crate::MetaValueCount>;
+    read MetadataValues = "metadata_values", MetadataValuesArgs => Vec<crate::MetaValueCount>;
 
     // MARK: Import
 
     /// Lists every import profile and whether its importer is loaded.
-    ListImportProfiles = "list_import_profiles", NoArgs => crate::ImportProfiles;
+    read ListImportProfiles = "list_import_profiles", NoArgs => crate::ImportProfiles;
 
     /// Creates an import profile.
     ///
     /// One whose importer is not loaded, or refuses the config, is saved with
     /// a warning.
-    CreateImportProfile = "create_import_profile", CreateImportProfileArgs => crate::ProfileDetail;
+    write CreateImportProfile = "create_import_profile", CreateImportProfileArgs => crate::ProfileDetail;
 
     /// Gets one import profile with its config.
-    GetImportProfile = "get_import_profile", GetImportProfileArgs => crate::ProfileDetail;
+    read GetImportProfile = "get_import_profile", GetImportProfileArgs => crate::ProfileDetail;
 
     /// Changes the given fields of an import profile and leaves the rest.
     ///
     /// The importer checks the config on every save, a rename included, and a
     /// refusal is a warning.
-    UpdateImportProfile = "update_import_profile", UpdateImportProfileArgs => crate::ProfileDetail;
+    write UpdateImportProfile = "update_import_profile", UpdateImportProfileArgs => crate::ProfileDetail;
 
     /// Deletes an import profile.
     ///
     /// The batches it ran stay, without a profile name, and so do their
     /// transactions.
-    DeleteImportProfile = "delete_import_profile", DeleteImportProfileArgs => ();
+    write DeleteImportProfile = "delete_import_profile", DeleteImportProfileArgs => ();
 
     /// Dry-runs an import profile and reports each row's fate.
-    PreviewImport = "preview_import", PreviewImportArgs => crate::PreviewResult;
+    read PreviewImport = "preview_import", PreviewImportArgs => crate::PreviewResult;
 
     /// Runs an import profile, refusing a source that changed since
     /// its preview.
-    CommitImport = "commit_import", CommitImportArgs => crate::CommitResult;
+    write CommitImport = "commit_import", CommitImportArgs => crate::CommitResult;
 
     /// Runs one import profile, or every one in name order.
     ///
     /// A profile that fails does not stop the ones after it. The first
     /// write waits for one snapshot, when `backup.auto-pre-import` is on.
     /// A dry run writes nothing and takes no snapshot.
-    SyncProfiles = "sync_profiles", SyncProfilesArgs => crate::SyncReport;
+    write SyncProfiles = "sync_profiles", SyncProfilesArgs => crate::SyncReport;
 
     /// Lists every import batch, newest first.
-    ListImportBatches = "list_import_batches", NoArgs => Vec<crate::ImportBatchInfo>;
+    read ListImportBatches = "list_import_batches", NoArgs => Vec<crate::ImportBatchInfo>;
 
     /// Computes what discarding an import batch would do, writing
     /// nothing.
-    PreviewDiscard = "preview_discard", BatchArgs => crate::DiscardPreview;
+    read PreviewDiscard = "preview_discard", BatchArgs => crate::DiscardPreview;
 
     /// Discards an import batch, snapshotting first when
     /// `backup.auto-pre-discard` is on.
-    DiscardBatch = "discard_batch", BatchArgs => crate::DiscardInfo;
+    write DiscardBatch = "discard_batch", BatchArgs => crate::DiscardInfo;
 }
 
 // MARK: Argument structs
