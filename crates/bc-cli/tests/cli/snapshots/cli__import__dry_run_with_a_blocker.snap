@@ -1,0 +1,25 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &dry_run)"
+---
+success: false
+exit_code: 1
+----- stdout -----
+dry run — profile 'everyday', importer 'csv'
+nothing was written
+
+warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+
+unresolved accounts (1)
+  Expenses:Food
+
+skipped 2 legs
+  unresolved account           2   Everyday/2026-01.csv data row 1, Everyday/2026-01.csv data row 2
+
+would create 2 new transactions, attach 0 postings to existing
+
+ACCOUNT          WOULD POST
+Assets:Everyday      -49.50  AUD
+----- stderr -----
+WARN account path names no existing account; create it and re-run to attach the legs skipped now location="Everyday/2026-01.csv data row 1" account="Expenses:Food" detail="Expenses:Food (resolved as far as '', missing 'Expenses')"
+error: 1 profile blocked

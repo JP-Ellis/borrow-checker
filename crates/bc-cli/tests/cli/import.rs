@@ -1,12 +1,109 @@
 //! Integration tests for the `import` subcommand.
+//!
+//! A run loads the `csv` importer plugin, which comes from
+//! `mise run build-plugins`.
 
 #![expect(
     clippy::tests_outside_test_module,
     reason = "integration test file — tests/ directory is implicitly cfg(test)"
 )]
 
+use assert_cmd::Command;
+use pretty_assertions::assert_eq;
+use rstest::rstest;
+
 use crate::cmd_snapshot;
 use crate::common::TestContext;
+use crate::export;
+use crate::export::run_ok;
+use crate::set_snapshot_suffix;
+
+/// A command that loads the `csv` importer. Its documents root and backup
+/// directory are `docs` and `backups` in the test's home.
+pub(crate) fn command(ctx: &TestContext) -> Command {
+    let mut cmd = export::command(ctx, &["csv"]);
+    cmd.env(
+        "BC_IMPORT__DOCUMENTS_ROOT",
+        ctx.home_dir.path().join("docs"),
+    );
+    cmd.env("BC_BACKUP__DIR", ctx.home_dir.path().join("backups"));
+    cmd
+}
+
+/// Writes `rows` as the statement `docs/<folder>/<file>`.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+pub(crate) fn statement(ctx: &TestContext, folder: &str, file: &str, rows: &[&str]) {
+    let dir = ctx.home_dir.path().join("docs").join(folder);
+    std::fs::create_dir_all(&dir).expect("create statement folder");
+    let text = format!("Date,Description,Amount\n{}\n", rows.join("\n"));
+    std::fs::write(dir.join(file), text).expect("write statement");
+}
+
+/// Creates profile `name`, which reads `docs/<folder>` into `Assets:<folder>`
+/// with the opposite leg on `Expenses:Food`.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+pub(crate) fn profile(ctx: &TestContext, name: &str, folder: &str) {
+    let amount = serde_json::json!({ "style": "single", "column": "Amount" });
+    let config = serde_json::json!({
+        "account": format!("Assets:{folder}"),
+        "source_dir": folder,
+        "source_glob": "*.csv",
+        "date_column": "Date",
+        "date_format": "%Y-%m-%d",
+        "description_column": "Description",
+        "amount_columns": amount,
+        "commodity": "AUD",
+        "extra_legs": [{
+            "account": "Expenses:Food",
+            "amount_columns": amount,
+            "commodity": { "source": "fixed", "code": "AUD" },
+            "negate": true,
+        }],
+    });
+    let path = ctx.home_dir.path().join(format!("{name}.json"));
+    std::fs::write(&path, config.to_string()).expect("write config");
+    let config_path = path.to_str().expect("UTF-8 path");
+    run_ok(
+        ctx.command(),
+        &[
+            "profile",
+            "create",
+            "--name",
+            name,
+            "--importer",
+            "csv",
+            "--config",
+            config_path,
+        ],
+    );
+}
+
+/// Creates each account in `paths`.
+pub(crate) fn accounts(ctx: &TestContext, paths: &[&str]) {
+    for path in paths {
+        run_ok(ctx.command(), &["account", "create", path]);
+    }
+}
+
+/// The batch IDs in the `import list` table, newest first.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+pub(crate) fn batches(ctx: &TestContext) -> Vec<String> {
+    let output = ctx
+        .command()
+        .args(["import", "list"])
+        .output()
+        .expect("command ran");
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .filter(|word| word.starts_with("import_batch_"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Formats the output of `args` through a command that loads the importer.
+fn output(ctx: &TestContext, args: &[&str]) -> String {
+    ctx.run(command(ctx).args(args))
+}
 
 #[test]
 fn import_missing_profile_returns_error() {
@@ -60,4 +157,109 @@ fn release_of_a_malformed_id_is_an_error() {
     let mut cmd = ctx.command();
     cmd.args(["import", "rejected", "release", "nonsense"]);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+#[test]
+fn a_run_writes_what_its_dry_run_shows_and_a_rerun_writes_nothing() {
+    let ctx = TestContext::new();
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-01.csv",
+        &[
+            "2026-01-05,Supermarket,-42.50",
+            "2026-01-06,Corner store,-7.00",
+        ],
+    );
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday"]);
+    let run = ["import", "run", "--profile", "everyday"];
+    let dry_run = [run.as_slice(), &["--dry-run"]].concat();
+
+    insta::assert_snapshot!("dry_run_with_a_blocker", output(&ctx, &dry_run));
+    assert_eq!(
+        batches(&ctx),
+        Vec::<String>::new(),
+        "a dry run writes nothing"
+    );
+    insta::assert_snapshot!("run_that_skips_a_leg", output(&ctx, &run));
+    insta::assert_snapshot!("rerun_with_nothing_new", output(&ctx, &run));
+    accounts(&ctx, &["Expenses:Food"]);
+    insta::assert_snapshot!("dry_run_that_attaches", output(&ctx, &dry_run));
+}
+
+#[test]
+fn a_run_imports_the_files_that_parse_and_exits_five() {
+    let ctx = TestContext::new();
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-01.csv",
+        &["2026-01-05,Supermarket,-42.50"],
+    );
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-02.csv",
+        &["05/02/2026,Supermarket,-1.00"],
+    );
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+
+    insta::assert_snapshot!(output(&ctx, &["import", "run", "--profile", "everyday"]));
+    assert_eq!(batches(&ctx).len(), 1);
+}
+
+#[test]
+fn a_run_without_its_source_writes_nothing() {
+    let ctx = TestContext::new();
+    std::fs::create_dir_all(ctx.home_dir.path().join("docs")).expect("create documents root");
+    profile(&ctx, "everyday", "Everyday");
+
+    insta::assert_snapshot!(output(&ctx, &["import", "run", "--profile", "everyday"]));
+    assert_eq!(batches(&ctx), Vec::<String>::new());
+    assert!(
+        !ctx.home_dir.path().join("backups").exists(),
+        "a run that writes nothing takes no snapshot"
+    );
+}
+
+#[test]
+fn a_discard_waits_for_the_batches_built_on_it() {
+    let ctx = TestContext::new();
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-01.csv",
+        &["2026-01-05,Supermarket,-42.50"],
+    );
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday"]);
+    let run = ["import", "run", "--profile", "everyday"];
+    run_ok(command(&ctx), &run);
+    accounts(&ctx, &["Expenses:Food"]);
+    run_ok(command(&ctx), &run);
+    let ids = batches(&ctx);
+    let [newer, older] = ids.as_slice() else {
+        panic!("expected two batches, got {ids:?}");
+    };
+
+    let discard = |id: &str| {
+        let mut cmd = ctx.command();
+        cmd.env("BC_BACKUP__DIR", ctx.home_dir.path().join("backups"));
+        ctx.run(cmd.args(["import", "discard", id]))
+    };
+    insta::assert_snapshot!("discard_blocked", discard(older));
+    insta::assert_snapshot!("discard_of_the_dependant", discard(newer));
+    insta::assert_snapshot!("discard_once_free", discard(older));
+    insta::assert_snapshot!("discard_again", discard(older));
+}
+
+#[rstest]
+#[case::malformed("not-a-batch")]
+#[case::unknown("import_batch_01h455vb4pex5vsknk084sn02q")]
+fn discard_of_no_batch_is_an_error(#[case] id: &str) {
+    let ctx = TestContext::new();
+    set_snapshot_suffix!("{}", id.split('_').next().unwrap_or_default());
+    cmd_snapshot!(ctx, ctx.command().args(["import", "discard", id]));
 }

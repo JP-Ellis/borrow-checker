@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &[\"import\", \"run\", \"--profile\", \"everyday\"])"
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: import error: parse error: bad value: source_dir: cannot read directory "Everyday": No such file or directory (os error 44)

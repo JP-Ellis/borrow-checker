@@ -1,0 +1,19 @@
+---
+source: crates/bc-cli/tests/cli/sync.rs
+expression: "ctx.run(command(&ctx).args([\"sync\", \"--all\", \"--dry-run\"]))"
+---
+success: false
+exit_code: 1
+----- stdout -----
+profile         txns  attached   skipped  warnings
+a-everyday         1         0         1         0
+    unresolved account    Expenses:Food
+b-gone             —         —         —         —  failed (importer): parse error: bad value: source_dir: cannot read directory "Gone": No such file or directory (os error 44)
+c-savings          1         0         1         0
+    unresolved account    Expenses:Food
+
+3 profiles, 1 failed, 2 blocked. 2 transactions would be imported, 2 postings skipped.
+----- stderr -----
+WARN account path names no existing account; create it and re-run to attach the legs skipped now location="Everyday/2026-01.csv data row 1" account="Expenses:Food" detail="Expenses:Food (resolved as far as '', missing 'Expenses')"
+WARN account path names no existing account; create it and re-run to attach the legs skipped now location="Savings/2026-01.csv data row 1" account="Expenses:Food" detail="Expenses:Food (resolved as far as '', missing 'Expenses')"
+error: 1 profile failed, 2 profiles blocked

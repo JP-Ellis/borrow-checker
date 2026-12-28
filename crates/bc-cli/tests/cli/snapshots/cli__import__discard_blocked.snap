@@ -1,0 +1,11 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: discard(older)
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: cannot discard batch [BATCH_ID] (csv, [TIMESTAMP]): a later batch built on its transactions
+  [BATCH_ID] (csv, [TIMESTAMP]) — 1 posting on 1 transaction
+Discard it first.
