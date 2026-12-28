@@ -126,11 +126,7 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
             filter: bc_api::Filter::default(),
         })
         .await?;
-    // IDs sort by creation, so the latest entry of a day comes first.
-    reply.value.sort_by(|a, b| {
-        let newer = b.transaction.date.cmp(&a.transaction.date);
-        newer.then_with(|| b.transaction.id.cmp(&a.transaction.id))
-    });
+    sort_newest_first(&mut reply.value);
     let paths = if ctx.json {
         HashMap::new()
     } else {
@@ -151,6 +147,20 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
             .collect();
         crate::output::print_table(&["ID", "DATE", "DESCRIPTION", "AMOUNTS", "META"], &rows);
     })
+}
+
+/// Sorts transactions by date, newest first.
+///
+/// IDs sort by creation, so the latest entry of a day comes first.
+///
+/// # Arguments
+///
+/// * `found` - The transactions to sort in place.
+pub(crate) fn sort_newest_first(found: &mut [bc_api::FilteredTransaction]) {
+    found.sort_by(|a, b| {
+        let newer = b.transaction.date.cmp(&a.transaction.date);
+        newer.then_with(|| b.transaction.id.cmp(&a.transaction.id))
+    });
 }
 
 /// Returns the colon path of every account by ID, or nothing when no

@@ -6,78 +6,146 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "accounts": [
-    {
-      "account": "Assets",
-      "balance": "0",
-      "commodity": "AUD",
-      "in_total": "0",
-      "valuation": "native"
+  "value": {
+    "total": {
+      "value": "1681.995",
+      "currency_code": "AUD"
     },
-    {
-      "account": "Bank",
-      "balance": "0",
-      "commodity": "AUD",
-      "in_total": "0",
-      "valuation": "native"
-    },
-    {
-      "account": "Card",
-      "balance": "-38.005",
-      "commodity": "AUD",
-      "in_total": "-38.005",
-      "valuation": "native"
-    },
-    {
-      "account": "Card",
-      "balance": "-8.00",
-      "commodity": "EUR",
-      "in_total": null,
-      "valuation": "unvalued"
-    },
-    {
-      "account": "Everyday",
-      "balance": "1720.00",
-      "commodity": "AUD",
-      "in_total": "1720.00",
-      "valuation": "native"
-    },
-    {
-      "account": "Everyday",
-      "balance": "-100.00",
-      "commodity": "USD",
-      "in_total": null,
-      "valuation": "unvalued"
-    },
-    {
-      "account": "Liabilities",
-      "balance": "0",
-      "commodity": "AUD",
-      "in_total": "0",
-      "valuation": "native"
-    },
-    {
-      "account": "Unused",
-      "balance": "0",
-      "commodity": "AUD",
-      "in_total": "0",
-      "valuation": "native"
-    },
-    {
-      "account": "Wallet",
-      "balance": "0.5",
-      "commodity": "BTC",
-      "in_total": null,
-      "valuation": "unvalued"
-    }
-  ],
-  "commodity": "AUD",
-  "converted": {},
-  "total": "1681.995",
-  "unvalued": {
-    "BTC": "0.5",
-    "EUR": "-8.00",
-    "USD": "-100.00"
-  }
+    "holdings": [
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets"
+        },
+        "balance": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Bank"
+        },
+        "balance": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Liabilities :: Card"
+        },
+        "balance": {
+          "value": "-38.005",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Liabilities :: Card"
+        },
+        "balance": {
+          "value": "-8.00",
+          "currency_code": "EUR"
+        },
+        "valuation": {
+          "kind": "unvalued"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Bank :: Everyday"
+        },
+        "balance": {
+          "value": "1720.00",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Bank :: Everyday"
+        },
+        "balance": {
+          "value": "-100.00",
+          "currency_code": "USD"
+        },
+        "valuation": {
+          "kind": "unvalued"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Liabilities"
+        },
+        "balance": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Unused"
+        },
+        "balance": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Assets :: Wallet"
+        },
+        "balance": {
+          "value": "0.5",
+          "currency_code": "BTC"
+        },
+        "valuation": {
+          "kind": "unvalued"
+        }
+      }
+    ],
+    "converted": [],
+    "unvalued": [
+      {
+        "value": "-8.00",
+        "currency_code": "EUR"
+      },
+      {
+        "value": "-100.00",
+        "currency_code": "USD"
+      },
+      {
+        "value": "0.5",
+        "currency_code": "BTC"
+      }
+    ]
+  },
+  "warnings": []
 }
 ----- stderr -----

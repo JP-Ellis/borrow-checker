@@ -1,24 +1,34 @@
 ---
 source: crates/bc-cli/tests/cli/report.rs
-assertion_line: 134
 expression: output
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 {
-  "accounts": [
-    {
-      "account": "Family Home",
-      "balance": "750000.00",
-      "commodity": "AUD",
-      "in_total": "750000.00",
-      "valuation": "native"
-    }
-  ],
-  "commodity": "AUD",
-  "converted": {},
-  "total": "750000.00",
-  "unvalued": {}
+  "value": {
+    "total": {
+      "value": "750000.00",
+      "currency_code": "AUD"
+    },
+    "holdings": [
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Family Home"
+        },
+        "balance": {
+          "value": "750000.00",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      }
+    ],
+    "converted": [],
+    "unvalued": []
+  },
+  "warnings": []
 }
 ----- stderr -----

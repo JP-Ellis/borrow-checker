@@ -347,27 +347,16 @@ async fn create(
     effective: Option<String>,
 ) -> CliResult<()> {
     // The ledger's own settings, since the period is stored with the budget.
-    let settings = ctx
-        .backend
-        .call::<commands::GetSettings>(commands::NoArgs {})
-        .await?
-        .value;
-    let fortnightly_anchor = settings
-        .fortnightly_anchor
-        .map(|raw| {
-            raw.parse::<Date>()
-                .map_err(|e| CliError::Arg(format!("invalid fortnightly anchor '{raw}': {e}")))
-        })
-        .transpose()?;
+    let configured = crate::period::ledger_inputs(&ctx.backend).await?;
     let period = crate::period::resolve(
         period_arg,
         &PeriodInputs {
-            fortnightly_anchor,
             duration_days,
             duration_weeks,
             duration_months,
-            fy_start_month: fy_start_month.unwrap_or(settings.financial_year_start_month),
-            fy_start_day: fy_start_day.unwrap_or(settings.financial_year_start_day),
+            fy_start_month: fy_start_month.unwrap_or(configured.fy_start_month),
+            fy_start_day: fy_start_day.unwrap_or(configured.fy_start_day),
+            ..configured
         },
     )?;
 

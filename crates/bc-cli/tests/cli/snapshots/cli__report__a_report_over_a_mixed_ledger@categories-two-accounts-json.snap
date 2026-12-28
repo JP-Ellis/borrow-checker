@@ -6,36 +6,78 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "ambiguous_transactions": 0,
-  "commodity": "AUD",
-  "end": "2026-04-01",
-  "excluded_postings": 2,
-  "rows": [
-    {
-      "account": "Expenses",
-      "depth": 0,
-      "own": "0",
-      "rolled_up": "60.005"
+  "value": {
+    "start": "2026-03-01",
+    "end": "2026-04-01",
+    "rows": [
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses"
+        },
+        "depth": 0,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "60.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Food"
+        },
+        "depth": 1,
+        "own": {
+          "value": "0",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Food :: Groceries"
+        },
+        "depth": 2,
+        "own": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.005",
+          "currency_code": "AUD"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
+          "name": "Expenses :: Travel"
+        },
+        "depth": 1,
+        "own": {
+          "value": "30.00",
+          "currency_code": "AUD"
+        },
+        "rolled_up": {
+          "value": "30.00",
+          "currency_code": "AUD"
+        }
+      }
+    ],
+    "total": {
+      "value": "60.005",
+      "currency_code": "AUD"
     },
-    {
-      "account": "Expenses:Food",
-      "depth": 1,
-      "own": "0",
-      "rolled_up": "30.005"
-    },
-    {
-      "account": "Expenses:Food:Groceries",
-      "depth": 2,
-      "own": "30.005",
-      "rolled_up": "30.005"
-    },
-    {
-      "account": "Expenses:Travel",
-      "depth": 1,
-      "own": "30.00",
-      "rolled_up": "30.00"
-    }
-  ],
-  "start": "2026-03-01"
+    "excluded_postings": 2,
+    "ambiguous_transactions": 0
+  },
+  "warnings": []
 }
 ----- stderr -----

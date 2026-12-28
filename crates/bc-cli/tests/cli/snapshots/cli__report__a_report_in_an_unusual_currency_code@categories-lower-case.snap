@@ -5,9 +5,22 @@ expression: output
 success: true
 exit_code: 0
 ----- stdout -----
-Report: 2026-03-01 – 2026-04-01 (aud)
+Report: 2026-03-01 – 2026-04-01 (AUD)
 
-No activity in this period.
+ACCOUNT                AMOUNT
+Assets                1770.00
+  Bank                1720.00
+    Everyday          1720.00
+  OldSavings            50.00
+Expenses              1260.01
+  Food                  30.01
+    Groceries           30.01
+  Insurance           1200.00
+  Travel                30.00
+Income               -3000.00
+  Salary             -3000.00
+Liabilities            -30.01
+  Card                 -30.01
 
-note: 21 posting(s) could not be counted in aud and were excluded, not converted
+note: 6 posting(s) could not be counted in AUD and were excluded, not converted
 ----- stderr -----

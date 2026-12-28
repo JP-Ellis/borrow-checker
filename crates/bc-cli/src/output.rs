@@ -85,12 +85,12 @@ pub fn format_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     table.to_string()
 }
 
-/// Formats `balances` as `0.5 BTC, 100.00 USD`.
-#[must_use = "returns the balances as display text without printing them"]
-pub fn format_balances(balances: &bc_models::Balances) -> String {
-    balances
+/// Formats `amounts` as `0.5 BTC, 100.00 USD`.
+#[must_use = "returns the amounts as display text without printing them"]
+pub fn format_amounts(amounts: &[bc_api::Amount]) -> String {
+    amounts
         .iter()
-        .map(|(code, value)| format!("{value} {code}"))
+        .map(|amount| format!("{} {}", amount.value, amount.currency_code))
         .collect::<Vec<_>>()
         .join(", ")
 }
