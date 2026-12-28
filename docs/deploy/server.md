@@ -123,9 +123,60 @@ curl http://100.64.0.10:7171/rpc/list_tags \
 The token crosses the network in clear over `http://`. Use it over Tailscale or
 behind a proxy that terminates TLS.
 
-`[remote] url` and `[remote] token` are the client's side: the server that the
-CLI calls and the token it sends. `BC_SERVER` and `BC_TOKEN` override them. No
-command uses them yet.
+## Use the CLI from another machine
+
+`--server` runs a `borrow-checker` command on the server's ledger:
+
+```sh
+export BC_TOKEN=example-only-generate-your-own
+borrow-checker --server http://100.64.0.10:7171 account list
+```
+
+To use the server for every command, put it in the config file of the machine
+that runs the CLI:
+
+```toml
+[remote]
+url   = "http://100.64.0.10:7171"
+token = "example-only-generate-your-own"
+```
+
+`--server` overrides `BC_SERVER`, which overrides `[remote] url`. An empty
+value, as in `--server ""`, selects the local ledger. The token comes from
+`BC_TOKEN` or `[remote] token`. It has no flag, because other users of a machine
+can read the arguments of a running command.
+
+A `[remote] token` goes only to the `[remote] url` in the same file. The scheme,
+host and port must all match. When you choose another server, the CLI sends no
+token and says so. `BC_TOKEN` goes to whichever server you choose.
+
+Set the same token as `[server] token` on the server, which refuses any other.
+Install the same version on both machines. The server checks the version only on
+requests that carry a token.
+
+A command prints the same output and exits with the same code as on the
+server's own machine, with these differences:
+
+- The server's config decides the display currency, the financial year, the
+  fortnight anchor, the documents folder and the backup directory. "Today" is
+  the date on the machine that runs the CLI.
+- A path in the output of `backup`, `import discard`, `sync` or `plugin list` is
+  on the server.
+- `restore <name>` stops the server, which applies the restore when it starts
+  again.
+- `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and
+  `plugin remove` work on local files, so they refuse a server. So does
+  `--db-path`.
+- An external subcommand gets `BC_SERVER` and `BC_TOKEN`, and no `BC_DB__PATH`.
+  `BC_TOKEN` is empty when the server gets no token. To start
+  `borrow-checker server` on a machine whose config has a `[remote] url`, write
+  `borrow-checker --server "" server`.
+
+The CLI sends each request once and follows no redirect. It connects directly
+and ignores proxy variables such as `HTTPS_PROXY`. When the connection is lost
+during a change, the error says that the change may have been made. Check the
+ledger before you run the command again. The server finishes a command whose
+client has gone.
 
 ## Statement uploads
 

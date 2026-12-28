@@ -79,7 +79,7 @@ borrow-checker/
 - `bc-models` has no internal dependencies — it is the shared vocabulary for the whole workspace
 - `bc-core` depends on `bc-models`, and `bc-service` on `bc-core`
 - `bc-service` holds one handler per command in `bc-api`. `bc-cli` and `bc-server` are its two callers
-- `bc-cli` calls `bc-service` in-process and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
+- `bc-cli` calls `bc-service` in-process, or a `bc-server` over HTTP, and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
 - `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch` and each uploaded statement to `AppState::store_upload`
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
@@ -422,7 +422,9 @@ snake_case is accepted, and one file spelling a key both ways is an error. An
 environment variable puts `__` between a table and its key: `BC_DB__PATH`,
 `BC_BACKUP__RETAIN_COUNT`; the single-underscore `BC_BACKUP_DIR` is an error
 naming its replacement. `BC_SERVER` and `BC_TOKEN` set `[remote] url` and
-`[remote] token`, and never touch the `[server]` table. A token prints as
+`[remote] token`, and never touch the `[server]` table. A `[remote] token` in a
+file is sent only to the origin of the `[remote] url` in the same file, while
+`BC_TOKEN` goes to whichever server is chosen. A token prints as
 `[redacted]`, and a syntax error names its line without quoting it. A relative
 path in a file resolves against the
 directory of that file's canonical path, so a symlinked user config anchors
@@ -820,9 +822,11 @@ ______________________________________________________________________
 
 ### 8.1 CLI (`bc-cli`)
 
-The CLI parses arguments and prints results. Each subcommand calls the commands of `bc-api` through a `Backend`, which runs their `bc-service` handlers in-process on the local ledger. The few operations on local files are listed at the end of this section. The web server runs the same handlers, so both apply one set of rules and return the same errors.
+The CLI parses arguments and prints results. Each subcommand calls the commands of `bc-api` through a `Backend`. `Backend::Local` runs their `bc-service` handlers in-process on the local ledger. `Backend::Remote` sends them to a `bc-server`. The few operations on local files are listed at the end of this section. The web server runs the same handlers, so both apply one set of rules and return the same errors.
 
-Every built-in subcommand opens the ledger first, which applies a pending restore and then any pending migration. A command shares the database with a server and with other commands. `backup rekey` refuses while a server runs, and `restore` refuses while a server or another command has the database open (see §4.6).
+`--server <url>`, else `BC_SERVER`, else `[remote] url` selects the server, and an empty value selects the local ledger. Remote mode opens no local ledger. Stdout and the exit code match local mode. Errors about the connection exit 1. The client sends each request once: it never retries, follows no redirect and uses no proxy, because a repeated request could record a transaction twice. `Command::WRITES` marks the commands that change stored data. Before the first one the CLI names the server on stderr, and when a connection is lost during one it says that the change may have been made. The server's settings decide periods and the display commodity, while a date left out means today on the client. An external subcommand gets `BC_SERVER` and `BC_TOKEN` in place of `BC_DB__PATH`. A token from the config file goes only to the server beside it (see §4.7). When it is not sent, the CLI says so, and `BC_TOKEN` is empty for the subcommand. See `docs/deploy/server.md`.
+
+Every built-in subcommand on the local ledger, except `completions`, opens it first, which applies a pending restore and then any pending migration. A command shares the database with a server and with other commands. `backup rekey` refuses while a server runs, and `restore` refuses while a server or another command has the database open (see §4.6).
 
 Commands:
 
@@ -862,7 +866,7 @@ of use.
 
 All commands support `--json` for structured output. `account`, `asset`, `tag`, `meta`, `commodity`, `merge`, `unmerge`, `suggest-transfers`, `plugin`, `backup`, `restore`, `budget`, `report`, `profile`, `import`, `sync`, `export` and `transaction` print the reply the web client gets, `{"value": …, "warnings": […]}`, where `value` is `null` for a command that returns nothing. With `-o`, `export` puts the paths it wrote in `value.files`. Warnings go to stderr with or without `--json`. An `import run` or `sync` report instead holds each profile's own warnings, on stdout. An error goes to stderr and sets the exit code: 2 for an unknown ID or name, 3 for an account already in the requested state, 4 for one not in the state the operation needs, 5 for input files to fix, 1 for anything else. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
 
-Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are CLI commands over the `bc-service` commands the web UI uses. `restore` takes a file name from `backup list`, or a path: a name without a directory always means a pooled backup, so a file in the current directory is `./name`. `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and `plugin remove` work on local files only and have no web equivalent.
+Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are CLI commands over the `bc-service` commands the web UI uses. `restore` takes a file name from `backup list`, or a path: a name without a directory always means a pooled backup, so a file in the current directory is `./name`. `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and `plugin remove` work on local files only, refuse a server and have no web equivalent.
 
 ### 8.2 Web UI (`bc-ui`, `bc-server`)
 
