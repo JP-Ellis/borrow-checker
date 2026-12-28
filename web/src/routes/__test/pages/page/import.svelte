@@ -18,6 +18,11 @@ const CARDS = [
     description: 'Every other state of a run: in flight, changed, done and failed.',
   },
   {
+    title: 'Import upload',
+    path: '/__test/page/import/upload',
+    description: 'The Upload control, and an upload under way, stored, refused and unanswered.',
+  },
+  {
     title: 'Import history',
     path: '/__test/page/import/history',
     description: 'Loading, failed, empty and listed batches, one with its details open.',

@@ -1,10 +1,10 @@
 <script lang="ts">
 import { ApiError, type ImportProfiles } from '#lib/api/generated/contract.ts';
 import Profiles from '#lib/import/Profiles.svelte';
-import { ImportRun } from '#lib/import/run.svelte.ts';
+import { importRun } from '#lib/testing/import-run.ts';
 import Specimen from '../../../Specimen.svelte';
 
-const run = new ImportRun({ written: () => {}, releaseFailed: () => {} });
+const run = importRun();
 
 const PROFILES: ImportProfiles['profiles'] = [
   {

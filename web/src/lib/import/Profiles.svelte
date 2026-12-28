@@ -6,6 +6,7 @@ import type { Resource } from '#lib/resource.svelte.ts';
 import { blockReason, isBusy } from './model.ts';
 import RunPanel from './RunPanel.svelte';
 import type { ImportRun } from './run.svelte.ts';
+import UploadButton from './UploadButton.svelte';
 
 interface Props {
   profiles: Pick<Resource<unknown, ImportProfiles>, 'value' | 'error'>;
@@ -62,15 +63,24 @@ const SKELETON_WIDTHS = ['8rem', '3rem', '5rem'];
             <td><span class="name">{profile.name}</span></td>
             <td><code>{profile.importer}</code></td>
             <td>
-              <button
-                type="button"
-                disabled={reason !== null || isBusy(run.state)}
-                onclick={() => run.preview(profile.name)}
-              >
-                Preview
-              </button>{#if reason !== null}
-                <span class="reason">{reason}</span>
-              {/if}
+              <div class="actions">
+                <button
+                  type="button"
+                  disabled={reason !== null || isBusy(run.state)}
+                  onclick={() => run.preview(profile.name)}
+                >
+                  Preview
+                </button>
+                {#if reason === null}
+                  <UploadButton
+                    profile={profile.name}
+                    disabled={isBusy(run.state)}
+                    onchoose={(files) => void run.upload(profile.name, files)}
+                  />
+                {:else}
+                  <span class="reason">{reason}</span>
+                {/if}
+              </div>
             </td>
           </tr>
           <tr>
@@ -111,6 +121,12 @@ th { @include import.header-cell; }
 td { @include import.cell; }
 td.panel { @include import.panel-cell; }
 button { @include import.button; }
+
+.actions {
+  @include import.actions;
+  flex-wrap: wrap;
+  gap: var(--bc-space-2);
+}
 code { font-family: var(--bc-font-mono); }
 
 .name {
@@ -119,7 +135,6 @@ code { font-family: var(--bc-font-mono); }
 }
 
 .reason {
-  margin-inline-start: var(--bc-space-2);
   color: var(--bc-ink-mute);
   font-size: var(--bc-text-caption);
 }

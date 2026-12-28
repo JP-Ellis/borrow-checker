@@ -1,5 +1,5 @@
 <script lang="ts">
-import { untrack } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import type { ImportBatchInfo, ImportProfiles } from '#lib/api/generated/contract.ts';
 import type { Resource } from '#lib/resource.svelte.ts';
 import { useCatalog } from '#lib/stores/catalog.svelte.ts';
@@ -11,6 +11,7 @@ import History from './History.svelte';
 import { autoStartTarget, releaseErrorText } from './model.ts';
 import Profiles from './Profiles.svelte';
 import { ImportRun } from './run.svelte.ts';
+import { closedPageToast, UPLOAD_NOT_STARTED } from './upload.ts';
 
 interface Props {
   profiles: Pick<Resource<unknown, ImportProfiles>, 'value' | 'error'>;
@@ -43,7 +44,15 @@ function refreshShared() {
 const run = new ImportRun({
   written: refreshShared,
   releaseFailed: (error) => toasts.push('error', releaseErrorText(error)),
+  uploadNotStarted: () => toasts.push('error', UPLOAD_NOT_STARTED),
+  uploadedAfterLeaving: (profile, files) => {
+    const { kind, message } = closedPageToast(profile, files);
+    // Nothing else reports a file that was not stored.
+    if (kind === 'error') toasts.pushSticky(kind, message);
+    else toasts.push(kind, message);
+  },
 });
+onDestroy(() => run.leave());
 
 /** Each `wanted` starts once, so a preview the user closes stays closed. */
 let started: string | null = null;
