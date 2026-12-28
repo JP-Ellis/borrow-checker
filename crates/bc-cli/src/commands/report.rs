@@ -25,7 +25,7 @@ pub struct Args {
 #[derive(Debug, Subcommand)]
 #[non_exhaustive]
 pub enum Command {
-    /// Net worth across all asset and liability accounts.
+    /// Net worth across all asset and liability accounts, archived included.
     NetWorth {
         /// Commodity to report in; defaults to the `display-commodity`
         /// setting. A holding in another commodity is converted when a rate
@@ -136,8 +136,8 @@ async fn resolve_window(
     Ok(crate::period::resolve(period, &inputs)?.range_containing(anchor))
 }
 
-/// Net-worth report: every holding of every active asset and liability
-/// account, valued in `commodity` where a rate allows.
+/// Net-worth report: every holding of every asset and liability account,
+/// archived included, valued in `commodity` where a rate allows.
 ///
 /// # Errors
 ///
@@ -295,8 +295,13 @@ fn render_net_worth(report: &bc_api::NetWorth) -> String {
                 HoldingValuation::Converted { amount } => amount.value.to_string(),
                 _ => "-".to_owned(),
             };
+            let name = leaf_name(&holding.account.name);
             vec![
-                leaf_name(&holding.account.name).to_owned(),
+                if holding.archived {
+                    format!("{name} (archived)")
+                } else {
+                    name.to_owned()
+                },
                 holding.balance.value.to_string(),
                 holding.balance.currency_code.clone(),
                 counted,
@@ -503,6 +508,7 @@ mod tests {
     fn holding(path: &str, balance: Amount, valuation: HoldingValuation) -> NetWorthHolding {
         NetWorthHolding::builder()
             .account(AccountRef::new("account_1", path))
+            .archived(false)
             .balance(balance)
             .valuation(valuation)
             .build()

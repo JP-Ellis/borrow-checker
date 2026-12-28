@@ -562,6 +562,7 @@ import type { Wire } from './wire.js';
         "id": "account_1",
         "name": "Assets :: Cash"
       },
+      "archived": false,
       "balance": {
         "value": "10.50",
         "currency_code": "AUD"
@@ -575,6 +576,7 @@ import type { Wire } from './wire.js';
         "id": "account_1",
         "name": "Assets :: Cash"
       },
+      "archived": true,
       "balance": {
         "value": "10.50",
         "currency_code": "AUD"
@@ -592,6 +594,7 @@ import type { Wire } from './wire.js';
         "id": "account_1",
         "name": "Assets :: Cash"
       },
+      "archived": false,
       "balance": {
         "value": "10.50",
         "currency_code": "AUD"

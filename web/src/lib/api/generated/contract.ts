@@ -1810,8 +1810,8 @@ export type NativePeriodRow = {
 };
 
 /**
- * Net worth over the active asset and liability accounts, from the
- * `net_worth` command.
+ * Net worth over the asset and liability accounts, archived included, from
+ * the `net_worth` command.
  *
  * `total` counts the holdings already in the report commodity and those a
  * rate converts. Every other holding is in `unvalued`.
@@ -1821,7 +1821,8 @@ export type NetWorth = {
   total: Amount,
   /**
    * Every holding, by account name and then commodity code. An account
-   * holding nothing has one zero row in the report commodity.
+   * holding nothing has one zero row in the report commodity, or no row if
+   * it is archived.
    */
   holdings: Array<NetWorthHolding>,
   /**
@@ -1846,6 +1847,8 @@ export type NetWorthArgs = {
 export type NetWorthHolding = {
   /** The account, named by its full path. */
   account: AccountRef,
+  /** Whether the account is archived. */
+  archived: boolean,
   /** The balance in its own commodity. */
   balance: Amount,
   /** Whether, and how, `balance` reached the total. */
@@ -3138,10 +3141,10 @@ export interface Commands {
   /** Lists a text metadata key's stored values containing a needle. */
   metadata_values: { args: MetadataValuesArgs; output: Array<MetaValueCount> };
   /**
-   * Reports net worth over the active asset and liability accounts.
+   * Reports net worth over the asset and liability accounts.
    *
-   * An archived account is left out, whatever it holds. An unregistered
-   * commodity is refused.
+   * Archived accounts are included, and one is listed only while it holds
+   * something. An unregistered commodity is refused.
    */
   net_worth: { args: NetWorthArgs; output: NetWorth };
   /** Changes the given fields of a commodity and leaves the rest. */

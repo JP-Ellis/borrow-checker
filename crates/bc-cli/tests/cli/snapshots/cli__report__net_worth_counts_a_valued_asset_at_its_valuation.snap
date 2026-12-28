@@ -17,6 +17,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Family Home"
         },
+        "archived": false,
         "balance": {
           "value": "750000.00",
           "currency_code": "AUD"

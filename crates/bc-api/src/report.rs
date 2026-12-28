@@ -8,8 +8,8 @@ use ts_rs::TS;
 use crate::AccountRef;
 use crate::Amount;
 
-/// Net worth over the active asset and liability accounts, from the
-/// `net_worth` command.
+/// Net worth over the asset and liability accounts, archived included, from
+/// the `net_worth` command.
 ///
 /// `total` counts the holdings already in the report commodity and those a
 /// rate converts. Every other holding is in `unvalued`.
@@ -19,7 +19,8 @@ pub struct NetWorth {
     /// Sum of every valued holding. Its commodity is the report's.
     pub total: Amount,
     /// Every holding, by account name and then commodity code. An account
-    /// holding nothing has one zero row in the report commodity.
+    /// holding nothing has one zero row in the report commodity, or no row if
+    /// it is archived.
     pub holdings: Vec<NetWorthHolding>,
     /// Holdings a rate turned into part of `total`, summed by commodity, each
     /// in its own commodity.
@@ -34,6 +35,8 @@ pub struct NetWorth {
 pub struct NetWorthHolding {
     /// The account, named by its full path.
     pub account: AccountRef,
+    /// Whether the account is archived.
+    pub archived: bool,
     /// The balance in its own commodity.
     pub balance: Amount,
     /// Whether, and how, `balance` reached the total.
