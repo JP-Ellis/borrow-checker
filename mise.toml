@@ -187,7 +187,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = "mise run //e2e:test:web"
 
   [tasks."test:web:svelte"]
-  description = "Run the Playwright specs that have joined the Svelte UI's run"
+  description = "Run the Playwright browser suite against the Svelte UI"
   run = "mise run //e2e:test:web:svelte"
 
   [tasks."test:qa"]
@@ -195,7 +195,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = "mise run //e2e:test:qa"
 
   [tasks."test:qa:svelte"]
-  description = "Run the Playwright QA specs that have joined the Svelte UI's run"
+  description = "Run the Playwright QA-page contrast and layout checks against the Svelte UI"
   run = "mise run //e2e:test:qa:svelte"
 
   # MARK: Quality

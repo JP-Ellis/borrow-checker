@@ -79,15 +79,13 @@ pages they can reach by link. A QA page reads fixed values and calls no
 command. SvelteKit warns about a file named `page.svelte` or `error.svelte`, so such
 a page is an `index.svelte` in a directory of that name.
 
-### Adding a spec to the Svelte run
+### Which specs run against which app
 
-The Leptos run collects every spec in `e2e/`. The Svelte run collects the files
-named in `e2e/svelte-specs.ts`. When a page lands in `web/`:
-
-1. Add its spec files to that list, sorted. Split a file first when some of its
-   tests need a page that has not landed.
-1. Leave the assertions as they are, because both UIs must pass them.
-1. Run `mise run test:web` and `mise run test:web:svelte`.
+The Svelte run collects every spec in `e2e/`. The Leptos run collects the same
+specs except those named in `SVELTE_ONLY` in `e2e/playwright.config.ts`. Add a
+spec there only when it tests something `bc-ui` does not have. Both UIs must
+pass every other spec, so run `mise run test:web` and `mise run test:web:svelte`
+after changing one.
 
 ## Building a release
 
