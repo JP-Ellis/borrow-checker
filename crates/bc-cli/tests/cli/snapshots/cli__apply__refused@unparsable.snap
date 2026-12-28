@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "apply(&ctx, &file, &[])"
+---
+success: false
+exit_code: 5
+----- stdout -----
+parse error: slice.bean: unterminated string in: '"Unclosed'
+----- stderr -----
+error: 1 problem refused the file; nothing was written

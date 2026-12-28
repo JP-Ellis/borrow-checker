@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: ctx.run(&mut cmd)
+---
+success: false
+exit_code: 5
+----- stdout -----
+the sidecar was written from another database
+----- stderr -----
+error: 1 problem refused the file; nothing was written

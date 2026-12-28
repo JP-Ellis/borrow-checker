@@ -1,0 +1,13 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "plain(&ctx, &[\"transaction\", \"list\"])"
+---
+success: true
+exit_code: 0
+----- stdout -----
+ ID                                     | DATE       | DESCRIPTION | AMOUNTS   | META
+======================================================================================
+ [TRANSACTION_ID] | 2026-04-05 | Butcher     | 20.00 AUD |
+----------------------------------------+------------+-------------+-----------+------
+ [TRANSACTION_ID] | 2026-03-01 | Corner shop | 50.00 AUD |
+----- stderr -----

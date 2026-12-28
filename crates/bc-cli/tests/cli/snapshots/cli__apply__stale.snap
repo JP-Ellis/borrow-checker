@@ -1,0 +1,14 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "apply(&ctx, &file, &[])"
+---
+success: true
+exit_code: 0
+----- stdout -----
+edit     [HANDLE]  2026-04-05 Butcher
+refused  [HANDLE]  2026-04-02 Bakery  deleted since export
+refused  [HANDLE]  2026-03-01 Supermarket  changed since export
+applied: 1 edited, 0 created, 0 deleted, 0 skipped, 2 refused
+batch [BATCH_ID]
+undo with: borrow-checker import discard [BATCH_ID]
+----- stderr -----

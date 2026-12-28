@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "apply(&ctx, &file, &[])"
+---
+success: false
+exit_code: 5
+----- stdout -----
+parse error: bad value: source_file: include "more.bean" at slice.bean:12 cannot read more.bean: No such file or directory (os error 44)
+----- stderr -----
+error: 1 problem refused the file; nothing was written

@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: ctx.run(&mut cmd)
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: data error: [TEMP_DIR]/slice.bean.bc.json is sidecar version 2, but this build reads version 1
