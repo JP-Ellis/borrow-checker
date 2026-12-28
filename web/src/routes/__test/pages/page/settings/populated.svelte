@@ -26,4 +26,4 @@ provideSettings(
 );
 </script>
 
-<Settings wanted={null} backup={null} />
+<Settings wanted={null} backup={null} entry={null} onentered={() => {}} />

@@ -1,5 +1,7 @@
 <script lang="ts">
+import type { AccountEntry } from '#lib/account-links.ts';
 import { useSettings } from '#lib/stores/settings.svelte.ts';
+import AccountsSection from './accounts/AccountsSection.svelte';
 import BackupSection from './BackupSection.svelte';
 import CurrenciesSection from './CurrenciesSection.svelte';
 import General from './General.svelte';
@@ -10,10 +12,14 @@ interface Props {
   wanted: string | null;
   /** The path of the backup to highlight. */
   backup: string | null;
+  /** What a link asked of the accounts table. */
+  entry: AccountEntry | null;
+  /** Runs once `entry` is applied, to drop it from the URL. */
+  onentered: () => void;
 }
 
 /** The settings page: one section at a time, beside the list of them. */
-const { wanted, backup }: Props = $props();
+const { wanted, backup, entry, onentered }: Props = $props();
 
 const { info } = useSettings();
 
@@ -43,7 +49,9 @@ let section = $derived(linked);
       <General {info} />
     {:else if section === 'currencies'}
       <CurrenciesSection />
-    {:else}
+    {:else if section === 'accounts'}
+      <AccountsSection {entry} {onentered} />
+    {:else if section === 'backup'}
       <BackupSection wanted={backup} />
     {/if}
   </div>

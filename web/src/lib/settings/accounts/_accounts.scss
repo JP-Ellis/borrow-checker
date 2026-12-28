@@ -1,0 +1,56 @@
+/* Styles that the parts of the accounts table share. */
+
+@use 'mixins/focus';
+
+/* A box that shows its edge only under the pointer or the caret. */
+@mixin field {
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-data);
+  color: var(--bc-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--bc-radius-control);
+  padding: var(--bc-space-1) var(--bc-space-2);
+  outline: none;
+
+  &:hover {
+    background: var(--bc-surface-alt);
+  }
+
+  &:focus {
+    background: var(--bc-surface-alt);
+    border-color: var(--bc-accent);
+  }
+
+  &:focus-visible {
+    @include focus.focus-ring(2px);
+  }
+}
+
+@mixin cell {
+  padding: var(--bc-space-1) var(--bc-space-2);
+  border-bottom: 1px solid color-mix(in oklch, var(--bc-border) 55%, transparent);
+  vertical-align: middle;
+  color: var(--bc-ink-soft);
+  white-space: nowrap;
+}
+
+/* Marks a row that is not saved. */
+@mixin unsaved {
+  box-shadow: inset 2px 0 0 var(--bc-accent);
+}
+
+@mixin error {
+  color: var(--bc-bad);
+  font-size: var(--bc-text-caption);
+}
+
+/* An error with a button beside it. */
+@mixin notice {
+  @include error;
+  display: flex;
+  align-items: center;
+  gap: var(--bc-space-2);
+  margin-top: var(--bc-space-1);
+  white-space: normal;
+}

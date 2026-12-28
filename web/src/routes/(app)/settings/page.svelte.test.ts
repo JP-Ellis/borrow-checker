@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { CommodityInfo } from '#lib/api/generated/contract.ts';
+import type { AccountEntry } from '#lib/account-links.ts';
+import type { AccountDetail, CommodityInfo } from '#lib/api/generated/contract.ts';
 import Settings from '#lib/settings/Settings.svelte';
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
+import { assetNode, detailOf } from '#lib/testing/accounts.ts';
 import { BACKUP_SETTINGS, backup } from '#lib/testing/backup.ts';
 import { commodity } from '#lib/testing/definitions.ts';
 import Harness from '#lib/testing/Harness.svelte';
@@ -29,11 +31,16 @@ const NAD = commodity('NAD', 'N$');
 type Reply = (args: never) => Response | Promise<Response>;
 
 /** The settings page over `replies`, which a test can change between requests. */
-async function settingsPage(section: string, replies: Record<string, Reply>) {
+async function settingsPage(
+  section: string,
+  replies: Record<string, Reply>,
+  entry: AccountEntry | null = null,
+) {
   const all: typeof replies = {
     list_currencies: () => success([NAD, USD]),
     get_backup_settings: () => success(BACKUP_SETTINGS),
     list_backups: () => success([]),
+    list_tags: () => success([]),
     ...replies,
   };
   const calls: [command: string, args: unknown][] = [];
@@ -46,6 +53,7 @@ async function settingsPage(section: string, replies: Record<string, Reply>) {
   const refreshed: string[] = [];
   const writes = new WriteEpoch();
   const toasts = new ToastStore();
+  const onentered = vi.fn();
   const screen = await render(Harness, {
     provide: () => {
       provideSettings(settingsStore(SETTINGS));
@@ -54,12 +62,12 @@ async function settingsPage(section: string, replies: Record<string, Reply>) {
         failed: false,
         refresh: () => void refreshed.push('catalog'),
       });
-      provideCurrencies({ list: [], refresh: () => void refreshed.push('currencies') });
+      provideCurrencies({ list: [NAD, USD], refresh: () => void refreshed.push('currencies') });
       provideWriteEpoch(writes);
       provideToasts(toasts);
     },
     component: Settings,
-    with: { wanted: section, backup: null },
+    with: { wanted: section, backup: null, entry, onentered },
   });
   return {
     screen,
@@ -67,6 +75,7 @@ async function settingsPage(section: string, replies: Record<string, Reply>) {
     refreshed,
     writes,
     toasts,
+    onentered,
     /** The arguments of each call of `command`. */
     sent: (command: string) => calls.filter(([name]) => name === command).map(([, args]) => args),
   };
@@ -191,6 +200,261 @@ describe('currencies', () => {
     await expect
       .poll(() => toasts.items.map(({ message }) => message))
       .toEqual(['USD: internal error: disk full']);
+  });
+});
+
+describe('accounts', () => {
+  const PATH = { commodity_codes: ['USD'] };
+  const JAR = detailOf(assetNode('Jar'), PATH);
+  const BOAT = detailOf(assetNode('Boat'), PATH);
+
+  /** A server that holds `stored` and writes to it. */
+  function ledger(stored: AccountDetail[]) {
+    const update = (id: string, patch: object) => {
+      stored = stored.map((account) =>
+        account.id === id
+          ? { ...account, ...patch, event_count: account.event_count + 1 }
+          : account,
+      );
+      return success(stored.find((account) => account.id === id));
+    };
+    const create = (args: { name: string; parent_id: string | null }) => {
+      const made = detailOf(assetNode(args.name), { parent_id: args.parent_id });
+      stored = [...stored, made];
+      return success(made);
+    };
+    return {
+      update,
+      create,
+      replies: {
+        list_account_details: () => success(stored),
+        update_account: ({ id, patch }: { id: string; patch: object }) => update(id, patch),
+        create_account: create,
+      } as Record<string, Reply>,
+    };
+  }
+
+  const row = (screen: Screen, name: string) => screen.getByRole('row', { name, exact: true });
+  const box = (screen: Screen, name: string, label: string) =>
+    row(screen, name).getByRole('textbox', { name: label, exact: true });
+  const save = (screen: Screen) => screen.getByTestId('accounts-save');
+
+  test('a failed load says why and offers no table', async () => {
+    const { screen } = await settingsPage('accounts', {
+      list_account_details: () => failure('internal', 'boom'),
+    });
+
+    await expect
+      .element(screen.getByText('Failed to load accounts: internal error: boom'))
+      .toBeVisible();
+    await expect.element(screen.getByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('a double click sends one patch of the edited fields and refreshes the accounts', async () => {
+    const { screen, sent, refreshed, writes } = await settingsPage(
+      'accounts',
+      ledger([JAR]).replies,
+    );
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await expect.element(save(screen)).toHaveTextContent('save 1 change');
+
+    clickTwice(save(screen).element());
+
+    await expect.element(row(screen, 'Tin')).toBeVisible();
+    await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
+    expect(sent('update_account')).toEqual([
+      { id: 'jar', expected_events: 1, patch: { name: 'Tin' } },
+    ]);
+    expect(refreshed).toEqual(['catalog']);
+    expect(writes.value).toBe(1);
+  });
+
+  test('of several edits, exactly those that fail stay staged', async () => {
+    const { replies, update, create } = ledger([JAR, BOAT]);
+    const page = await settingsPage('accounts', {
+      ...replies,
+      update_account: ({ id, patch }: { id: string; patch: object }) =>
+        id === 'jar' ? failure('internal', 'disk full') : update(id, patch),
+      create_account: (args: { name: string; parent_id: null }) =>
+        args.name === 'Kite' ? failure('validation', 'sibling clash') : create(args),
+    });
+    const { screen, sent } = page;
+    await box(screen, 'Jar', 'description').fill('Coins');
+    await box(screen, 'Boat', 'description').fill('Dinghy');
+    for (const [i, name] of ['Kite', 'Raft'].entries()) {
+      await screen.getByRole('button', { name: '+ add account' }).click();
+      const draft = screen.getByTestId('account-draft').nth(i);
+      await draft.getByRole('textbox', { name: 'name', exact: true }).fill(name);
+      await draft.getByRole('combobox', { name: 'type', exact: true }).selectOptions('asset');
+    }
+    await save(screen).click();
+
+    await expect.element(save(screen)).toHaveTextContent('save 2 changes');
+    await expect
+      .element(row(screen, 'Jar').getByRole('alert'))
+      .toHaveTextContent('internal error: disk full');
+    await expect.element(box(screen, 'Jar', 'description')).toHaveValue('Coins');
+    await expect.element(row(screen, 'Raft')).toBeVisible();
+    const kite = screen.getByTestId('account-draft');
+    await expect
+      .element(kite.getByRole('alert'))
+      .toHaveTextContent('validation error: sibling clash');
+
+    Object.assign(page.replies, replies);
+    await save(screen).click();
+    await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
+    expect(sent('update_account')).toHaveLength(3);
+    expect(sent('create_account')).toHaveLength(3);
+  });
+
+  test('a refused cost blocks its own row, says why and is sent once it reads', async () => {
+    const { screen, sent } = await settingsPage('accounts', ledger([JAR, BOAT]).replies);
+    await row(screen, 'Boat').getByText('Asset details').click();
+    const cost = box(screen, 'Boat', 'cost');
+    await cost.fill('A$12');
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await save(screen).click();
+
+    await expect.element(row(screen, 'Tin')).toBeVisible();
+    await expect.element(row(screen, 'Boat').getByRole('alert')).toBeVisible();
+    await expect.element(cost).toHaveValue('A$12');
+    expect(sent('update_account')).toHaveLength(1);
+
+    await cost.fill('12,000');
+    await save(screen).click();
+    await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
+    expect(sent('update_account')[1]).toEqual({
+      id: 'boat',
+      expected_events: 1,
+      patch: { acquisition: { date: null, cost: '12000', depreciation_policy: null } },
+    });
+  });
+
+  test('a new account whose save got no answer is not offered again once it is listed', async () => {
+    const { replies, create } = ledger([JAR]);
+    const { screen } = await settingsPage(
+      'accounts',
+      {
+        ...replies,
+        create_account: (args: { name: string; parent_id: string }) => {
+          create(args);
+          return badGateway();
+        },
+      },
+      { draft: { type: null, parent: 'jar' }, focus: null },
+    );
+    const draft = screen.getByTestId('account-draft');
+    await draft.getByRole('textbox', { name: 'name', exact: true }).fill('Coins');
+    await save(screen).click();
+
+    await expect.element(row(screen, 'Coins')).toBeVisible();
+    await expect.element(draft).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
+  });
+
+  test('an edit whose save got no answer stays staged and says so', async () => {
+    const { replies } = ledger([JAR]);
+    const { screen } = await settingsPage('accounts', { ...replies, update_account: badGateway });
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await save(screen).click();
+
+    await expect
+      .element(row(screen, 'Jar').getByText(/^no answer came, so it may have been changed/))
+      .toBeVisible();
+    await expect.element(box(screen, 'Jar', 'name')).toHaveValue('Tin');
+  });
+
+  test('what is typed while a save runs stays staged', async () => {
+    const { replies, update } = ledger([JAR]);
+    const held = Promise.withResolvers<void>();
+    const { screen } = await settingsPage('accounts', {
+      ...replies,
+      update_account: async ({ id, patch }: { id: string; patch: object }) => {
+        await held.promise;
+        return update(id, patch);
+      },
+    });
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await save(screen).click();
+    await box(screen, 'Jar', 'description').fill('Coins');
+    held.resolve();
+
+    await expect.element(row(screen, 'Tin')).toBeVisible();
+    await expect.element(box(screen, 'Tin', 'description')).toHaveValue('Coins');
+    await expect.element(save(screen)).toHaveTextContent('save 1 change');
+  });
+
+  test('a new account listed before its save answers shows once', async () => {
+    const { replies, create } = ledger([JAR]);
+    const held = Promise.withResolvers<void>();
+    const { screen, sent } = await settingsPage(
+      'accounts',
+      {
+        ...replies,
+        create_account: async (args: { name: string; parent_id: string }) => {
+          const reply = create(args);
+          await held.promise;
+          return reply;
+        },
+      },
+      { draft: { type: null, parent: 'jar' }, focus: null },
+    );
+    const draft = screen.getByTestId('account-draft');
+    await draft.getByRole('textbox', { name: 'name', exact: true }).fill('Coins');
+    await save(screen).click();
+    window.dispatchEvent(new FocusEvent('focus'));
+    await expect.element(row(screen, 'Coins')).toBeVisible();
+    held.resolve();
+
+    await expect.element(draft).not.toBeInTheDocument();
+    await expect.element(row(screen, 'Coins')).toBeVisible();
+    expect(sent('create_account')).toHaveLength(1);
+  });
+
+  test('a save that fails after the user has left says so in a toast', async () => {
+    const held = Promise.withResolvers<Response>();
+    const { screen, toasts } = await settingsPage('accounts', {
+      ...ledger([JAR]).replies,
+      update_account: () => held.promise,
+    });
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await save(screen).click();
+    await screen.getByTestId('settings-nav-general').click();
+
+    held.resolve(failure('internal', 'disk full'));
+
+    await expect
+      .poll(() => toasts.items.map(({ message }) => message))
+      .toEqual(['Jar: internal error: disk full']);
+  });
+
+  test('a double click reopens an account once', async () => {
+    const { replies, update } = ledger([{ ...JAR, closed_on: '2025-06-30' }]);
+    const { screen, sent } = await settingsPage('accounts', {
+      ...replies,
+      reopen_account: ({ id }: { id: string }) => {
+        update(id, { closed_on: null });
+        return success(null);
+      },
+    });
+
+    const reopen = row(screen, 'Jar').getByRole('button', { name: 'reopen' });
+    await expect.element(reopen).toBeEnabled();
+    clickTwice(reopen.element());
+
+    await expect.element(row(screen, 'Jar').getByRole('button', { name: 'close…' })).toBeEnabled();
+    expect(sent('reopen_account')).toEqual([{ id: 'jar' }]);
+  });
+
+  test('a link to an account focuses its row once and is then spent', async () => {
+    const { screen, onentered } = await settingsPage('accounts', ledger([BOAT, JAR]).replies, {
+      draft: null,
+      focus: 'jar',
+    });
+
+    await expect.element(box(screen, 'Jar', 'name')).toHaveFocus();
+    await expect.element(row(screen, 'Jar')).toHaveAttribute('aria-current', 'true');
+    expect(onentered).toHaveBeenCalledOnce();
   });
 });
 

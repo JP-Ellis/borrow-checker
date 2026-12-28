@@ -6,6 +6,8 @@ interface Props {
   name: string;
   /** Whether there is anything to save. */
   open: boolean;
+  /** The words on Save. */
+  label?: string;
   saving: boolean;
   /** Whether something other than a running save stops Save. */
   blocked?: boolean;
@@ -16,7 +18,16 @@ interface Props {
 }
 
 /** Saves or discards the staged edits of a settings section. */
-const { name, open, saving, blocked = false, onsave, ondiscard, children }: Props = $props();
+const {
+  name,
+  open,
+  label = 'save',
+  saving,
+  blocked = false,
+  onsave,
+  ondiscard,
+  children,
+}: Props = $props();
 </script>
 
 <div class={['savebar', { open }]} data-testid={`${name}-savebar`}>
@@ -32,7 +43,7 @@ const { name, open, saving, blocked = false, onsave, ondiscard, children }: Prop
     disabled={saving || blocked}
     onclick={onsave}
   >
-    save
+    {label}
   </button>
 </div>
 
