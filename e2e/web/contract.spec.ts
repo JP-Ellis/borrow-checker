@@ -2,7 +2,7 @@
  * The generated client against a real server, and its error messages against
  * Rust's. `web/src/lib/api/client.test.ts` covers replies the server never sends.
  */
-import { ApiError, type BcError, call, decimalString } from '../../web/src/lib/api/generated/contract.js';
+import { ApiError, type BcError, call, decimalString, upload } from '../../web/src/lib/api/generated/contract.js';
 import { errorMessages } from '../contract/samples.js';
 import { expect, test } from './support/app.js';
 
@@ -53,6 +53,12 @@ test('a read, a warned write and a refusal keep their types', async ({ app }) =>
   expect(await failure(call('unarchive_account', { id: cash.id }))).toEqual({
     kind: 'not_archived',
     detail: cash.id,
+  });
+
+  const statement = new File(['Date,Amount'], 'june.csv');
+  expect(await failure(upload('no such profile', statement))).toEqual({
+    kind: 'not_found',
+    detail: "import profile 'no such profile'",
   });
 });
 

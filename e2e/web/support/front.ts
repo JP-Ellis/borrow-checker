@@ -48,8 +48,8 @@ function forward(backend: URL, req: IncomingMessage, res: ServerResponse): void 
 }
 
 /**
- * Serves `dir` as the web app and forwards `/rpc/` to `backend`. Everything
- * else follows `borrow-checker-server`'s `assets::serve`: a file by its type,
+ * Serves `dir` as the web app and forwards `/rpc/` and `/uploads/` to
+ * `backend`. Everything else follows `borrow-checker-server`'s `assets::serve`: a file by its type,
  * 404 for a missing path with an extension, `index.html` for any other path.
  */
 export async function serveFront(dir: string, backend: string): Promise<{ url: string; close(): Promise<void> }> {
@@ -58,7 +58,7 @@ export async function serveFront(dir: string, backend: string): Promise<{ url: s
 
   const server = createServer((req, res) => {
     const path = req.url!.split('?', 1)[0]!.replace(/^\/+/, '');
-    if (path.startsWith('rpc/')) {
+    if (/^(rpc|uploads)\//.test(path)) {
       forward(target, req, res);
     } else if (files.has(path)) {
       res.setHeader('content-type', TYPES[extname(path)] ?? 'application/octet-stream');
