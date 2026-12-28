@@ -431,7 +431,8 @@ impl Service {
     ///
     /// # Returns
     ///
-    /// A [`DiscardOutcome`] describing what was removed.
+    /// The [`DiscardRecord`] of the discard, which [`Self::discards`] then
+    /// lists.
     ///
     /// # Errors
     ///
@@ -446,7 +447,7 @@ impl Service {
         &self,
         id: &ImportBatchId,
         snapshot: Option<&Path>,
-    ) -> BcResult<DiscardOutcome> {
+    ) -> BcResult<DiscardRecord> {
         discard::discard(&self.pool, id, snapshot).await
     }
 

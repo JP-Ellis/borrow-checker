@@ -147,7 +147,7 @@ pub struct Dependant {
     pub edited: usize,
 }
 
-/// One discard, read back from its audit event.
+/// One discard: what it did, when, and the backup taken before it.
 ///
 /// Re-exported from the crate root as [`crate::DiscardRecord`].
 #[non_exhaustive]
@@ -172,7 +172,7 @@ pub struct Record {
 ///
 /// # Returns
 ///
-/// An [`Outcome`] describing everything the discard removed.
+/// The [`Record`] of the discard, as [`records`] reads it back.
 ///
 /// # Errors
 ///
@@ -187,12 +187,13 @@ pub(crate) async fn discard(
     pool: &SqlitePool,
     id: &ImportBatchId,
     snapshot: Option<&Path>,
-) -> BcResult<Outcome> {
+) -> BcResult<Record> {
     let mut db_tx = pool.begin().await?;
     let outcome = undo(&mut db_tx, &TransactionService::new(pool.clone()), id).await?;
 
+    let discarded_at = Timestamp::now();
     sqlx::query("UPDATE import_batches SET discarded_at = ? WHERE id = ?")
-        .bind(Timestamp::now().to_string())
+        .bind(discarded_at.to_string())
         .bind(id.to_string())
         .execute(&mut *db_tx)
         .await?;
@@ -222,7 +223,11 @@ pub(crate) async fn discard(
         restored_transactions = outcome.restored_transactions,
         "import batch discarded"
     );
-    Ok(outcome)
+    Ok(Record {
+        outcome,
+        discarded_at,
+        snapshot: snapshot.map(Path::to_path_buf),
+    })
 }
 
 /// Reports what [`discard`] would do to a batch, and does none of it.
@@ -1940,7 +1945,11 @@ mod tests {
         let (tx, posting) = transaction_with_posting(&pool, &acct).await;
         attach(&pool, &batch, &tx, &posting, &acct, true).await;
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         assert_eq!(outcome.removed_transactions, 1);
@@ -1965,7 +1974,11 @@ mod tests {
             .await
             .expect("reverse");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_transactions, 2);
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM postings").await, 0);
@@ -2012,7 +2025,11 @@ mod tests {
         let (tx, posting) = transaction_with_posting(&pool, &acct).await;
         attach(&pool, &batch, &tx, &posting, &acct, false).await;
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 0);
         assert_eq!(outcome.removed_transactions, 0);
@@ -2040,7 +2057,11 @@ mod tests {
         let second_posting = add_posting(&pool, &tx, &other).await;
         attach(&pool, &second, &tx, &second_posting, &other, true).await;
 
-        let outcome = batches.discard(&second, None).await.expect("discard");
+        let outcome = batches
+            .discard(&second, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         assert_eq!(
@@ -2069,7 +2090,11 @@ mod tests {
             .await
             .expect("tombstone");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.freed_tombstones, 1);
         assert_eq!(outcome.removed_postings, 0, "the posting was already gone");
@@ -2105,7 +2130,11 @@ mod tests {
             .await
             .expect("delete posting");
 
-        let outcome = batches.discard(&second, None).await.expect("discard");
+        let outcome = batches
+            .discard(&second, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_transactions, 1);
         assert_eq!(
@@ -2137,7 +2166,11 @@ mod tests {
         // first run's own reference already holds slot 0 on this fingerprint.
         let adopted_ref = attach_at(&pool, &second, &tx, &posting, &acct, false, 1).await;
 
-        let outcome = batches.discard(&first, None).await.expect("discard");
+        let outcome = batches
+            .discard(&first, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1, "the first run's own leg goes");
         assert_eq!(
@@ -2184,7 +2217,11 @@ mod tests {
         attach(&pool, &first, &tx, &posting, &acct, true).await;
         attach_at(&pool, &second, &tx, &posting, &acct, false, 1).await;
 
-        let outcome = batches.discard(&first, None).await.expect("discard");
+        let outcome = batches
+            .discard(&first, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_transactions, 1, "nothing held it up");
         assert_eq!(outcome.other_batch_references_removed, 1);
@@ -2335,7 +2372,11 @@ mod tests {
         let minted = tags_for(&pool, &batch, &["gifts", "travel"]).await;
         tag_account(&pool, &acct, minted.ids.get("travel").expect("travel")).await;
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         let payload: String =
             sqlx::query_scalar("SELECT payload FROM events WHERE kind = 'ImportBatchDiscarded'")
@@ -2473,7 +2514,11 @@ mod tests {
             .await
             .expect("recategorise");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(
             outcome.removed_postings, 1,
@@ -2496,7 +2541,11 @@ mod tests {
             .await
             .expect("reconcile");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         assert_eq!(outcome.reconciled_postings, 1);
@@ -2522,7 +2571,11 @@ mod tests {
             .await
             .expect("correct the amount");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(
             outcome.edited_postings, 1,
@@ -2549,7 +2602,11 @@ mod tests {
             .await
             .expect("elide the reference amount");
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         assert_eq!(
@@ -2607,7 +2664,8 @@ mod tests {
         let outcome = batches
             .discard(&batch, None)
             .await
-            .expect("a tagged batch discards");
+            .expect("a tagged batch discards")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         assert_eq!(outcome.removed_transactions, 1);
@@ -2642,7 +2700,11 @@ mod tests {
         // Discard the middle leg only, which is the one that leaves a gap.
         attach(&pool, &batch, &tx, &second, &acct, true).await;
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_transactions, 0, "two legs still stand");
         let positions: Vec<i64> = sqlx::query_scalar(
@@ -2679,7 +2741,11 @@ mod tests {
         let (tx, posting) = transaction_with_posting(&pool, &acct).await;
         attach(&pool, &batch, &tx, &posting, &acct, true).await;
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.edited_postings, 0);
         assert_eq!(outcome.reconciled_postings, 0);
@@ -2694,7 +2760,11 @@ mod tests {
         attach(&pool, &batch, &tx, &posting, &acct, true).await;
         // Never closed: the counts say nothing, the rows say everything.
 
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_postings, 1);
         let record = batches.find_by_id(&batch).await.expect("find");
@@ -2960,6 +3030,7 @@ mod tests {
             .discard(&this, None)
             .await
             .expect("not blocked")
+            .outcome
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3053,7 +3124,8 @@ mod tests {
         let outcome = ImportBatchService::new(pool.clone())
             .discard(&batch, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_tags, 2, "food and food:groceries");
         assert_eq!(outcome.kept_tags, 0);
@@ -3078,7 +3150,8 @@ mod tests {
         let outcome = ImportBatchService::new(pool.clone())
             .discard(&batch, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_tags, 1, "food:groceries");
         assert_eq!(outcome.kept_tags, 1, "food still has a child");
@@ -3164,6 +3237,7 @@ mod tests {
             .discard(&batch, None)
             .await
             .expect("discard")
+            .outcome
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3219,7 +3293,11 @@ mod tests {
             .await
             .expect("tag posting");
 
-        let outcome = batches.discard(&older, None).await.expect("discard");
+        let outcome = batches
+            .discard(&older, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.kept_tags, 2);
         assert_eq!(outcome.removed_tags, 0);
@@ -3238,7 +3316,8 @@ mod tests {
         let outcome = ImportBatchService::new(pool.clone())
             .discard(&batch, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
 
         assert_eq!(outcome.removed_tags, 0);
         assert_eq!(outcome.kept_tags, 0);
@@ -3302,7 +3381,11 @@ mod tests {
 
         /// Discards `batch`.
         async fn discard(&self, batch: &ImportBatchId) -> Outcome {
-            self.batches.discard(batch, None).await.expect("discard")
+            self.batches
+                .discard(batch, None)
+                .await
+                .expect("discard")
+                .outcome
         }
 
         /// Stores `path` by hand, with no opening date and no commodities.
@@ -3895,7 +3978,7 @@ mod tests {
             before,
             "a preview must leave the database exactly as it found it"
         );
-        let discarded = batches.discard(batch, None).await.expect("discard");
+        let discarded = batches.discard(batch, None).await.expect("discard").outcome;
         assert_eq!(previewed, discarded);
     }
 
@@ -3996,11 +4079,13 @@ mod tests {
         let first_outcome = batches
             .discard(&first, Some(snapshot))
             .await
-            .expect("discard first");
+            .expect("discard first")
+            .outcome;
         let second_outcome = batches
             .discard(&second, None)
             .await
-            .expect("discard second");
+            .expect("discard second")
+            .outcome;
 
         let records = batches.discards().await.expect("discards");
         let [newest, oldest] = records.as_slice() else {
@@ -4030,7 +4115,8 @@ mod tests {
         let outcome = batches
             .discard(&batch, Some(snapshot))
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
         let stripped = sqlx::query(
             "UPDATE events SET payload = json_remove(payload, '$.snapshot') \
              WHERE kind = 'ImportBatchDiscarded' AND payload ->> '$.snapshot' IS NOT NULL",

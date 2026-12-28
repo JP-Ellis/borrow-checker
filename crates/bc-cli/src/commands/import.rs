@@ -261,7 +261,11 @@ async fn execute_discard(args: DiscardArgs, ctx: &AppContext) -> CliResult<()> {
         None
     };
 
-    let outcome = ctx.batches.discard(&batch_id, snapshot.as_deref()).await?;
+    let outcome = ctx
+        .batches
+        .discard(&batch_id, snapshot.as_deref())
+        .await?
+        .outcome;
 
     if ctx.json {
         return crate::output::print_json(&discard_to_json(&outcome, &record, snapshot.as_deref()));
@@ -3208,7 +3212,7 @@ mod tests {
             .await
             .expect("close");
         let record = batches.find_by_id(&id).await.expect("find");
-        let outcome = batches.discard(&id, None).await.expect("discard");
+        let outcome = batches.discard(&id, None).await.expect("discard").outcome;
 
         let rendered = super::render_discard(&outcome, &record, None);
 
@@ -3735,7 +3739,11 @@ mod tests {
         edit_scenario(pool, &batch, &acct).await;
 
         let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
         (outcome, record)
     }
 
@@ -4023,7 +4031,11 @@ mod tests {
         reconciled_scenario(&pool, &batch, &acct).await;
 
         let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         pretty_assertions::assert_eq!(outcome.edited_postings, 0);
         pretty_assertions::assert_eq!(outcome.reconciled_postings, 2);
@@ -4074,7 +4086,11 @@ mod tests {
         delete_posting(&pool, other_posting).await;
 
         let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         pretty_assertions::assert_eq!(outcome.other_batch_references_removed, 1);
 
@@ -4101,7 +4117,11 @@ mod tests {
         flagged_scenario(&pool, &batch, &acct).await;
 
         let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches.discard(&batch, None).await.expect("discard");
+        let outcome = batches
+            .discard(&batch, None)
+            .await
+            .expect("discard")
+            .outcome;
 
         pretty_assertions::assert_eq!(outcome.flagged_postings, 4);
         pretty_assertions::assert_eq!(
@@ -4255,7 +4275,11 @@ mod tests {
         let id = batches.open(None, "csv").await.expect("open");
         let record = batches.find_by_id(&id).await.expect("find");
         let snapshot = std::path::Path::new("/backups/ledger.pre-discard.sqlite");
-        let outcome = batches.discard(&id, Some(snapshot)).await.expect("discard");
+        let outcome = batches
+            .discard(&id, Some(snapshot))
+            .await
+            .expect("discard")
+            .outcome;
 
         let rendered = super::render_discard(&outcome, &record, Some(snapshot));
         let payload = super::discard_to_json(&outcome, &record, Some(snapshot));
