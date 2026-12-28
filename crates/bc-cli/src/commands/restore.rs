@@ -31,7 +31,7 @@ pub struct Args {
 /// # Errors
 ///
 /// Returns [`crate::error::CliError`] if this ledger has no backup of the
-/// given name, the file is not a valid backup, a server has the database open,
+/// given name, the file is not a valid backup, another process has the database open,
 /// or the restore fails.
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     let reply = if let Some(name) = pool_name(&args.path) {

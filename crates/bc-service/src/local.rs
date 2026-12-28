@@ -67,9 +67,9 @@ impl AppState {
     /// Replaces the database with the backup at `candidate`, for a state from
     /// [`Self::open_shared`].
     ///
-    /// Snapshots the current database first. The connection pool closes before
-    /// the swap, so no connection can write stale frames over the restored
-    /// file, and this state runs no further command.
+    /// Closes this state first, so it runs no further command, then waits
+    /// briefly for every other command to close the database. Snapshots the
+    /// current database before the swap.
     ///
     /// # Arguments
     ///
@@ -77,23 +77,18 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::Internal`] if another process holds the database
-    /// lock, or the snapshot or the swap fails. Returns
+    /// Returns [`BcError::Internal`] if a server has the database open, or the
+    /// snapshot or the swap fails, and [`BcError::Conflict`] if another command
+    /// still has it open after the wait. Returns
     /// [`BcError::Validation`] or [`BcError::Internal`] if `candidate` is not a
     /// readable ledger. The database is unchanged in all of these cases.
-    ///
-    /// Also returns [`BcError::Internal`] if the restore succeeded but a
-    /// pending one could not be removed; the message says what to delete.
     pub async fn restore_in_place(&self, candidate: &Path) -> Result<Reply<()>, BcError> {
         // Before the lock, whose file would outlive a refusal.
         bc_core::BackupService::validate(candidate).await?;
-        let _lock = bc_core::DbLock::acquire(&self.db_path)?;
-        self.backup.pre_restore_snapshot().await?;
+        let lock = bc_core::DbLock::acquire(&self.db_path)?;
         self.close().await;
-        bc_core::BackupService::swap_in(candidate, &self.db_path).await?;
-        // A server that exited since this state opened can have left a restore,
-        // which would replace this one at the next start.
-        pending_restore::cancel(&self.db_path)?;
+        let swap = pending_restore::exclude_commands(&lock).await?;
+        bc_core::BackupService::restore(candidate, &swap, &self.backup.current_policy()).await?;
         Ok(Reply::new(()))
     }
 }

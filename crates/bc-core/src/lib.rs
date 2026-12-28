@@ -91,6 +91,8 @@ pub use db::open_db;
 pub use db::open_db_at;
 pub use db::open_db_with_backup;
 pub use db_lock::DbLock;
+pub use db_lock::OpenLock;
+pub use db_lock::SwapLock;
 pub use error::BcError;
 pub use error::BcResult;
 pub use events::DeletedPosting;

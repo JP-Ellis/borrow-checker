@@ -7,6 +7,7 @@ use bc_api::Reply;
 use crate::AppState;
 use crate::Handle;
 use crate::pending_restore;
+use crate::state::backup_policy;
 
 /// Snapshots the database to the managed backup directory.
 ///
@@ -43,17 +44,19 @@ impl Handle<bc_api::commands::ListBackups> for AppState {
 
 /// Restores a backup: at the next start for a server, at once otherwise.
 ///
-/// A server validates the backup, snapshots the current database and writes the
-/// restore marker. Its caller then restarts it, so [`crate::AppState::open`]
-/// swaps the file in before any connection opens. A state from
+/// A server validates the backup, checks that no command has the database open
+/// and writes the restore marker. Its caller then restarts it, so
+/// [`crate::AppState::open`] snapshots the database and swaps the file in
+/// before any connection opens. A state from
 /// [`crate::AppState::open_shared`] has no restart to wait for and calls
 /// [`crate::AppState::restore_in_place`].
 ///
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] if a server is given a file that is
-/// not a valid backup, or [`bc_api::BcError::Internal`] on any other failure.
-/// Without a server's lock, returns what
+/// not a valid backup, [`bc_api::BcError::Conflict`] if a command still has the
+/// database open after a short wait, or [`bc_api::BcError::Internal`] on any
+/// other failure. Without a server's lock, returns what
 /// [`crate::AppState::restore_in_place`] returns.
 impl Handle<bc_api::commands::RestoreDatabase> for AppState {
     async fn handle(
@@ -62,13 +65,15 @@ impl Handle<bc_api::commands::RestoreDatabase> for AppState {
     ) -> Result<Reply<()>, bc_api::BcError> {
         let bc_api::commands::RestoreDatabaseArgs { path } = args;
         let candidate = PathBuf::from(&path);
-        if self.lock.is_none() {
+        let Some(lock) = &self.lock else {
             return self.restore_in_place(&candidate).await;
-        }
+        };
         bc_core::BackupService::validate(&candidate)
             .await
             .map_err(|e| bc_api::BcError::Validation(e.to_string()))?;
-        self.backup.pre_restore_snapshot().await?;
+        // Held until the marker is written: a command that opens the database
+        // later sees the marker and waits for the restore.
+        let _swap = pending_restore::exclude_commands(lock).await?;
         let marker = pending_restore::marker_path(&self.db_path);
         std::fs::write(&marker, path.as_bytes())
             .map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
@@ -125,14 +130,7 @@ impl Handle<bc_api::commands::UpdateBackupSettings> for AppState {
         // startup policy.
         let reloaded =
             bc_config::Settings::load().map_err(|e| bc_api::BcError::Internal(e.to_string()))?;
-        let b = reloaded.backup();
-        let policy = bc_core::BackupPolicy::new(
-            b.resolved_dir(),
-            b.retain_count(),
-            b.retain_days(),
-            b.auto_pre_migration(),
-        );
-        self.backup.set_policy(policy);
+        self.backup.set_policy(backup_policy(&reloaded));
         Ok(Reply::new(()))
     }
 }
