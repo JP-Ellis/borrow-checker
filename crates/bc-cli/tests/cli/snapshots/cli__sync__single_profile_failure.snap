@@ -1,0 +1,13 @@
+---
+source: crates/bc-cli/tests/cli/sync.rs
+expression: "ctx.run(command(&ctx).args([\"sync\", \"--profile\", \"b-gone\"]))"
+---
+success: false
+exit_code: 1
+----- stdout -----
+profile      txns  attached   skipped  warnings  batch
+b-gone          —         —         —         —  failed (importer): parse error: bad value: source_dir: cannot read directory "Gone": No such file or directory (os error 44)
+
+1 profile, 1 failed. 0 transactions imported, 0 postings skipped.
+----- stderr -----
+error: import error: parse error: bad value: source_dir: cannot read directory "Gone": No such file or directory (os error 44)

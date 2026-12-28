@@ -6,6 +6,24 @@ use assert_cmd::Command;
 use assert_fs::TempDir;
 use regex::Regex;
 
+/// The prefix of each kind of ID, and the text a snapshot shows for one.
+const IDS: [(&str, &str); 14] = [
+    ("account", "[ACCOUNT_ID]"),
+    ("import_batch", "[BATCH_ID]"),
+    ("ledger", "[LEDGER_ID]"),
+    ("transaction", "[TRANSACTION_ID]"),
+    ("posting", "[POSTING_ID]"),
+    ("profile", "[PROFILE_ID]"),
+    ("valuation", "[VALUATION_ID]"),
+    ("loan", "[LOAN_ID]"),
+    ("depreciation", "[DEPRECIATION_ID]"),
+    ("budget_rev", "[BUDGET_REVISION_ID]"),
+    ("budget_alloc", "[ALLOCATION_ID]"),
+    ("budget", "[BUDGET_ID]"),
+    ("tag", "[TAG_ID]"),
+    ("commodity", "[COMMODITY_ID]"),
+];
+
 /// Isolated test environment: fresh SQLite database in a temp directory.
 #[expect(
     clippy::partial_pub_fields,
@@ -31,7 +49,7 @@ impl TestContext {
         let home_path_escaped = regex::escape(home_path);
         // `--json` output doubles each `\` of a Windows path.
         let home_path_json_escaped = regex::escape(&home_path.replace('\\', "\\\\"));
-        let filters = vec![
+        let mut filters = vec![
             (
                 Regex::new("borrow-checker\\.exe").expect("valid regex"),
                 "borrow-checker".to_owned(),
@@ -54,52 +72,8 @@ impl TestContext {
                 String::new(),
             ),
             (
-                Regex::new("account_[0-9a-z]{26}").expect("valid regex"),
-                "[ACCOUNT_ID]".to_owned(),
-            ),
-            (
-                Regex::new("transaction_[0-9a-z]{26}").expect("valid regex"),
-                "[TRANSACTION_ID]".to_owned(),
-            ),
-            (
-                Regex::new("posting_[0-9a-z]{26}").expect("valid regex"),
-                "[POSTING_ID]".to_owned(),
-            ),
-            (
-                Regex::new("profile_[0-9a-z]{26}").expect("valid regex"),
-                "[PROFILE_ID]".to_owned(),
-            ),
-            (
-                Regex::new("valuation_[0-9a-z]{26}").expect("valid regex"),
-                "[VALUATION_ID]".to_owned(),
-            ),
-            (
-                Regex::new("loan_[0-9a-z]{26}").expect("valid regex"),
-                "[LOAN_ID]".to_owned(),
-            ),
-            (
-                Regex::new("depreciation_[0-9a-z]{26}").expect("valid regex"),
-                "[DEPRECIATION_ID]".to_owned(),
-            ),
-            (
-                Regex::new("budget_rev_[0-9a-z]{26}").expect("valid regex"),
-                "[BUDGET_REVISION_ID]".to_owned(),
-            ),
-            (
-                Regex::new("budget_alloc_[0-9a-z]{26}").expect("valid regex"),
-                "[ALLOCATION_ID]".to_owned(),
-            ),
-            (
-                Regex::new("budget_[0-9a-z]{26}").expect("valid regex"),
-                "[BUDGET_ID]".to_owned(),
-            ),
-            (
-                Regex::new("tag_[0-9a-z]{26}").expect("valid regex"),
-                "[TAG_ID]".to_owned(),
-            ),
-            (
-                Regex::new("commodity_[0-9a-z]{26}").expect("valid regex"),
-                "[COMMODITY_ID]".to_owned(),
+                Regex::new(r"\d{8}-\d+(\.pre-(?:import|discard)\.sqlite)").expect("valid regex"),
+                "[STAMP]${1}".to_owned(),
             ),
             (
                 Regex::new(&format!(r"{home_path_json_escaped}(?:\\\\|/)"))
@@ -139,6 +113,10 @@ impl TestContext {
                 String::new(),
             ),
         ];
+        filters.extend(IDS.map(|(prefix, label)| {
+            let id = Regex::new(&format!("{prefix}_[0-9a-z]{{26}}")).expect("valid regex");
+            (id, label.to_owned())
+        }));
 
         Self {
             home_dir,

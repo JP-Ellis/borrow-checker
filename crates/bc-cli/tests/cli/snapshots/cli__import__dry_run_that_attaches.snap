@@ -1,0 +1,17 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &dry_run)"
+---
+success: true
+exit_code: 0
+----- stdout -----
+dry run — profile 'everyday', importer 'csv'
+nothing was written
+
+warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+
+would create 0 new transactions, attach 2 postings to existing
+
+ACCOUNT        WOULD POST
+Expenses:Food       49.50  AUD
+----- stderr -----

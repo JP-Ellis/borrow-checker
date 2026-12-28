@@ -1,0 +1,15 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &[\"import\", \"run\", \"--profile\", \"everyday\"])"
+---
+success: false
+exit_code: 5
+----- stdout -----
+1 of 2 files failed:
+  Everyday/2026-02.csv: bad value for field 'Date': row 1: '05/02/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input
+Their rows were not imported. Fix the profile or the file, then re-run.
+
+Imported 1 transaction, attached 0 postings.
+----- stderr -----
+ERROR skipping import file plugin="csv" extra_fields=path = Everyday/2026-02.csv, reason = bad value for field 'Date': row 1: '05/02/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input
+error: 1 file failed to import

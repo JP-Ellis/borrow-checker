@@ -1,0 +1,11 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: discard(older)
+---
+success: true
+exit_code: 0
+----- stdout -----
+Discarded batch [BATCH_ID] (csv, [TIMESTAMP]).
+  1 posting removed, 1 transaction removed
+  Pre-discard snapshot: [TEMP_DIR]/backups/[LEDGER_ID]/[STAMP].pre-discard.sqlite
+----- stderr -----

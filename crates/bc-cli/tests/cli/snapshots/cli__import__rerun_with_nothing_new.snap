@@ -1,0 +1,14 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &run)"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Imported 0 transactions, attached 0 postings.
+
+Skipped 2 postings naming 1 unknown account:
+  Expenses:Food
+Create it and re-run to import those postings.
+----- stderr -----
+WARN account path names no existing account; create it and re-run to attach the legs skipped now location="Everyday/2026-01.csv data row 1" account="Expenses:Food" detail="Expenses:Food (resolved as far as '', missing 'Expenses')"

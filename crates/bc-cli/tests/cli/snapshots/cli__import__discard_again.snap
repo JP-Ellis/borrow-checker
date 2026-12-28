@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: discard(older)
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: invalid input: import batch [BATCH_ID] has already been discarded

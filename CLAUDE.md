@@ -126,13 +126,13 @@ the `cargo` shim re-applies it, so
 clear it inside `mise exec` instead.
 
 **Plugin-loading tests need built plugins.** The `bc-plugins` integration tests
-and the `bc-cli` export and apply tests load the `wasm32-wasip2` artifacts that
-`mise run build-plugins` stages in `target/plugins/`. They fail in a checkout
-that has not built them. To verify unrelated work, exclude them:
+and the `bc-cli` export, apply, import and sync tests load the `wasm32-wasip2`
+artifacts that `mise run build-plugins` stages in `target/plugins/`. They fail
+in a checkout that has not built them. To verify unrelated work, exclude them:
 
 ```sh
 cargo nextest run --workspace \
-  -E 'not package(bc-plugins) and not (binary_id(bc-cli::cli) and test(/^(export|apply)::/))'
+  -E 'not package(bc-plugins) and not (binary_id(bc-cli::cli) and test(/^(export|apply|import|sync)::/))'
 ```
 
 Plugin *unit* tests run natively, where `usize` is
