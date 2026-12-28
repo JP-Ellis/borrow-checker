@@ -37,6 +37,11 @@ const CARDS = [
     path: '/__test/page/settings/backup',
     description: 'Backup settings and the pool: loading, failed, clean, edited and empty.',
   },
+  {
+    title: 'Transfers',
+    path: '/__test/page/settings/transfers',
+    description: 'Suggested transfers: loading, failed, empty, a running merge and a failed one.',
+  },
 ];
 </script>
 

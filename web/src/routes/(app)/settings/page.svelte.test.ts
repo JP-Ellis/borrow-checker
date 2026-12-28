@@ -7,11 +7,12 @@ import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
-import { assetNode, detailOf } from '#lib/testing/accounts.ts';
+import { amount, assetNode, detailOf } from '#lib/testing/accounts.ts';
 import { BACKUP_SETTINGS, backup } from '#lib/testing/backup.ts';
 import { commodity } from '#lib/testing/definitions.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { SETTINGS } from '#lib/testing/settings.ts';
+import { suggestion } from '#lib/testing/transfers.ts';
 import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 
 afterEach(() => {
@@ -569,5 +570,155 @@ describe('backup', () => {
 
     expect(screen.container.textContent).toContain(message);
     expect(sent('get_settings')).toEqual([]);
+  });
+});
+
+describe('transfers', () => {
+  const LOAN = suggestion();
+  const HOLIDAY = suggestion({
+    debit: 'debit-2',
+    credit: 'credit-2',
+    amount: amount('1250.5', 'USD'),
+    credit_account: 'Travel',
+  });
+  const cards = (screen: Screen) => screen.getByTestId('transfer-suggestion');
+  const mergeButton = (screen: Screen) => screen.getByTestId('transfer-merge').first();
+
+  /** The section over a server that drops each pair it merges. */
+  async function transfers(replies: Record<string, Reply> = {}) {
+    let stored = [LOAN, HOLIDAY];
+    const page = await settingsPage('transfers', {
+      suggest_transfers: () => success(stored),
+      merge_transactions: ({ survivor }: { survivor: string }) => {
+        stored = stored.filter(({ debit }) => debit !== survivor);
+        return success(null);
+      },
+      unmerge_transaction: () => {
+        stored = [LOAN, HOLIDAY];
+        return success('credit-1');
+      },
+      ...replies,
+    });
+    await expect.element(mergeButton(page.screen)).toBeVisible();
+    return { ...page, store: (list: typeof stored) => (stored = list) };
+  }
+
+  test('each amount shows in its own currency', async () => {
+    const { screen } = await transfers();
+    await expect.element(screen.getByText('+$1,250.50')).toBeVisible();
+  });
+
+  test('two clicks merge a pair once, and Undo brings it back', async () => {
+    const { screen, sent, toasts, refreshed, writes } = await transfers();
+
+    clickTwice(mergeButton(screen).element());
+
+    await expect.poll(() => cards(screen).elements().length).toBe(1);
+    expect(sent('merge_transactions')).toEqual([{ survivor: 'debit-1', absorbed: 'credit-1' }]);
+    expect(refreshed).toEqual(['catalog']);
+    expect(writes.value).toBe(1);
+    const [toast] = toasts.items;
+    expect(toast).toMatchObject({ kind: 'success', message: 'Transactions merged.' });
+
+    toast?.action?.onActivate();
+    toast?.action?.onActivate();
+
+    await expect.poll(() => cards(screen).elements().length).toBe(2);
+    expect(sent('unmerge_transaction')).toEqual([{ transaction: 'debit-1' }]);
+  });
+
+  test('a merge that warns lists the warnings beside Undo until dismissed', async () => {
+    const { screen, toasts } = await transfers({
+      merge_transactions: () =>
+        Response.json({
+          value: null,
+          warnings: [{ kind: 'unbalanced_merge', account_id: null, message: 'residual of 20 AUD' }],
+        }),
+    });
+    await mergeButton(screen).click();
+
+    await expect
+      .poll(() => toasts.items)
+      .toMatchObject([
+        {
+          kind: 'warn',
+          message: 'Transactions merged with warnings\nresidual of 20 AUD',
+          action: { label: 'Undo' },
+        },
+      ]);
+  });
+
+  test.each([
+    ['changed', [{ ...LOAN, amount: amount('499') }, HOLIDAY], 'has changed. Check it again.', 2],
+    ['is gone', [HOLIDAY], 'is no longer suggested.', 1],
+  ])('a pair that %s since it loaded is not merged', async (_, now, why, left) => {
+    const { screen, sent, store } = await transfers();
+    store(now);
+    await mergeButton(screen).click();
+
+    await expect
+      .element(screen.getByText(`Nothing was merged: the transfer from Savings to Mortgage ${why}`))
+      .toBeVisible();
+    await expect.poll(() => cards(screen).elements().length).toBe(left);
+    expect(sent('merge_transactions')).toEqual([]);
+  });
+
+  test('a pair that cannot be checked is not merged', async () => {
+    const { screen, replies, sent } = await transfers();
+    replies.suggest_transfers = badGateway;
+    await mergeButton(screen).click();
+
+    await expect.element(screen.getByText(/^Nothing was merged, because/)).toBeVisible();
+    expect(sent('merge_transactions')).toEqual([]);
+  });
+
+  test.each<[string, Reply, RegExp]>([
+    ['refused', () => failure('validation', 'a reversal'), /^Merge failed: .*a reversal/],
+    ['given no answer', badGateway, /^No answer came .* may have been merged/],
+  ])('a merge that is %s says so and reloads the list', async (_, reply, message) => {
+    const { screen, sent, toasts } = await transfers({ merge_transactions: reply });
+    await mergeButton(screen).click();
+
+    await expect.element(screen.getByText(message)).toBeVisible();
+    // The first load, the check before the merge, and the reload.
+    await expect.poll(() => sent('suggest_transfers').length).toBe(3);
+    expect(toasts.items).toEqual([]);
+  });
+
+  test('an Undo that fails says so and can be tried again', async () => {
+    const { screen, replies, sent, toasts } = await transfers();
+    await mergeButton(screen).click();
+    await expect.poll(() => toasts.items.length).toBe(1);
+    replies.unmerge_transaction = () => failure('internal', 'disk full');
+    toasts.items[0]?.action?.onActivate();
+
+    await expect
+      .poll(() => toasts.items[1])
+      .toMatchObject({ kind: 'error', message: 'Undo failed: internal error: disk full' });
+    toasts.items[1]?.action?.onActivate();
+    await expect.poll(() => sent('unmerge_transaction').length).toBe(2);
+  });
+
+  test('a dismissed pair stays hidden after a write, until Refresh', async () => {
+    const { screen, sent, writes } = await transfers();
+    await screen.getByRole('button', { name: 'Dismiss' }).first().click();
+    await expect.poll(() => cards(screen).elements().length).toBe(1);
+
+    writes.bump();
+    await expect.poll(() => sent('suggest_transfers').length).toBe(2);
+    await expect.poll(() => cards(screen).elements().length).toBe(1);
+
+    await screen.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => cards(screen).elements().length).toBe(2);
+  });
+
+  test('a failed load says why and does not claim that there is nothing to merge', async () => {
+    const { screen } = await settingsPage('transfers', {
+      suggest_transfers: () => failure('internal', 'boom'),
+    });
+    await expect
+      .element(screen.getByText('Failed to load transfer suggestions: internal error: boom'))
+      .toBeVisible();
+    await expect.element(screen.getByText('No transfer suggestions.')).not.toBeInTheDocument();
   });
 });

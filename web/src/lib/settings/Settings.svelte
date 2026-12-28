@@ -6,6 +6,7 @@ import BackupSection from './BackupSection.svelte';
 import CurrenciesSection from './CurrenciesSection.svelte';
 import General from './General.svelte';
 import { SECTIONS, sectionFromQuery } from './sections.ts';
+import TransfersSection from './TransfersSection.svelte';
 
 interface Props {
   /** The `?section=` value, which picks the section to open. */
@@ -53,6 +54,8 @@ let section = $derived(linked);
       <AccountsSection {entry} {onentered} />
     {:else if section === 'backup'}
       <BackupSection wanted={backup} />
+    {:else if section === 'transfers'}
+      <TransfersSection />
     {/if}
   </div>
 </div>
