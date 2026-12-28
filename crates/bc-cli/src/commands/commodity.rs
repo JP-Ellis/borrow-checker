@@ -1,6 +1,5 @@
 //! Commodity registry sub-commands: list, create, update, delete.
 
-use bc_api::BcError;
 use bc_api::CommodityInfo;
 use bc_api::CommodityPatch;
 use bc_api::commands;
@@ -246,41 +245,18 @@ async fn create(ctx: &AppContext, args: CreateArgs) -> CliResult<()> {
     })
 }
 
-/// Resolves a user-supplied marker to the commodity it names.
-///
-/// Reuses [`bc_core::CommodityResolver`], the same matcher the importer uses,
-/// so a marker an import accepts is a marker the CLI accepts: **codes match
-/// case-insensitively; symbols and aliases match exactly**.
-///
-/// # Arguments
-///
-/// * `ctx` - The shared application context.
-/// * `marker` - A commodity code, symbol, or alias.
-///
-/// # Returns
-///
-/// The stored commodity the marker names.
+/// Finds the commodity a user-supplied code, symbol or alias names.
 ///
 /// # Errors
 ///
-/// Returns [`BcError::NotFound`] if nothing matches, or the service's own error
-/// if the registry cannot be read.
+/// Returns [`bc_api::BcError::NotFound`] if nothing matches, or the backend's
+/// own error if the registry cannot be read.
 async fn find(ctx: &AppContext, marker: &str) -> CliResult<CommodityInfo> {
-    let all = ctx
-        .backend
-        .call::<commands::ListCurrencies>(commands::NoArgs {})
-        .await?
-        .value;
-    let models = all
-        .iter()
-        .cloned()
-        .map(bc_models::Commodity::try_from)
-        .collect::<Result<Vec<_>, _>>()?;
-    let resolver = bc_core::CommodityResolver::from_commodities(&models);
-    let code = resolver.resolve(&bc_models::CommodityCode::from(marker));
-    all.into_iter()
-        .find(|c| Some(c.code.as_str()) == code)
-        .ok_or_else(|| BcError::NotFound(format!("commodity '{marker}'")).into())
+    let args = commands::FindCommodityArgs {
+        marker: marker.to_owned(),
+    };
+    let reply = ctx.backend.call::<commands::FindCommodity>(args).await?;
+    Ok(reply.value)
 }
 
 /// Deletes the commodity a marker names.
