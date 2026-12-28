@@ -356,6 +356,21 @@ describe('accounts', () => {
     await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
   });
 
+  test('a link to a parent that is closed drops it and keeps the type', async () => {
+    const closed = { ...JAR, closed_on: '2025-06-30' };
+    const { screen } = await settingsPage('accounts', ledger([closed]).replies, {
+      draft: { type: 'Income', parent: 'jar' },
+      focus: null,
+    });
+    const draft = screen.getByTestId('account-draft');
+    await expect
+      .element(draft.getByRole('combobox', { name: 'parent', exact: true }))
+      .toHaveValue('');
+    await expect
+      .element(draft.getByRole('combobox', { name: 'type', exact: true }))
+      .toHaveDisplayValue('income');
+  });
+
   test('an edit whose save got no answer stays staged and says so', async () => {
     const { replies } = ledger([JAR]);
     const { screen } = await settingsPage('accounts', { ...replies, update_account: badGateway });
