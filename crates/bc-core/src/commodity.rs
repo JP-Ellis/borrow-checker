@@ -68,43 +68,51 @@ impl Service {
 
     /// Registers a new commodity after validating it introduces no marker ambiguity.
     ///
+    /// Its code, symbol and aliases are stored without the spaces around them.
+    ///
     /// # Arguments
     ///
     /// * `c` - The commodity to create.
     ///
     /// # Returns
     ///
-    /// The stored commodity (as supplied; its id is authoritative).
+    /// The commodity as stored, under the id supplied.
     ///
     /// # Errors
     ///
     /// Returns [`BcError::EmptyCommodityCode`] if the code is empty or blank,
-    /// [`BcError::MarkerConflict`] if any marker collides, or [`BcError`] on
-    /// database failure.
+    /// [`BcError::InvalidInput`] if an alias is, [`BcError::MarkerConflict`] if
+    /// any marker collides, or [`BcError`] on database failure.
     pub async fn create(&self, c: &Commodity) -> BcResult<Commodity> {
-        check_code_not_blank(c.code())?;
+        let trimmed = trim_markers(c)?;
         let existing = self.list_all().await?;
-        check_ambiguity(&existing, c)?;
+        check_ambiguity(&existing, &trimmed)?;
         let mut tx = self.pool.begin().await?;
-        insert_with(&mut tx, c).await?;
+        insert_with(&mut tx, &trimmed).await?;
         tx.commit().await?;
-        Ok(c.clone())
+        Ok(trimmed)
     }
 
     /// Updates an existing commodity's metadata and aliases (its code is immutable).
     ///
+    /// Its symbol and aliases are stored without the spaces around them.
+    ///
     /// # Arguments
     ///
-    /// * `c` - The commodity to update, identified by its id.
+    /// * `commodity` - The commodity to update, identified by its id.
+    ///
+    /// # Returns
+    ///
+    /// The commodity as stored.
     ///
     /// # Errors
     ///
     /// Returns [`BcError::NotFound`] if the id is unknown, [`BcError::EmptyCommodityCode`]
-    /// if the code is empty or blank, [`BcError::InvalidInput`] if the code differs
-    /// from the persisted row, [`BcError::MarkerConflict`] on a marker collision, or
+    /// if the code is empty or blank, [`BcError::InvalidInput`] if an alias is blank
+    /// or the code differs from the persisted row, [`BcError::MarkerConflict`] on a marker collision, or
     /// [`BcError`] on database failure.
-    pub async fn update(&self, c: &Commodity) -> BcResult<()> {
-        check_code_not_blank(c.code())?;
+    pub async fn update(&self, commodity: &Commodity) -> BcResult<Commodity> {
+        let c = trim_markers(commodity)?;
         let existing = self.list_all().await?;
         let current = existing
             .iter()
@@ -117,7 +125,7 @@ impl Service {
                 c.code()
             )));
         }
-        check_ambiguity(&existing, c)?;
+        check_ambiguity(&existing, &c)?;
 
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM commodity_aliases WHERE commodity_id = ?")
@@ -155,7 +163,7 @@ impl Service {
             .await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(c)
     }
 
     /// Returns all commodities with their aliases populated.
@@ -377,20 +385,42 @@ async fn insert_with(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, c: &Commodity
     Ok(())
 }
 
-/// Rejects a commodity code that is empty or trims to empty.
+/// Returns `c` without the spaces around its code, symbol and aliases.
+///
+/// Every lookup trims the text it is given, so a marker stored with spaces
+/// around it would never match. A blank symbol becomes no symbol.
 ///
 /// # Arguments
 ///
-/// * `code` - The candidate commodity code.
+/// * `c` - The candidate commodity.
 ///
 /// # Errors
 ///
-/// Returns [`BcError::EmptyCommodityCode`] if `code` is empty or blank.
-fn check_code_not_blank(code: &str) -> BcResult<()> {
-    if code.trim().is_empty() {
+/// Returns [`BcError::EmptyCommodityCode`] if the code is empty or blank, or
+/// [`BcError::InvalidInput`] if an alias is.
+fn trim_markers(c: &Commodity) -> BcResult<Commodity> {
+    let code = c.code().trim();
+    if code.is_empty() {
         return Err(BcError::EmptyCommodityCode);
     }
-    Ok(())
+    let aliases: Vec<String> = c.aliases().iter().map(|a| a.trim().to_owned()).collect();
+    if aliases.iter().any(String::is_empty) {
+        return Err(BcError::InvalidInput("an alias is blank".to_owned()));
+    }
+    Ok(Commodity::builder()
+        .id(c.id().clone())
+        .code(code)
+        .maybe_exchange(c.exchange())
+        .maybe_name(c.name())
+        .maybe_description(c.description())
+        .maybe_symbol(c.symbol().map(str::trim).filter(|s| !s.is_empty()))
+        .aliases(aliases)
+        .decimals(c.decimals())
+        .is_iso(c.is_iso())
+        .symbol_after(c.symbol_after())
+        .maybe_active_from(c.active_from())
+        .maybe_active_until(c.active_until())
+        .build())
 }
 
 /// Rejects a candidate commodity whose markers (code, symbol, aliases) collide

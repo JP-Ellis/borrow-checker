@@ -100,7 +100,8 @@ impl Handle<bc_api::commands::UpdateCurrency> for AppState {
                 ))
             })?;
         let merged = keep_unshown_fields(&incoming, stored);
-        Ok(Reply::new(self.commodities.update(&merged).await?))
+        self.commodities.update(&merged).await?;
+        Ok(Reply::new(()))
     }
 }
 
@@ -189,8 +190,8 @@ impl Handle<bc_api::commands::PatchCommodity> for AppState {
             .maybe_active_from(patch.active_from.unwrap_or(stored.active_from()))
             .maybe_active_until(patch.active_until.unwrap_or(stored.active_until()))
             .build();
-        self.commodities.update(&edited).await?;
-        Ok(Reply::new(bc_api::CommodityInfo::from(&edited)))
+        let stored_as = self.commodities.update(&edited).await?;
+        Ok(Reply::new(bc_api::CommodityInfo::from(&stored_as)))
     }
 }
 
@@ -290,6 +291,7 @@ mod tests {
                 id: created.id.clone(),
                 patch: CommodityPatch::builder()
                     .exchange(Some("NYSE".to_owned()))
+                    .add_aliases(vec![" acme-au ".to_owned()])
                     .build(),
             })
             .await
@@ -297,6 +299,7 @@ mod tests {
             .value;
 
         expected.exchange = Some("NYSE".to_owned());
+        expected.aliases.push("acme-au".to_owned());
         assert_eq!(patched, expected);
         assert_eq!(stored(&state, &created.id).await, expected);
 
@@ -347,6 +350,54 @@ mod tests {
                 true
             )
         );
+    }
+
+    #[rstest]
+    #[case::spaces_around([" NZD ", " NZ$ ", " Kiwi "], Ok(["NZD", "NZ$", "Kiwi"]))]
+    #[case::code_taken([" aud ", "a", "b"], Err("'aud'"))]
+    #[case::symbol_taken(["NZD", " A$ ", "b"], Err("'A$'"))]
+    #[case::alias_taken(["NZD", "a", " AU$ "], Err("'AU$'"))]
+    #[case::blank_code([" ", "a", "b"], Err("code"))]
+    #[case::blank_alias(["NZD", "a", " "], Err("an alias is blank"))]
+    #[tokio::test]
+    async fn a_currency_is_created_without_the_spaces_around_its_markers(
+        #[case] typed: [&str; 3],
+        #[case] expected: Result<[&str; 3], &str>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let [code, symbol, alias] = typed;
+        let info = CommodityInfo::new(
+            "",
+            code,
+            Some(symbol.to_owned()),
+            vec![alias.to_owned()],
+            2,
+            true,
+            false,
+        );
+
+        let outcome = state
+            .call::<commands::CreateCurrency>(commands::CreateCurrencyArgs { info })
+            .await;
+
+        match expected {
+            Ok(markers) => {
+                let created = outcome.expect("create").value;
+                let held = [
+                    Some(created.code.as_str()),
+                    created.symbol.as_deref(),
+                    created.aliases.first().map(String::as_str),
+                ];
+                assert_eq!(held, markers.map(Some));
+                assert_eq!(stored(&state, &created.id).await, created);
+            }
+            Err(problem) => {
+                let refused = outcome.expect_err("refused");
+                assert!(matches!(refused, BcError::Validation(_)), "{refused:?}");
+                assert!(refused.to_string().contains(problem), "got: {refused}");
+            }
+        }
     }
 
     #[rstest]
