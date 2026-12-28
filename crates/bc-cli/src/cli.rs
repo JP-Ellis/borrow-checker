@@ -67,8 +67,8 @@ impl Cli {
 
 /// Global flags available on every subcommand.
 ///
-/// An external subcommand receives only `--db-path`, as `BC_DB__PATH`; the
-/// other flags are dropped.
+/// An external subcommand receives `--db-path` as `BC_DB__PATH` and the chosen
+/// server as `BC_SERVER` and `BC_TOKEN`. The other flags are dropped.
 #[non_exhaustive]
 #[derive(Debug, clap::Args)]
 pub struct GlobalArgs {
@@ -82,6 +82,15 @@ pub struct GlobalArgs {
     /// environment variable and the platform default.
     #[arg(long, global = true)]
     pub db_path: Option<PathBuf>,
+
+    /// Run the command on the BorrowChecker server at this URL.
+    ///
+    /// Overrides `BC_SERVER` and `[remote] url` in the config file. An empty
+    /// value selects the local ledger, which `--db-path` requires. The server's
+    /// token comes from `BC_TOKEN`, or from `[remote] token` if the server is the
+    /// one at `[remote] url`.
+    #[arg(long, global = true, value_name = "URL")]
+    pub server: Option<String>,
 
     /// Increase log verbosity.
     ///

@@ -3,6 +3,7 @@
 //! Each file is normalised on its own, before config-rs merges the layers, so
 //! `retain_count` in one file and `retain-count` in another name the same key
 //! and precedence holds between them.
+use core::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -91,6 +92,52 @@ impl Source for ConfigFile {
             anchor_paths(&mut table, base);
         }
         Ok(table)
+    }
+}
+
+/// The table read from a [`ConfigFile`], which may hold tokens as text.
+#[derive(Clone)]
+pub(crate) struct Loaded(Map<String, Value>);
+
+impl fmt::Debug for Loaded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Loaded").finish_non_exhaustive()
+    }
+}
+
+impl Loaded {
+    /// Reads the config file at `path`, or an empty table when it is missing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be read or is not valid.
+    pub(crate) fn read(path: impl Into<PathBuf>) -> Result<Self, config::ConfigError> {
+        ConfigFile::new(path).collect().map(Self)
+    }
+
+    /// Returns the `[remote] url` of a file that sets `[remote] token`.
+    ///
+    /// # Returns
+    ///
+    /// `None` when the file sets no token, and an empty text when it sets one
+    /// without a URL.
+    pub(crate) fn url_beside_token(&self) -> Option<String> {
+        let ValueKind::Table(remote) = &self.0.get("remote")?.kind else {
+            return None;
+        };
+        remote.get("token")?;
+        let url = remote.get("url").cloned();
+        Some(url.and_then(|v| v.into_string().ok()).unwrap_or_default())
+    }
+}
+
+impl Source for Loaded {
+    fn clone_into_box(&self) -> Box<dyn Source + Send + Sync> {
+        Box::new(self.clone())
+    }
+
+    fn collect(&self) -> Result<Map<String, Value>, config::ConfigError> {
+        Ok(self.0.clone())
     }
 }
 

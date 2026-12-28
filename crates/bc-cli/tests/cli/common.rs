@@ -176,11 +176,7 @@ impl TestContext {
             stderr,
         );
 
-        for (pattern, replacement) in &self.filters {
-            result = pattern
-                .replace_all(&result, replacement.as_str())
-                .into_owned();
-        }
+        result = self.filter(result);
         // A Windows path below the temp dir keeps `\` (or JSON's `\\`) between
         // its deeper components; one separator goes per pass.
         let separator = Regex::new(r#"(\[TEMP_DIR\]/[^\s"'\\]*)\\{1,2}"#).expect("valid regex");
@@ -188,5 +184,16 @@ impl TestContext {
             result = separator.replace_all(&result, "${1}/").into_owned();
         }
         result
+    }
+
+    /// Replaces IDs, timestamps and temp-dir paths in `text` with labels.
+    pub fn filter(&self, text: String) -> String {
+        self.filters
+            .iter()
+            .fold(text, |masked, (pattern, replacement)| {
+                pattern
+                    .replace_all(&masked, replacement.as_str())
+                    .into_owned()
+            })
     }
 }

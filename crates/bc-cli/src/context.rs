@@ -1,6 +1,7 @@
 //! Application context: the command backend and the output mode.
 
 use crate::backend::Backend;
+use crate::remote::RemoteClient;
 
 /// Shared application context threaded through every command handler.
 #[non_exhaustive]
@@ -35,5 +36,20 @@ impl AppContext {
             json,
             backend: Backend::Local(Box::new(state)),
         })
+    }
+
+    /// Runs commands on a server, and opens nothing on this machine.
+    ///
+    /// # Arguments
+    ///
+    /// * `client` - The client of the server.
+    /// * `json` - Whether commands should emit JSON output.
+    #[inline]
+    #[must_use = "constructs the context without connecting to the server"]
+    pub fn remote(client: RemoteClient, json: bool) -> Self {
+        Self {
+            json,
+            backend: Backend::Remote(Box::new(client)),
+        }
     }
 }

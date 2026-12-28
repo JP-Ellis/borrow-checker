@@ -5,6 +5,7 @@ use bc_api::Reply;
 use bc_api::commands;
 use clap::Subcommand;
 
+use crate::backend::SERVER_PATH;
 use crate::context::AppContext;
 use crate::error::CliResult;
 use crate::output::emit;
@@ -84,7 +85,11 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
                 plugin.name, plugin.sdk_abi, plugin.source_path
             );
         }
-    })
+    })?;
+    if !reply.value.is_empty() {
+        ctx.backend.note_if_remote(SERVER_PATH);
+    }
+    Ok(())
 }
 
 /// Copies a `.wasm` plugin into `dest_dir`, naming it by its self-reported plugin name.

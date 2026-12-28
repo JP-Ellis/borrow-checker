@@ -124,7 +124,8 @@ pub fn resolve(arg: PeriodArg, inputs: &PeriodInputs) -> CliResult<bc_models::Pe
         PeriodArg::Fortnightly => {
             let anchor = inputs.fortnightly_anchor.ok_or_else(|| {
                 CliError::Arg(
-                    "fortnightly period requires `fortnightly_anchor` to be set in config"
+                    "fortnightly period requires `[periods] fortnightly-anchor` in the config of \
+                     the machine that holds the ledger"
                         .to_owned(),
                 )
             })?;
@@ -259,7 +260,7 @@ mod tests {
     #[test]
     fn fortnightly_without_an_anchor_is_an_error() {
         let err = resolve(PeriodArg::Fortnightly, &au_inputs()).expect_err("no anchor");
-        assert!(err.to_string().contains("fortnightly_anchor"));
+        assert!(err.to_string().contains("fortnightly-anchor"));
     }
 
     #[test]

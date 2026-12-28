@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use bc_models::CommodityCode;
 use config::Source as _;
 use jiff::civil::Date;
+use url::Origin;
+use url::Url;
 
 #[cfg(feature = "api")]
 mod api;
@@ -321,6 +323,26 @@ struct RawRemoteSection {
     url: Option<String>,
     /// Bearer token the CLI sends; empty means none.
     token: Option<String>,
+    /// Which servers may receive the token.
+    #[serde(skip)]
+    scope: TokenScope,
+}
+
+/// Which servers may receive the `[remote]` token.
+#[derive(Debug, Clone)]
+enum TokenScope {
+    /// Any server, because the token came from the environment and so was
+    /// chosen for this invocation.
+    Any,
+    /// The server at the `[remote] url` in the same file as the token. `None`
+    /// when that file names no valid one.
+    Origin(Option<Origin>),
+}
+
+impl Default for TokenScope {
+    fn default() -> Self {
+        Self::Origin(None)
+    }
 }
 
 /// `allowed-hosts` as a TOML array or, from the environment, one
@@ -436,6 +458,24 @@ pub struct RemoteSection {
     /// Bearer token to send. It serialises redacted and is not read back.
     #[serde(skip_deserializing)]
     token: Option<Token>,
+    /// Which servers may receive the token.
+    #[serde(skip)]
+    scope: TokenScope,
+}
+
+/// The token to send one server, from [`RemoteSection::token_for`].
+#[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a caller must decide what to do in each case"
+)]
+pub enum TokenFor<'a> {
+    /// The server may receive this token.
+    Send(&'a Token),
+    /// A config file holds a token for another server.
+    Withheld,
+    /// No token is configured.
+    Unset,
 }
 
 impl RemoteSection {
@@ -449,13 +489,26 @@ impl RemoteSection {
         self.url.as_deref()
     }
 
-    /// Returns the bearer token to send, if one is configured.
+    /// Returns the bearer token to send to `server`.
     ///
-    /// `BC_TOKEN` overrides `[remote] token`, and an empty value means `None`.
+    /// `BC_TOKEN` overrides `[remote] token`, and an empty value means none. It
+    /// goes to any server. A token from a config file goes only to the scheme,
+    /// host and port of the `[remote] url` in the same file.
+    ///
+    /// # Arguments
+    ///
+    /// * `server` - The server chosen for this invocation.
     #[inline]
     #[must_use = "returns the token to send, if any"]
-    pub fn token(&self) -> Option<&Token> {
-        self.token.as_ref()
+    pub fn token_for(&self, server: &Url) -> TokenFor<'_> {
+        match (&self.token, &self.scope) {
+            (None, _) => TokenFor::Unset,
+            (Some(token), TokenScope::Any) => TokenFor::Send(token),
+            (Some(token), TokenScope::Origin(Some(origin))) if *origin == server.origin() => {
+                TokenFor::Send(token)
+            }
+            (Some(_), TokenScope::Origin(_)) => TokenFor::Withheld,
+        }
     }
 }
 
@@ -488,6 +541,7 @@ impl RawRemoteSection {
         Ok(RemoteSection {
             url: self.url.filter(|url| !url.is_empty()),
             token: parse_token("remote.token", self.token.filter(|token| !token.is_empty()))?,
+            scope: self.scope,
         })
     }
 }
@@ -866,7 +920,10 @@ impl Settings {
 
         // Left in `env`, `BC_SERVER` would replace the whole `[server]` table.
         let remote_url = take_var(&mut env, "BC_SERVER");
-        let remote_token = take_var(&mut env, "BC_TOKEN");
+        let nested_token = take_var(&mut env, "BC_REMOTE__TOKEN");
+        let remote_token = take_var(&mut env, "BC_TOKEN").or(nested_token);
+        let mut scope = TokenScope::default();
+        let token_in_env = remote_token.is_some();
         let mut builder = config::Config::builder()
             .set_default("display-commodity", "AUD")?
             .set_default("financial-year.start-month", 7_i64)?
@@ -885,7 +942,11 @@ impl Settings {
 
         for path in files {
             tracing::debug!(path = %path.display(), "config: adding source");
-            builder = builder.add_source(source::ConfigFile::new(path));
+            let file = source::Loaded::read(path)?;
+            if let Some(raw) = file.url_beside_token() {
+                scope = TokenScope::Origin(Url::parse(&raw).ok().map(|url| url.origin()));
+            }
+            builder = builder.add_source(file);
         }
         tracing::debug!("config: adding source BC_* environment variables");
         builder = builder.add_source(
@@ -901,7 +962,8 @@ impl Settings {
         reject_retired_keys(&top_level)?;
         reject_flattened_table_keys(&top_level)?;
         reject_non_tables(&top_level)?;
-        let raw: RawSettings = merged.try_deserialize()?;
+        let mut raw: RawSettings = merged.try_deserialize()?;
+        raw.remote.scope = if token_in_env { TokenScope::Any } else { scope };
         Self::validate(raw)
     }
 
@@ -2154,10 +2216,55 @@ mod tests {
             Some("example-server-token")
         );
         assert_eq!(s.remote().url(), Some("http://nas:7171"));
-        assert_eq!(
-            s.remote().token().map(Token::expose),
-            Some("example-client-token")
-        );
+        assert_eq!(sent(&s, "http://nas:7171"), Some("example-client-token"));
+    }
+
+    /// The token `settings` sends to the server at `url`.
+    fn sent<'a>(settings: &'a Settings, url: &str) -> Option<&'a str> {
+        match settings.remote().token_for(&url.parse().expect("url")) {
+            TokenFor::Send(token) => Some(token.expose()),
+            TokenFor::Withheld | TokenFor::Unset => None,
+        }
+    }
+
+    #[rstest]
+    #[case::same("url = 'http://nas'\ntoken = 'x'", "", &[], true)]
+    #[case::same_origin("url = 'http://NAS:80/ledger'\ntoken = 'x'", "", &[], true)]
+    #[case::other_port("url = 'http://nas:7171'\ntoken = 'x'", "", &[], false)]
+    #[case::other_scheme("url = 'https://nas'\ntoken = 'x'", "", &[], false)]
+    #[case::other_host("url = 'http://other'\ntoken = 'x'", "", &[], false)]
+    #[case::no_url("token = 'x'", "", &[], false)]
+    #[case::url_in_another_file("token = 'x'", "url = 'http://nas'", &[], false)]
+    #[case::another_file_names_a_new_url(
+        "url = 'http://nas'\ntoken = 'x'",
+        "url = 'http://other'",
+        &[],
+        true
+    )]
+    #[case::the_last_token_counts(
+        "url = 'http://nas'\ntoken = 'y'",
+        "url = 'http://other'\ntoken = 'x'",
+        &[],
+        false
+    )]
+    #[case::url_in_the_environment("token = 'x'", "", &[("BC_REMOTE__URL", "http://nas")], false)]
+    #[case::token_in_the_environment(
+        "url = 'http://other'\ntoken = 'y'",
+        "",
+        &[("BC_REMOTE__TOKEN", "x")],
+        true
+    )]
+    fn a_token_in_a_file_goes_only_to_the_server_beside_it(
+        #[case] user: &str,
+        #[case] project: &str,
+        #[case] vars: &[(&str, &str)],
+        #[case] expected: bool,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = [("user.toml", user), ("project.toml", project)]
+            .map(|(name, keys)| write(dir.path(), name, &format!("[remote]\n{keys}\n")));
+        let s = Settings::load_from(&files, env(vars)).expect("load");
+        assert_eq!(sent(&s, "http://nas"), expected.then_some("x"));
     }
 
     #[test]
@@ -2171,7 +2278,7 @@ mod tests {
         let s = Settings::load_from(&[file], env(&[("BC_SERVER", ""), ("BC_TOKEN", "")]))
             .expect("load");
         assert_eq!(s.remote().url(), None);
-        assert!(s.remote().token().is_none());
+        assert_eq!(sent(&s, "http://nas:7171"), None);
     }
 
     #[test]

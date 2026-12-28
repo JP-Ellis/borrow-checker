@@ -42,22 +42,35 @@ fn server_subcommand_runs_the_server_binary() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("borrow-checker-server"));
 }
 
+/// The child prints where it was told the ledger is.
 #[cfg(unix)]
-#[test]
-fn db_path_reaches_the_child_as_bc_db_path() {
-    let dir = assert_fs::TempDir::new().expect("tempdir");
-    let stub = dir.path().join("borrow-checker-envdump");
-    std::fs::write(&stub, "#!/bin/sh\nprintf '%s' \"$BC_DB__PATH\"\n").expect("write");
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    std::fs::copy(
-        assert_cmd::cargo::cargo_bin("borrow-checker"),
-        dir.path().join("borrow-checker"),
+#[rstest::rstest]
+#[case::server(&["--server", "http://127.0.0.1:9/"], "unset|http://127.0.0.1:9/|")]
+#[case::configured_server(&[], "unset|http://127.0.0.1:8/|configured")]
+#[case::local(&["--server", ""], "/ledger/env.db||")]
+#[case::local_path(&["--server", "", "--db-path", "/ledger/test.db"], "/ledger/test.db||")]
+fn the_chosen_ledger_reaches_the_child(#[case] args: &[&str], #[case] told: &str) {
+    let ctx = crate::common::TestContext::new();
+    let dir = ctx.home_dir.path();
+    crate::config::write_user_config(
+        &ctx,
+        "[remote]\nurl = \"http://127.0.0.1:8/\"\ntoken = \"configured\"\n",
+    );
+    let stub = dir.join("borrow-checker-envdump");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\nprintf '%s' \"${BC_DB__PATH-unset}|$BC_SERVER|$BC_TOKEN\"\n",
     )
-    .expect("copy");
+    .expect("write");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 
-    let o = std::process::Command::new(dir.path().join("borrow-checker"))
-        .env_remove("BC_DB__PATH")
-        .args(["--db-path", "/ledger/test.db", "envdump"])
+    let o = ctx
+        .bare_command()
+        .env("XDG_CONFIG_HOME", dir.join(".config"))
+        .env("PATH", dir)
+        .env("BC_DB__PATH", "/ledger/env.db")
+        .args(args)
+        .arg("envdump")
         .output()
         .expect("run");
 
@@ -66,7 +79,7 @@ fn db_path_reaches_the_child_as_bc_db_path() {
         "stderr: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "/ledger/test.db");
+    assert_eq!(String::from_utf8_lossy(&o.stdout), told);
 }
 
 #[test]
