@@ -15,9 +15,10 @@ in front of the dev database (`--reseed` replaces it). The app's own tasks are
 and `//web:test`. The root `lint`, `format` and `test` include the last three.
 
 `//web:test` needs `aubx playwright install chromium` once per Playwright
-version, run from `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
-in Node, both with `bc-wasm` loaded. App code imports it from `#lib/wasm.ts`.
-The global SCSS is compiled from `web/src/styles/`.
+version, run from `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every
+other `*.test.ts` in Node, both with `bc-wasm` loaded. App code imports it from
+`#lib/wasm.ts`. The global SCSS is compiled from `web/src/styles/`.
+`docs/gui/component-standards.md` holds the conventions of the app.
 
 A component's QA page is a file in `web/src/routes/__test/pages/`, shown at the
 same path under `/__test`, and a card on the index page above it, which the QA
@@ -49,9 +50,9 @@ with `ctx.backend.local("…")?`, which refuses a server. One on the ledger's ow
 files is a method in `bc-service/src/local.rs`. `serve` runs `bc-server` in
 the same process, and `main.rs` dispatches it before a backend is chosen.
 
-**A CLI build needs no web bundle.** `bc-server` embeds
-`web/build/` in a release build and reads it from disk in a debug one. Without
-it a release `serve` refuses to start, and a debug one answers a page with 503.
+**A CLI build needs no web bundle.** `bc-server` embeds `web/build/` in a
+release build and reads it from disk in a debug one. Without it a release
+`serve` refuses to start, and a debug one answers a page with 503.
 `mise run build:server` builds the bundle and then the CLI. The browser suite
 leaves a bundle with the `/__test` pages there, which a release build of
 `bc-server` refuses to embed. `mise run //web:build` replaces it.
@@ -83,13 +84,14 @@ at `bc-api`.
 amount parsing, the transaction editor's arithmetic, a budget form's target,
 intent and period, the currency marker rule, period windows, what the pages do
 with the transaction query and the command palette's highlighting, suggestions
-and keys. `mise run build:wasm` builds it
-for the Svelte app into `web/src/lib/wasm/`, which is gitignored. `dev:web`,
-`//web:build`, `//web:lint` and `//web:test` run it first, and it does nothing
-when its sources are unchanged.
+and keys. `mise run build:wasm` builds it into `web/src/lib/wasm/`, which is
+gitignored. `dev:web`, `//web:build`, `//web:lint` and `//web:test` run it
+first, and it does nothing when its sources are unchanged.
 
 - Every module compiles natively and carries its test tables, except two.
   `intl.rs` and `bindings.rs` compile only for WASM.
+- Every module is private, and only `bindings.rs` exports. The WASM build
+  therefore reports a function that no binding reaches as dead code.
 - `bindings.rs` holds conversions only. A decimal or date crosses as a string,
   and a contract type is named from `contract.ts`. A failure the user can cause
   is part of the return value. A thrown error means a bug in the caller.
@@ -151,8 +153,16 @@ cargo nextest run --workspace \
     and not (binary_id(bc-server::http) and test(/upload/))'
 ```
 
-Plugin *unit* tests run natively, where `usize` is
-64-bit; only the integration tests exercise the real 32-bit target.
+Plugin *unit* tests run natively, where `usize` is 64-bit; only the integration
+tests exercise the real 32-bit target.
+
+**A plain `#[expect]` can fail on the other target.** `lint` checks `bc-api`,
+`bc-query` and `bc-wasm` on native and on `wasm32-unknown-unknown`, and the
+plugins on native and on `wasm32-wasip2`. A lint that fires on one target leaves
+the `#[expect]` unfulfilled on the other, which is an error too. Change the code
+so that the lint does not fire. Where that is not possible, limit the
+expectation to its target with `cfg_attr`, as `crates/bc-wasm/src/lib.rs` does
+for `dead_code`.
 
 **The pre-commit hook runs workspace-wide lint** on any staged `.rs` file,
 including a cold `wasm32-wasip2` build of the plugins. A deliberately
@@ -171,10 +181,9 @@ elided posting. The blocking checks outside them refuse a stale base,
 because neither overwrite direction is recoverable without a merge view, or
 refuse a write to a reversal (or reversing or merging one), because the
 reversal is derived from its original. A whole-transaction edit whose base is
-stale fails. `transaction apply` refuses
-a file whose sidecar does not match it, and a file naming an account renamed
-or moved since export. It also refuses each transaction changed, reconciled
-or deleted since export.
+stale fails. `transaction apply` refuses a file whose sidecar does not match it,
+and a file naming an account renamed or moved since export. It also refuses each
+transaction changed, reconciled or deleted since export.
 
 **Stored data is live.** Merged migrations never change, so a schema change is
 a new, tested migration. A new field in stored JSON needs `#[serde(default)]` or

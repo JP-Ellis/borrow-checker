@@ -65,17 +65,17 @@ borrow-checker/
 │   ├── bc-cli/                 # the `borrow-checker` binary: arguments and output over bc-service
 │   ├── bc-api/                 # serde wire contract, and its TypeScript export
 │   ├── bc-service/             # every command's body, for the CLI and the web server
-│   ├── bc-wasm/                # money and period logic for the browser
+│   ├── bc-wasm/                # browser logic that must match the server: money, periods, queries, palette
 │   └── bc-server/              # web server library: the web app and the RPC commands over HTTP
 ├── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
 └── web/                        # Svelte web app that bc-server serves, with its generated TypeScript client
 ```
 
-**Design philosophy — keep crates small and focused.** Each crate should have one clear purpose, a well-defined public API, and minimal dependencies. As the project grows it is expected and encouraged to introduce new crates or split existing ones. Utility crates will likely emerge as needed — e.g. `bc-config` (configuration management), `bc-otel` (OpenTelemetry tracing/metrics). Prefer creating a new crate over stuffing shared functionality into an existing one.
+**Design philosophy — keep crates small and focused.** Each crate should have one clear purpose, a well-defined public API, and minimal dependencies. `bc-config` and `bc-otel` are examples. Functionality that several crates share gets a crate of its own.
 
 **Dependency relationships:**
 
-- `bc-models` has no internal dependencies — it is the shared vocabulary for the whole workspace
+- `bc-models` is the shared vocabulary of the native crates. It depends on `bc-period` only
 - `bc-core` depends on `bc-models`, and `bc-service` on `bc-core`
 - `bc-service` holds one handler per command in `bc-api`. `bc-cli` and `bc-server` are its two callers
 - `bc-cli` calls `bc-service` in-process, or a `bc-server` over HTTP, runs `bc-server` for `serve`, and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
@@ -83,7 +83,7 @@ borrow-checker/
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
 - `bc-sdk` is standalone — plugin authors only need it, not the full workspace. `bc-service` uses its file name matcher on uploads.
-- `bc-api` is the typed contract of every command: what `bc-cli` calls `bc-service` with, and the serde wire format between `bc-server` and its clients. The `export-api` binary renders the same registry to TypeScript, with the `fetch` client the web app calls, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
+- `bc-api` is the typed contract of every command: what `bc-cli` calls `bc-service` with, and the serde wire format between `bc-server` and its clients. The `export-api` binary renders the same registry to TypeScript, with the `fetch` client the web app calls, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. Its `models` feature (native-only) adds a dependency on `bc-models`, so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
 - `bc-query` is the transaction query language, shared by `bc-wasm` and the engine. It builds for WASM and never depends on `bc-models`; its `api` feature reads currency markers from `bc-api`'s `CommodityInfo`.
 - `bc-wasm` formats amounts, parses amount fields, balances the transaction editor's legs, reads a budget form's target and period, computes period windows and runs the command palette's highlighting and suggestions in the browser, over `bc-api`, `bc-expr` and `bc-query`. `mise run build:wasm` compiles it with `wasm-bindgen` exports for TypeScript into `web/src/lib/wasm/`, which is not committed.
 
@@ -703,7 +703,7 @@ The host provides data; the plugin aggregates and shapes it. Chart rendering sta
 
 **Phase 4 — UI Extensions (Milestone 10, web UI only)**
 
-Plugins declare named pages. The web UI loads them as panels; plugin icons are auto-registered in the navigation rail. Requires Phase 3 to be meaningful.
+Plugins declare named pages. The web UI loads them as panels; each page gets a tab in the top bar. Requires Phase 3 to be meaningful.
 
 ______________________________________________________________________
 
@@ -846,6 +846,14 @@ borrow-checker sync --profile <name> | --all [--dry-run]
 borrow-checker export --format beancount [--level working|archive] [--period <period> [--date <date>] | [--from <date>] [--until <date>]] [--query <query>] [-o <path>] [--force]
 borrow-checker report [net-worth|summary|categories]
 borrow-checker budget [list|create|archive|status|update]
+borrow-checker tag [create|rename|delete|list]
+borrow-checker meta [register|list|retype|rename|delete]
+borrow-checker commodity [list|create|update|delete]
+borrow-checker merge <survivor> <absorbed>
+borrow-checker unmerge <transaction>
+borrow-checker suggest-transfers
+borrow-checker backup [list|delete|rekey]
+borrow-checker restore <backup>
 borrow-checker plugin [install|list|remove]
 borrow-checker serve [--bind <addr>] [--open]
 borrow-checker completions <bash|elvish|fish|powershell|zsh>
@@ -877,14 +885,19 @@ Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (s
 
 `bc-server` embeds the built `web/` app and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
 
-Layout: **icon rail + context-sensitive content**.
+Layout: **a top bar over one page**. The top bar holds the page tabs, the filter chips, the new-transaction button and the command palette. The filter and the period are in the URL and follow the user from page to page (see §4.5).
 
-- Icon rail (left): Dashboard · Accounts · Budget · Reports · Plugins (plugin icons auto-append)
-- **Dashboard** is the home screen: net worth, spend this month, budget remaining, recent transactions, budget health bars, quick-import button
-- Accounts view: account tree (left panel) + transaction list + detail (right panel)
-- Power users navigate directly via the account tree; new users land on the dashboard
-- Settings → Accounts panel: edit every account, archived included, in tree order behind a dirty-gated save bar; add accounts as draft rows; close, reopen, archive and unarchive with an inline preview of what cascades
-- Settings → Backup panel: edit backup settings, trigger a manual backup, and restore from or delete an existing snapshot (see §4.6)
+- **Dashboard** (`/`) and **Reports** (`/reports`) are placeholders. The dashboard is planned as the home screen: net worth, spend this month, budget remaining and recent transactions
+- **Accounts** (`/accounts`): the account tree on the left. On the right, the figures and chart of the selected account above its register. A transaction opens in place, below its row, for reading and editing
+- **Budget** (`/budget`): the budget tree for one period. A row opens its transactions and its revisions
+- **Import** (`/import`): upload, preview and run each import profile, and undo an earlier run
+- **Plugins** (`/plugins`): the loaded plugins
+- **Settings** (`/settings`):
+  - General: the configuration, read-only
+  - Currencies: edit the commodity registry behind a save bar
+  - Accounts: edit every account, archived included, in tree order behind a save bar; add accounts as draft rows; close, reopen, archive and unarchive with an inline preview of what cascades
+  - Backup: edit backup settings, trigger a manual backup, and restore from or delete an existing snapshot (see §4.6)
+  - Transfers: merge or dismiss pairs of transactions that look like one transfer
 
 ______________________________________________________________________
 
@@ -918,7 +931,7 @@ ______________________________________________________________________
 | Storage | SQLite via `sqlx` | Portable, zero-server, fast for single-user workloads |
 | Event log | Append-only SQLite table | Audit trail, undo/redo, future sync without full CQRS overhead |
 | WASM runtime | wasmtime + WIT / `wit-bindgen` | Component-model interfaces; WASI preopens let importers read their own files |
-| UI framework | Svelte (TypeScript), served by `bc-server` | Types generated from the Rust contract; real DOM for accessibility and charting |
+| UI framework | Svelte (TypeScript), served by `bc-server` | Types generated from the Rust contract; real DOM for accessibility and charting; no Rust build to see an edit |
 | Filter exactness | Coarse in SQL, exact in Rust | SQL magnitude comparison cannot respect commodity; the superset is narrowed by the query engine's `Matcher` |
 | Transaction admission | Permissive; balance is a derived flag | One-sided imports are the normal case and must persist to be categorised |
 | Plugin ABI versioning | Integer ABI + N+2 grace period | Simple, explicit, protects the community ecosystem |
@@ -926,11 +939,15 @@ ______________________________________________________________________
 | Importer/account split | Importer = parser, Profile = account binding | Clean separation; same parser serves multiple accounts |
 | ID types | `mti` newtype wrappers (e.g. `profile_01h…`) | Type-safe, log-readable, no ID confusion across domain types |
 
-**Rejected: Slint as the UI framework.** Evaluated mid-2026 with a working
-proof-of-concept reproducing the accounts page. The DSL ergonomics and native
-startup and binary size were genuine wins, but its web target renders to a
-canvas rather than the DOM (weak accessibility, no browser devtools or CSS),
-it has no mature charting library for the sparkline and budget visuals,
-it offers no webview-plugin injection point equivalent to the `bc-api` seam,
-and it is single-vendor licensed. Revisit only if those change; the near-term
-alternative is the Svelte app in `web/`.
+**Why Svelte for the web app.** The app is a static TypeScript bundle, and
+`bc-server` embeds it. `gen:api` renders the types and the client from the
+`bc-api` registry, so a changed command is a type error in the app. Vite shows
+an edit at once, with no Rust build. The app renders to the DOM, which gives it
+CSS, browser accessibility and developer tools, and Playwright and Vitest can
+drive it. Logic that must match the server stays in Rust, in `bc-wasm`.
+
+**Rejected: Slint as the UI framework.** Its web target renders to a canvas,
+with weak accessibility and no CSS or browser developer tools. It has no mature
+charting library for the sparkline and the budget bars, and one vendor licenses
+it. A proof of concept reproduced the accounts page. Its language, startup time
+and binary size were good.

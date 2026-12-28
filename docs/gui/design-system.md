@@ -27,45 +27,47 @@ ______________________________________________________________________
 
 ## Pattern Catalogue
 
-These patterns are the design target. Each entry marks whether it is implemented; build the unmarked ones as Svelte components following the CSS conventions in `component-standards.md`.
+An entry names the file that implements it. An entry marked *not built* is a design target: build it as a Svelte component that follows `component-standards.md`.
 
 ### Primitive Components
 
 **Num** — monetary value display. Always monospace, tabular-nums, negative tracking. Colour: `--bc-good` (positive), `--bc-bad` (negative), `--bc-ink` (neutral). Implemented: `web/src/lib/components/Num.svelte`.
 
-**TagToken** — inline tag badge. Fira Code, `--bc-radius-tag`, no background by default (caller provides context colour). Implemented: `web/src/lib/components/TagToken.svelte`.
+**TagToken** — inline tag badge. Fira Code, `--bc-radius-tag`. The caller may name a colour token, which colours the text and, at 12 %, the background. The default is `--bc-string`. Implemented: `web/src/lib/components/TagToken.svelte`.
 
 **StatusPill** — coloured pill with dot indicator. Four variants: good/warn/bad/muted. Implemented: `web/src/lib/components/StatusPill.svelte`.
 
-**KbdHint** — keyboard shortcut display. Use `--bc-radius-kbd`, `--bc-surface`, `--bc-border`, `--bc-font-mono`, `var(--bc-text-eyebrow)`.
+**KbdHint** — keyboard shortcut display. *Not built* as a component: the top bar's ⌘K hint is `.top-bar__kbd`. Use `--bc-radius-kbd`, `--bc-surface`, `--bc-border`, `--bc-font-mono`, `var(--bc-text-eyebrow)`.
 
 ### Data Rows
 
-**Account row** — institution logo (24px circle), account name (sans, label weight), masked number (mono, mute), balance (Num component, right-aligned). Separator: 1px `--bc-border`.
+**Account row** — one line of the sidebar's account tree: a chevron when it has sub-accounts, the name, and the balance in compact notation, right-aligned. A negative balance is red. `+N` counts the further commodities. A closed account shows its close date on a second line. Implemented: `web/src/lib/accounts/Sidebar.svelte`.
 
 **Archived note** — says that a figure counts money in archived sub-accounts, which the sidebar does not list. The server decides per commodity. A sidebar row reads `includes archived` on a second line under the name, in the style of its close date, so it needs no hover. The dashboard shows `// includes archived accounts` beside the net, and the register shows it above the column headers. The chart puts `includes archived` in its title, because it covers other dates than the figures. Over a date window, a sub-account counts when it held a balance at the start or moved money within it. One that emptied earlier causes no note. The register also counts movement in any commodity, because it lists those transactions.
 
-**Transaction row** — date (mono, mute, ISO format), description (sans), category tag (TagToken), amount (Num) with a second line under the amount for the price annotation and the split/unbalanced pills. Expandable inline for split transactions.
+**Transaction row** — date (without the year when the period makes it plain), payee with its initial and a reconciliation glyph, tags (TagToken), category, amount (Num) with a second line for the price annotation and the split/unbalanced pills, and the running balance. A click expands the editor below the row. Implemented: `web/src/lib/transactions/TransactionRow.svelte`.
 
-**Envelope row** — envelope name (sans), allocated/spent bar (full-width, 7px, `--bc-surface-alt` track, 0–125 % of target with a mark at 100 %; stacked segments in the verdict colour, solid for claimed spend, hatched for unallocated and unbudgeted), remaining amount (Num, right-aligned). Tree indent via `--bc-space-4` per level.
+**Budget row** — name, progress bar, actual and target. The bar is 7px on a `--bc-surface-alt` track, from 0 to 125 % of the target with a mark at 100 %. Its stacked segments are in the verdict colour: solid for claimed spend, hatched for unallocated spend. Unbudgeted spend is hatched in `--bc-ink-mute`. Tree indent via `--bc-space-4` per level. Implemented: `web/src/lib/budget/BudgetRow.svelte`.
 
-### Cards and KPI Tiles
+### Cards
 
 **Card shell** — `--bc-radius-card` border-radius, `--bc-surface` background, `1px solid --bc-border` border, `--bc-space-6` padding.
 
-**KPI tile** — card shell containing: eyebrow label (Fira Code, `--bc-text-eyebrow`, `--bc-ink-mute`), large value (Num, `--bc-text-page-title` or `--bc-text-section`), optional sparkline (48px tall, `--bc-accent` stroke).
+**Stat card** — a compact card on `--bc-bg`: an eyebrow label (`--bc-text-eyebrow`, `--bc-ink-dim`), a value (`--bc-text-section`) and an optional second line. Implemented: `web/src/lib/components/StatCard.svelte`.
+
+**Sparkline** — a 52px chart of inflow (`--bc-good`) and outflow (`--bc-bad`, dashed) over time, with a readout of the point under the pointer. Implemented: `web/src/lib/components/Sparkline.svelte`.
 
 ### Navigation
 
-**Top bar** — 52px fixed height. Logo mark (24px square, `--bc-accent` fill), wordmark (mono, label weight), tab strip (`.top-bar__tab` / `.top-bar__tab--active`), active filter chips, a "New transaction" button (`--bc-accent` fill), search trigger (280px, shrinking to 160px beside the chips; ⌘K hint), avatar (28px circle). Below 1280px the new-transaction button shrinks to its `+`. Below 1024px the filter chips fold into one `N ▾` chip that opens them in a popover, search shrinks to a 30px icon, and the avatar hides. Below 768px the wordmark hides, and import, reports, plugins and settings move into a `⋯` menu. All implemented in `web/src/styles/shell/_top-bar.scss`.
+**Top bar** — 52px fixed height. Logo mark (24px square, `--bc-accent` fill), wordmark (mono, label weight), tab strip (`.top-bar__tab` / `.top-bar__tab--active`), active filter chips, a "New transaction" button (`--bc-accent` fill), search trigger (280px, shrinking to 160px beside the chips; ⌘K hint), avatar (28px circle). Below 1280px the new-transaction button shrinks to its `+`. Below 1024px the filter chips fold into one `N ▾` chip that opens them in a popover, search shrinks to a 30px icon, and the avatar hides. Below 768px the wordmark hides, and import, reports, plugins and settings move into a `⋯` menu. Implemented: `web/src/lib/shell/TopBar.svelte`, with its styles in `web/src/styles/shell/_top-bar.scss`.
 
-**Command palette** — full-screen overlay at `z-index: 900`, `--bc-surface` panel `--bc-space-9` from the top, at most 560px wide. A text-first query input highlights the query as it is typed. A hint line below it shows errors and describes the term at the caret. A suggestion dropdown completes the token at the caret, with keyboard navigation. Inside a text key's value, it offers the values that key already holds, those starting with the typed text first, then the most used. Implemented: `web/src/lib/shell/CommandPalette.svelte`. It takes its behaviour from `bc_wasm::palette`.
+**Command palette** — full-screen overlay at `z-index: 900`, `--bc-surface` panel `--bc-space-9` from the top, at most 560px wide. A text-first query input highlights the query as it is typed. A hint line below it shows errors and describes the term at the caret. A suggestion dropdown completes the token at the caret, with keyboard navigation. Inside a text key's value, it offers the values that key already holds, those starting with the typed text first, then the most used. Implemented: `web/src/lib/shell/CommandPalette.svelte`. Its highlighting, suggestions and keys come from `bc-wasm` (`crates/bc-wasm/src/palette.rs`).
 
 **New-transaction overlay** — modal at the palette's layer (`z-index: 900`), a `--bc-surface` dialog at most 960px wide holding the transaction editor's new mode. Focus is trapped inside and returns to the opener on close. Escape, a backdrop click or discard closes it. The top bar's "New transaction" button opens it blank; a budget detail opens it seeded with the budget's account. Implemented: `web/src/lib/transactions/NewTransactionOverlay.svelte`.
 
 ### Log and Output
 
-**Log line** — timestamp (mono, mute, ISO), level badge (StatusPill variant), message (mono, ink). Monospace grid alignment: timestamp fixed-width, message wraps.
+**Log line** — timestamp (mono, mute, ISO), level badge (StatusPill variant), message (mono, ink). *Not built.* Monospace grid alignment: timestamp fixed-width, message wraps.
 
 ______________________________________________________________________
 
@@ -78,6 +80,6 @@ ______________________________________________________________________
 1. Calm shell, dense data — keep surfaces muted so numbers pop.
 1. Expand inline, not in modals, for transaction detail and split views.
 1. CLI tone in empty states and help copy — direct, imperative, no marketing language.
-1. ⌘K is universal — every action reachable from the command palette.
-1. Use real mock data in stubs: AUD amounts, ISO-8601 dates, realistic institution names.
-1. Both light and dark modes ship together — test derived tokens with `[data-theme="dark"]` on `<html>`.
+1. ⌘K opens the command palette from every page. It edits the global filter.
+1. Use invented data in QA pages: plausible AUD amounts, ISO-8601 dates, real shop and bank names. Never use a real person's records.
+1. Both light and dark modes ship together. The app follows the system's setting. `data-theme` on `<html>` overrides it.

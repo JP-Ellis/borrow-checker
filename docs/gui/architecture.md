@@ -8,37 +8,31 @@
 | Crate | Compile target | Role |
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
-| `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
+| `bc-api` | native + WASM | Serde types and the command contract, with `Reply`, `Warning` and `BcError`. No transport code. No native-only dependency unless the `models` feature is on. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
-| `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the budget forms' target and period, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A `wasm-bindgen` module for TypeScript. |
+| `bc-wasm` | native + WASM | The browser logic that must match the server: money, amounts, periods, the transaction query and the command palette. A `wasm-bindgen` module for TypeScript. Compiled natively for its tests. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `web/` app. |
-| `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-wasm`. |
+| `bc-models` | native | The domain types: accounts, transactions, budgets. `bc-wasm` uses them in its native tests only. |
 
-`bc-wasm` targets `wasm32-unknown-unknown` (the browser), so any crate with
-native-only dependencies — including `bc-core` and `bc-models` — will fail to compile into it.
-`bc-api` is the WASM-safe data layer that carries types between the browser and the server.
-
-The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin system
-(Wasmtime runtime), a different deployment environment.
+`bc-wasm` runs in the browser, on `wasm32-unknown-unknown`. The plugins run in
+Wasmtime inside the server, on `wasm32-wasip2`.
 
 ## API Boundary Rules
 
-1. `bc-api` compiles to `wasm32-unknown-unknown`. The `wasm-purity` CI job (to be added)
-   will enforce this.
-1. `bc-wasm` never imports `bc-core`, `bc-models`, or any native-only crate. Enforced by the
-   WASM compilation target; these crates must not appear in `bc-wasm`'s `Cargo.toml` outside
-   native-only dev-dependencies.
+1. `bc-api`, `bc-query` and `bc-wasm` compile to `wasm32-unknown-unknown`. `lint`
+   runs Clippy on them for that target, and so does CI.
+1. `bc-wasm` never depends on `bc-core`. `bc-models` is a dev-dependency for
+   native targets only.
 1. `bc-service` holds all command logic, and is where `bc-core` meets
    `bc-api`. `bc-cli` calls it and imports `bc-core` in tests only. `bc-core`,
    `bc-config` and `bc-plugins` each import `bc-api` under an optional `api`
    feature for their own DTO conversion, never for command logic.
 1. All commands return `Result<Reply<T>, BcError>` where `T` is a `bc-api` type.
-1. Monetary amounts: `rust_decimal::Decimal`, never `f64`.
-1. IDs: `String` (mti newtype IDs serialise to their string form).
-1. Enum variants carry `#[non_exhaustive]` for forward compatibility.
-1. All `bc-api` wire types implement `Send + Sync`, `Serialize`, `Deserialize`,
-   `TS`, `Clone`, `Debug`.
+1. A monetary amount is a `rust_decimal::Decimal`, never an `f64`.
+1. An ID is a `String`, the text form of its `mti` newtype.
+1. A `bc-api` wire type derives `Serialize`, `Deserialize`, `TS`, `Clone` and
+   `Debug`.
 
 ## Build Pipeline
 
@@ -74,7 +68,7 @@ in Node.
 **WASM-only check:**
 
 ```sh
-cargo clippy -p bc-wasm --target wasm32-unknown-unknown
+cargo clippy -p bc-api -p bc-query -p bc-wasm --target wasm32-unknown-unknown
 ```
 
 ### CSS Build Pipeline
@@ -84,11 +78,12 @@ Vite compiles the global styles from `web/src/styles/`, which
 
 ## Command Conventions
 
-- Names: `snake_case` verb-noun — `list_accounts`, `get_dashboard_summary`
+- Names: `snake_case` verb-noun — `list_accounts`, `get_account_stats`
 - A new command needs two things, and does not compile without both:
-  1. An entry in the `registry!` table in `crates/bc-api/src/commands.rs`: a
-     marker type, the wire name, the arguments and the output. Arguments are a
-     named struct in the same file, or `NoArgs`.
+  1. An entry in the `registry!` table in `crates/bc-api/src/commands.rs`: `read`
+     or `write`, a marker type, the wire name, the arguments and the output.
+     Arguments are a named struct in `crates/bc-api/src/commands/<domain>.rs`,
+     or `NoArgs`.
   1. A body: `impl Handle<commands::MyCommand> for AppState` in
      `crates/bc-service/src/commands/<domain>.rs`
 - A body returns `Reply::new(value)`, or `Reply::with_warnings(value, warnings)`
@@ -102,7 +97,8 @@ Vite compiles the global styles from `web/src/styles/`, which
   `call(name, args)`, which resolves to the `Reply` or throws an `ApiError`
   holding the `BcError`, with the text its Rust `Display` gives as the message.
   Its `mayHaveRun` is true when no answer from the command arrived, so a write
-  must not be repeated without a look at the ledger. `lint` runs `gen:api --check` and fails on a stale file.
+  must not be repeated without a look at the ledger. `lint` runs
+  `gen:api --check` and fails on a stale file.
 - `gen:api` also writes the SHA-256 of `contract.ts` to
   `crates/bc-api/src/contract.sha256`, which `bc_api::contract_hash()` returns. A
   client with a bearer token must send it, any other client may, and the server
@@ -118,14 +114,16 @@ Vite compiles the global styles from `web/src/styles/`, which
   sample in `crates/bc-api/src/bin/export-api/samples.rs`, which `e2e/contract`
   type-checks against the generated types.
 - In-process callers use `AppState::call::<C>(args)`
-- `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`, and `PUT /uploads/{profile}/{filename}` to `AppState::store_upload`
+- `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`, and
+  `PUT /uploads/{profile}/{filename}` to `AppState::store_upload`
 - `contract.ts` also has `upload(profile, file)`, which fails as `call` does, and
-  `MAX_BODY_MIB`, the largest request body. `bc-server` enforces the same constant from `bc-api`
+  `MAX_BODY_MIB`, the largest request body. `bc-server` enforces the same
+  constant from `bc-api`.
 
 ## Import → Statement Upload
 
-In the Svelte app (`web/src/lib/import/`) each import profile that can run has an Upload control
-beside Preview. It sends the chosen files one at a time to `PUT /uploads/{profile}/{filename}`, and
+On the import page (`web/src/lib/import/`) each profile that can run has an Upload control beside
+Preview. It sends the chosen files one at a time to `PUT /uploads/{profile}/{filename}`, and
 the profile's panel lists what became of each. The page then previews the profile if at least one
 file is on the server. If none is, the panel returns to what it showed.
 
@@ -155,8 +153,7 @@ notice that retention or a delete removed it.
 ## Settings → Currencies Panel
 
 `/settings?section=currencies` edits the commodity registry behind the same kind of save bar. A
-marker (code, symbol or alias) that two commodities claim blocks Save. In the Svelte app, Save sends
-each edited commodity as a `patch_commodity` holding only the changed fields. A create or an edit
+marker (code, symbol or alias) that two commodities claim blocks Save. Save sends each edited commodity as a `patch_commodity` holding only the changed fields. A create or an edit
 that fails stays staged, while a refused delete is dropped.
 
 ## Settings → Accounts Panel
@@ -167,7 +164,7 @@ opening date, a closing date on a closed account, and the acquisition record on 
 `+ add account` appends a draft row, whose parent picker offers only open, active accounts of the
 chosen type. Edits and drafts are staged; a dirty-gated save/discard bar counts them and appears
 only while one exists. Save sends each changed row as a patch against the event count it was
-loaded with; once any save lands, the panel re-reads the list. A failed re-read shows
+loaded with. A failed re-read of the list shows
 `// reload failed` with a retry, disabled while a save runs, and a failed tag load shows its own
 notice with a retry.
 
@@ -199,8 +196,8 @@ row shows that currency before the save. A stored cost keeps its currency when t
 default commodity changes. The box shows every stored digit with the currency's marker, such as
 `A$12,000`.
 
-In the Svelte app (`web/src/lib/settings/accounts/`) the panel re-reads the list after every save, a
-failed one included. A write that got no answer stays staged and says so, until the list shows that
+The panel (`web/src/lib/settings/accounts/`) re-reads the list after every save, a failed one
+included. A write that got no answer stays staged and says so, until the list shows that
 it landed.
 
 ## Settings → Transfers Panel
@@ -210,8 +207,8 @@ one transfer. Merge keeps the debit's transaction and moves the credit's posting
 that follows offers Undo, and lists any warning. Dismiss hides a pair in this browser tab until
 Refresh or until the panel opens again; nothing is stored.
 
-`merge_transactions` takes no expected version. The Svelte app asks for the suggestions again just
-before it merges, and merges nothing when the pair changed or is gone.
+`merge_transactions` takes no expected version. The panel asks for the suggestions again just before
+it merges, and merges nothing when the pair changed or is gone.
 
 ## URL State
 
@@ -222,12 +219,14 @@ navigation. The pure codec is `web/src/lib/url-state.ts`. The shell
 (`bc.last_location`) and replays it when a tab's first load lands at bare `/`;
 a `sessionStorage` mark (`bc.tab_seen`) keeps a reload from replaying.
 
-The URL carries only the period kind. Its parameters (the fortnightly anchor and the FY start) come from settings. The shell loads settings before it mounts.
+The URL carries only the period kind. Its parameters (the fortnightly anchor and
+the start of the financial year) come from settings, which load before the shell
+mounts.
 
 A `tx` parameter on `/accounts/:id` names a transaction to open. The register
-moves the window to cover its date (the month holding it when the window is all time) and
-expands its row. Every other URL write drops `tx`, so it opens once. Warnings
-from a "View" toast travel beside it in `TransactionLink`
+moves the window to cover its date (the month holding it when the window is all
+time) and expands its row. Every other URL write drops `tx`, so it opens once.
+Warnings from a "View" toast travel beside it in `TransactionLink`
 (`web/src/lib/stores/transaction-link.ts`), never in the URL.
 
 ## Wire Shapes
@@ -239,8 +238,9 @@ formats it in the user's locale; only `unbalanced` fills it. `call` in
 `contract.ts` resolves to the whole body.
 
 A failure body is a `BcError`: `{"kind": "not_found", "detail": …}`. The status
-is 404 for `not_found`, 409 for `conflict` and the account-state kinds
-(`already_archived`, `already_closed`, `not_archived`, `not_closed`), 422 for
+is 404 for `not_found`, 409 for `conflict`, `contract_mismatch` and the
+account-state kinds (`already_archived`, `already_closed`, `not_archived`,
+`not_closed`), 422 for
 `validation`, `query` and `preflight`, and 500 for `internal`. A 401 comes from
 a sign-in proxy, and `contract.ts` turns it into `signed_out` whatever its
 body holds.

@@ -22,7 +22,7 @@ mise run //e2e:lint   # type-check the specs and the API contract
 From the repo root:
 
 ```sh
-mise run test:web   # build the plugins, `web/` with its QA pages and `borrow-checker`; seed; run every project
+mise run test:web   # build the plugins, the app and `borrow-checker`; seed; run every project
 mise run test:qa    # the same build, then only the QA checks
 ```
 
@@ -58,7 +58,8 @@ Each Playwright version needs `aubx playwright install chromium` once.
 - **Three projects.** `web` drives the flows. `qa` checks the `/__test` QA pages
   (APCA contrast floors, layout at 375 and 1440 px in both themes).
   `qa-discover` crawls `/__test` into `qa/.routes.json` and must run first in its
-  own invocation, because Playwright collects every spec before any test runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
+  own invocation, because Playwright collects every spec before any test runs.
+  `mise run test:web` runs all three, and `mise run test:qa` the last two.
 - **The client uses `fetch`,** so `page.route('**/rpc/<command>', …)` can hold
   a request open or fail it. Use it to reach save-race and error paths. Wrap a
   mocked success in `reply()` from `web/support/rpc.ts`; a mocked failure is
@@ -70,8 +71,8 @@ Each Playwright version needs `aubx playwright install chromium` once.
 
 Specs assert on the DOM (paths, text, ARIA labels), never on pixels. Prefer
 `getByRole`, `getByLabel` and `getByText`. Use `getByTestId` only when no
-semantic alternative exists. Never select by a component's class name, which changes
-on recompilation.
+semantic alternative exists. Never select by a component's class name, which
+a restyle can rename.
 
 Assert with web-first matchers (`await expect(locator)…`), which retry until
 the page settles. A value read once, such as `await locator.count()`, does not.
