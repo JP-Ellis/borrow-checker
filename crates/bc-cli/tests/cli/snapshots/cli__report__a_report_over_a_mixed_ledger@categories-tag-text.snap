@@ -1,0 +1,20 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Report: 2026-03-01 – 2026-04-01 (AUD)
+
+ACCOUNT                AMOUNT
+Assets                 -30.00
+  Bank                 -30.00
+    Everyday           -30.00
+Expenses                42.00
+  Food                  12.00
+    Groceries           12.00
+  Travel                30.00
+
+note: 1 posting(s) could not be counted in AUD and were excluded, not converted
+----- stderr -----

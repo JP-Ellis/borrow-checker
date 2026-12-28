@@ -1,0 +1,16 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Report: 2026-02-01 – 2026-03-01 (AUD)
+
+ACCOUNT                AMOUNT
+Expenses                 1.00
+  Food                   1.00
+    Groceries            1.00
+Liabilities             -1.00
+  Card                  -1.00
+----- stderr -----

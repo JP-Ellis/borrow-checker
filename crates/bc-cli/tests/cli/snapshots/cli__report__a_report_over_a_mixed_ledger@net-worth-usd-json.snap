@@ -1,0 +1,83 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "accounts": [
+    {
+      "account": "Assets",
+      "balance": "0",
+      "commodity": "USD",
+      "in_total": "0",
+      "valuation": "native"
+    },
+    {
+      "account": "Bank",
+      "balance": "0",
+      "commodity": "USD",
+      "in_total": "0",
+      "valuation": "native"
+    },
+    {
+      "account": "Card",
+      "balance": "-38.005",
+      "commodity": "AUD",
+      "in_total": null,
+      "valuation": "unvalued"
+    },
+    {
+      "account": "Card",
+      "balance": "-8.00",
+      "commodity": "EUR",
+      "in_total": null,
+      "valuation": "unvalued"
+    },
+    {
+      "account": "Everyday",
+      "balance": "1720.00",
+      "commodity": "AUD",
+      "in_total": null,
+      "valuation": "unvalued"
+    },
+    {
+      "account": "Everyday",
+      "balance": "-100.00",
+      "commodity": "USD",
+      "in_total": "-100.00",
+      "valuation": "native"
+    },
+    {
+      "account": "Liabilities",
+      "balance": "0",
+      "commodity": "USD",
+      "in_total": "0",
+      "valuation": "native"
+    },
+    {
+      "account": "Unused",
+      "balance": "0",
+      "commodity": "USD",
+      "in_total": "0",
+      "valuation": "native"
+    },
+    {
+      "account": "Wallet",
+      "balance": "0.5",
+      "commodity": "BTC",
+      "in_total": null,
+      "valuation": "unvalued"
+    }
+  ],
+  "commodity": "USD",
+  "converted": {},
+  "total": "-100.00",
+  "unvalued": {
+    "AUD": "1681.995",
+    "BTC": "0.5",
+    "EUR": "-8.00"
+  }
+}
+----- stderr -----

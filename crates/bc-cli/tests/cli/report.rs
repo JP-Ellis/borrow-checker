@@ -450,3 +450,185 @@ fn net_worth_reports_in_the_requested_commodity() {
     cmd.args(["report", "net-worth", "--commodity", "USD"]);
     cmd_snapshot!(ctx, &mut cmd);
 }
+
+// MARK: A mixed ledger
+
+/// Runs a set-up command and checks it succeeds.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn run(ctx: &TestContext, args: &[&str]) {
+    let out = ctx.command().args(args).output().expect("command runs");
+    assert!(out.status.success(), "{args:?} failed: {out:?}");
+}
+
+/// The accounts of [`mixed_ledger`].
+const ACCOUNTS: &[&str] = &[
+    "Assets:Bank:Everyday",
+    "Assets:OldSavings",
+    "Assets:Unused",
+    "Assets:Wallet",
+    "Expenses:Food:Groceries",
+    "Expenses:Insurance",
+    "Expenses:Travel",
+    "Income:Salary",
+    "Liabilities:Card",
+];
+
+/// The transactions of [`mixed_ledger`]: date, description and the flags after
+/// them, separated by spaces.
+const ENTRIES: &[(&str, &str, &str)] = &[
+    (
+        "2026-02-28",
+        "Day before the month",
+        "--posting Expenses:Food:Groceries 1.00 AUD --posting Liabilities:Card",
+    ),
+    (
+        "2026-03-01",
+        "First day of the month",
+        "--posting Expenses:Food:Groceries 20.005 AUD --posting Liabilities:Card",
+    ),
+    (
+        "2026-03-02",
+        "Salary",
+        "--posting Assets:Bank:Everyday 3000.00 AUD --posting Income:Salary",
+    ),
+    (
+        "2026-03-03",
+        "Salary in coin",
+        "--posting Assets:Wallet 0.5 BTC --posting Income:Salary",
+    ),
+    (
+        "2026-03-05",
+        "Savings",
+        "--posting Assets:OldSavings 50.00 AUD --posting Assets:Bank:Everyday",
+    ),
+    (
+        "2026-03-10",
+        "Refund",
+        "--posting Expenses:Food:Groceries -5.00 AUD --posting Liabilities:Card",
+    ),
+    (
+        "2026-03-12",
+        "Yearly premium",
+        "--posting Expenses:Insurance 1200.00 AUD --spread 2026-01-01 2026-12-31 \
+         --posting Assets:Bank:Everyday",
+    ),
+    (
+        "2026-03-20",
+        "Trip in two currencies",
+        "--tag trip --posting Expenses:Travel 100.00 USD --posting Expenses:Travel 30.00 AUD \
+         --posting Assets:Bank:Everyday",
+    ),
+    (
+        "2026-03-20",
+        "Same day as the trip",
+        "--posting Expenses:Food:Groceries 12.00 AUD --tag trip --posting Expenses:Travel 8.00 EUR \
+         --posting Liabilities:Card -12.00 AUD --posting Liabilities:Card -8.00 EUR",
+    ),
+    (
+        "2026-03-31",
+        "Last day of the month",
+        "--posting Expenses:Food:Groceries 3.00 AUD --posting Liabilities:Card",
+    ),
+    (
+        "2026-04-01",
+        "Day after the month",
+        "--posting Expenses:Food:Groceries 7.00 AUD --posting Liabilities:Card",
+    ),
+];
+
+/// Builds a ledger around March 2026 with holdings in four currencies.
+///
+/// It has an entry on each side of both ends of the month, a refund, an amount
+/// finer than a cent, a bill spread over the year, elided legs in one and in
+/// two currencies, posting and transaction tags, and an archived account that
+/// still holds money.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn mixed_ledger() -> TestContext {
+    let ctx = TestContext::new();
+    for path in ACCOUNTS {
+        run(&ctx, &["account", "create", path]);
+    }
+    for (date, description, flags) in ENTRIES {
+        let mut args = vec!["transaction", "add", "--date", date];
+        args.extend(["--description", description]);
+        args.extend(flags.split_whitespace());
+        run(&ctx, &args);
+    }
+
+    let listed = ctx
+        .command()
+        .args(["--json", "account", "list"])
+        .output()
+        .expect("list accounts");
+    let accounts: serde_json::Value = serde_json::from_slice(&listed.stdout).expect("valid JSON");
+    let old_savings = accounts
+        .pointer("/value")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|all| {
+            all.iter()
+                .find(|a| a.get("name").and_then(serde_json::Value::as_str) == Some("OldSavings"))
+        })
+        .and_then(|a| a.get("id"))
+        .and_then(serde_json::Value::as_str)
+        .expect("the account's ID");
+    run(&ctx, &["account", "archive", old_savings]);
+    ctx
+}
+
+/// Every report over one ledger, as text and as JSON.
+#[rstest]
+#[case::net_worth("net-worth", &["net-worth"])]
+#[case::net_worth_usd("net-worth-usd", &["net-worth", "--commodity", "USD"])]
+#[case::categories("categories", &["categories", "--date", "2026-03-15"])]
+#[case::categories_usd("categories-usd", &["categories", "--date", "2026-03-15", "--commodity", "USD"])]
+#[case::categories_elided_account(
+    "categories-elided-account",
+    &["categories", "--date", "2026-03-15", "--account", "Assets:Bank", "--tag", "trip"]
+)]
+#[case::categories_two_accounts(
+    "categories-two-accounts",
+    &["categories", "--date", "2026-03-15", "--account", "Expenses:Food", "--account", "Expenses:Travel"]
+)]
+#[case::categories_archived_account(
+    "categories-archived-account",
+    &["categories", "--date", "2026-03-15", "--account", "Assets:OldSavings"]
+)]
+#[case::categories_tag("categories-tag", &["categories", "--date", "2026-03-15", "--tag", "trip"])]
+#[case::categories_the_month_before(
+    "categories-the-month-before",
+    &["categories", "--date", "2026-02-15"]
+)]
+#[case::summary("summary", &["summary", "--date", "2026-03-15"])]
+fn a_report_over_a_mixed_ledger(#[case] name: &str, #[case] args: &[&str]) {
+    let ctx = mixed_ledger();
+    let mut text = ctx.command();
+    text.arg("report").args(args);
+    let mut json = ctx.command();
+    json.args(["--json", "report"]).args(args);
+    {
+        set_snapshot_suffix!("{name}-text");
+        cmd_snapshot!(ctx, &mut text);
+    }
+    set_snapshot_suffix!("{name}-json");
+    cmd_snapshot!(ctx, &mut json);
+}
+
+/// A currency code the registry spells differently, or does not hold.
+#[rstest]
+#[case::net_worth_lower_case("net-worth-lower-case", &["net-worth", "--commodity", "aud"])]
+#[case::net_worth_unknown("net-worth-unknown", &["net-worth", "--commodity", "XYZ"])]
+#[case::categories_lower_case(
+    "categories-lower-case",
+    &["categories", "--date", "2026-03-15", "--commodity", "aud"]
+)]
+#[case::categories_unknown(
+    "categories-unknown",
+    &["categories", "--date", "2026-03-15", "--commodity", "XYZ"]
+)]
+fn a_report_in_an_unusual_currency_code(#[case] name: &str, #[case] args: &[&str]) {
+    set_snapshot_suffix!("{name}");
+    let ctx = mixed_ledger();
+    let mut cmd = ctx.command();
+    cmd.arg("report").args(args);
+    cmd_snapshot!(ctx, &mut cmd);
+}

@@ -1,0 +1,13 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Report: 2026-03-01 – 2026-04-01 (aud)
+
+No activity in this period.
+
+note: 21 posting(s) could not be counted in aud and were excluded, not converted
+----- stderr -----

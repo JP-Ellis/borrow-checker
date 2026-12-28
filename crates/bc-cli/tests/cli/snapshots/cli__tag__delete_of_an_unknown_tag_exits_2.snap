@@ -6,4 +6,4 @@ success: false
 exit_code: 2
 ----- stdout -----
 ----- stderr -----
-error: not found: tag 'tag_01h455vb4pex5vsknk084sn02q'
+error: not found: tag '[TAG_ID]'
