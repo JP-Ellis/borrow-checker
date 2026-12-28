@@ -190,8 +190,9 @@ pub(crate) fn setup_tracing(
 /// Initialises the tracing subscriber for `serve`.
 ///
 /// `RUST_LOG` sets the level, else `-v` and `-q` as in [`setup_tracing`], else
-/// it is `info`. `[cli].log` does not apply. Every line has a timestamp. OTLP
-/// export works as in [`setup_tracing`].
+/// it is `info`. `[cli].log` does not apply. Every line has a timestamp, and
+/// colour only on a terminal without `NO_COLOR`. OTLP export works as in
+/// [`setup_tracing`].
 ///
 /// # Arguments
 ///
@@ -206,10 +207,15 @@ pub(crate) fn setup_serve_tracing(verbose: u8, quiet: u8) -> Option<bc_otel::Ote
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(flag_level(verbose, quiet).map_or("info", |(level, _)| level))
     });
+    let mut lines = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
+    // The layer already honours `NO_COLOR`, which `with_ansi(true)` overrides.
+    if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        lines = lines.with_ansi(false);
+    }
     let otel_guard = init_otel();
     tracing_subscriber::registry()
         .with(filter)
-        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(lines)
         .with(otel_guard.as_ref().map(|_| bc_otel::tracing_layer()))
         .init();
     otel_guard
