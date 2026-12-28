@@ -1,5 +1,7 @@
 //! Import profile management sub-commands: create, list, show, edit, remove.
 
+mod numbers;
+
 use bc_api::commands;
 use clap::Subcommand;
 
@@ -57,14 +59,31 @@ fn config_format(label: &str, text: &str) -> ConfigFormat {
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] if the document is malformed.
+/// Returns [`CliError::Arg`] if the document is malformed, or holds a number
+/// that JSON storage would change.
 fn parse_config(text: &str, format: ConfigFormat, label: &str) -> CliResult<serde_json::Value> {
-    match format {
+    let (value, changed) = match format {
         ConfigFormat::Toml => {
-            toml::from_str(text).map_err(|e| CliError::Arg(format!("invalid TOML in {label}: {e}")))
+            let invalid = |e| CliError::Arg(format!("invalid TOML in {label}: {e}"));
+            let value: serde_json::Value = toml::from_str(text).map_err(invalid)?;
+            let document = toml::de::DeTable::parse(text)
+                .map_err(invalid)?
+                .into_inner();
+            let changed = numbers::changed_in_toml(label, &toml::de::DeValue::Table(document));
+            (value, changed)
         }
-        ConfigFormat::Json => serde_json::from_str(text)
-            .map_err(|e| CliError::Arg(format!("invalid JSON in {label}: {e}"))),
+        ConfigFormat::Json => {
+            let invalid = |e| CliError::Arg(format!("invalid JSON in {label}: {e}"));
+            let value: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
+            let document = serde_json::from_str(text).map_err(invalid)?;
+            (value, numbers::changed_in_json(label, document))
+        }
+    };
+    match changed {
+        None => Ok(value),
+        Some(key) => Err(CliError::Arg(format!(
+            "the number under '{key}' in {label} cannot be stored exactly; put it in quotes"
+        ))),
     }
 }
 
@@ -413,6 +432,7 @@ async fn remove(ctx: &AppContext, name: String) -> CliResult<()> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
     use super::*;
 
@@ -460,6 +480,35 @@ mod tests {
         assert_eq!(config_format("-", "a = 1"), ConfigFormat::Toml);
         assert_eq!(config_format("bank.conf", "{\"a\": 1}"), ConfigFormat::Json);
         assert_eq!(config_format("bank.conf", "a = 1"), ConfigFormat::Toml);
+    }
+
+    #[rstest]
+    #[case::toml_decimal(ConfigFormat::Toml, "[header]\nkey = 0.1234567890123456789", false)]
+    #[case::toml_drifts_on_reading(ConfigFormat::Toml, "key = 123456789.12345679", false)]
+    #[case::toml_infinity(ConfigFormat::Toml, "key = [inf]", false)]
+    #[case::toml_zeros(ConfigFormat::Toml, "key = [1_000.50, -0.0, 1e3, 0xff]", true)]
+    #[case::toml_integer(ConfigFormat::Toml, "key = -9223372036854775808", true)]
+    #[case::json_integer(ConfigFormat::Json, r#"{"key": 123456789012345678901}"#, false)]
+    #[case::json_decimal(
+        ConfigFormat::Json,
+        r#"{"a": [{"key": -1.2345678901234567891}]}"#,
+        false
+    )]
+    #[case::json_underflow(ConfigFormat::Json, r#"{"key": 1e-400}"#, false)]
+    #[case::json_zeros(ConfigFormat::Json, r#"{"key": [1.10, 0.0, 12E+2, 100]}"#, true)]
+    #[case::json_text(ConfigFormat::Json, r#"{"key": "123456789012345678901"}"#, true)]
+    #[case::json_unsigned(ConfigFormat::Json, r#"{"key": 18446744073709551615}"#, true)]
+    fn a_number_that_would_change_is_refused_without_quoting_it(
+        #[case] format: ConfigFormat,
+        #[case] text: &str,
+        #[case] kept: bool,
+    ) {
+        let message = parse_config(text, format, "bank.conf")
+            .err()
+            .map(|error| error.to_string());
+        let refusal = "the number under 'key' in bank.conf cannot be stored exactly; \
+                       put it in quotes";
+        assert_eq!(message, (!kept).then(|| refusal.to_owned()));
     }
 
     #[test]
