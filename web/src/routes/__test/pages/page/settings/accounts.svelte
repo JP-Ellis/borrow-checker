@@ -25,7 +25,7 @@ const LIST = [
     tags: [{ id: 't-joint', path: 'joint' }],
     acquisition: {
       date: '2024-03-01',
-      cost: amount('12000').value,
+      cost: amount('12000'),
       depreciation_policy: { type: 'straight_line', annual_rate: amount('0.20').value },
     },
   }),

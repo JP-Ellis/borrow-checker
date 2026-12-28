@@ -958,6 +958,28 @@ mod tests {
     /// Lines are only ever appended.
     const EVENTS_V1: &str = include_str!("fixtures/events-v1.jsonl");
 
+    /// The lines of [`EVENTS_V1`] as they read once a ledger holding them opens.
+    async fn opened_events_v1(pool: &sqlx::SqlitePool) -> Vec<String> {
+        for (seq, line) in (1_i64..).zip(EVENTS_V1.lines()) {
+            sqlx::query(
+                "INSERT INTO events (seq, id, kind, aggregate_id, payload, created_at) \
+                 VALUES (?1, ?1, json_extract(?2, '$.type'), '', ?2, '2026-01-01T00:00:00Z')",
+            )
+            .bind(seq)
+            .bind(line)
+            .execute(pool)
+            .await
+            .expect("store the line");
+        }
+        crate::cost_currency::complete(pool, &CommodityCode::new("AUD"))
+            .await
+            .expect("name the currencies");
+        sqlx::query_scalar("SELECT payload FROM events ORDER BY seq")
+            .fetch_all(pool)
+            .await
+            .expect("read the lines back")
+    }
+
     /// Transactions as the import batch tables store them. A new field gets a new
     /// `transaction-v{n}.json`, listed here.
     const TRANSACTIONS: &[&str] = &[include_str!("fixtures/transaction-v1.json")];
@@ -1019,10 +1041,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_v1_fixture_covers_every_event_kind() {
-        let covered: BTreeSet<String> = EVENTS_V1
-            .lines()
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_v1_fixture_covers_every_event_kind(pool: sqlx::SqlitePool) {
+        let covered: BTreeSet<String> = opened_events_v1(&pool)
+            .await
+            .iter()
             .map(|line| {
                 serde_json::from_str::<Event>(line)
                     .expect(line)
@@ -1033,11 +1056,11 @@ mod tests {
         assert_eq!(covered, event_kinds());
     }
 
-    #[test]
-    fn stored_v1_payloads_keep_every_field() {
-        for line in EVENTS_V1.lines() {
-            let stored: Value = serde_json::from_str(line).expect("json");
-            let event: Event = serde_json::from_str(line).expect(line);
+    #[sqlx::test(migrations = "./migrations")]
+    async fn stored_v1_payloads_keep_every_field(pool: sqlx::SqlitePool) {
+        for line in opened_events_v1(&pool).await {
+            let stored: Value = serde_json::from_str(&line).expect("json");
+            let event: Event = serde_json::from_str(&line).expect(&line);
             let back = serde_json::to_value(&event).expect("serialise");
             assert_keeps(&stored, &back, event.kind());
         }
@@ -1053,12 +1076,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_v1_fixture_holds_every_event_field() {
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_v1_fixture_holds_every_event_field(pool: sqlx::SqlitePool) {
         let mut stored = BTreeSet::new();
         let mut written = BTreeSet::new();
-        for line in EVENTS_V1.lines() {
-            let event: Event = serde_json::from_str(line).expect(line);
+        for (line, opened) in EVENTS_V1.lines().zip(opened_events_v1(&pool).await) {
+            let event: Event = serde_json::from_str(&opened).expect(&opened);
             let back = serde_json::to_value(&event).expect("serialise");
             stored.extend(key_paths(
                 &serde_json::from_str(line).expect("json"),

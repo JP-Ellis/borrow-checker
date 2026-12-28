@@ -20,6 +20,7 @@ pub(crate) mod budget;
 pub(crate) mod budget_partition;
 pub(crate) mod budget_tree;
 pub(crate) mod commodity;
+pub(crate) mod cost_currency;
 pub(crate) mod db;
 pub(crate) mod db_lock;
 pub(crate) mod error;

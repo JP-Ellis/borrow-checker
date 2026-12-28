@@ -28,6 +28,8 @@ or enum value gets a new fixture line in the same PR:
 
 - `events-v1.jsonl` is append-only. Append a line that holds the new field or
   value.
+  The tests read each line as it stands once a ledger holding it opens, after
+  `../src/cost_currency.rs` has named the currency of a bare acquisition cost.
 - A `transaction-v{n}.json` file never changes. Add the next one and list it in
   `TRANSACTIONS` in `../src/events.rs`.
 

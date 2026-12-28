@@ -51,14 +51,12 @@ pub enum Command {
         #[arg(long)]
         counterpart: String,
     },
-    /// Calculate and record depreciation for an asset account.
+    /// Calculate and record depreciation for an asset account, in the currency
+    /// of its acquisition cost.
     Depreciate {
         /// ID or colon-path of the account to depreciate.
         #[arg(long)]
         account: String,
-        /// Commodity code (e.g. AUD).
-        #[arg(long)]
-        commodity: String,
         /// End date of the depreciation period (YYYY-MM-DD, defaults to today).
         #[arg(long, value_name = "YYYY-MM-DD")]
         date: Option<String>,
@@ -107,15 +105,14 @@ pub enum Command {
     },
     /// Display the book value for an asset account.
     ///
-    /// `book_value = acquisition_cost - SUM(recorded depreciation amounts)`.
+    /// `book_value = acquisition_cost - SUM(recorded depreciation amounts)`, in
+    /// the currency of the acquisition cost. Depreciation recorded in another
+    /// currency is left out, with a warning that states it.
     /// Returns nothing if no acquisition cost has been set.
     BookValue {
         /// ID or colon-path of the account to query.
         #[arg(long)]
         account: String,
-        /// Commodity code (e.g. AUD).
-        #[arg(long)]
-        commodity: String,
     },
 }
 
@@ -210,10 +207,9 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
         } => record_valuation(ctx, account, amount, commodity, source, date, counterpart).await,
         Command::Depreciate {
             account,
-            commodity,
             date,
             expense_account,
-        } => depreciate(ctx, account, commodity, date, expense_account).await,
+        } => depreciate(ctx, account, date, expense_account).await,
         Command::SetLoanTerms {
             account,
             principal,
@@ -242,7 +238,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             .await
         }
         Command::Amortization { account } => amortization(ctx, account).await,
-        Command::BookValue { account, commodity } => book_value(ctx, account, commodity).await,
+        Command::BookValue { account } => book_value(ctx, account).await,
     }
 }
 
@@ -301,7 +297,6 @@ async fn record_valuation(
 async fn depreciate(
     ctx: &AppContext,
     account: String,
-    commodity: String,
     date: Option<String>,
     expense_account: String,
 ) -> CliResult<()> {
@@ -309,7 +304,6 @@ async fn depreciate(
     let args = commands::RecordDepreciationArgs {
         account: account.clone(),
         expense_account,
-        commodity,
         as_of,
     };
     let reply = ctx
@@ -453,8 +447,8 @@ async fn amortization(ctx: &AppContext, account: String) -> CliResult<()> {
 /// # Errors
 ///
 /// Propagates [`CliError`] from the backend or JSON serialisation.
-async fn book_value(ctx: &AppContext, account: String, commodity: String) -> CliResult<()> {
-    let args = commands::BookValueArgs { account, commodity };
+async fn book_value(ctx: &AppContext, account: String) -> CliResult<()> {
+    let args = commands::BookValueArgs { account };
     let reply = ctx.backend.call::<commands::BookValue>(args).await?;
     emit(ctx, &reply, |value| {
         #[expect(clippy::print_stdout, reason = "CLI output")]

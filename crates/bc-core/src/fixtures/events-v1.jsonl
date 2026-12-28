@@ -65,3 +65,4 @@
 {"type":"MetadataKeyRenamed","from":"payee","to":"merchant"}
 {"type":"MetadataKeyDeleted","key":"note","ty":"text","entries":2}
 {"type":"ImportBatchDiscarded","batch_id":"import_batch_01mat6554weg6t5t9rtrxw9j93","removed_postings":1,"removed_transactions":2,"detached_adopted":3,"freed_tombstones":4,"other_batch_references_removed":5,"other_batch_references_tombstoned":6,"edited_postings":7,"reconciled_postings":8,"flagged_postings":9,"removed_tags":10,"kept_tags":11,"removed_accounts":12,"kept_accounts":13,"reverted_fields":14,"reverted_edits":15,"kept_edits":16,"kept_added_postings":17,"restored_transactions":18,"snapshot":"backup-before-discard.db"}
+{"type":"AccountAcquisitionChanged","id":"account_01mat6554weg6t5t9rhqenhw56","from":{"date":"2026-01-01","cost":{"value":"1000.00","commodity":"AUD"},"depreciation_policy":{"type":"none"}},"to":{"date":"2026-01-01","cost":{"value":"2000.00","commodity":"USD"},"depreciation_policy":{"type":"none"}}}

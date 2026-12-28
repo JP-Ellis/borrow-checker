@@ -144,6 +144,19 @@ pub enum Warning {
         /// The other commodity, with a nonzero balance as of the valuation date.
         commodity: String,
     },
+    /// An asset has depreciation recorded in another currency than its cost.
+    ///
+    /// Nothing converts it, so the asset's book value leaves it out.
+    DepreciationInOtherCommodity {
+        /// The depreciated account.
+        account_id: AccountId,
+        /// The account's colon-joined path, for display.
+        account_path: String,
+        /// The total recorded in the other currency.
+        depreciated: bc_models::Amount,
+        /// The currency of the account's acquisition cost.
+        cost_commodity: String,
+    },
     /// An importer declaration disagrees with the stored account.
     ///
     /// Declarations never overwrite a stored value, so the stored value stays.
@@ -343,6 +356,7 @@ impl std::fmt::Display for BalanceDrift {
 }
 
 impl std::fmt::Display for Warning {
+    #[expect(clippy::too_many_lines, reason = "one arm of text per warning")]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
             Self::CommodityOutsideAccountList {
@@ -440,6 +454,18 @@ impl std::fmt::Display for Warning {
             } => write!(
                 f,
                 "{account_path} also holds {commodity}; net worth counts both until that balance is cleared"
+            ),
+            Self::DepreciationInOtherCommodity {
+                ref account_path,
+                ref depreciated,
+                ref cost_commodity,
+                ..
+            } => write!(
+                f,
+                "{account_path} has {} {} of depreciation recorded, but its cost is in \
+                 {cost_commodity}; the book value leaves that depreciation out",
+                depreciated.value(),
+                depreciated.commodity()
             ),
         }
     }

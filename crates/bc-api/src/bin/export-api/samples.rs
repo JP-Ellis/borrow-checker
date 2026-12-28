@@ -176,7 +176,7 @@ fn accounts(samples: &mut Samples) {
             .closed_on(DATE)
             .acquisition(
                 AcquisitionDto::builder()
-                    .cost(Decimal::new(1050, 2))
+                    .cost(Amount::new(Decimal::new(1050, 2), "AUD"))
                     .depreciation_policy(DepreciationPolicyDto::StraightLine {
                         annual_rate: Decimal::new(25, 2),
                     })

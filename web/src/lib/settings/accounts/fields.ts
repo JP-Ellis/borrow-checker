@@ -4,6 +4,7 @@ import {
   type AccountPatchDto,
   type AccountType,
   type AcquisitionDto,
+  type Amount,
   type CommodityInfo,
   type CreateAccountArgs,
   type DecimalString,
@@ -12,7 +13,7 @@ import {
   type IsoDate,
   type TagInfo,
 } from '#lib/api/generated/contract.ts';
-import { compareDecimals, parseAmount } from '#lib/wasm.ts';
+import { compareDecimals, markedText, parseAmount } from '#lib/wasm.ts';
 
 export type Policy = DepreciationPolicyDto['type'];
 
@@ -30,13 +31,14 @@ export interface AccountFields {
   /** Shown only on a closed account. */
   closed_on: IsoDate | null;
   acquired: IsoDate | null;
+  /** An amount as typed. A bare number is in the account's default currency. */
   cost: string;
   policy: Policy | null;
   /** Shown only for a policy that has one. */
   rate: string;
 }
 
-/** What reading a cost depends on. */
+/** What reading and writing a cost depend on. */
 export interface Money {
   currencies: readonly CommodityInfo[];
   /** The currency of a cost on an account that names no commodity. */
@@ -72,7 +74,7 @@ const NO_RECORD: AcquisitionDto = { date: null, cost: null, depreciation_policy:
 const ASSET_FIELDS = ['acquired', 'cost', 'policy', 'rate'] as const;
 
 /** The boxes of a saved account that nobody has edited. */
-export function fieldsOf(account: AccountDetail): AccountFields {
+export function fieldsOf(account: AccountDetail, { currencies }: Money): AccountFields {
   const { date, cost, depreciation_policy: policy } = account.acquisition ?? NO_RECORD;
   return {
     account_type: account.account_type,
@@ -84,7 +86,7 @@ export function fieldsOf(account: AccountDetail): AccountFields {
     opened_on: account.opened_on,
     closed_on: account.closed_on,
     acquired: date,
-    cost: cost ?? '',
+    cost: cost === null ? '' : markedText(cost, currencies),
     policy: policy?.type ?? null,
     rate: rateOf(policy) ?? BLANK_FIELDS.rate,
   };
@@ -93,23 +95,20 @@ export function fieldsOf(account: AccountDetail): AccountFields {
 // MARK: Reading
 
 /**
- * Reads a cost, which the server keeps as a bare number in the account's
- * default commodity. Text naming another currency is therefore refused. The
- * `stored` cost is not read again.
+ * Reads a cost. A bare number is in the account's default currency, or the
+ * display currency when the account names none. The text of the `stored` cost
+ * is not read again.
  */
 export function readCost(
   text: string,
   codes: readonly string[],
   { currencies, display }: Money,
-  stored: DecimalString | null = null,
-): Read<DecimalString | null> {
+  stored: Amount | null = null,
+): Read<Amount | null> {
   if (text.trim() === '') return { value: null };
-  if (text === stored) return { value: stored };
-  const own = codes[0] ?? display;
-  const parsed = parseAmount(text, own, currencies);
-  if ('error' in parsed) return { error: parsed.error };
-  const { value, currency_code } = parsed.amount;
-  return currency_code === own ? { value } : { error: `the cost must be in ${own}` };
+  if (stored !== null && text === markedText(stored, currencies)) return { value: stored };
+  const parsed = parseAmount(text, codes[0] ?? display, currencies);
+  return 'error' in parsed ? { error: parsed.error } : { value: parsed.amount };
 }
 
 /** Reads an annual rate, a fraction such as `0.25`. */
@@ -155,7 +154,7 @@ export function changeOf(
   edits: Partial<AccountFields>,
   money: Money,
 ): Change {
-  const fields = { ...fieldsOf(stored), ...edits };
+  const fields = { ...fieldsOf(stored, money), ...edits };
   const patch: AccountPatchDto = {};
   const name = fields.name.trim();
   if (name !== stored.name) patch.name = name;
@@ -234,10 +233,14 @@ function rateOf(policy: DepreciationPolicyDto | null): DecimalString | null {
 function sameRecord(a: AcquisitionDto, b: AcquisitionDto): boolean {
   return (
     a.date === b.date &&
-    sameDecimal(a.cost, b.cost) &&
+    sameAmount(a.cost, b.cost) &&
     a.depreciation_policy?.type === b.depreciation_policy?.type &&
     sameDecimal(rateOf(a.depreciation_policy), rateOf(b.depreciation_policy))
   );
+}
+
+function sameAmount(a: Amount | null, b: Amount | null): boolean {
+  return a?.currency_code === b?.currency_code && sameDecimal(a?.value ?? null, b?.value ?? null);
 }
 
 function sameDecimal(a: DecimalString | null, b: DecimalString | null): boolean {

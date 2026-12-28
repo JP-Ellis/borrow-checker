@@ -13,9 +13,12 @@ use bc_api::AccountDetail;
 use bc_api::AccountPatchDto;
 use bc_api::AccountType;
 use bc_api::AcquisitionDto;
+use bc_api::Amount;
 use bc_api::BcError;
+use bc_api::CommodityInfo;
 use bc_api::TagInfo;
 use bc_api::commands::CreateAccountArgs;
+use bc_wasm::money::parse_amount;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
@@ -115,7 +118,7 @@ pub(crate) struct RowDraft {
     pub closed_on: Option<Date>,
     /// The whole acquisition record; edited only on an asset account.
     pub acquisition: Option<AcquisitionDto>,
-    /// Cost text that does not parse as a number, kept as typed.
+    /// Cost text that does not parse as an amount, kept as typed.
     pub unparsed_cost: Option<String>,
     /// Annual-rate text that does not parse as a number, kept as typed.
     pub unparsed_rate: Option<String>,
@@ -245,6 +248,32 @@ pub(crate) fn parse_decimal(text: &str) -> Result<Option<Decimal>, String> {
     Decimal::from_str(trimmed)
         .map(Some)
         .map_err(|_not_a_number| format!("“{trimmed}” is not a number"))
+}
+
+/// Reads a cost: blank is `None`, and a bare number is in the account's default
+/// currency.
+///
+/// # Arguments
+///
+/// * `text` - The field's text.
+/// * `codes` - The account's commodities; the first is its default.
+/// * `display` - The currency of an account that names no commodity.
+/// * `currencies` - The known commodities, for a currency marker.
+///
+/// # Errors
+///
+/// Returns the message to show beside the field when `text` is not an amount.
+pub(crate) fn read_cost(
+    text: &str,
+    codes: &[String],
+    display: &str,
+    currencies: &[CommodityInfo],
+) -> Result<Option<Amount>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let default_code = codes.first().map_or(display, String::as_str);
+    parse_amount(text, Some(default_code), currencies).map(Some)
 }
 
 /// Whether a row needs saving: its draft differs from `base`, or a field
@@ -721,7 +750,7 @@ mod tests {
         d.acquisition = Some(
             AcquisitionDto::builder()
                 .date(date(2024, 3, 1))
-                .cost(dec!(12000))
+                .cost(Amount::new(dec!(12000), "AUD"))
                 .depreciation_policy(DepreciationPolicyDto::StraightLine {
                     annual_rate: dec!(0.20),
                 })
@@ -814,7 +843,7 @@ mod tests {
         let car = acquired_asset();
         let mut draft = RowDraft::from(&car);
         if let Some(acq) = draft.acquisition.as_mut() {
-            acq.cost = Some(dec!(11500));
+            acq.cost = Some(Amount::new(dec!(11500), "AUD"));
         }
         let patch = diff(&car, &draft).expect("a change");
         assert_eq!(
@@ -822,7 +851,7 @@ mod tests {
             Some(
                 AcquisitionDto::builder()
                     .date(date(2024, 3, 1))
-                    .cost(dec!(11500))
+                    .cost(Amount::new(dec!(11500), "AUD"))
                     .depreciation_policy(DepreciationPolicyDto::StraightLine {
                         annual_rate: dec!(0.20),
                     })
@@ -865,6 +894,24 @@ mod tests {
         let mut draft = RowDraft::from(&car);
         draft.acquisition = Some(AcquisitionDto::default());
         assert_eq!(diff(&car, &draft), None);
+    }
+
+    #[rstest]
+    #[case::blank("  ", &["USD"], Ok(None))]
+    #[case::account_default("12,000", &["USD", "AUD"], Ok(Some(Amount::new(dec!(12000), "USD"))))]
+    #[case::display_currency("12,000", &[], Ok(Some(Amount::new(dec!(12000), "AUD"))))]
+    #[case::marker("A$12", &["USD"], Ok(Some(Amount::new(dec!(12), "AUD"))))]
+    #[case::no_amount("dear", &["USD"], Err("unknown currency 'dear'".to_owned()))]
+    fn a_cost_reads_in_its_marked_or_default_currency(
+        #[case] text: &str,
+        #[case] listed: &[&str],
+        #[case] expected: Result<Option<Amount>, String>,
+    ) {
+        let known = [("AUD", "A$"), ("USD", "US$")].map(|(code, symbol)| {
+            CommodityInfo::new(code, code, Some(symbol.to_owned()), vec![], 2, true, false)
+        });
+        let codes: Vec<String> = listed.iter().map(|&code| code.to_owned()).collect();
+        assert_eq!(read_cost(text, &codes, "AUD", &known), expected);
     }
 
     #[rstest]
@@ -1139,7 +1186,7 @@ mod tests {
     fn acquisition_only_for_an_asset() {
         let record = AcquisitionDto::builder()
             .date(date(2026, 10, 1))
-            .cost(dec!(9000))
+            .cost(Amount::new(dec!(9000), "AUD"))
             .build();
         let mut draft = RowDraft {
             name: "Boat".to_owned(),
@@ -1159,7 +1206,9 @@ mod tests {
 
     #[test]
     fn leaving_asset_drops_the_acquisition() {
-        let record = AcquisitionDto::builder().cost(dec!(9000)).build();
+        let record = AcquisitionDto::builder()
+            .cost(Amount::new(dec!(9000), "AUD"))
+            .build();
         let mut draft = RowDraft::default();
         draft.set_type(Some(AccountType::Asset));
         draft.acquisition = Some(record.clone());

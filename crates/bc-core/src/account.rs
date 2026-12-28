@@ -52,6 +52,8 @@ struct AccountRow {
     acquisition_date: Option<String>,
     /// Acquisition cost as a decimal string, if recorded.
     acquisition_cost: Option<String>,
+    /// Code of the currency `acquisition_cost` is in; set exactly when it is.
+    acquisition_cost_commodity: Option<String>,
     /// JSON-encoded `DepreciationPolicy`, if set.
     depreciation_policy: Option<String>,
     /// Business date the account opened (YYYY-MM-DD), if declared.
@@ -114,14 +116,10 @@ impl TryFrom<AccountRow> for Account {
             })
             .transpose()?;
 
-        let acquisition_cost = row
-            .acquisition_cost
-            .as_deref()
-            .map(|s| {
-                s.parse::<rust_decimal::Decimal>()
-                    .map_err(|e| BcError::BadData(format!("invalid acquisition_cost '{s}': {e}")))
-            })
-            .transpose()?;
+        let acquisition_cost = stored_cost(
+            row.acquisition_cost.as_deref(),
+            row.acquisition_cost_commodity,
+        )?;
 
         let depreciation_policy = row
             .depreciation_policy
@@ -166,6 +164,40 @@ impl TryFrom<AccountRow> for Account {
             .maybe_closed_on(closed_on)
             .created_at(created_at)
             .build())
+    }
+}
+
+/// Joins the two columns an acquisition cost is stored in.
+///
+/// # Arguments
+///
+/// * `value` - The `acquisition_cost` column.
+/// * `commodity` - The `acquisition_cost_commodity` column.
+///
+/// # Returns
+///
+/// The cost, or `None` when the account has none.
+///
+/// # Errors
+///
+/// Returns [`BcError::BadData`] if `value` is not a decimal, or if one column
+/// is set without the other.
+pub(crate) fn stored_cost(
+    value: Option<&str>,
+    commodity: Option<String>,
+) -> BcResult<Option<Amount>> {
+    match (value, commodity) {
+        (None, None) => Ok(None),
+        (Some(raw), Some(code)) => raw
+            .parse::<rust_decimal::Decimal>()
+            .map(|cost| Some(Amount::new(cost, code)))
+            .map_err(|e| BcError::BadData(format!("invalid acquisition_cost '{raw}': {e}"))),
+        (Some(raw), None) => Err(BcError::BadData(format!(
+            "acquisition_cost '{raw}' has no currency"
+        ))),
+        (None, Some(code)) => Err(BcError::BadData(format!(
+            "acquisition_cost_commodity '{code}' has no cost"
+        ))),
     }
 }
 
@@ -390,8 +422,8 @@ async fn descendants_of(
 pub struct Acquisition {
     /// Date the asset was acquired.
     pub date: Option<jiff::civil::Date>,
-    /// Cost of acquisition.
-    pub cost: Option<rust_decimal::Decimal>,
+    /// Cost of acquisition, in the currency it was paid in.
+    pub cost: Option<Amount>,
     /// Depreciation method.
     pub depreciation_policy: Option<bc_models::DepreciationPolicy>,
 }
@@ -772,9 +804,14 @@ async fn set_acquisition_in_tx(
     id: &AccountId,
     acquisition: &Acquisition,
 ) -> BcResult<()> {
-    let (date, cost, policy): (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT acquisition_date, acquisition_cost, depreciation_policy \
-             FROM accounts WHERE id = ?",
+    let (date, cost, cost_commodity, policy): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT acquisition_date, acquisition_cost, acquisition_cost_commodity, \
+             depreciation_policy FROM accounts WHERE id = ?",
     )
     .bind(id.to_string())
     .fetch_one(&mut *conn)
@@ -785,13 +822,7 @@ async fn set_acquisition_in_tx(
             .as_deref()
             .map(|raw| parse_stored_date(raw, "acquisition_date"))
             .transpose()?,
-        cost: cost
-            .as_deref()
-            .map(|raw| {
-                raw.parse::<rust_decimal::Decimal>()
-                    .map_err(|e| BcError::BadData(format!("invalid acquisition_cost '{raw}': {e}")))
-            })
-            .transpose()?,
+        cost: stored_cost(cost.as_deref(), cost_commodity)?,
         depreciation_policy: policy.as_deref().map(serde_json::from_str).transpose()?,
     };
     if from == *acquisition {
@@ -809,10 +840,11 @@ async fn set_acquisition_in_tx(
     .await?;
     sqlx::query(
         "UPDATE accounts SET acquisition_date = ?, acquisition_cost = ?, \
-         depreciation_policy = ? WHERE id = ?",
+         acquisition_cost_commodity = ?, depreciation_policy = ? WHERE id = ?",
     )
     .bind(acquisition.date.map(|d| d.to_string()))
-    .bind(acquisition.cost.map(|c| c.to_string()))
+    .bind(acquisition.cost.as_ref().map(|c| c.value().to_string()))
+    .bind(acquisition.cost.as_ref().map(|c| c.commodity().as_str()))
     .bind(
         acquisition
             .depreciation_policy
@@ -1280,7 +1312,7 @@ impl Service {
         #[builder(default)] commodity_ids: &[CommodityId],
         #[builder(default)] tag_ids: &[TagId],
         acquisition_date: Option<jiff::civil::Date>,
-        acquisition_cost: Option<rust_decimal::Decimal>,
+        acquisition_cost: Option<&Amount>,
         depreciation_policy: Option<&bc_models::DepreciationPolicy>,
         opened_on: Option<jiff::civil::Date>,
     ) -> BcResult<AccountId> {
@@ -1842,7 +1874,7 @@ impl Service {
     pub async fn find_by_id(&self, id: &AccountId) -> BcResult<Account> {
         let mut row = sqlx::query_as::<_, AccountRow>(
             "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
-             acquisition_date, acquisition_cost, depreciation_policy, \
+             acquisition_date, acquisition_cost, acquisition_cost_commodity, depreciation_policy, \
              opened_on, closed_on \
              FROM accounts WHERE id = ?",
         )
@@ -1903,7 +1935,7 @@ impl Service {
     pub async fn list_all(&self) -> BcResult<Vec<Account>> {
         let mut account_rows = sqlx::query_as::<_, AccountRow>(
             "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
-             acquisition_date, acquisition_cost, depreciation_policy, \
+             acquisition_date, acquisition_cost, acquisition_cost_commodity, depreciation_policy, \
              opened_on, closed_on \
              FROM accounts ORDER BY name ASC",
         )
@@ -2286,7 +2318,9 @@ impl Service {
                                 Vec::new()
                             })
                             .maybe_acquisition_date(spec.acquisition_date().filter(|_| is_leaf))
-                            .maybe_acquisition_cost(spec.acquisition_cost().filter(|_| is_leaf))
+                            .maybe_acquisition_cost(
+                                spec.acquisition_cost().filter(|_| is_leaf).cloned(),
+                            )
                             .maybe_depreciation_policy(
                                 spec.depreciation_policy().filter(|_| is_leaf).cloned(),
                             )
@@ -2390,7 +2424,7 @@ async fn create_in_tx(
     commodity_ids: &[CommodityId],
     tag_ids: &[TagId],
     acquisition_date: Option<jiff::civil::Date>,
-    acquisition_cost: Option<rust_decimal::Decimal>,
+    acquisition_cost: Option<&Amount>,
     depreciation_policy: Option<&bc_models::DepreciationPolicy>,
     opened_on: Option<jiff::civil::Date>,
 ) -> BcResult<AccountId> {
@@ -2449,8 +2483,9 @@ async fn create_in_tx(
 
     sqlx::query(
         "INSERT INTO accounts (id, name, account_type, description, parent_id, created_at, \
-         acquisition_date, acquisition_cost, depreciation_policy, opened_on) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         acquisition_date, acquisition_cost, acquisition_cost_commodity, depreciation_policy, \
+         opened_on) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.to_string())
     .bind(name)
@@ -2459,7 +2494,8 @@ async fn create_in_tx(
     .bind(parent_id.map(AccountId::to_string))
     .bind(now.to_string())
     .bind(acquisition_date.map(|d| d.to_string()))
-    .bind(acquisition_cost.map(|c| c.to_string()))
+    .bind(acquisition_cost.map(|c| c.value().to_string()))
+    .bind(acquisition_cost.map(|c| c.commodity().as_str()))
     .bind(
         depreciation_policy
             .map(serde_json::to_string)
@@ -2561,7 +2597,7 @@ pub struct PathSpec {
     /// Acquisition date for the leaf.
     acquisition_date: Option<jiff::civil::Date>,
     /// Acquisition cost for the leaf.
-    acquisition_cost: Option<rust_decimal::Decimal>,
+    acquisition_cost: Option<Amount>,
     /// Depreciation policy for the leaf.
     depreciation_policy: Option<bc_models::DepreciationPolicy>,
     /// Business date the leaf opened. `None` means unspecified — undeclared
@@ -2615,8 +2651,8 @@ impl PathSpec {
     /// Returns the requested acquisition cost, if one was given.
     #[inline]
     #[must_use = "returns the requested acquisition cost and changes nothing"]
-    pub fn acquisition_cost(&self) -> Option<rust_decimal::Decimal> {
-        self.acquisition_cost
+    pub fn acquisition_cost(&self) -> Option<&Amount> {
+        self.acquisition_cost.as_ref()
     }
 
     /// Returns the requested depreciation policy, if one was given.
@@ -3008,7 +3044,7 @@ mod tests {
             .name("Checking")
             .account_type(bc_models::AccountType::Asset)
             .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
-            .acquisition_cost(rust_decimal::Decimal::new(100_000, 2))
+            .acquisition_cost(&Amount::new(rust_decimal::Decimal::new(100_000, 2), "AUD"))
             .depreciation_policy(&policy)
             .call()
             .await
@@ -3016,7 +3052,7 @@ mod tests {
         let found = svc.find_by_id(&id).await.expect("find");
         assert_eq!(
             found.acquisition_cost(),
-            Some(rust_decimal::Decimal::new(100_000, 2))
+            Some(&Amount::new(rust_decimal::Decimal::new(100_000, 2), "AUD"))
         );
         assert_eq!(
             found.acquisition_date(),
@@ -3038,7 +3074,7 @@ mod tests {
             AccountPatch::builder()
                 .acquisition(
                     Acquisition::builder()
-                        .cost(rust_decimal::Decimal::new(1000, 0))
+                        .cost(Amount::new(rust_decimal::Decimal::new(1000, 0), "AUD"))
                         .build(),
                 )
                 .build(),
@@ -3048,7 +3084,7 @@ mod tests {
         let patched = svc.find_by_id(&other).await.expect("find");
         assert_eq!(
             patched.acquisition_cost(),
-            Some(rust_decimal::Decimal::new(1000, 0))
+            Some(&Amount::new(rust_decimal::Decimal::new(1000, 0), "AUD"))
         );
     }
 
@@ -3060,7 +3096,7 @@ mod tests {
             .name("House")
             .account_type(bc_models::AccountType::Asset)
             .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
-            .acquisition_cost(rust_decimal::Decimal::new(100_000, 0))
+            .acquisition_cost(&Amount::new(rust_decimal::Decimal::new(100_000, 0), "AUD"))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
                 annual_rate: rust_decimal::Decimal::new(2, 1),
             })
@@ -3077,7 +3113,7 @@ mod tests {
         );
         assert_eq!(
             found.acquisition_cost(),
-            Some(rust_decimal::Decimal::new(100_000, 0))
+            Some(&Amount::new(rust_decimal::Decimal::new(100_000, 0), "AUD"))
         );
         assert!(
             found.depreciation_policy().is_some(),
@@ -3537,7 +3573,7 @@ mod tests {
             PathSpec::builder()
                 .path(AccountPath::parse("Assets:BankA:House").expect("valid"))
                 .acquisition_date(jiff::civil::Date::new(2024, 1, 1).expect("valid date"))
-                .acquisition_cost(rust_decimal::Decimal::new(100_000, 0))
+                .acquisition_cost(Amount::new(rust_decimal::Decimal::new(100_000, 0), "AUD"))
                 .build()
         };
 
@@ -3562,7 +3598,7 @@ mod tests {
     async fn valuation_fields_round_trip_through_create_paths(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
         let date = jiff::civil::Date::new(2023, 6, 15).expect("valid date");
-        let cost = rust_decimal::Decimal::new(250_000, 2);
+        let cost = Amount::new(rust_decimal::Decimal::new(250_000, 2), "USD");
         let policy = bc_models::DepreciationPolicy::StraightLine {
             annual_rate: rust_decimal::Decimal::new(15, 2),
         };
@@ -3571,7 +3607,7 @@ mod tests {
             .create_paths(&[PathSpec::builder()
                 .path(AccountPath::parse("Assets:BankA:House").expect("valid"))
                 .acquisition_date(date)
-                .acquisition_cost(cost)
+                .acquisition_cost(cost.clone())
                 .depreciation_policy(policy.clone())
                 .build()])
             .await
@@ -3581,7 +3617,7 @@ mod tests {
         let leaf = svc.find_by_id(leaf_id).await.expect("find leaf");
 
         assert_eq!(leaf.acquisition_date(), Some(date), "acquisition date");
-        assert_eq!(leaf.acquisition_cost(), Some(cost), "acquisition cost");
+        assert_eq!(leaf.acquisition_cost(), Some(&cost), "acquisition cost");
         assert_eq!(
             leaf.depreciation_policy(),
             Some(&policy),
@@ -3673,7 +3709,7 @@ mod tests {
     async fn ancestors_do_not_inherit_the_leaf_attributes(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
         let date = jiff::civil::Date::new(2022, 3, 10).expect("valid date");
-        let cost = rust_decimal::Decimal::new(500_000, 2);
+        let cost = Amount::new(rust_decimal::Decimal::new(500_000, 2), "AUD");
         let policy = bc_models::DepreciationPolicy::StraightLine {
             annual_rate: rust_decimal::Decimal::new(2, 1),
         };
@@ -4656,7 +4692,7 @@ mod tests {
                 .name("Car")
                 .account_type(AccountType::Asset)
                 .acquisition_date(date(2021, 3, 1))
-                .acquisition_cost(dec!(20000.00))
+                .acquisition_cost(&Amount::new(dec!(20000.00), "AUD"))
                 .depreciation_policy(&policy)
                 .call()
                 .await
@@ -4670,7 +4706,7 @@ mod tests {
                     .acquisition(
                         Acquisition::builder()
                             .date(date(2021, 3, 1))
-                            .cost(dec!(20000))
+                            .cost(Amount::new(dec!(20000), "AUD"))
                             .depreciation_policy(policy)
                             .build(),
                     )
@@ -4876,7 +4912,7 @@ mod tests {
                 .create()
                 .name("Car")
                 .account_type(AccountType::Asset)
-                .acquisition_cost(dec!(20000))
+                .acquisition_cost(&Amount::new(dec!(20000), "AUD"))
                 .call()
                 .await
                 .expect("create");

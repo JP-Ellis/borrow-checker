@@ -883,7 +883,7 @@ impl AccountDetailExt for bc_api::AccountDetail {
         .then(|| {
             bc_api::AcquisitionDto::builder()
                 .maybe_date(account.acquisition_date())
-                .maybe_cost(account.acquisition_cost())
+                .maybe_cost(account.acquisition_cost().map(bc_api::Amount::from))
                 .maybe_depreciation_policy(account.depreciation_policy().map(Into::into))
                 .build()
         });
@@ -916,7 +916,7 @@ impl From<&bc_api::AcquisitionDto> for crate::Acquisition {
     fn from(dto: &bc_api::AcquisitionDto) -> Self {
         Self::builder()
             .maybe_date(dto.date)
-            .maybe_cost(dto.cost)
+            .maybe_cost(dto.cost.as_ref().map(Into::into))
             .maybe_depreciation_policy(dto.depreciation_policy.as_ref().map(Into::into))
             .build()
     }
@@ -1048,6 +1048,9 @@ impl From<&Warning> for bc_api::Warning {
             }
             Warning::OtherCommodityHeld { ref account_id, .. } => {
                 (Kind::OtherCommodityHeld, Some(account_id))
+            }
+            Warning::DepreciationInOtherCommodity { ref account_id, .. } => {
+                (Kind::DepreciationInOtherCommodity, Some(account_id))
             }
             Warning::DeclarationConflict { ref account_id, .. } => {
                 (Kind::DeclarationConflict, Some(account_id))
@@ -1373,6 +1376,12 @@ mod tests {
         account_path: "Assets:House".to_owned(),
         commodity: "AUD".to_owned(),
     }, WarningKind::OtherCommodityHeld, true)]
+    #[case::depreciation_in_other_commodity(crate::Warning::DepreciationInOtherCommodity {
+        account_id: some_account(),
+        account_path: "Assets:Car".to_owned(),
+        depreciated: Amount::new(dec!(3000), "USD"),
+        cost_commodity: "AUD".to_owned(),
+    }, WarningKind::DepreciationInOtherCommodity, true)]
     #[case::unbalanced_merge(crate::Warning::UnbalancedMerge {
         residual: Amount::new(dec!(1.50), CommodityCode::new("AUD")),
     }, WarningKind::UnbalancedMerge, false)]

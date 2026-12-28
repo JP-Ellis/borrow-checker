@@ -1,6 +1,7 @@
 <script lang="ts">
 import { untrack } from 'svelte';
-import type { DecimalString } from '#lib/api/generated/contract.ts';
+import type { Amount } from '#lib/api/generated/contract.ts';
+import { markedText } from '#lib/wasm.ts';
 import DateField from './DateField.svelte';
 import {
   type AccountFields,
@@ -14,7 +15,7 @@ import {
 interface Props {
   fields: AccountFields;
   /** The cost the server holds. */
-  stored: DecimalString | null;
+  stored: Amount | null;
   money: Money;
   onedit: (fields: Partial<AccountFields>) => void;
 }
@@ -29,7 +30,13 @@ const POLICIES: readonly [value: Policy | '', label: string][] = [
   ['declining_balance', 'declining balance'],
 ];
 
-const costError = $derived(readCost(fields.cost, fields.commodity_codes, money, stored).error);
+const cost = $derived(readCost(fields.cost, fields.commodity_codes, money, stored));
+/** The cost a save would store, when the box does not already say it. */
+const reading = $derived.by(() => {
+  if (!cost.value) return undefined;
+  const text = markedText(cost.value, money.currencies);
+  return text === fields.cost ? undefined : text;
+});
 const rateError = $derived(hasRate(fields.policy) ? readRate(fields.rate).error : undefined);
 let open = $state(
   untrack(() => fields.acquired !== null || fields.cost !== '' || fields.policy !== null),
@@ -42,7 +49,7 @@ function setPolicy(value: string) {
 
 <details bind:open>
   <summary>
-    Asset details{#if costError !== undefined || rateError !== undefined}
+    Asset details{#if cost.error !== undefined || rateError !== undefined}
       <span class="error">— cannot be saved</span>
     {/if}
   </summary>
@@ -53,15 +60,18 @@ function setPolicy(value: string) {
       onchange={(acquired) => onedit({ acquired })}
     />
     <input
+      class="cost"
       inputmode="decimal"
       aria-label="cost"
       placeholder="cost"
-      aria-invalid={costError !== undefined}
+      aria-invalid={cost.error !== undefined}
       value={fields.cost}
       oninput={({ currentTarget }) => onedit({ cost: currentTarget.value })}
     >
-    {#if costError !== undefined}
-      <span class="error" role="alert">{costError}</span>
+    {#if cost.error !== undefined}
+      <span class="error" role="alert">{cost.error}</span>
+    {:else if reading !== undefined}
+      <span class="reading" data-testid="cost-reading">= {reading}</span>
     {/if}
     <select
       aria-label="depreciation"
@@ -116,7 +126,15 @@ input {
   width: 9ch;
   text-align: end;
 
+  &.cost { width: 14ch; }
+
   &[aria-invalid='true'] { border-color: var(--bc-bad); }
+}
+
+.reading {
+  color: var(--bc-ink-dim);
+  font-size: var(--bc-text-caption);
+  white-space: nowrap;
 }
 
 .error { @include accounts.error; }

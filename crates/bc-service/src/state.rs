@@ -233,7 +233,7 @@ impl AppState {
             b.retain_days(),
             b.auto_pre_migration(),
         );
-        let pool = bc_core::open_db_with_backup(&db_path, &policy)
+        let pool = bc_core::open_db_with_backup(&db_path, &policy, settings.display_commodity())
             .await
             .map_err(|e| internal(&e))?;
         let ledger_id = bc_core::ensure_ledger_id(&pool)

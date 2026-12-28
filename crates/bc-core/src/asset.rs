@@ -1,5 +1,7 @@
 //! Service for recording asset valuations and calculating depreciation.
 
+use std::collections::BTreeMap;
+
 use bc_models::AccountId;
 use bc_models::Amount;
 use bc_models::DepreciationId;
@@ -20,6 +22,7 @@ use crate::BcResult;
 use crate::Warned;
 use crate::Warning;
 use crate::account::require_asset;
+use crate::account::stored_cost;
 use crate::db::to_db_str;
 use crate::events::Event;
 use crate::events::insert_event;
@@ -75,6 +78,71 @@ fn days_between(from: Date, to: Date) -> u32 {
         let inclusive = (elapsed + 1).min(i64::from(u32::MAX));
         inclusive as u32
     }
+}
+
+/// Subtracts the depreciation recorded for an asset from its cost.
+///
+/// # Arguments
+///
+/// * `conn` - An open connection, inside the caller's transaction.
+/// * `account_id` - The asset account.
+/// * `cost` - The account's acquisition cost.
+///
+/// # Returns
+///
+/// The book value in the cost's currency, and one
+/// [`Warning::DepreciationInOtherCommodity`] per other currency that
+/// depreciation is recorded in.
+///
+/// # Errors
+///
+/// Returns [`BcError::BadData`] if a stored amount does not parse or a sum
+/// overflows, and [`BcError`] on database failure.
+async fn less_depreciation(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &AccountId,
+    cost: &Amount,
+) -> BcResult<(Decimal, Vec<Warning>)> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT commodity, amount FROM asset_depreciations WHERE account_id = ?")
+            .bind(account_id.to_string())
+            .fetch_all(&mut *conn)
+            .await?;
+    let mut totals: BTreeMap<String, Decimal> = BTreeMap::new();
+    for (commodity, raw) in rows {
+        let amount = raw
+            .parse::<Decimal>()
+            .map_err(|e| BcError::BadData(format!("invalid depreciation amount '{raw}': {e}")))?;
+        let total = totals.entry(commodity).or_default();
+        *total = total
+            .checked_add(amount)
+            .ok_or_else(|| BcError::BadData("depreciation sum overflow".into()))?;
+    }
+
+    let cost_commodity = cost.commodity().as_str();
+    let own = totals.remove(cost_commodity).unwrap_or_default();
+    let book_value = cost
+        .value()
+        .checked_sub(own)
+        .ok_or_else(|| BcError::BadData("book value underflow".into()))?;
+
+    totals.retain(|_, total| !total.is_zero());
+    if totals.is_empty() {
+        return Ok((book_value, Vec::new()));
+    }
+    let account_path = account_path(conn, account_id)
+        .await?
+        .ok_or_else(|| BcError::NotFound(format!("account {account_id}")))?;
+    let warnings = totals
+        .into_iter()
+        .map(|(commodity, total)| Warning::DepreciationInOtherCommodity {
+            account_id: account_id.clone(),
+            account_path: account_path.clone(),
+            depreciated: Amount::new(total, commodity),
+            cost_commodity: cost_commodity.to_owned(),
+        })
+        .collect();
+    Ok((book_value, warnings))
 }
 
 impl Service {
@@ -340,76 +408,54 @@ impl Service {
         .transpose()
     }
 
-    /// Returns the book value for `account_id` in `commodity`.
+    /// Returns the book value for `account_id`, in the currency of its cost.
     ///
-    /// `book_value = acquisition_cost - SUM(asset_depreciations.amount)`.
-    ///
-    /// Returns `None` if the account has no `acquisition_cost`.
+    /// `book_value = acquisition_cost - SUM(asset_depreciations.amount)`, over
+    /// the depreciation recorded in the cost's currency.
     ///
     /// # Arguments
     ///
     /// * `account_id` - The account whose book value is queried.
-    /// * `commodity` - Commodity filter (e.g. `"AUD"`).
+    ///
+    /// # Returns
+    ///
+    /// The book value, or `None` if the account has no `acquisition_cost`, with
+    /// one [`Warning::DepreciationInOtherCommodity`] per other currency that
+    /// depreciation is recorded in.
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] on database or data parse failure.
+    /// Returns [`BcError::NotFound`] when `account_id` does not exist, and
+    /// [`BcError`] on database or data parse failure.
     #[inline]
-    pub async fn book_value(
-        &self,
-        account_id: &AccountId,
-        commodity: &str,
-    ) -> BcResult<Option<Decimal>> {
-        // Use a read transaction for a consistent snapshot across the two queries.
+    pub async fn book_value(&self, account_id: &AccountId) -> BcResult<Warned<Option<Amount>>> {
+        // Use a read transaction for a consistent snapshot across the queries.
         let mut tx = self.pool.begin().await?;
 
-        // Fetch acquisition_cost from the accounts table.
-        let row: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT acquisition_cost FROM accounts WHERE id = ?")
-                .bind(account_id.to_string())
-                .fetch_optional(&mut *tx)
-                .await?;
-
-        let acquisition_cost_str = match row {
-            None => return Err(BcError::NotFound(account_id.to_string())),
-            Some((None,)) => return Ok(None),
-            Some((Some(s),)) => s,
-        };
-
-        let acquisition_cost = acquisition_cost_str.parse::<Decimal>().map_err(|e| {
-            BcError::BadData(format!(
-                "invalid acquisition_cost '{acquisition_cost_str}': {e}"
-            ))
-        })?;
-
-        // Sum all depreciation amounts recorded for this account + commodity.
-        let depr_rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT amount FROM asset_depreciations WHERE account_id = ? AND commodity = ?",
+        let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT acquisition_cost, acquisition_cost_commodity FROM accounts WHERE id = ?",
         )
         .bind(account_id.to_string())
-        .bind(commodity)
-        .fetch_all(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-
+        let (value, commodity) = row.ok_or_else(|| BcError::NotFound(account_id.to_string()))?;
+        let Some(cost) = stored_cost(value.as_deref(), commodity)? else {
+            return Ok(Warned::clean(None));
+        };
+        let (book_value, warnings) = less_depreciation(&mut tx, account_id, &cost).await?;
         tx.commit().await?;
-
-        let total_depr = depr_rows.into_iter().try_fold(Decimal::ZERO, |acc, (s,)| {
-            let d = s
-                .parse::<Decimal>()
-                .map_err(|e| BcError::BadData(format!("invalid depreciation amount '{s}': {e}")))?;
-            acc.checked_add(d)
-                .ok_or_else(|| BcError::BadData("depreciation sum overflow".into()))
-        })?;
-
-        Ok(Some(acquisition_cost.checked_sub(total_depr).ok_or_else(
-            || BcError::BadData("book value underflow".into()),
-        )?))
+        Ok(Warned::new(
+            Some(Amount::new(book_value, cost.commodity().as_str())),
+            warnings,
+        ))
     }
 
-    /// Calculates and records depreciation for `account_id` up to `as_of`.
+    /// Calculates and records depreciation for `account_id` up to `as_of`, in
+    /// the currency of its cost.
     ///
     /// The depreciation period runs from the last recorded depreciation end date
-    /// (or `acquisition_date` if none) up to `as_of` (inclusive).
+    /// (or `acquisition_date` if none) up to `as_of` (inclusive). Depreciation
+    /// recorded in another currency does not move that start.
     /// The computed depreciation amount is clamped to `[0, book_value]` before recording,
     /// so book value cannot go negative.
     ///
@@ -423,9 +469,13 @@ impl Service {
     /// # Arguments
     ///
     /// * `account_id` - The account to depreciate.
-    /// * `commodity` - Commodity of the depreciation (e.g. `"AUD"`).
     /// * `as_of` - End of the depreciation period (inclusive).
     /// * `expense_account_id` - The expense account to debit.
+    ///
+    /// # Returns
+    ///
+    /// One [`Warning::DepreciationInOtherCommodity`] per other currency that
+    /// depreciation is recorded in.
     ///
     /// # Errors
     ///
@@ -441,19 +491,19 @@ impl Service {
     pub async fn record_depreciation(
         &self,
         account_id: &AccountId,
-        commodity: &str,
         as_of: Date,
         expense_account_id: &AccountId,
-    ) -> BcResult<()> {
+    ) -> BcResult<Warned<()>> {
         require_asset(&self.pool, account_id, "record depreciation").await?;
         let acct_svc = crate::account::Service::new(self.pool.clone());
         let account = acct_svc.find_by_id(account_id).await?;
 
-        let acquisition_cost = account.acquisition_cost().ok_or_else(|| {
+        let cost = account.acquisition_cost().ok_or_else(|| {
             BcError::BadData(
                 "account is missing acquisition_cost — set it when creating the account".into(),
             )
         })?;
+        let commodity = cost.commodity().as_str();
 
         let acquisition_date = account.acquisition_date().ok_or_else(|| {
             BcError::BadData(
@@ -507,26 +557,7 @@ impl Service {
         }
 
         // Compute book value within the transaction for a consistent snapshot.
-        // book_value = acquisition_cost - SUM(asset_depreciations.amount)
-        let depr_rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT amount FROM asset_depreciations WHERE account_id = ? AND commodity = ?",
-        )
-        .bind(account_id.to_string())
-        .bind(commodity)
-        .fetch_all(&mut *db_tx)
-        .await?;
-
-        let total_depr = depr_rows.into_iter().try_fold(Decimal::ZERO, |acc, (s,)| {
-            let d = s
-                .parse::<Decimal>()
-                .map_err(|e| BcError::BadData(format!("invalid depreciation amount '{s}': {e}")))?;
-            acc.checked_add(d)
-                .ok_or_else(|| BcError::BadData("depreciation sum overflow".into()))
-        })?;
-
-        let book_val = acquisition_cost
-            .checked_sub(total_depr)
-            .ok_or_else(|| BcError::BadData("book value underflow".into()))?;
+        let (book_val, warnings) = less_depreciation(&mut db_tx, account_id, cost).await?;
 
         let days = days_between(period_start, as_of);
 
@@ -540,7 +571,8 @@ impl Service {
                 unreachable!("DepreciationPolicy::None filtered by the guard above")
             }
             DepreciationPolicy::StraightLine { annual_rate } => {
-                let daily = acquisition_cost
+                let daily = cost
+                    .value()
                     .checked_mul(*annual_rate)
                     .and_then(|v: Decimal| v.checked_div(divisor))
                     .ok_or_else(|| BcError::BadData("straight-line daily rate overflow".into()))?;
@@ -672,7 +704,7 @@ impl Service {
             period_end = %as_of,
             "depreciation recorded"
         );
-        Ok(())
+        Ok(Warned::new((), warnings))
     }
 }
 
@@ -1034,7 +1066,7 @@ mod tests {
             .name("Widget")
             .account_type(AccountType::Asset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(1_000))
+            .acquisition_cost(&bc_models::Amount::new(dec!(1_000), "AUD"))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
                 annual_rate: dec!(1.0),
             })
@@ -1054,16 +1086,17 @@ mod tests {
 
         // 2-year period: StraightLine at 100%/yr × 730 days ≈ 2 × acquisition_cost.
         // The clamp must cap this at acquisition_cost (1_000).
-        svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2022, 1, 1), &expense_id)
+        svc.record_depreciation(&asset_id, jiff::civil::date(2022, 1, 1), &expense_id)
             .await
             .expect("record_depreciation should succeed even when amount exceeds book value");
 
         let bv = svc
-            .book_value(&asset_id, "AUD")
+            .book_value(&asset_id)
             .await
             .expect("book_value query")
+            .into_inner()
             .expect("book_value should be Some after depreciation");
-        assert_eq!(bv, Decimal::ZERO);
+        assert_eq!(bv, bc_models::Amount::new(Decimal::ZERO, "AUD"));
     }
 
     /// Depreciation reads the acquisition details on any asset account.
@@ -1074,7 +1107,7 @@ mod tests {
             .name("Widget")
             .account_type(AccountType::Asset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(1_000))
+            .acquisition_cost(&bc_models::Amount::new(dec!(1_000), "AUD"))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
                 annual_rate: dec!(0.1),
             })
@@ -1090,7 +1123,7 @@ mod tests {
             .expect("create expense account");
 
         let svc = super::Service::new(pool.clone());
-        svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2021, 1, 1), &expense_id)
+        svc.record_depreciation(&asset_id, jiff::civil::date(2021, 1, 1), &expense_id)
             .await
             .expect("depreciation does not look at the account type");
     }
@@ -1109,7 +1142,7 @@ mod tests {
             .name("Widget")
             .account_type(account_type)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(1_000))
+            .acquisition_cost(&bc_models::Amount::new(dec!(1_000), "AUD"))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
                 annual_rate: dec!(0.1),
             })
@@ -1119,12 +1152,7 @@ mod tests {
         let expense_id = make_account(&pool, "Depreciation", AccountType::Expense).await;
 
         let result = super::Service::new(pool.clone())
-            .record_depreciation(
-                &account_id,
-                "AUD",
-                jiff::civil::date(2021, 1, 1),
-                &expense_id,
-            )
+            .record_depreciation(&account_id, jiff::civil::date(2021, 1, 1), &expense_id)
             .await;
 
         assert!(
@@ -1149,7 +1177,7 @@ mod tests {
             .name("Widget")
             .account_type(AccountType::Asset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(1_000))
+            .acquisition_cost(&bc_models::Amount::new(dec!(1_000), "AUD"))
             .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
                 annual_rate: Decimal::new(-1, 1), // -0.1 = -10%
             })
@@ -1169,15 +1197,73 @@ mod tests {
 
         // 1-year period: StraightLine at -10%/yr produces a negative amount.
         // The clamp must floor this to 0, leaving book value unchanged at 1_000.
-        svc.record_depreciation(&asset_id, "AUD", jiff::civil::date(2021, 1, 1), &expense_id)
+        svc.record_depreciation(&asset_id, jiff::civil::date(2021, 1, 1), &expense_id)
             .await
             .expect("record_depreciation should succeed even with a negative rate");
 
         let bv = svc
-            .book_value(&asset_id, "AUD")
+            .book_value(&asset_id)
             .await
             .expect("book_value query")
+            .into_inner()
             .expect("book_value should be Some after depreciation");
-        assert_eq!(bv, dec!(1_000));
+        assert_eq!(bv, bc_models::Amount::new(dec!(1_000), "AUD"));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn depreciation_in_another_currency_is_reported_and_left_out(pool: SqlitePool) {
+        let car = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Car")
+            .account_type(AccountType::Asset)
+            .acquisition_date(date(2030, 1, 1))
+            .acquisition_cost(&bc_models::Amount::new(dec!(12_000), "AUD"))
+            .depreciation_policy(&bc_models::DepreciationPolicy::StraightLine {
+                annual_rate: dec!(0.25),
+            })
+            .call()
+            .await
+            .expect("car");
+        let expense = make_account(&pool, "Depreciation", AccountType::Expense).await;
+        for (id, amount) in [("d1", "3000"), ("d2", "0.50")] {
+            sqlx::query(
+                "INSERT INTO asset_depreciations \
+                 (id, account_id, amount, commodity, period_start, period_end, created_at) \
+                 VALUES (?, ?, ?, 'USD', '2030-01-01', '2030-12-31', '2031-01-01T00:00:00Z')",
+            )
+            .bind(id)
+            .bind(car.to_string())
+            .bind(amount)
+            .execute(&pool)
+            .await
+            .expect("depreciation in USD");
+        }
+        let svc = super::Service::new(pool.clone());
+        let left_out = vec![crate::Warning::DepreciationInOtherCommodity {
+            account_id: car.clone(),
+            account_path: "Car".to_owned(),
+            depreciated: bc_models::Amount::new(dec!(3000.50), "USD"),
+            cost_commodity: "AUD".to_owned(),
+        }];
+
+        assert_eq!(
+            svc.book_value(&car).await.expect("book value"),
+            crate::Warned::new(
+                Some(bc_models::Amount::new(dec!(12_000), "AUD")),
+                left_out.clone()
+            )
+        );
+        let recorded = svc
+            .record_depreciation(&car, date(2030, 12, 31), &expense)
+            .await
+            .expect("depreciate");
+        assert_eq!(recorded.warnings, left_out);
+        let start: String = sqlx::query_scalar(
+            "SELECT period_start FROM asset_depreciations WHERE commodity = 'AUD'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("one depreciation in the cost's currency");
+        assert_eq!(start, "2030-01-01");
     }
 }

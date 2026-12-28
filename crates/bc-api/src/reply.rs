@@ -151,6 +151,8 @@ pub enum WarningKind {
     LaterValuationExists,
     /// The account holds a commodity the write left alone.
     OtherCommodityHeld,
+    /// Depreciation is recorded in another currency than the asset's cost.
+    DepreciationInOtherCommodity,
     /// A source declares an account differently from the stored one.
     DeclarationConflict,
     /// A source's printed balance differs from the ledger's.

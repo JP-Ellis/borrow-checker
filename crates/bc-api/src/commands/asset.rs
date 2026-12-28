@@ -25,8 +25,6 @@ pub struct RecordDepreciationArgs {
     pub account: String,
     /// The expense account to debit.
     pub expense_account: String,
-    /// Commodity code of the depreciation.
-    pub commodity: String,
     /// Last day of the depreciation period.
     #[ts(as = "crate::typescript::IsoDate")]
     pub as_of: jiff::civil::Date,
@@ -68,6 +66,4 @@ pub struct AmortizationScheduleArgs {
 pub struct BookValueArgs {
     /// The account to report on.
     pub account: String,
-    /// Commodity code of the depreciation to subtract.
-    pub commodity: String,
 }

@@ -1206,7 +1206,7 @@ mod tests {
             .await
             .expect("swap");
 
-        let pool = crate::open_db_with_backup(&db_path, &svc.current_policy())
+        let pool = crate::open_db_with_backup(&db_path, &svc.current_policy(), &"AUD".into())
             .await
             .expect("reopen");
         assert_eq!(crate::ensure_ledger_id(&pool).await.expect("id"), original);

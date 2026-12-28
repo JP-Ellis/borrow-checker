@@ -1470,7 +1470,7 @@ mod tests {
             .name("House")
             .account_type(AccountType::Asset)
             .acquisition_date(jiff::civil::date(2020, 1, 1))
-            .acquisition_cost(dec!(500_000))
+            .acquisition_cost(&bc_models::Amount::new(dec!(500_000), "AUD"))
             .call()
             .await
             .expect("create asset account");

@@ -6,6 +6,7 @@
 use bc_api::AccountDetail;
 use bc_api::AccountType;
 use bc_api::AcquisitionDto;
+use bc_api::Amount;
 use bc_api::DepreciationPolicyDto;
 use bc_api::TagInfo;
 use jiff::civil::date;
@@ -50,7 +51,7 @@ fn mock_accounts() -> Vec<AccountDetail> {
     car.acquisition = Some(
         AcquisitionDto::builder()
             .date(date(2024, 3, 1))
-            .cost(Decimal::new(12_000, 0))
+            .cost(Amount::new(Decimal::new(12_000, 0), "AUD"))
             .depreciation_policy(DepreciationPolicyDto::StraightLine {
                 annual_rate: Decimal::new(20, 2),
             })

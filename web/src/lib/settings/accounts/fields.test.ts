@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { AccountDetail, AcquisitionDto } from '#lib/api/generated/contract.ts';
+import type { AccountDetail, AcquisitionDto, Amount } from '#lib/api/generated/contract.ts';
 import { amount, assetNode, detailOf } from '#lib/testing/accounts.ts';
 import { commodity } from '#lib/testing/definitions.ts';
 import {
@@ -8,6 +8,7 @@ import {
   type Change,
   changeOf,
   createArgs,
+  fieldsOf,
   missing,
   readCost,
   readRate,
@@ -20,7 +21,7 @@ const JOINT = { id: 't1', path: 'joint' };
 const WORK = { id: 't2', path: 'work' };
 const RECORD: AcquisitionDto = {
   date: '2024-03-01',
-  cost: decimal('12000'),
+  cost: amount('12000'),
   depreciation_policy: { type: 'straight_line', annual_rate: decimal('0.20') },
 };
 const BANK = detailOf(assetNode('Bank'), {
@@ -62,8 +63,25 @@ describe('an edit', () => {
     ['of the closing date', OLD, { closed_on: '2025-05-31' }, ready({ closed_on: '2025-05-31' })],
     ['that clears the closing date', OLD, { closed_on: null }, NONE],
     ['of a closing date on an open account', BANK, { closed_on: '2025-05-31' }, NONE],
-    ['of the cost', CAR, { cost: '11,500' }, ready({ acquisition: { ...RECORD, cost: '11500' } })],
-    ['that writes the same cost another way', CAR, { cost: 'A$12,000.00' }, NONE],
+    [
+      'of the cost',
+      CAR,
+      { cost: '11,500' },
+      ready({ acquisition: { ...RECORD, cost: amount('11500') } }),
+    ],
+    ['that writes the same cost another way', CAR, { cost: '12,000.00' }, NONE],
+    [
+      'of the currency of the cost',
+      CAR,
+      { cost: 'US$12,000' },
+      ready({ acquisition: { ...RECORD, cost: amount('12000', 'USD') } }),
+    ],
+    [
+      'of the default currency, which leaves the cost alone',
+      CAR,
+      { commodity_codes: ['USD'], rate: '0.20' },
+      ready({ commodity_codes: ['USD'] }),
+    ],
     ['that clears the cost', CAR, { cost: '' }, ready({ acquisition: { ...RECORD, cost: null } })],
     ['of a refused cost', CAR, { cost: '12,00', name: 'Ute' }, REFUSED],
     ['of a refused rate', CAR, { rate: 'a fifth' }, REFUSED],
@@ -81,24 +99,25 @@ describe('an edit', () => {
 });
 
 describe('a cost', () => {
-  test.each<[string, string[], string | null]>([
+  test.each<[string, string[], Amount | null]>([
     ['  ', ['USD'], null],
-    ['12,000', ['USD'], '12000'],
-    ['US$12.50', ['USD'], '12.50'],
-    ['3 * 4', ['USD'], '12'],
-    ['12', [], '12'],
-    ['A$12', [], '12'],
+    ['12,000', ['USD', 'AUD'], amount('12000', 'USD')],
+    ['A$12.50', ['USD'], amount('12.50')],
+    ['3 * 4', ['USD'], amount('12', 'USD')],
+    ['12', [], amount('12')],
   ])('of “%s” in %o reads', (text, codes, expected) => {
     expect(readCost(text, codes, MONEY)).toEqual({ value: expected });
   });
 
-  test.each<[string, string[], string]>([
-    ['1,50', ['AUD'], 'amount needs a decimal point (e.g. 1.50)'],
-    ['A$12', ['USD', 'AUD'], 'the cost must be in USD'],
-    ['US$12', [], 'the cost must be in AUD'],
-    ['dear', ['AUD'], "unknown currency 'dear'"],
-  ])('of “%s” in %o is refused', (text, codes, error) => {
-    expect(readCost(text, codes, MONEY)).toEqual({ error });
+  test.each<[string, string]>([
+    ['1,50', 'amount needs a decimal point (e.g. 1.50)'],
+    ['dear', "unknown currency 'dear'"],
+  ])('of “%s” is refused', (text, error) => {
+    expect(readCost(text, ['AUD'], MONEY)).toEqual({ error });
+  });
+
+  test('shows its currency', () => {
+    expect(fieldsOf(CAR, MONEY).cost).toBe('A$12,000');
   });
 });
 
@@ -133,7 +152,7 @@ describe('a new account', () => {
         ...ARGS,
         tag_ids: ['t2', 't1'],
         commodity_codes: ['USD'],
-        acquisition: { date: null, cost: '9000', depreciation_policy: null },
+        acquisition: { date: null, cost: amount('9000', 'USD'), depreciation_policy: null },
       },
     ],
     [

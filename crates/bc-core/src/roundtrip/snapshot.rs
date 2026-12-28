@@ -259,6 +259,12 @@ pub(super) fn working(
             .iter()
             .flat_map(|account| account.commodities.iter().cloned()),
     );
+    codes.extend(cost_codes(
+        catalog
+            .accounts
+            .iter()
+            .filter(|account| account_ids.contains(account.id())),
+    ));
     let entries = transactions
         .iter()
         .map(|tx| {
@@ -307,6 +313,7 @@ pub(super) fn archive(
             .iter()
             .map(|commodity| commodity.code().to_owned()),
     );
+    codes.extend(cost_codes(catalog.accounts.iter()));
     let mut budget_entries = Vec::new();
     for (budget, revisions) in budgets {
         let account = catalog.path(budget.account_id());
@@ -366,6 +373,13 @@ fn referenced(transactions: &[Transaction]) -> (HashSet<&AccountId>, BTreeSet<St
         }
     }
     (accounts, codes)
+}
+
+/// The commodity codes of the acquisition costs of `accounts`.
+fn cost_codes<'a>(accounts: impl Iterator<Item = &'a Account>) -> impl Iterator<Item = String> {
+    accounts
+        .filter_map(Account::acquisition_cost)
+        .map(|cost| cost.commodity().as_str().to_owned())
 }
 
 // MARK: Transactions
@@ -443,7 +457,7 @@ fn account_entry(account: &Account, catalog: &Catalog) -> BcResult<AccountEntry>
         extra.push("acquisition-date", MetaValue::Date(day));
     }
     if let Some(cost) = account.acquisition_cost() {
-        extra.push("acquisition-cost", MetaValue::Number(cost));
+        extra.push("acquisition-cost", MetaValue::Amount(cost.clone()));
     }
     if let Some(policy) = account.depreciation_policy() {
         extra.text("depreciation-policy", variant_name(policy)?);
@@ -1467,6 +1481,7 @@ mod tests {
             .account_type(AccountType::Asset)
             .description("Account 123456789")
             .commodity_ids(core::slice::from_ref(aud_commodity.id()))
+            .acquisition_cost(&Amount::new(dec!(12000), "USD"))
             .call()
             .await
             .expect("account");
@@ -1484,6 +1499,10 @@ mod tests {
             vec![
                 text_entry("bc-account-type", "asset"),
                 text_entry("bc-description", "Account 123456789"),
+                RawMetaEntry::resolved(
+                    key("bc-acquisition-cost"),
+                    MetaValue::Amount(Amount::new(dec!(12000), "USD"))
+                ),
             ]
         );
         assert_eq!(
