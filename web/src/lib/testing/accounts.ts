@@ -22,6 +22,8 @@ export function assetNode(name: string, fields: Partial<AccountNode> = {}): Acco
     mask: null,
     balance: amount('0'),
     rollup: [],
+    rollup_archived: [],
+    has_sub_accounts: false,
     has_postings: true,
     parent_id: null,
     tags: [],
@@ -64,5 +66,6 @@ export function statsOf(closing: string): AccountStats {
     real_opening: null,
     real_closing: null,
     first_activity: '2026-01-05',
+    includes_archived: false,
   };
 }

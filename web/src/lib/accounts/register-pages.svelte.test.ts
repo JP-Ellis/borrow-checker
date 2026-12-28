@@ -36,6 +36,8 @@ function register() {
               rows: ids.map((each) => registerRow({ id: each })),
               total,
               next_cursor: more ? { date: '2026-04-30', id } : null,
+              account_ids: ['bank'],
+              includes_archived: false,
             });
             return delivered();
           },

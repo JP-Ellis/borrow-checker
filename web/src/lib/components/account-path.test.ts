@@ -11,6 +11,8 @@ function node(id: string, name: string, parent_id: string | null): AccountNode {
     mask: null,
     balance: null,
     rollup: [],
+    rollup_archived: [],
+    has_sub_accounts: false,
     has_postings: false,
     tags: [],
     opened_on: null,

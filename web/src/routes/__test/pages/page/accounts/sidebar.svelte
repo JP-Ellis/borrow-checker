@@ -37,6 +37,8 @@ function account(
     mask: null,
     balance: null,
     rollup: [],
+    rollup_archived: [],
+    has_sub_accounts: false,
     has_postings: false,
     parent_id: null,
     tags: [],

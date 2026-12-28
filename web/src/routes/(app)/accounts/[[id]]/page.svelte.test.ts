@@ -36,6 +36,8 @@ function asset(name: string, parent_id: string | null, own: string, total: strin
     mask: null,
     balance: amount(own),
     rollup: [amount(total)],
+    rollup_archived: [],
+    has_sub_accounts: false,
     has_postings: own !== '0',
     tags: [],
     opened_on: null,

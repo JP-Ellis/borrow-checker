@@ -45,6 +45,8 @@ function account(id: string, parent_id: string | null): AccountNode {
     mask: null,
     balance: aud('0'),
     rollup: [aud('0')],
+    rollup_archived: [],
+    has_sub_accounts: false,
     has_postings: true,
     tags: [],
     opened_on: null,

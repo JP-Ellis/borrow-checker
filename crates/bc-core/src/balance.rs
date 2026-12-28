@@ -39,6 +39,8 @@ pub struct PostingBucket {
     pub inflow: Amount,
     /// Net money leaving the scope in this period, as a magnitude.
     pub outflow: Amount,
+    /// Whether an archived account of the scope moved money in this period.
+    pub includes_archived: bool,
 }
 
 /// Windowed account statistics for the dashboard: in-window flows plus the
@@ -67,6 +69,10 @@ pub struct PeriodStats {
     /// Count of distinct in-window transactions involving the account
     /// (commodity-agnostic; matches the register's row count).
     pub tx_count: u32,
+    /// Whether an archived account of the scope shapes these amounts: it held
+    /// a balance at the window start, or moved money within the window. One
+    /// that emptied before the window does not count.
+    pub includes_archived: bool,
 }
 
 /// In-window flows of an account scope, folded one transaction at a time.
@@ -122,6 +128,83 @@ impl FlowTotals {
     }
 }
 
+/// Works out whether archived accounts shape a set of figures in one commodity.
+#[derive(Debug)]
+pub(crate) struct ArchivedShare {
+    /// The archived accounts of the scope, by id string.
+    archived: HashSet<String>,
+    /// What each held before the window.
+    opening: HashMap<String, Decimal>,
+    /// Whether any moved money within the window.
+    moved: bool,
+}
+
+impl ArchivedShare {
+    /// Starts with no legs counted.
+    ///
+    /// # Arguments
+    ///
+    /// * `pool` - The ledger.
+    /// * `ids` - The accounts the figures cover.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database failure.
+    pub(crate) async fn of(pool: &SqlitePool, ids: &[AccountId]) -> BcResult<Self> {
+        Ok(Self {
+            archived: archived_among(pool, ids).await?,
+            opening: HashMap::new(),
+            moved: false,
+        })
+    }
+
+    /// Counts a leg dated before the window.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError::BadData`] if the account's balance overflows.
+    pub(crate) fn add_opening(&mut self, account: &str, value: Decimal) -> BcResult<()> {
+        if self.archived.contains(account) {
+            let held = self.opening.entry(account.to_owned()).or_default();
+            *held = held
+                .checked_add(value)
+                .ok_or_else(|| BcError::BadData("opening balance overflow".into()))?;
+        }
+        Ok(())
+    }
+
+    /// Counts a leg dated within the window.
+    pub(crate) fn add_movement(&mut self, account: &str, value: Decimal) {
+        self.moved |= self.moves(account, value);
+    }
+
+    /// Whether a leg of `value` on `account` is archived money.
+    pub(crate) fn moves(&self, account: &str, value: Decimal) -> bool {
+        !value.is_zero() && self.archived.contains(account)
+    }
+
+    /// Whether any leg counted so far leaves archived money in the figures.
+    pub(crate) fn is_included(&self) -> bool {
+        self.moved || self.opening.values().any(|held| !held.is_zero())
+    }
+}
+
+/// The id strings of the archived accounts among `ids`.
+///
+/// # Errors
+///
+/// Returns [`BcError`] on database failure.
+async fn archived_among(pool: &SqlitePool, ids: &[AccountId]) -> BcResult<HashSet<String>> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT id FROM accounts
+         WHERE archived_at IS NOT NULL AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(ids_json(ids)?)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
 /// Per-transaction running balances of an account scope, in every commodity
 /// the scope holds.
 ///
@@ -136,6 +219,11 @@ pub struct ScopeLedger {
     /// Commodities touched on the scope by each transaction, including ones
     /// whose net movement is zero (an internal transfer still has a commodity).
     commodities: HashMap<String, BTreeSet<String>>,
+    /// Transactions that moved money on an archived account.
+    archived_moves: HashSet<String>,
+    /// Commodities an archived account holds after each transaction. Empty
+    /// for a scope without archived accounts.
+    archived_held: HashMap<String, BTreeSet<String>>,
 }
 
 impl ScopeLedger {
@@ -167,6 +255,18 @@ impl ScopeLedger {
         (set.len() == 1)
             .then(|| set.iter().next().map(String::as_str))
             .flatten()
+    }
+
+    /// Whether archived money shapes the register row of `tx_id`: an archived
+    /// account moved money in it, or holds some of the balance after it.
+    #[must_use = "returns whether the row's figures include archived money"]
+    pub fn includes_archived(&self, tx_id: &str) -> bool {
+        self.archived_moves.contains(tx_id)
+            || self.focal_commodity(tx_id).is_some_and(|commodity| {
+                self.archived_held
+                    .get(tx_id)
+                    .is_some_and(|held| held.contains(commodity))
+            })
     }
 }
 
@@ -268,6 +368,17 @@ impl TotalsSlot {
         }
         Ok((self.account.as_str().to_owned(), totals))
     }
+}
+
+/// One account's subtree totals.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Rollup {
+    /// The account's own totals plus every descendant's.
+    pub balances: Balances,
+    /// Commodities in which an archived descendant holds something. One whose
+    /// total nets to zero is listed here and absent from `balances`.
+    pub archived: BTreeSet<String>,
 }
 
 /// `(id, parent_id, active, account_type, configured commodity)` as
@@ -428,14 +539,14 @@ impl AccountTotals {
     ///
     /// # Returns
     ///
-    /// One `(account, balances)` pair per active account with a leg in its
+    /// One `(account, roll-up)` pair per active account with a leg in its
     /// subtree, in no particular order.
     ///
     /// # Errors
     ///
     /// Returns [`BcError::BadData`] if a running total overflows.
     #[inline]
-    pub fn rollups(&self) -> BcResult<impl Iterator<Item = (AccountId, Balances)>> {
+    pub fn rollups(&self) -> BcResult<impl Iterator<Item = (AccountId, Rollup)>> {
         // A leg on an id the accounts map lacks is skipped. A `BTreeMap` visits
         // accounts in a fixed order, so each parent's roll-up folds its
         // children's commodities in a stable order.
@@ -447,8 +558,9 @@ impl AccountTotals {
             .collect();
 
         // Fold each account's own totals into itself and every ancestor.
-        let mut rolled: HashMap<&str, Balances> = HashMap::new();
+        let mut rolled: HashMap<&str, Rollup> = HashMap::new();
         for (acc_id, balances) in own {
+            let archived = self.accounts.get(acc_id).is_some_and(|row| !row.active);
             let mut cursor = Some(acc_id);
             // Guards against a corrupt `parent_id` cycle, which would
             // otherwise loop forever; a real tree never revisits an id.
@@ -464,19 +576,21 @@ impl AccountTotals {
                     let entry = rolled.entry(id).or_default();
                     for (code, value) in balances.iter() {
                         entry
+                            .balances
                             .try_add(&Amount::new(value, code))
                             .map_err(|e| BcError::BadData(format!("rollup overflow: {e}")))?;
+                        if archived {
+                            entry.archived.insert(code.to_owned());
+                        }
                     }
                 }
                 cursor = row.and_then(|account| account.parent.as_deref());
             }
         }
 
-        let out: Vec<(AccountId, Balances)> = rolled
+        let out: Vec<(AccountId, Rollup)> = rolled
             .into_iter()
-            .filter_map(|(id, balances)| {
-                self.accounts.get(id).map(|row| (row.id.clone(), balances))
-            })
+            .filter_map(|(id, rollup)| self.accounts.get(id).map(|row| (row.id.clone(), rollup)))
             .collect();
         Ok(out.into_iter())
     }
@@ -538,15 +652,22 @@ pub struct Engine {
     pool: SqlitePool,
 }
 
+/// `tx`'s legs in `commodity`.
+fn legs_in<'a>(
+    tx: &'a ResolvedTransaction,
+    commodity: &'a str,
+) -> impl Iterator<Item = &'a ResolvedLeg> + 'a {
+    tx.legs()
+        .iter()
+        .filter(move |leg| leg.commodity().is_some_and(|c| c.as_str() == commodity))
+}
+
 /// Values of `tx`'s legs in `commodity`.
 fn values_in<'a>(
     tx: &'a ResolvedTransaction,
     commodity: &'a str,
 ) -> impl Iterator<Item = Decimal> + 'a {
-    tx.legs()
-        .iter()
-        .filter(move |leg| leg.commodity().is_some_and(|c| c.as_str() == commodity))
-        .map(ResolvedLeg::value)
+    legs_in(tx, commodity).map(ResolvedLeg::value)
 }
 
 /// Serialises account ids as the JSON array `json_each`-driven queries expect.
@@ -742,8 +863,11 @@ impl Engine {
     /// Returns [`BcError`] on database failure, an unparsable stored value, or
     /// a running total overflowing [`Decimal`].
     pub async fn scope_ledger(&self, ids: &[AccountId]) -> BcResult<ScopeLedger> {
-        // (date, tx_id, commodity, delta) for every leg, before ordering.
-        let mut legs: Vec<(jiff::civil::Date, String, String, Decimal)> = Vec::new();
+        let archived = archived_among(&self.pool, ids).await?;
+        // (date, tx_id, commodity, delta, account if archived) for every leg,
+        // before ordering.
+        let mut legs: Vec<(jiff::civil::Date, String, String, Decimal, Option<String>)> =
+            Vec::new();
         {
             let mut stream = pin!(resolved_transactions(
                 &self.pool,
@@ -759,6 +883,7 @@ impl Engine {
                         tx.id().to_owned(),
                         commodity.as_str().to_owned(),
                         leg.value(),
+                        archived.get(leg.account().as_str()).cloned(),
                     ));
                 }
             }
@@ -770,7 +895,8 @@ impl Engine {
 
         let mut ledger = ScopeLedger::default();
         let mut running = Balances::new();
-        for (_, tx_id, commodity, value) in legs {
+        let mut held: HashMap<String, Balances> = HashMap::new();
+        for (_, tx_id, commodity, value, archived_account) in legs {
             let amount = Amount::new(value, CommodityCode::new(&commodity));
             running
                 .try_add(&amount)
@@ -779,6 +905,23 @@ impl Engine {
             delta
                 .try_add(&amount)
                 .map_err(|e| BcError::BadData(format!("delta overflow: {e}")))?;
+            if let Some(account) = archived_account {
+                held.entry(account)
+                    .or_default()
+                    .try_add(&amount)
+                    .map_err(|e| BcError::BadData(format!("running balance overflow: {e}")))?;
+                if !value.is_zero() {
+                    ledger.archived_moves.insert(tx_id.clone());
+                }
+            }
+            if !archived.is_empty() {
+                let held_codes: BTreeSet<String> = held
+                    .values()
+                    .flat_map(Balances::iter)
+                    .map(|(code, _)| code.to_owned())
+                    .collect();
+                ledger.archived_held.insert(tx_id.clone(), held_codes);
+            }
             ledger
                 .commodities
                 .entry(tx_id.clone())
@@ -1021,11 +1164,18 @@ impl Engine {
         let mut opening_flows = FlowTotals::default();
         let mut flows = FlowTotals::default();
         let mut tx_count: u32 = 0;
+        let mut archived = ArchivedShare::of(&self.pool, ids).await?;
         while let Some(tx) = stream.try_next().await? {
             if tx.date() < from {
                 opening_flows.add_transaction(values_in(&tx, commodity))?;
+                for leg in legs_in(&tx, commodity) {
+                    archived.add_opening(leg.account().as_str(), leg.value())?;
+                }
             } else {
                 flows.add_transaction(values_in(&tx, commodity))?;
+                for leg in legs_in(&tx, commodity) {
+                    archived.add_movement(leg.account().as_str(), leg.value());
+                }
                 tx_count = tx_count.saturating_add(1);
             }
         }
@@ -1049,6 +1199,7 @@ impl Engine {
             opening: Amount::new(opening, commodity),
             closing: Amount::new(closing, commodity),
             tx_count,
+            includes_archived: archived.is_included(),
         })
     }
 
@@ -1120,10 +1271,11 @@ impl Engine {
         };
 
         // Distribute transactions into per-range flow accumulators.
-        let mut acc: Vec<(jiff::civil::Date, jiff::civil::Date, FlowTotals)> = ranges
+        let mut acc: Vec<(jiff::civil::Date, jiff::civil::Date, FlowTotals, bool)> = ranges
             .into_iter()
-            .map(|(start, end)| (start, end, FlowTotals::default()))
+            .map(|(start, end)| (start, end, FlowTotals::default(), false))
             .collect();
+        let archived = ArchivedShare::of(&self.pool, ids).await?;
 
         let filter = LegFilter::new(LegScope::Accounts(ids)).window(earliest_start, latest_end);
         let mut stream = pin!(resolved_transactions(&self.pool, &filter)?);
@@ -1131,19 +1283,22 @@ impl Engine {
             let date = tx.date();
             if let Some(slot) = acc
                 .iter_mut()
-                .find(|(start, end, _)| date >= *start && date < *end)
+                .find(|(start, end, ..)| date >= *start && date < *end)
             {
                 slot.2.add_transaction(values_in(&tx, commodity))?;
+                slot.3 |= legs_in(&tx, commodity)
+                    .any(|leg| archived.moves(leg.account().as_str(), leg.value()));
             }
         }
 
         Ok(acc
             .into_iter()
-            .map(|(start, end, flows)| PostingBucket {
+            .map(|(start, end, flows, includes_archived)| PostingBucket {
                 start,
                 end,
                 inflow: Amount::new(flows.inflow, commodity),
                 outflow: Amount::new(flows.outflow, commodity),
+                includes_archived,
             })
             .collect())
     }
@@ -1371,7 +1526,12 @@ impl Engine {
     /// overflows [`Decimal`].
     #[inline]
     pub async fn rollup_balances(&self) -> BcResult<HashMap<AccountId, Balances>> {
-        Ok(self.account_totals().await?.rollups()?.collect())
+        Ok(self
+            .account_totals()
+            .await?
+            .rollups()?
+            .map(|(id, rollup)| (id, rollup.balances))
+            .collect())
     }
 }
 
@@ -1388,6 +1548,7 @@ mod tests {
     use bc_models::PostingId;
     use bc_models::Reconciliation;
     use bc_models::Transaction;
+    use bc_models::TransactionId;
     use jiff::civil::Date;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
@@ -3404,7 +3565,7 @@ mod tests {
         let actual: BTreeMap<String, Vec<(String, Decimal)>> = totals
             .rollups()
             .expect("rollups")
-            .map(|(id, b)| (id.to_string(), sorted_balances(&b)))
+            .map(|(id, rollup)| (id.to_string(), sorted_balances(&rollup.balances)))
             .filter(|(_, v)| !v.is_empty())
             .collect();
 
@@ -4800,6 +4961,107 @@ mod tests {
         assert_eq!(income_bal.get("USD"), Some(dec!(-30.00)));
 
         assert!(!rollup.contains_key(&old));
+    }
+
+    /// The archived account passed 10 AUD through in January and still holds
+    /// 5 USD. Its AUD counts in January alone, and its USD in every window.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn archived_money_is_reported_per_commodity_and_window(pool: sqlx::SqlitePool) {
+        let assets = make_account(&pool, "Assets", AccountType::Asset).await;
+        let bank = make_child(&pool, "Bank", &assets).await;
+        let old = make_child(&pool, "Old", &assets).await;
+        let income = make_account(&pool, "Income", AccountType::Income).await;
+        let transactions = crate::transaction::Service::new(pool.clone());
+        for (on, account, value, code) in [
+            (date(2026, 1, 5), &old, dec!(10.00), "AUD"),
+            (date(2026, 1, 6), &old, dec!(-10.00), "AUD"),
+            (date(2026, 1, 7), &old, dec!(5.00), "USD"),
+            (date(2026, 2, 5), &bank, dec!(20.00), "AUD"),
+            (date(2026, 3, 5), &bank, dec!(7.00), "USD"),
+        ] {
+            let leg = |id: &AccountId, amount| {
+                Posting::builder()
+                    .id(PostingId::new())
+                    .account_id(id.clone())
+                    .maybe_amount(amount)
+                    .build()
+            };
+            let tx = Transaction::builder()
+                .id(TransactionId::new())
+                .date(on)
+                .description("Transfer")
+                .postings(vec![
+                    leg(account, Some(Amount::new(value, code))),
+                    leg(&income, None),
+                ])
+                .reconciliation(Reconciliation::Unreconciled)
+                .created_at(jiff::Timestamp::now())
+                .build();
+            transactions.create(tx).await.expect("create");
+        }
+        let accounts = crate::account::Service::new(pool.clone());
+        accounts
+            .archive(&old, Cascade::Reject)
+            .await
+            .expect("archive");
+        let scope = accounts.subtree_ids(&assets).await.expect("subtree");
+        let engine = Engine::new(pool);
+
+        let totals = engine.account_totals().await.expect("totals");
+        let rollups: HashMap<_, _> = totals.rollups().expect("rollups").collect();
+        let codes = |id| {
+            let rollup: &Rollup = rollups.get(id).expect("roll-up");
+            rollup.archived.iter().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(codes(&assets), vec!["USD"]);
+        assert_eq!(codes(&bank), Vec::<String>::new());
+
+        // Each month with whether archived money is in its AUD figures, its
+        // USD figures and its register rows.
+        for (month, aud, usd, register) in [
+            (1, true, true, true),
+            (2, false, true, false),
+            (3, false, true, true),
+        ] {
+            let from = date(2026, month, 1);
+            let until = date(2026, month.saturating_add(1), 1);
+            let query = crate::search::TransactionQuery::new(None, Some(from), Some(until));
+            for (code, expected) in [("AUD", aud), ("USD", usd)] {
+                let stats = engine
+                    .account_period_stats_for_set(&scope, code, from, until)
+                    .await
+                    .expect("stats");
+                assert_eq!(stats.includes_archived, expected, "{code} in month {month}");
+                let filtered = transactions
+                    .filtered_period_stats(&scope, code, &query, from, until)
+                    .await
+                    .expect("filtered stats");
+                assert_eq!(filtered, stats, "{code} in month {month}");
+            }
+            let page = transactions
+                .register_page(&query, &scope, None, 10)
+                .await
+                .expect("register");
+            assert_eq!(page.includes_archived, register, "rows of month {month}");
+        }
+
+        let buckets = engine
+            .posting_buckets_for_set(
+                &scope,
+                "AUD",
+                &Period::Monthly,
+                NonZeroUsize::new(2).expect("2 > 0"),
+                date(2026, 2, 28),
+            )
+            .await
+            .expect("buckets");
+        assert_eq!(
+            buckets
+                .iter()
+                .map(|bucket| bucket.includes_archived)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]

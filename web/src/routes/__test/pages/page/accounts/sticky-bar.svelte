@@ -20,6 +20,7 @@ const STATS: AccountStats = {
   real_opening: null,
   real_closing: null,
   first_activity: null,
+  includes_archived: false,
 };
 
 const CASES: readonly [caption: string, stats: ComponentProps<typeof AccountBar>['stats']][] = [

@@ -54,12 +54,22 @@ export type AccountNode = {
   /** Current balance in the account's default commodity, or `None` if no commodity is configured. */
   balance: Amount | null,
   /**
-   * Per-commodity totals over this account and every descendant, own
-   * postings included. The first entry is the account's own default
+   * Per-commodity totals over this account and every descendant, archived
+   * ones and own postings included. The first entry is the account's own default
    * commodity when it has one, then first-seen order. Empty when the
    * subtree holds no postings.
    */
   rollup: Array<Amount>,
+  /**
+   * The commodities whose `rollup` total includes money an archived
+   * descendant holds.
+   */
+  rollup_archived: Array<string>,
+  /**
+   * Whether any account sits below this one. An archived one counts, and is
+   * not itself listed.
+   */
+  has_sub_accounts: boolean,
   /**
    * Whether the account holds postings of its own, whatever they sum to.
    * Separates a zero `balance` from an account with nothing posted.
@@ -159,6 +169,12 @@ export type AccountStats = {
    * account with no postings. Spans the all-time sparkline.
    */
   first_activity: IsoDate | null,
+  /**
+   * Whether an archived sub-account shapes any amount here, the real
+   * balances included: it held a balance in the commodity at the window
+   * start, or moved some within the window. `false` without sub-accounts.
+   */
+  includes_archived: boolean,
 };
 
 /** One account's net movement. */
@@ -2487,6 +2503,17 @@ export type RegisterPage = {
   total: number,
   /** Cursor for the next page; `None` when this page reached the end. */
   next_cursor: RegisterCursor | null,
+  /**
+   * The accounts whose postings make up the rows' amounts: the one asked
+   * for and, with sub-accounts, every one below it, archived included.
+   */
+  account_ids: Array<string>,
+  /**
+   * Whether an archived sub-account shapes any matching row, on this page or
+   * another: it moved money in the row, or holds some of the balance after
+   * it. `false` without sub-accounts.
+   */
+  includes_archived: boolean,
 };
 
 /** Arguments for the `register_page` command. */
@@ -2843,6 +2870,11 @@ export type SparkPoint = {
   inflow: Amount,
   /** Net outflow for the bucket (non-negative magnitude, plotted separately). */
   outflow: Amount,
+  /**
+   * Whether an archived sub-account moved money in the bucket. `false`
+   * without sub-accounts.
+   */
+  includes_archived: boolean,
 };
 
 /** The dates a posting accrues over, both included. */
