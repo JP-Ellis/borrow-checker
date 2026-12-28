@@ -9,18 +9,26 @@ export interface AccountBranch {
   children: readonly AccountBranch[];
 }
 
-/** The order of the top level. */
-const TYPE_RANK: Record<AccountType, number> = {
-  Asset: 0,
-  Liability: 1,
-  Equity: 2,
-  Income: 3,
-  Expense: 4,
-};
+/** Every type, in the order the top level shows them. */
+export const ACCOUNT_TYPES: readonly AccountType[] = [
+  'Asset',
+  'Liability',
+  'Equity',
+  'Income',
+  'Expense',
+];
 
-function byName(a: AccountNode, b: AccountNode): number {
+export function byName(a: { name: string }, b: { name: string }): number {
   if (a.name === b.name) return 0;
   return a.name < b.name ? -1 : 1;
+}
+
+type Ranked = Pick<AccountNode, 'name' | 'account_type'>;
+
+/** The order of accounts at the top level. */
+export function byTypeThenName(a: Ranked, b: Ranked): number {
+  const rank = ({ account_type }: Ranked) => ACCOUNT_TYPES.indexOf(account_type);
+  return rank(a) - rank(b) || byName(a, b);
 }
 
 /**
@@ -36,9 +44,7 @@ export function accountTree(nodes: readonly AccountNode[]): AccountBranch[] {
   const below = (parent: string, prefix: string) =>
     (byParent.get(parent) ?? []).toSorted(byName).map((node) => branch(node, prefix));
 
-  return (byParent.get(null) ?? [])
-    .toSorted((a, b) => TYPE_RANK[a.account_type] - TYPE_RANK[b.account_type] || byName(a, b))
-    .map((node) => branch(node, ''));
+  return (byParent.get(null) ?? []).toSorted(byTypeThenName).map((node) => branch(node, ''));
 }
 
 /** Every branch of `tree`, each followed by those below it. */
