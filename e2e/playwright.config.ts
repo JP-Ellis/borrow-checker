@@ -14,7 +14,8 @@ export default defineConfig({
   fullyParallel: true,
   // One directory per project: a run clears its own, and `test:web` runs three.
   projects: [
-    { name: 'web', testDir: './web', outputDir: './test-results/web' },
+    // `bc-ui` has no Upload control.
+    { name: 'web', testDir: './web', testIgnore: 'import-upload.spec.ts', outputDir: './test-results/web' },
     { name: 'qa-discover', testDir: './qa', testMatch: 'discover.spec.ts', outputDir: './test-results/qa-discover' },
     { name: 'qa', testDir: './qa', testIgnore: 'discover.spec.ts', outputDir: './test-results/qa' },
   ],
