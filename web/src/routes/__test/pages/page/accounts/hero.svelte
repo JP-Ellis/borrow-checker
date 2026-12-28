@@ -28,6 +28,7 @@ const AMEX = assetNode('Amex Platinum', {
   tags: [{ id: 't-credit', path: 'type:credit' }],
 });
 const PLAIN = assetNode('Examplebank');
+const GROUP = assetNode('Examplebank', { has_sub_accounts: true });
 
 const loaded = (fields: Partial<AccountDetail> = {}) => ({
   value: detailOf(ACCESS, { opened_on: '2024-07-01', ...fields }),
@@ -104,7 +105,6 @@ const DASHBOARDS: readonly [
     'asset account with mask and tags',
     {
       node: ACCESS,
-      hasChildren: false,
       range: 'June 2026',
       stats: { value: STATS, error: undefined, busy: false },
       chart: CHART,
@@ -115,7 +115,6 @@ const DASHBOARDS: readonly [
     'liability — negative balance, filtered (muted real balance)',
     {
       node: AMEX,
-      hasChildren: false,
       range: 'June 2026',
       stats: { value: FILTERED, error: undefined, busy: false },
       chart: { ...CHART, title: 'Cash Flow (Last 3 Months, filtered)' },
@@ -123,10 +122,19 @@ const DASHBOARDS: readonly [
     },
   ],
   [
+    'sub-accounts, archived ones included',
+    {
+      node: GROUP,
+      range: 'June 2026',
+      stats: { value: { ...STATS, includes_archived: true }, error: undefined, busy: false },
+      chart: { ...CHART, title: 'Cash Flow (Last 3 Months, filtered, includes archived)' },
+      detail: { value: detailOf(GROUP), failed: false, outdated: false },
+    },
+  ],
+  [
     'sub-accounts, first load',
     {
-      node: PLAIN,
-      hasChildren: true,
+      node: GROUP,
       range: 'all time',
       stats: { value: undefined, error: undefined, busy: true },
       chart: { title: 'Cash Flow', points: [], error: undefined, busy: false },
@@ -137,7 +145,6 @@ const DASHBOARDS: readonly [
     'a filter the server refused',
     {
       node: PLAIN,
-      hasChildren: false,
       range: 'all time',
       stats: { value: undefined, error: REFUSED, busy: false },
       chart: { ...CHART, error: REFUSED },

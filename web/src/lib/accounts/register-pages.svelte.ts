@@ -27,8 +27,10 @@ export interface RegisterPages {
    * and after it fails.
    */
   readonly rows: readonly RegisterRow[];
-  /** The scope `rows` answer; `undefined` until a page arrives. */
-  readonly scope: RegisterScope | undefined;
+  /** The accounts whose postings make up the amounts of `rows`. */
+  readonly accounts: readonly string[];
+  /** Whether archived sub-accounts shape any matching row, loaded or not. */
+  readonly includesArchived: boolean;
   /** Whether `rows` answer the scope the page now shows. */
   readonly current: boolean;
   /** Matching rows, loaded or not. */
@@ -101,8 +103,11 @@ export function registerPages(
     get rows() {
       return loaded?.rows ?? NONE;
     },
-    get scope() {
-      return first.valueKey?.scope;
+    get accounts() {
+      return loaded?.account_ids ?? [];
+    },
+    get includesArchived() {
+      return loaded?.includes_archived ?? false;
     },
     get current() {
       return current;

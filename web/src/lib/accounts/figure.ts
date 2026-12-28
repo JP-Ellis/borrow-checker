@@ -6,15 +6,27 @@ export interface RowFigure {
   amount: Amount | null;
   /** How many more commodities the roll-up holds. */
   extra: number;
+  /** Whether `amount` includes money in archived sub-accounts. */
+  archived: boolean;
 }
 
 /** The subtree's roll-up, or the account's own balance. */
 export function rowFigure(
-  { balance, has_postings, rollup }: Pick<AccountNode, 'balance' | 'has_postings' | 'rollup'>,
+  {
+    balance,
+    has_postings,
+    rollup,
+    rollup_archived,
+  }: Pick<AccountNode, 'balance' | 'has_postings' | 'rollup' | 'rollup_archived'>,
   includeDescendants: boolean,
 ): RowFigure {
   if (includeDescendants) {
-    return { amount: rollup[0] ?? null, extra: Math.max(rollup.length - 1, 0) };
+    const amount = rollup[0] ?? null;
+    return {
+      amount,
+      extra: Math.max(rollup.length - 1, 0),
+      archived: amount !== null && rollup_archived.includes(amount.currency_code),
+    };
   }
-  return { amount: has_postings ? balance : null, extra: 0 };
+  return { amount: has_postings ? balance : null, extra: 0, archived: false };
 }

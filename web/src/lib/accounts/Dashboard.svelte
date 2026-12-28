@@ -1,5 +1,5 @@
 <script module lang="ts">
-import type { GetAccountSparklineArgs, Period } from '#lib/api/generated/contract.ts';
+import type { GetAccountSparklineArgs, Period, SparkPoint } from '#lib/api/generated/contract.ts';
 
 const UNITS: Partial<Record<Period['type'], string>> = {
   daily: 'Days',
@@ -12,9 +12,12 @@ const UNITS: Partial<Record<Period['type'], string>> = {
 /** Names what a chart covers, so an outdated one never carries the new range. */
 function chartTitle(
   args: Pick<GetAccountSparklineArgs, 'count' | 'period' | 'filter'> | undefined,
+  points: readonly SparkPoint[],
 ): string {
   if (args?.period == null) return 'Cash Flow';
-  const marker = args.filter === null ? '' : ', filtered';
+  const filtered = args.filter === null ? '' : ', filtered';
+  const archived = points.some((point) => point.includes_archived) ? ', includes archived' : '';
+  const marker = `${filtered}${archived}`;
   if (args.count === 0) return `Cash Flow (Empty Range${marker})`;
   return `Cash Flow (Last ${args.count} ${UNITS[args.period.type] ?? 'Periods'}${marker})`;
 }
@@ -34,8 +37,6 @@ import { type StatsKey, shownCommodity } from './register-query.ts';
 
 interface Props {
   node: AccountNode;
-  /** Every account. */
-  nodes: readonly AccountNode[];
   /** The "include sub-accounts" toggle. */
   include: { on: boolean };
   /** The figures of `node`, which the page's other parts share. */
@@ -46,7 +47,7 @@ interface Props {
  * One account's figures, cash flow and actions. What it shows while a new
  * request runs is marked busy, and another account's is never shown.
  */
-const { node, nodes, include, stats }: Props = $props();
+const { node, include, stats }: Props = $props();
 
 const filter = useFilter();
 const writes = useWriteEpoch();
@@ -95,6 +96,7 @@ const drawn = $derived(
     ? chart.valueKey.args
     : undefined,
 );
+const points = $derived((drawn && chart.value) ?? []);
 
 // MARK: Details
 
@@ -114,7 +116,6 @@ $effect(() =>
 
 <DashboardView
   {node}
-  hasChildren={nodes.some(({ parent_id }) => parent_id === node.id)}
   {include}
   {range}
   stats={{
@@ -123,8 +124,8 @@ $effect(() =>
     busy: stats.busy,
   }}
   chart={{
-    title: chartTitle(drawn ?? chartArgs),
-    points: (drawn && chart.value) ?? [],
+    title: chartTitle(drawn ?? chartArgs, points),
+    points,
     error: chart.error && loadErrorText("Couldn't load the cash flow", chart.error, sent),
     busy: chart.busy,
   }}

@@ -69,7 +69,7 @@ const ROWS = [
   row('c', 'Salary', '14', '13'),
 ];
 
-type Page = { rows: readonly RegisterRow[] } | { refused: string };
+type Page = { rows: readonly RegisterRow[]; includes_archived?: boolean } | { refused: string };
 
 /**
  * `Bank` in the app. The test sends each reply to `register_page` by hand.
@@ -90,13 +90,20 @@ async function accountView(search = '', saves: Record<string, Reply<unknown>> = 
     if (written !== undefined) return Response.json(written);
     // The dashboard's own test answers its requests.
     if (!url.endsWith('register_page')) return promise;
+    const { request } = JSON.parse(init.body as string);
     requests.push({
-      request: JSON.parse(init.body as string).request,
+      request,
       send: (reply) =>
         resolve(
           'rows' in reply
             ? Response.json({
-                value: { ...reply, total: reply.rows.length, next_cursor: null },
+                value: {
+                  includes_archived: false,
+                  ...reply,
+                  total: reply.rows.length,
+                  next_cursor: null,
+                  account_ids: request.include_descendants ? ['Bank', 'Savings'] : ['Bank'],
+                },
                 warnings: [],
               })
             : Response.json(
@@ -204,6 +211,17 @@ test('the categories wait for the rows they belong to', async () => {
   await answer({ rows: [transfer] });
   await expect.element(category).toHaveTextContent('Savings');
 });
+
+test.each([true, false])(
+  'the register says whether its rows include archived money: %s',
+  async (includes_archived) => {
+    const { screen, register, answer } = await accountView();
+    await answer({ rows: ROWS, includes_archived });
+    await expect.element(screen.getByText('Coles')).toBeVisible();
+    const note = register.getByText('// includes archived accounts');
+    expect(note.elements()).toHaveLength(includes_archived ? 1 : 0);
+  },
+);
 
 test('jump to latest says when nothing matches', async () => {
   const { screen, toasts, answer } = await accountView('?period=monthly&start=2026-04-01');

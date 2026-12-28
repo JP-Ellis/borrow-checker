@@ -1,5 +1,6 @@
 <script lang="ts">
 import { on } from 'svelte/events';
+import { focusAccountHref } from '#lib/account-links.ts';
 import AccountView from '#lib/accounts/AccountView.svelte';
 import { expandedAccounts, IncludeDescendants } from '#lib/accounts/preferences.svelte.ts';
 import Sidebar from '#lib/accounts/Sidebar.svelte';
@@ -28,6 +29,18 @@ const expanded = expandedAccounts(
 let collapsed = $state(window.innerWidth <= 480);
 
 const node = $derived(accounts.value?.find(({ id }) => id === params.id));
+
+/** The account the URL names when the sidebar does not list it. */
+const unlisted = resource(
+  () =>
+    accounts.value === undefined || node !== undefined || params.id === undefined
+      ? undefined
+      : { id: params.id, writes: writes.value },
+  async ({ id }) => (await call('get_account_detail', { id })).value,
+);
+const archived = $derived(
+  unlisted.value?.archived && unlisted.value.id === params.id ? unlisted.value : undefined,
+);
 
 let main = $state<HTMLElement>();
 
@@ -67,7 +80,12 @@ $effect(() => {
   </div>
 
   <div class="main" data-testid="accounts-main-scroll" bind:this={main}>
-    {#if node === undefined}
+    {#if archived}
+      <div class="notice">
+        // {archived.path} is archived ·
+        <a href={focusAccountHref(archived.id)}>open in settings</a>
+      </div>
+    {:else if node === undefined}
       <div class="notice">// select an account from the sidebar</div>
     {:else if main}
       {#key node.id}
@@ -140,6 +158,8 @@ $effect(() => {
   .sidebar { width: var(--bc-sidebar-collapsed-width); }
   .sidebar_toggle { display: none; }
 }
+
+.notice a { color: var(--bc-accent); }
 
 .notice {
   padding: var(--bc-space-9);

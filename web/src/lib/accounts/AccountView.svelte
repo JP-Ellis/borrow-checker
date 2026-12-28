@@ -15,7 +15,6 @@ import Dashboard from './Dashboard.svelte';
 import Register from './Register.svelte';
 import { registerPages } from './register-pages.svelte.ts';
 import { registerFilter, type StatsKey, statsArgs } from './register-query.ts';
-import { descendantsOf } from './tree.ts';
 
 interface Props {
   node: AccountNode;
@@ -57,11 +56,6 @@ const register = registerPages(
     include_descendants: include.on,
   }),
   () => writes.value,
-);
-
-/** Follows the rows on screen, so a category never belongs to other figures. */
-const focalAccounts = $derived(
-  new Set([node.id, ...(register.scope?.include_descendants ? descendantsOf(nodes, node.id) : [])]),
 );
 
 const failure = $derived(
@@ -131,14 +125,13 @@ async function jumpToLatest() {
 </script>
 
 <AccountBar {path} {stats} onadd={() => registerView.openDraft()} />
-<Dashboard {node} {nodes} {include} {stats} />
+<Dashboard {node} {include} {stats} />
 <Register
   bind:this={registerView}
   {node}
   {register}
   {failure}
   {nodes}
-  {focalAccounts}
   latest={{ run: () => void jumpToLatest(), busy: jumping }}
   {scroller}
 />

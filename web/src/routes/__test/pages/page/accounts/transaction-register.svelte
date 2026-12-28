@@ -58,6 +58,8 @@ type State = ComponentProps<typeof Register>['register'];
 const LOADED: State = {
   rows: ROWS,
   current: true,
+  accounts: [CHECKING],
+  includesArchived: false,
   total: ROWS.length,
   more: false,
   busy: false,
@@ -73,6 +75,7 @@ const REFUSED = "The filter didn’t run: unclosed '('";
 const CASES: readonly [caption: string, register: State, failure?: string][] = [
   ['every row loaded (j, k, Enter and Escape work)', LOADED],
   [DRAFTING, LOADED],
+  ['archived sub-accounts among the rows', { ...LOADED, includesArchived: true }],
   ['more rows to load', { ...LOADED, total: 250, more: true }],
   ['loading the next page', { ...LOADED, total: 250, more: true, busy: true }],
   ['no transactions', { ...LOADED, rows: [], total: 0 }],
@@ -91,7 +94,6 @@ const CASES: readonly [caption: string, register: State, failure?: string][] = [
         {failure}
         node={{ id: CHECKING, name: CHECKING }}
         nodes={NODES}
-        focalAccounts={new Set([CHECKING])}
         latest={{ run: () => {}, busy: false }}
         scroller={document.body}
       />
