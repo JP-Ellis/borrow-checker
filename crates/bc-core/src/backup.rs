@@ -1,5 +1,7 @@
 //! Database backup: `VACUUM INTO` snapshots with conservative rotation.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -330,7 +332,8 @@ impl Service {
     ///
     /// # Arguments
     ///
-    /// * `candidate` - Path to the standalone backup to swap in.
+    /// * `candidate` - Path to the backup or ledger file to swap in. Changes
+    ///   still in a `-wal` beside it are included.
     /// * `db_path` - Path of the live database file to overwrite.
     ///
     /// # Returns
@@ -339,17 +342,16 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::InvalidInput`] if `candidate` holds no ledger, or
-    /// another [`BcError`] if the copy, the ID stamp, a sidecar removal (other
+    /// Returns [`BcError::InvalidInput`] if `candidate` holds no ledger or
+    /// keeps changing while it is read, or another [`BcError`] if the copy,
+    /// the ID stamp, a sidecar removal (other
     /// than the sidecar being absent) or the rename fails.
     #[inline]
     pub async fn swap_in(candidate: &Path, db_path: &Path) -> BcResult<()> {
         let live_id = read_file_ledger_id(db_path).await;
         let tmp = sibling(db_path, ".restore-tmp");
-        remove_with_sidecars(&tmp)?;
-        std::fs::copy(candidate, &tmp)?;
         let prepared = async {
-            require_ledger(&tmp, candidate).await?;
+            copy_ledger(candidate, &tmp).await?;
             match &live_id {
                 Some(id) => stamp_ledger_id(&tmp, id).await,
                 None => Ok(()),
@@ -503,18 +505,18 @@ impl Service {
     ///
     /// # Arguments
     ///
-    /// * `candidate` - Path to the backup file to validate.
+    /// * `candidate` - Path to the backup or ledger file to validate. Changes
+    ///   still in a `-wal` beside it are included.
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::InvalidInput`] if the file holds no ledger, or
-    /// another [`BcError`] if it cannot be copied, opened or migrated.
+    /// Returns [`BcError::InvalidInput`] if the file holds no ledger or keeps
+    /// changing while it is read, or another [`BcError`] if it cannot be copied, opened or migrated.
     #[inline]
     pub async fn validate(candidate: &Path) -> BcResult<()> {
         let dir = tempfile::TempDir::new()?;
         let tmp = dir.path().join("candidate.sqlite");
-        std::fs::copy(candidate, &tmp)?;
-        require_ledger(&tmp, candidate).await?;
+        copy_ledger(candidate, &tmp).await?;
         crate::open_db_at(&tmp).await?.close().await;
         Ok(())
     }
@@ -686,11 +688,121 @@ async fn read_file_ledger_id(path: &Path) -> Option<LedgerId> {
         .flatten()
 }
 
+/// How often [`copy_ledger`] reads a file that changes under it.
+const COPY_ATTEMPTS: u32 = 5;
+
+/// Pause between those attempts.
+const COPY_RETRY: core::time::Duration = core::time::Duration::from_millis(100);
+
+/// Copies the ledger in `candidate` to the single file `copy`, with everything
+/// committed to a `-wal` beside it.
+///
+/// Only reads the candidate's files. SQLite would write to them: opening a
+/// database updates its `-shm`, and closing it can checkpoint its `-wal`.
+///
+/// # Arguments
+///
+/// * `candidate` - The backup or ledger file to copy. Another process may have
+///   it open.
+/// * `copy` - The file to write, replacing it and its sidecars. It is left in
+///   rollback-journal mode with no sidecars, unmigrated.
+///
+/// # Errors
+///
+/// Returns [`BcError::InvalidInput`] if the candidate holds no ledger or no
+/// consistent copy could be made, or another [`BcError`] if a file cannot be
+/// read or written.
+async fn copy_ledger(candidate: &Path, copy: &Path) -> BcResult<()> {
+    // SQLite keeps the sidecars beside a symlink's target.
+    let source = std::fs::canonicalize(candidate)?;
+    for attempt in 0..COPY_ATTEMPTS {
+        if attempt > 0 {
+            tokio::time::sleep(COPY_RETRY).await;
+        }
+        remove_with_sidecars(copy)?;
+        if copy_unchanged(&source, copy)? {
+            return require_ledger(copy, candidate).await;
+        }
+    }
+    Err(BcError::InvalidInput(format!(
+        "{} is part-way through a change. Close whatever has it open and try again",
+        candidate.display()
+    )))
+}
+
+/// Copies the database file `source` and its `-wal`, and reports whether the
+/// two copies belong together.
+///
+/// A checkpoint between the two copies would tear the pair. Both files are
+/// therefore read a second time. If neither differs from its copy, the pair is
+/// what was on disk at the moment between the readings, and SQLite recovers
+/// every committed transaction from the files of any single moment.
+///
+/// A rollback journal means the main file holds a half-written transaction.
+fn copy_unchanged(source: &Path, copy: &Path) -> BcResult<bool> {
+    let journal = sibling(source, "-journal");
+    let (source_wal, copied_wal) = (sibling(source, "-wal"), sibling(copy, "-wal"));
+    if journal.try_exists()? {
+        return Ok(false);
+    }
+    std::fs::copy(source, copy)?;
+    // SQLite replays any `-wal` it finds, even one left by a database that was
+    // since replaced. A file outside WAL mode cannot own one.
+    let wal_mode = is_wal_mode(copy)?;
+    let has_wal = wal_mode && present(std::fs::copy(&source_wal, &copied_wal))?.is_some();
+    let wal_unchanged = if has_wal {
+        present(same_contents(&source_wal, &copied_wal))?.unwrap_or(false)
+    } else {
+        !wal_mode || !source_wal.try_exists()?
+    };
+    Ok(wal_unchanged && same_contents(source, copy)? && !journal.try_exists()?)
+}
+
+/// Turns the error for an absent file into `None`.
+fn present<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether the header of the database file at `path` selects WAL mode.
+///
+/// SQLite writes the header before it creates a `-wal`, and removes the `-wal`
+/// before it changes the header back.
+fn is_wal_mode(path: &Path) -> std::io::Result<bool> {
+    let mut header = Vec::new();
+    File::open(path)?.take(20).read_to_end(&mut header)?;
+    // Byte 19 is the read version of the file format.
+    Ok(header.get(19) == Some(&2))
+}
+
+/// Whether two files hold the same bytes.
+fn same_contents(left_path: &Path, right_path: &Path) -> std::io::Result<bool> {
+    const CHUNK: u64 = 64 * 1024;
+    let (mut left_file, mut right_file) = (File::open(left_path)?, File::open(right_path)?);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    loop {
+        left.clear();
+        right.clear();
+        left_file.by_ref().take(CHUNK).read_to_end(&mut left)?;
+        right_file.by_ref().take(CHUNK).read_to_end(&mut right)?;
+        if left != right {
+            return Ok(false);
+        }
+        if left.is_empty() {
+            return Ok(true);
+        }
+    }
+}
+
 /// Checks that a copy of a restore candidate holds a ledger, without migrating
 /// it.
 ///
-/// Every migrated ledger, however old, has the tables this looks for. The copy
-/// is left in rollback-journal mode with no sidecars.
+/// Every migrated ledger, however old, has the tables this looks for. Opening
+/// the copy outside WAL mode merges its `-wal` into it and removes the
+/// sidecars.
 ///
 /// # Arguments
 ///
@@ -1064,6 +1176,119 @@ mod tests {
             ))
         };
         assert_eq!(result.map_err(|e| e.to_string()), expected);
+    }
+
+    /// Where the ledger at a restore candidate's path keeps its second tag.
+    #[derive(Debug, Clone, Copy)]
+    enum Wal {
+        /// The schema and both tags are only in the `-wal`.
+        HoldsEverything,
+        /// The first tag is in the main file, the second only in the `-wal`.
+        HoldsTheSecondTag,
+        /// The main file is a backup of the first tag, put over a ledger whose
+        /// `-wal` stayed behind.
+        BelongsToAReplacedLedger,
+    }
+
+    /// Adds a tag called `name`.
+    async fn add_tag(pool: &SqlitePool, name: &str) {
+        sqlx::query("INSERT INTO tags (id, name, created_at) VALUES (?1, ?1, '2026-01-01')")
+            .bind(name)
+            .execute(pool)
+            .await
+            .expect("insert tag");
+    }
+
+    /// Writes a ledger with an unfinished `-wal` to `dir`, as a process that
+    /// exits without closing it leaves it, and returns its path.
+    async fn ledger_with_wal(dir: &std::path::Path, wal: Wal) -> PathBuf {
+        let live = dir.join("live.sqlite");
+        let candidate = dir.join("candidate.sqlite");
+        let svc = service_at(&live, dir.join("backups"), None).await;
+        add_tag(&svc.pool, "first").await;
+        match wal {
+            Wal::HoldsEverything => {}
+            Wal::HoldsTheSecondTag => {
+                sqlx::query("PRAGMA wal_checkpoint(FULL)")
+                    .execute(&svc.pool)
+                    .await
+                    .expect("checkpoint");
+            }
+            Wal::BelongsToAReplacedLedger => {
+                svc.backup(BackupKind::Manual, Some(&candidate))
+                    .await
+                    .expect("backup");
+            }
+        }
+        add_tag(&svc.pool, "second").await;
+        if !matches!(wal, Wal::BelongsToAReplacedLedger) {
+            std::fs::copy(&live, &candidate).expect("copy main file");
+        }
+        for suffix in ["-wal", "-shm"] {
+            std::fs::copy(
+                crate::backup::sibling(&live, suffix),
+                crate::backup::sibling(&candidate, suffix),
+            )
+            .expect("copy sidecar");
+        }
+        svc.close_pool().await;
+        candidate
+    }
+
+    #[rstest]
+    #[case::all_in_the_wal(Wal::HoldsEverything, &["first", "second"])]
+    #[case::partly_checkpointed(Wal::HoldsTheSecondTag, &["first", "second"])]
+    #[case::stale_wal(Wal::BelongsToAReplacedLedger, &["first"])]
+    #[tokio::test]
+    async fn a_restore_includes_what_the_candidate_committed_to_its_wal(
+        #[case] wal: Wal,
+        #[case] restored: &[&str],
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let candidate = ledger_with_wal(dir.path(), wal).await;
+        let source_files = || {
+            ["", "-wal", "-shm"].map(|suffix| {
+                std::fs::read(crate::backup::sibling(&candidate, suffix)).expect("source file")
+            })
+        };
+        let before = source_files();
+        let db_path = dir.path().join("db.sqlite");
+        crate::open_db_at(&db_path)
+            .await
+            .expect("live ledger")
+            .close()
+            .await;
+
+        crate::BackupService::validate(&candidate)
+            .await
+            .expect("validate");
+        crate::BackupService::swap_in(&candidate, &db_path)
+            .await
+            .expect("swap");
+
+        assert!(before == source_files(), "the source files are unchanged");
+        assert!(!crate::backup::sibling(&db_path, "-wal").exists());
+        let pool = crate::open_db_at(&db_path).await.expect("open restored");
+        let tags: Vec<String> = sqlx::query_scalar("SELECT name FROM tags ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .expect("tags");
+        assert_eq!(tags, restored);
+    }
+
+    #[tokio::test]
+    async fn validate_refuses_a_file_with_a_transaction_half_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("candidate.sqlite");
+        write_candidate(Candidate::Backup, &path).await;
+        std::fs::write(crate::backup::sibling(&path, "-journal"), b"journal").expect("write");
+
+        let refused = crate::BackupService::validate(&path).await;
+
+        assert!(
+            matches!(&refused, Err(crate::BcError::InvalidInput(why)) if why.contains("part-way")),
+            "{refused:?}"
+        );
     }
 
     #[tokio::test]
