@@ -5,7 +5,7 @@ expression: output
 success: true
 exit_code: 0
 ----- stdout -----
-Manage plugins (requires Milestone 6)
+Manage plugins
 
 Usage: borrow-checker plugin [OPTIONS] <COMMAND>
 

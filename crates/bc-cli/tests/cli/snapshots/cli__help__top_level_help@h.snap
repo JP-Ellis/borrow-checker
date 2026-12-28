@@ -24,7 +24,7 @@ Commands:
   tag                Manage tags
   meta               Manage the metadata key registry
   commodity          Manage commodities
-  plugin             Manage plugins (requires Milestone 6)
+  plugin             Manage plugins
   profile            Manage import profiles
   completions        Generate shell completion scripts
   merge              Merge two transactions (e.g. the two legs of a transfer) into one
