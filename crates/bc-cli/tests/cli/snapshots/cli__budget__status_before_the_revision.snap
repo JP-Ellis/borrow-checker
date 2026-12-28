@@ -1,0 +1,11 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut status)
+---
+success: true
+exit_code: 0
+----- stdout -----
+ BUDGET           | PERIOD                  | ALLOCATED | ACTUALS | USED | AVAILABLE | UNVALUED
+================================================================================================
+ Groceries Budget | 2026-06-01 – 2026-06-30 | 500 AUD   | 0 AUD   | 0%   | 500 AUD   | —
+----- stderr -----

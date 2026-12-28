@@ -1,7 +1,6 @@
 ---
 source: crates/bc-cli/tests/cli/budget.rs
-assertion_line: 170
-expression: output
+expression: ctx.run(&mut cmd)
 ---
 success: false
 exit_code: 2

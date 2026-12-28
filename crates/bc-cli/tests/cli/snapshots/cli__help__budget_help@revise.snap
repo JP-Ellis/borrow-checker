@@ -1,0 +1,106 @@
+---
+source: crates/bc-cli/tests/cli/help.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Change a budget from a date on, keeping its earlier figures.
+
+Adds a revision in force from --effective until the next one. A field left out keeps its value in the revision in force on that date, or in the first revision when the date precedes them all. A date that already starts a revision is refused.
+
+Usage: borrow-checker budget revise [OPTIONS] --effective <EFFECTIVE> <ID>
+
+Arguments:
+  <ID>
+          Budget ID to revise
+
+Options:
+      --effective <EFFECTIVE>
+          Date the revision takes effect (YYYY-MM-DD)
+
+      --json
+          Emit machine-readable JSON instead of human-readable output
+
+          [env: BC_JSON=]
+
+      --db-path <DB_PATH>
+          Path to the SQLite database file.
+
+          Overrides `db.path` from the config file, the `BC_DB__PATH` environment variable and the platform default.
+
+      --name <NAME>
+          New display name
+
+      --server <URL>
+          Run the command on the BorrowChecker server at this URL.
+
+          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`.
+
+      --target <TARGET>
+          New target per period: a number or an expression such as '(30.00 / 4)'
+
+      --commodity <COMMODITY>
+          Commodity code for the new target (required when --target is set)
+
+  -v, --verbose...
+          Increase log verbosity.
+
+          Pass once for info (`-v`), twice for debug (`-vv`), three times for trace (`-vvv`). Use `RUST_LOG` for fine-grained per-crate control.
+
+      --clear-target
+          Clear the allocation target (make tracking-only)
+
+  -q, --quiet...
+          Decrease log verbosity.
+
+          Pass once for error-only output (`-q`). Use `RUST_LOG` for fine-grained per-crate control.
+
+      --intent <INTENT>
+          What the target is for
+
+          Possible values:
+          - limit:    Stay within the target: spending, a drawdown
+          - goal:     Reach at least the target: savings, expected income
+          - estimate: Land near the target: interest accrual, a known bill
+
+      --period <PERIOD>
+          New budget period type
+
+          Possible values:
+          - daily:             Every calendar day
+          - weekly:            Every 7 days (Monday–Sunday)
+          - fortnightly:       Every 14 days, phased from the configured `fortnightly_anchor`
+          - monthly:           Calendar month
+          - quarterly:         Calendar quarter (Jan/Apr/Jul/Oct)
+          - financial-year:    Financial year, starting on the configured month and day
+          - financial-quarter: Financial quarter, aligned to the configured financial year start
+          - calendar-year:     Full calendar year (1 January – 31 December)
+          - custom:            Arbitrary duration; requires at least one `--duration-*` component
+
+      --duration-days <DURATION_DAYS>
+          Days component of a custom period duration
+
+      --duration-weeks <DURATION_WEEKS>
+          Weeks component of a custom period duration
+
+      --duration-months <DURATION_MONTHS>
+          Months component of a custom period duration
+
+      --fy-start-month <FY_START_MONTH>
+          Month the financial year starts in. Overrides the configured value
+
+      --fy-start-day <FY_START_DAY>
+          Day the financial year starts on. Overrides the configured value
+
+      --rollover <ROLLOVER>
+          New rollover policy
+
+          Possible values:
+          - carry-forward: Unspent balance carries into next period
+          - reset-to-zero: Balance resets each period
+          - cap-at-target: Carry forward, capped at the allocation target
+
+  -h, --help
+          Print help (see a summary with '-h')
+----- stderr -----

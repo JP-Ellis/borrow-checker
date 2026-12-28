@@ -1,4 +1,4 @@
-//! Budget management sub-commands: list, create, archive, status.
+//! Budget management sub-commands: list, create, revise, archive, status.
 
 use bc_api::BudgetIntent;
 use bc_api::BudgetPatch;
@@ -79,6 +79,13 @@ pub enum Command {
         #[arg(long)]
         effective: Option<String>,
     },
+    /// Change a budget from a date on, keeping its earlier figures.
+    ///
+    /// Adds a revision in force from --effective until the next one. A field
+    /// left out keeps its value in the revision in force on that date, or in
+    /// the first revision when the date precedes them all. A date that already
+    /// starts a revision is refused.
+    Revise(ReviseArgs),
     /// Archive a budget (hides it; data is preserved).
     Archive {
         /// Budget ID to archive.
@@ -117,6 +124,53 @@ pub enum Command {
         #[arg(long, value_enum)]
         intent: Option<IntentArg>,
     },
+}
+
+/// Arguments for `budget revise`.
+#[non_exhaustive]
+#[derive(Debug, clap::Args)]
+pub struct ReviseArgs {
+    /// Budget ID to revise.
+    pub id: String,
+    /// Date the revision takes effect (YYYY-MM-DD).
+    #[arg(long)]
+    pub effective: Date,
+    /// New display name.
+    #[arg(long)]
+    pub name: Option<String>,
+    /// New target per period: a number or an expression such as '(30.00 / 4)'.
+    #[arg(long)]
+    pub target: Option<String>,
+    /// Commodity code for the new target (required when --target is set).
+    #[arg(long)]
+    pub commodity: Option<String>,
+    /// Clear the allocation target (make tracking-only).
+    #[arg(long, conflicts_with_all = ["target", "commodity"])]
+    pub clear_target: bool,
+    /// What the target is for.
+    #[arg(long, value_enum)]
+    pub intent: Option<IntentArg>,
+    /// New budget period type.
+    #[arg(long)]
+    pub period: Option<PeriodArg>,
+    /// Days component of a custom period duration.
+    #[arg(long, requires = "period")]
+    pub duration_days: Option<u32>,
+    /// Weeks component of a custom period duration.
+    #[arg(long, requires = "period")]
+    pub duration_weeks: Option<u32>,
+    /// Months component of a custom period duration.
+    #[arg(long, requires = "period")]
+    pub duration_months: Option<u32>,
+    /// Month the financial year starts in. Overrides the configured value.
+    #[arg(long, requires = "period")]
+    pub fy_start_month: Option<u8>,
+    /// Day the financial year starts on. Overrides the configured value.
+    #[arg(long, requires = "period")]
+    pub fy_start_day: Option<u8>,
+    /// New rollover policy.
+    #[arg(long, value_enum)]
+    pub rollover: Option<RolloverArg>,
 }
 
 /// CLI representation of budget intents.
@@ -212,6 +266,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             )
             .await
         }
+        Command::Revise(revise_args) => revise(ctx, revise_args).await,
         Command::Archive { id } => archive(ctx, id).await,
         Command::Update {
             id,
@@ -388,6 +443,107 @@ async fn create(
             );
         }
     })
+}
+
+/// Adds a revision that changes a budget from a date on.
+async fn revise(ctx: &AppContext, args: ReviseArgs) -> CliResult<()> {
+    let ReviseArgs {
+        id,
+        effective,
+        name,
+        target,
+        commodity,
+        clear_target,
+        intent,
+        period,
+        duration_days,
+        duration_weeks,
+        duration_months,
+        fy_start_month,
+        fy_start_day,
+        rollover,
+    } = args;
+    let given_target = target_text(target, commodity)?;
+    let given_period = match period {
+        Some(selected) => {
+            let configured = crate::period::ledger_inputs(&ctx.backend).await?;
+            Some(crate::period::resolve(
+                selected,
+                &PeriodInputs {
+                    duration_days,
+                    duration_weeks,
+                    duration_months,
+                    fy_start_month: fy_start_month.unwrap_or(configured.fy_start_month),
+                    fy_start_day: fy_start_day.unwrap_or(configured.fy_start_day),
+                    ..configured
+                },
+            )?)
+        }
+        None => None,
+    };
+
+    let revisions = ctx
+        .backend
+        .call::<commands::ListBudgetRevisions>(commands::ListBudgetRevisionsArgs {
+            budget_id: id.clone(),
+            display_start: effective,
+            display_end: effective,
+        })
+        .await?
+        .value;
+    let base =
+        in_force(revisions, effective).ok_or_else(|| bc_api::BcError::NotFound(id.clone()))?;
+    let kept_target = base.target.map(|amount| {
+        BudgetTargetText::new(
+            base.target_expr.unwrap_or_else(|| amount.value.to_string()),
+            amount.currency_code,
+        )
+    });
+    let (target_value, target_currency) = if clear_target {
+        None
+    } else {
+        given_target.or(kept_target)
+    }
+    .map(|t| (t.text, t.currency_code))
+    .unzip();
+
+    let reply = ctx
+        .backend
+        .call::<commands::ReviseBudget>(commands::ReviseBudgetArgs {
+            budget_id: id.clone(),
+            revision_id: None,
+            effective_from: effective,
+            name: name.or(base.name),
+            target: target_value,
+            target_currency,
+            intent: Some(intent.map_or(base.intent, BudgetIntent::from)),
+            rollover: rollover.map_or(base.rollover, RolloverPolicy::from),
+            period: given_period.unwrap_or(base.period),
+            tag_filter: base.tag_filter,
+        })
+        .await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Revised budget {id} from {effective}");
+        }
+    })
+}
+
+/// The revision in force on `date`, or the first one when `date` precedes
+/// them all.
+///
+/// # Arguments
+///
+/// * `revisions` - A budget's revisions, oldest first.
+/// * `date` - The date asked about.
+///
+/// # Returns
+///
+/// The revision, or `None` when there are none.
+fn in_force(revisions: Vec<BudgetRevisionView>, date: Date) -> Option<BudgetRevisionView> {
+    let later = revisions.partition_point(|revision| revision.effective_from <= date);
+    revisions.into_iter().nth(later.saturating_sub(1))
 }
 
 /// Archive a budget by ID, hiding it from active lists while preserving history.
