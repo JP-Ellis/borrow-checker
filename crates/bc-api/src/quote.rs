@@ -33,6 +33,15 @@ impl Quote {
         }
     }
 
+    /// Returns the stated amount for changing in place, per unit or in total.
+    #[must_use = "returns the quoted `Amount` to change"]
+    #[inline]
+    pub fn amount_mut(&mut self) -> &mut Amount {
+        match *self {
+            Self::PerUnit(ref mut amount) | Self::Total(ref mut amount) => amount,
+        }
+    }
+
     /// Returns `true` for the total form.
     #[must_use = "returns whether the quote is a total price and changes nothing"]
     #[inline]

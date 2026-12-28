@@ -12,6 +12,7 @@ use jiff::civil::Date;
 
 use crate::AppState;
 use crate::Handle;
+use crate::currencies::Currencies;
 
 // MARK: Overview
 
@@ -559,7 +560,8 @@ impl Handle<bc_api::commands::ResolveEffectiveDate> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError`] if an ID is invalid, the target fields are
-/// inconsistent, or the service call fails (including effective-date conflicts).
+/// inconsistent or name a currency that is not registered, or the service call
+/// fails (including effective-date conflicts).
 impl Handle<bc_api::commands::ReviseBudget> for AppState {
     async fn handle(
         &self,
@@ -584,7 +586,7 @@ impl Handle<bc_api::commands::ReviseBudget> for AppState {
             .map(|id| parse_id::<bc_models::BudgetRevisionId>(id, "revision"))
             .transpose()?;
 
-        let (target_amount, target_expr) = split_target(target, target_currency)?;
+        let (target_amount, target_expr) = target_of(self, target, target_currency).await?;
 
         let tag = tag_filter
             .as_ref()
@@ -654,6 +656,28 @@ async fn stored_or_default_intent(
     Ok(bc_models::BudgetIntent::default_for(
         state.accounts.find_by_id(&account_id).await?.account_type(),
     ))
+}
+
+/// Reads a target as typed, with its currency as registered.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::Validation`] for a currency that is not
+/// registered, or as for [`split_target`]; or [`bc_api::BcError::Internal`] if
+/// the registry cannot be read.
+async fn target_of(
+    state: &AppState,
+    raw: Option<String>,
+    currency: Option<String>,
+) -> Result<(Option<bc_models::Amount>, Option<String>), bc_api::BcError> {
+    let registered = match currency {
+        Some(typed) => {
+            let currencies = Currencies::load(&state.commodities).await?;
+            Some(currencies.registered(&typed)?.to_owned())
+        }
+        None => None,
+    };
+    split_target(raw, registered)
 }
 
 /// Splits target text into an amount and, for an expression, its source.
@@ -767,8 +791,8 @@ impl Handle<bc_api::commands::ArchiveBudget> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::NotFound`] if no account has the ID, or another
-/// [`bc_api::BcError`] if any ID is invalid, the target fields are inconsistent,
-/// or the service call fails.
+/// [`bc_api::BcError`] if any ID is invalid, the target fields are inconsistent
+/// or name a currency that is not registered, or the service call fails.
 impl Handle<bc_api::commands::CreateBudget> for AppState {
     async fn handle(
         &self,
@@ -787,7 +811,7 @@ impl Handle<bc_api::commands::CreateBudget> for AppState {
         } = args;
         let aid = parse_id::<bc_models::AccountId>(&account_id, "account")?;
 
-        let (target_amount, target_expr) = split_target(target, target_currency)?;
+        let (target_amount, target_expr) = target_of(self, target, target_currency).await?;
 
         let tag: Option<bc_models::TagId> = tag_filter
             .as_ref()
@@ -829,7 +853,8 @@ impl Handle<bc_api::commands::CreateBudget> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for a malformed ID, a target that
-/// does not evaluate, or a `cap_at_target` rollover without a target, or
+/// does not evaluate or whose currency is not registered, or a
+/// `cap_at_target` rollover without a target, or
 /// [`bc_api::BcError::NotFound`] if no active budget has the ID.
 impl Handle<bc_api::commands::AmendBudget> for AppState {
     async fn handle(
@@ -854,7 +879,7 @@ impl Handle<bc_api::commands::AmendBudget> for AppState {
         let (target, target_expr) = match patch.target {
             Some(target) => {
                 let (text, currency) = target.map(|t| (t.text, t.currency_code)).unzip();
-                split_target(text, currency)?
+                target_of(self, text, currency).await?
             }
             None => (
                 base.target().cloned(),
@@ -1050,6 +1075,83 @@ mod tests {
         assert_eq!(
             err,
             bc_api::BcError::Validation(format!("invalid target '{raw}': {reason}"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_target_is_stored_in_a_registered_currency_or_not_at_all() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let food = account(&state, "Food", bc_models::AccountType::Expense, None).await;
+        let create = |currency: &str| {
+            serde_json::json!({
+                "account_id": food.to_string(),
+                "effective_from": "2026-01-01",
+                "name": null,
+                "target": "100",
+                "target_currency": currency,
+                "intent": null,
+                "period": { "type": "monthly" },
+                "rollover": "reset_to_zero",
+                "tag_filter": null,
+            })
+        };
+        let refused = |outcome: Result<serde_json::Value, bc_api::BcError>| {
+            assert!(
+                matches!(&outcome, Err(bc_api::BcError::Validation(m)) if m.contains("'XYZ'")),
+                "{outcome:?}"
+            );
+        };
+
+        refused(crate::dispatch(&state, "create_budget", create("XYZ")).await);
+        assert_eq!(state.budgets.list().await.expect("budgets").len(), 0);
+        crate::dispatch(&state, "create_budget", create("aud"))
+            .await
+            .expect("create");
+        let budgets = state.budgets.list().await.expect("budgets");
+        let budget = budgets.first().expect("one budget").id();
+
+        let revise = |currency: &str| {
+            serde_json::json!({
+                "budget_id": budget.to_string(),
+                "revision_id": null,
+                "effective_from": "2026-02-01",
+                "name": null,
+                "target": "100",
+                "target_currency": currency,
+                "intent": null,
+                "period": { "type": "monthly" },
+                "rollover": "reset_to_zero",
+                "tag_filter": null,
+            })
+        };
+        let amend = |currency: &str| {
+            serde_json::json!({
+                "budget_id": budget.to_string(),
+                "as_of": "2026-02-01",
+                "patch": { "target": { "text": "200", "currency_code": currency } },
+            })
+        };
+        let targets = async || -> Vec<Option<bc_models::Amount>> {
+            let revisions = state.budgets.revisions(budget).await.expect("revisions");
+            revisions.iter().map(|r| r.target().cloned()).collect()
+        };
+        refused(crate::dispatch(&state, "revise_budget", revise("XYZ")).await);
+        assert_eq!(targets().await, [Some(aud(dec!(100)))]);
+        crate::dispatch(&state, "revise_budget", revise(" AUD "))
+            .await
+            .expect("revise");
+        refused(crate::dispatch(&state, "amend_budget", amend("XYZ")).await);
+        assert_eq!(
+            targets().await,
+            [Some(aud(dec!(100))), Some(aud(dec!(100)))]
+        );
+        crate::dispatch(&state, "amend_budget", amend("Aud"))
+            .await
+            .expect("amend");
+        assert_eq!(
+            targets().await,
+            [Some(aud(dec!(100))), Some(aud(dec!(200)))]
         );
     }
 

@@ -12,6 +12,7 @@ use bc_models::MetaKey;
 
 use crate::AppState;
 use crate::Handle;
+use crate::currencies::Currencies;
 use crate::typed::Tags;
 
 /// Records a transaction whose accounts, tags and metadata are named as typed.
@@ -23,7 +24,7 @@ use crate::typed::Tags;
 ///
 /// Returns [`BcError::NotFound`] for an unknown account or tag ID, and
 /// [`BcError::Validation`] for a malformed account, tag path or metadata key,
-/// an amount without a commodity, a negative price or cost, or a set of
+/// a figure whose currency is blank or not registered, a negative price or cost, or a set of
 /// postings the ledger refuses. A posting is named by its position and
 /// account. Returns [`BcError::Internal`] if a lookup or the write fails, where
 /// the text names any tag already created, or if the stored transaction cannot
@@ -43,10 +44,11 @@ impl Handle<commands::RecordTransaction> for AppState {
 
         let mut flagged = Vec::new();
         let entries = typed_entries(self, &metadata, "the transaction", &mut flagged).await?;
+        let currencies = Currencies::load(&self.commodities).await?;
         let mut legs = Vec::with_capacity(postings.len());
         for (position, draft) in (1_usize..).zip(postings) {
             let label = format!("posting {position} ({})", draft.account);
-            legs.push(NewLeg::check(self, draft, &label, &mut flagged).await?);
+            legs.push(NewLeg::check(self, &currencies, draft, &label, &mut flagged).await?);
         }
         let untagged: Vec<bc_models::Posting> =
             legs.iter().map(|leg| leg.build(&Tags::default())).collect();
@@ -143,29 +145,31 @@ pub(super) fn writable(postings: &[bc_models::Posting]) -> Result<(), BcError> {
     })
 }
 
-/// Refuses a figure without a commodity, and a negative price or cost.
+/// Rewrites the currency of each figure to its registered spelling.
 ///
 /// # Arguments
 ///
+/// * `currencies` - The registered currencies.
 /// * `label` - How errors name the posting.
 /// * `amount`, `price`, `cost` - The figures the client states.
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Validation`] naming the figure.
-pub(super) fn check_figures(
+/// Returns [`BcError::Validation`] naming the posting, for a currency that is
+/// blank or not registered, and for a negative price or cost.
+pub(super) fn settle_figures(
+    currencies: &Currencies,
     label: &str,
-    amount: Option<&bc_api::Amount>,
-    price: Option<&bc_api::Quote>,
-    cost: Option<&bc_api::Quote>,
+    amount: Option<&mut bc_api::Amount>,
+    price: Option<&mut bc_api::Quote>,
+    cost: Option<&mut bc_api::Quote>,
 ) -> Result<(), BcError> {
     for (what, stated) in [
         ("amount", amount),
-        ("price", price.map(bc_api::Quote::amount)),
-        ("cost", cost.map(bc_api::Quote::amount)),
+        ("price", price.map(bc_api::Quote::amount_mut)),
+        ("cost", cost.map(bc_api::Quote::amount_mut)),
     ] {
         let Some(figure) = stated else { continue };
-        // Nothing downstream refuses an empty code, so it would be stored.
         if figure.currency_code.trim().is_empty() {
             return Err(BcError::Validation(format!(
                 "{label}: {what} '{}' has no commodity",
@@ -177,13 +181,16 @@ pub(super) fn check_figures(
                 "{label}: negative {what} not allowed"
             )));
         }
+        currencies
+            .settle(figure)
+            .map_err(|e| map_detail(e, |detail| format!("{label}: {detail}")))?;
     }
     Ok(())
 }
 
 /// A posting to add, checked and looked up except for its tags.
 pub(super) struct NewLeg {
-    /// The posting as the client sent it.
+    /// The posting as the client sent it, with each currency as registered.
     draft: PostingDraft,
     /// The account it names.
     account: bc_models::AccountId,
@@ -198,6 +205,7 @@ impl NewLeg {
     /// # Arguments
     ///
     /// * `state` - Shared application state.
+    /// * `currencies` - The registered currencies.
     /// * `draft` - The posting to check.
     /// * `label` - How errors name the posting.
     /// * `flagged` - Receives a warning per metadata value that does not fit.
@@ -209,7 +217,8 @@ impl NewLeg {
     /// text, or [`BcError::Internal`] if a lookup fails.
     pub(super) async fn check(
         state: &AppState,
-        draft: PostingDraft,
+        currencies: &Currencies,
+        mut draft: PostingDraft,
         label: &str,
         flagged: &mut Vec<Warning>,
     ) -> Result<Self, BcError> {
@@ -220,11 +229,12 @@ impl NewLeg {
                 map_detail(e, |detail| format!("{label}: {detail}"))
             }
         })?;
-        check_figures(
+        settle_figures(
+            currencies,
             label,
-            draft.amount.as_ref(),
-            draft.price.as_ref(),
-            draft.cost.as_ref().map(|cost| &cost.basis),
+            draft.amount.as_mut(),
+            draft.price.as_mut(),
+            draft.cost.as_mut().map(|cost| &mut cost.basis),
         )?;
         let entries = typed_entries(state, &draft.metadata, label, flagged).await?;
         Ok(Self {
@@ -325,6 +335,7 @@ mod tests {
 
     use bc_api::Amount;
     use bc_api::BcError;
+    use bc_api::Cost;
     use bc_api::PostingDraft;
     use bc_api::Quote;
     use bc_api::Reconciliation;
@@ -421,6 +432,15 @@ mod tests {
         |posting: &mut PostingDraft| posting.amount = Some(Amount::new(dec!(5), " ")),
         BcError::Validation("posting 2 (Checking): amount '5' has no commodity".to_owned())
     )]
+    #[case::unregistered_currency(
+        |posting: &mut PostingDraft| {
+            posting.price = Some(Quote::Total(Amount::new(dec!(5), "XYZ")));
+        },
+        BcError::Validation(
+            "posting 2 (Checking): currency 'XYZ' does not exist; create it first, in the \
+             currency settings or with `borrow-checker commodity create`".to_owned()
+        )
+    )]
     #[case::negative_zero_price(
         |posting: &mut PostingDraft| {
             posting.price = Some(Quote::PerUnit(Amount::new(dec!(0).neg(), "AUD")));
@@ -449,6 +469,38 @@ mod tests {
 
         assert_eq!(refused, expected);
         assert_eq!(stored(&state).await, before);
+    }
+
+    #[tokio::test]
+    async fn each_figure_is_stored_in_the_registered_spelling() {
+        let dir = TempDir::new().expect("tempdir");
+        let state = ledger(&dir).await;
+        let mut second = leg("Checking", dec!(5));
+        second.amount = Some(Amount::new(dec!(5), " aud "));
+        second.price = Some(Quote::PerUnit(Amount::new(dec!(2), "usd")));
+        second.cost = Some(Cost::new(
+            Quote::Total(Amount::new(dec!(9), "Eur")),
+            None,
+            None,
+        ));
+
+        let reply = state
+            .call::<commands::RecordTransaction>(args(second))
+            .await
+            .expect("record");
+
+        let id = reply.value.transaction.id.parse().expect("an ID");
+        let stored = state.transactions.find_by_id(&id).await.expect("load");
+        let posting = stored.postings().get(1).expect("the second posting");
+        assert_eq!(
+            [
+                posting.amount(),
+                posting.price().map(bc_models::Quote::amount),
+                posting.cost().map(|cost| cost.basis().amount()),
+            ]
+            .map(|figure| figure.map(|f| f.commodity().as_str())),
+            [Some("AUD"), Some("USD"), Some("EUR")]
+        );
     }
 
     #[tokio::test]

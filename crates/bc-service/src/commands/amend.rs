@@ -22,15 +22,16 @@ use edit::Labels;
 use edit::PostingEdit;
 
 use super::record::NewLeg;
-use super::record::check_figures;
 use super::record::map_detail;
 use super::record::naming_created;
 use super::record::read_back;
+use super::record::settle_figures;
 use super::record::tag_warnings;
 use super::record::typed_entries;
 use super::record::writable;
 use crate::AppState;
 use crate::Handle;
+use crate::currencies::Currencies;
 
 mod edit;
 
@@ -248,6 +249,7 @@ async fn check(
         description: changes.description,
         ..Edit::default()
     };
+    let currencies = Currencies::load(&state.commodities).await?;
     let mut named: HashSet<PostingId> = HashSet::new();
     for (position, step) in (1_usize..).zip(steps) {
         let label = format!("change {position} ({})", summary(&step));
@@ -269,11 +271,12 @@ async fn check(
         }
         match (step, stored) {
             (PostingStep::Add { posting }, _) => {
-                let leg = NewLeg::check(state, posting, &label, flagged).await?;
+                let leg = NewLeg::check(state, &currencies, posting, &label, flagged).await?;
                 edit.add.push(leg);
             }
             (PostingStep::Set { changes: set, .. }, Some(posting)) => {
-                let change = check_posting(state, posting, set, &label, flagged).await?;
+                let change =
+                    check_posting(state, &currencies, posting, set, &label, flagged).await?;
                 edit.set.push((posting.id().clone(), change));
             }
             (PostingStep::Remove { .. }, Some(posting)) => edit.remove.push(posting.id().clone()),
@@ -388,6 +391,7 @@ async fn resolve_named(
 /// # Arguments
 ///
 /// * `state` - Shared application state.
+/// * `currencies` - The registered currencies.
 /// * `stored` - The posting as stored.
 /// * `changes` - What changes.
 /// * `label` - How errors name the step.
@@ -400,8 +404,9 @@ async fn resolve_named(
 /// cost, or malformed text.
 async fn check_posting(
     state: &AppState,
+    currencies: &Currencies,
     stored: &bc_models::Posting,
-    changes: PostingChanges,
+    mut changes: PostingChanges,
     label: &str,
     flagged: &mut Vec<Warning>,
 ) -> Result<PostingEdit, BcError> {
@@ -409,11 +414,12 @@ async fn check_posting(
         Some(name) => Some(resolve_named(state, name, label).await?),
         None => None,
     };
-    check_figures(
+    settle_figures(
+        currencies,
         label,
-        changes.amount.as_ref(),
-        changes.price.as_ref().and_then(Option::as_ref),
-        changes.cost.as_ref().and_then(Option::as_ref),
+        changes.amount.as_mut(),
+        changes.price.as_mut().and_then(Option::as_mut),
+        changes.cost.as_mut().and_then(Option::as_mut),
     )?;
     let cost = edit::cost_after(stored.cost(), &changes).map_err(|edit::LotWithoutCost| {
         BcError::Validation(format!(
@@ -600,6 +606,12 @@ mod tests {
             settings.set_db_path(dir.path().join("ledger.db"));
             settings.set_backup_dir(dir.path().join("backups"));
             let state = AppState::open(&settings).await.expect("open");
+            state
+                .call::<commands::CreateCurrency>(commands::CreateCurrencyArgs {
+                    info: bc_api::CommodityInfo::new("", "NZD", None, Vec::new(), 2, true, false),
+                })
+                .await
+                .expect("create currency");
             for name in ["Cash", "Food", "Shares"] {
                 state
                     .call::<commands::CreateAccount>(commands::CreateAccountArgs {
@@ -770,8 +782,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn postings_no_step_names_are_unchanged() {
+    async fn figures_no_step_states_are_unchanged() {
         let ledger = Ledger::open().await;
+        let pool = bc_core::open_db_at(&ledger.dir.path().join("ledger.db"))
+            .await
+            .expect("second connection");
+        // The stored prices and costs are now in a currency nothing registers.
+        sqlx::query("DELETE FROM commodities WHERE code = 'NZD'")
+            .execute(&pool)
+            .await
+            .expect("unregister");
         ledger.import_every_leg().await;
         let references = ledger.references().await;
 
@@ -785,7 +805,7 @@ mod tests {
                     PostingStep::Set {
                         posting: ledger.posting(1),
                         changes: PostingChanges::builder()
-                            .amount(Amount::new(dec!(35), "AUD"))
+                            .amount(Amount::new(dec!(35), " aud "))
                             .cost(None)
                             .build(),
                     },
@@ -806,6 +826,10 @@ mod tests {
         };
         assert_eq!([second.clone(), shares.clone()], kept);
         assert_eq!(changed.id(), food.id());
+        assert_eq!(
+            changed.amount(),
+            Some(&bc_models::Amount::new(dec!(35), "AUD"))
+        );
         assert_eq!(changed.cost(), None);
         assert_eq!(changed.price(), food.price());
         assert_eq!(stored.metadata(), ledger.recorded.metadata());
@@ -834,6 +858,14 @@ mod tests {
     #[case::no_commodity(
         set("Cash", PostingChanges::builder().amount(Amount::new(dec!(5), " ")).build()),
         BcError::Validation("change 2 (set Cash): amount '5' has no commodity".to_owned())
+    )]
+    #[case::unregistered_currency(
+        set("Cash", PostingChanges::builder()
+            .price(Some(Quote::PerUnit(Amount::new(dec!(5), "XYZ")))).build()),
+        BcError::Validation(
+            "change 2 (set Cash): currency 'XYZ' does not exist; create it first, in the currency \
+             settings or with `borrow-checker commodity create`".to_owned()
+        )
     )]
     #[case::negative_cost(
         set("Cash", PostingChanges::builder()

@@ -88,10 +88,23 @@ impl CommodityResolver {
         if raw.is_empty() {
             return None;
         }
-        self.by_code
-            .get(&raw.to_uppercase())
-            .or_else(|| self.by_marker.get(raw))
-            .map(String::as_str)
+        self.resolve_code(raw)
+            .or_else(|| self.by_marker.get(raw).map(String::as_str))
+    }
+
+    /// Resolves `code` as [`Self::resolve`] does, ignoring symbols and aliases.
+    ///
+    /// # Arguments
+    ///
+    /// * `code` - The code to look up, in any case.
+    ///
+    /// # Returns
+    ///
+    /// The registered spelling, or `None` when no code matches.
+    #[must_use = "returns the registered code, or `None` if unknown"]
+    #[inline]
+    pub fn resolve_code(&self, code: &str) -> Option<&str> {
+        self.by_code.get(&code.to_uppercase()).map(String::as_str)
     }
 }
 

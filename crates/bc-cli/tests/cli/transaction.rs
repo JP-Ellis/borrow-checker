@@ -147,9 +147,15 @@ fn transaction_warning() {
     cmd_snapshot!(ctx, &mut cmd);
 }
 
-/// Creates a brokerage account and returns its ID.
+/// Registers the currency `code`.
+fn create_currency(ctx: &TestContext, code: &str) {
+    stdout_of(ctx.command().args(["commodity", "create", code]));
+}
+
+/// Registers `AAPL`, creates a brokerage account and returns its ID.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn setup_brokerage(ctx: &TestContext) -> String {
+    create_currency(ctx, "AAPL");
     let out = ctx
         .command()
         .args(["--json", "account", "create", "Assets:Brokerage"])
@@ -3008,6 +3014,7 @@ async fn edit_stores_what_its_flags_name(#[case] name: &str, #[case] flags: &[&s
     let ctx = TestContext::new();
     let (checking, _groceries) = setup_accounts(&ctx);
     setup_brokerage(&ctx);
+    create_currency(&ctx, "NZD");
     create_household(&ctx);
     let pool = open_pool(&ctx).await;
     let added = add_mixed_basket(&ctx, &pool, &checking).await;
