@@ -14,6 +14,10 @@ use bc_api::AcquisitionDto;
 use bc_api::AmortizationPayment;
 use bc_api::AmortizationSchedule;
 use bc_api::Amount;
+use bc_api::ApplyAction;
+use bc_api::ApplyLine;
+use bc_api::ApplyReport;
+use bc_api::ApplyTotals;
 use bc_api::BalanceCheckStatusInfo;
 use bc_api::BatchState;
 use bc_api::BcError;
@@ -509,7 +513,7 @@ fn reports(samples: &mut Samples) {
     );
 }
 
-/// An archive export and what it returns.
+/// An export of each level, and a report of an applied one.
 fn exports(samples: &mut Samples) {
     samples.add(&commands::ExportLedgerArgs {
         format: "beancount".to_owned(),
@@ -523,6 +527,21 @@ fn exports(samples: &mut Samples) {
             .transactions(1)
             .files(vec![ExportedFile::new("export.bean", "")])
             .sidecar("{}".to_owned())
+            .build(),
+    );
+    samples.add(
+        &ApplyReport::builder()
+            .batch_id("import_batch_1".to_owned())
+            .lines(vec![
+                ApplyLine::builder()
+                    .action(ApplyAction::Refused)
+                    .handle("a1b".to_owned())
+                    .date(DATE)
+                    .description("Supermarket".to_owned())
+                    .reason("changed since export".to_owned())
+                    .build(),
+            ])
+            .totals(ApplyTotals::default())
             .build(),
     );
 }

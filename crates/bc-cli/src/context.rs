@@ -9,8 +9,6 @@ pub struct AppContext {
     pub json: bool,
     /// Runs the commands of `bc-api`.
     pub backend: Backend,
-    /// The loaded plugins, or `None` when the registry failed to initialise.
-    pub plugin_registry: Option<bc_plugins::PluginRegistry>,
     /// Account service.
     pub accounts: bc_core::AccountService,
     /// Import source references, for releasing rejected rows.
@@ -21,12 +19,8 @@ pub struct AppContext {
     pub batches: bc_core::ImportBatchService,
     /// Runs import profiles: `import run` and `sync` both go through it.
     pub engine: bc_core::ImportEngine,
-    /// Whether to snapshot the database before an apply writes.
-    pub auto_pre_import: bool,
     /// Whether to snapshot the database before discarding an import batch.
     pub auto_pre_discard: bool,
-    /// Builds export snapshots and their sidecars.
-    pub round_trip: bc_core::roundtrip::RoundTripService,
 }
 
 impl AppContext {
@@ -54,15 +48,12 @@ impl AppContext {
         Ok(Self {
             json,
             backend: Backend::Local(Box::new(state)),
-            plugin_registry: core.plugin_registry,
             accounts: core.accounts,
             sources: core.sources,
             backup: core.backup,
             batches: core.batches,
             engine: core.engine,
-            auto_pre_import: core.auto_pre_import,
             auto_pre_discard: core.auto_pre_discard,
-            round_trip: core.round_trip,
         })
     }
 }

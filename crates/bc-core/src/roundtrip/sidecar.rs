@@ -1,9 +1,5 @@
 //! The sidecar file that maps export handles back to full transactions.
 
-use std::ffi::OsString;
-use std::path::Path;
-use std::path::PathBuf;
-
 use bc_models::Transaction;
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -93,51 +89,34 @@ impl Sidecar {
         }
     }
 
-    /// Returns the sidecar path for an export: `<export>.bc.json`.
+    /// Reads a sidecar from its JSON text.
     ///
     /// # Arguments
     ///
-    /// * `export` - Path of the export file.
-    #[must_use = "returns the sidecar path for `export` without creating it"]
-    pub fn path_for(export: &Path) -> PathBuf {
-        let mut name: OsString = export.as_os_str().to_owned();
-        name.push(".bc.json");
-        PathBuf::from(name)
-    }
-
-    /// Reads a sidecar from `path`.
+    /// * `text` - What [`Self::render`] returned for the export.
+    ///
+    /// # Returns
+    ///
+    /// The sidecar.
     ///
     /// # Errors
     ///
-    /// Returns [`BcError::BadData`] if the file cannot be read or holds a
-    /// sidecar version other than `VERSION`, and [`BcError::Serialisation`]
-    /// if it is not a valid sidecar.
-    pub fn read(path: &Path) -> BcResult<Self> {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| BcError::BadData(format!("cannot read {}: {e}", path.display())))?;
+    /// Returns [`BcError::BadData`] if `text` is not a sidecar, or is one of a
+    /// version other than `VERSION`.
+    pub fn parse(text: &str) -> BcResult<Self> {
+        let unreadable =
+            |e: serde_json::Error| BcError::BadData(format!("the sidecar cannot be read: {e}"));
         // The version is checked before the rest: another version's fields
         // need not decode as this one's.
-        let value: serde_json::Value = serde_json::from_str(&text)?;
+        let value: serde_json::Value = serde_json::from_str(text).map_err(unreadable)?;
         let version = value.get("version").and_then(serde_json::Value::as_u64);
         if version != Some(u64::from(VERSION)) {
             let found = version.map_or_else(|| "none".to_owned(), |v| v.to_string());
             return Err(BcError::BadData(format!(
-                "{} is sidecar version {found}, but this build reads version {VERSION}",
-                path.display()
+                "the sidecar is version {found}, but this build reads version {VERSION}"
             )));
         }
-        Ok(serde_json::from_value(value)?)
-    }
-
-    /// Writes the sidecar to `path` as JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BcError::Serialisation`] if encoding fails and
-    /// [`BcError::BadData`] if the file cannot be written.
-    pub fn write(&self, path: &Path) -> BcResult<()> {
-        std::fs::write(path, self.render()?)
-            .map_err(|e| BcError::BadData(format!("cannot write {}: {e}", path.display())))
+        serde_json::from_value(value).map_err(unreadable)
     }
 
     /// Renders the sidecar as JSON text.
@@ -220,20 +199,9 @@ mod tests {
     }
 
     #[test]
-    fn path_for_appends_the_suffix() {
-        assert_eq!(
-            Sidecar::path_for(Path::new("/tmp/out.beancount")),
-            PathBuf::from("/tmp/out.beancount.bc.json")
-        );
-    }
-
-    #[test]
     fn sidecar_round_trips_through_json() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("x.bc.json");
         let sidecar = sample();
-        sidecar.write(&path).expect("write");
-        let back = Sidecar::read(&path).expect("read");
+        let back = Sidecar::parse(&sidecar.render().expect("render")).expect("parse");
         assert_eq!(
             serde_json::to_value(&sidecar).expect("encode"),
             serde_json::to_value(&back).expect("encode")
@@ -244,11 +212,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::newer(Some(2), "sidecar version 2, but this build reads version 1")]
-    #[case::missing(None, "sidecar version none, but this build reads version 1")]
+    #[case::newer(Some(2), "the sidecar is version 2, but this build reads version 1")]
+    #[case::missing(None, "the sidecar is version none, but this build reads version 1")]
     fn another_sidecar_version_is_refused(#[case] version: Option<u32>, #[case] expected: &str) {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("x.bc.json");
         let mut value = serde_json::to_value(sample()).expect("encode");
         let object = value.as_object_mut().expect("object");
         match version {
@@ -259,8 +225,7 @@ mod tests {
                 object.remove("version");
             }
         }
-        std::fs::write(&path, value.to_string()).expect("write");
-        let err = Sidecar::read(&path).expect_err("refused");
+        let err = Sidecar::parse(&value.to_string()).expect_err("refused");
         assert!(
             matches!(&err, BcError::BadData(message) if message.contains(expected)),
             "got {err:?}"

@@ -23,6 +23,7 @@ jiff = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
@@ -32,7 +33,6 @@ pretty_assertions = { workspace = true }
 rstest = { workspace = true }
 rust_decimal_macros = { workspace = true }
 sqlx = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

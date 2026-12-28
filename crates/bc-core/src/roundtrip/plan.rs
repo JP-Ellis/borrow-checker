@@ -790,7 +790,6 @@ pub(crate) fn unchanged_since(stored: &Transaction, snapshot: &Transaction) -> b
 mod tests {
     use bc_models::AccountId;
     use bc_models::Amount;
-    use bc_models::Commodity;
     use bc_models::CommodityCode;
     use bc_models::Cost;
     use bc_models::MetaEntry;
@@ -863,7 +862,6 @@ mod tests {
         let resolver = Resolver::new(
             accounts.clone(),
             &[tag],
-            &[Commodity::builder().code("AUD").decimals(2).build()],
             HashMap::from([
                 (key("payee"), MetaType::Text),
                 (key("note"), MetaType::Text),
@@ -1140,12 +1138,6 @@ mod tests {
             key("mystery"),
             MetaValue::Boolean(true),
         ));
-        second.postings.push(
-            RawPosting::builder()
-                .account("Expenses:Food")
-                .amount(Amount::new(dec!(1.00), CommodityCode::new("XYZ")))
-                .build(),
-        );
         let err = run(&l, vec![first, second], &[("a1b", &tx)], &[&tx], &[]).expect_err("refused");
         assert_eq!(
             err.problems,
@@ -1153,7 +1145,6 @@ mod tests {
                 "unknown tag `holiday`".to_owned(),
                 "unknown account `Expenses:Fod`".to_owned(),
                 "unknown metadata key `mystery`".to_owned(),
-                "unknown commodity `XYZ`".to_owned(),
             ]
         );
     }

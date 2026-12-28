@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: serialisation error: expected ident at line 1 column 2
+error: data error: the sidecar cannot be read: expected ident at line 1 column 2

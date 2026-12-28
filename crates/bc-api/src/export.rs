@@ -1,5 +1,6 @@
-//! Exported ledger files.
+//! Exported ledger files, and what applying an edited one did.
 
+use jiff::civil::Date;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
@@ -57,5 +58,86 @@ impl ExportedFile {
             path: path.into(),
             contents: contents.into(),
         }
+    }
+}
+
+/// What applying an edited export did, or would do, from the
+/// `apply_transactions` command.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ApplyReport {
+    /// The import batch holding what was written; `None` when nothing was.
+    pub batch_id: Option<String>,
+    /// One line per transaction in the file, in file order.
+    pub lines: Vec<ApplyLine>,
+    /// How many transactions met each fate.
+    pub totals: ApplyTotals,
+}
+
+/// What an apply did with one transaction of the file.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ApplyLine {
+    /// What happened to it.
+    pub action: ApplyAction,
+    /// The transaction's handle in the export; a new transaction has none.
+    pub handle: Option<String>,
+    /// The date the file states.
+    #[ts(as = "crate::typescript::IsoDate")]
+    pub date: Date,
+    /// The description the file states.
+    pub description: String,
+    /// Why, for a skip or a refusal.
+    pub reason: Option<String>,
+}
+
+/// What an apply does with one transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ApplyAction {
+    /// Replaces the stored transaction.
+    Edit,
+    /// Stores a new transaction.
+    Create,
+    /// Deletes the stored transaction.
+    Delete,
+    /// Writes nothing, since nothing changed.
+    Skip,
+    /// Leaves the transaction alone and says why.
+    Refused,
+}
+
+/// How many transactions of a file met each fate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ApplyTotals {
+    /// Transactions edited.
+    pub edited: u64,
+    /// Transactions created.
+    pub created: u64,
+    /// Transactions deleted.
+    pub deleted: u64,
+    /// Transactions left as they are.
+    pub skipped: u64,
+    /// Transactions refused.
+    pub refused: u64,
+}
+
+impl ApplyTotals {
+    /// Counts one more transaction with the fate `action`.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What happened to it.
+    pub const fn count(&mut self, action: ApplyAction) {
+        let total = match action {
+            ApplyAction::Edit => &mut self.edited,
+            ApplyAction::Create => &mut self.created,
+            ApplyAction::Delete => &mut self.deleted,
+            ApplyAction::Skip => &mut self.skipped,
+            ApplyAction::Refused => &mut self.refused,
+        };
+        *total = total.saturating_add(1);
     }
 }

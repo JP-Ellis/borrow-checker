@@ -265,6 +265,62 @@ export type Amount = {
   currency_code: string,
 };
 
+/** What an apply does with one transaction. */
+export type ApplyAction = "edit" | "create" | "delete" | "skip" | "refused";
+
+/** What an apply did with one transaction of the file. */
+export type ApplyLine = {
+  /** What happened to it. */
+  action: ApplyAction,
+  /** The transaction's handle in the export; a new transaction has none. */
+  handle: string | null,
+  /** The date the file states. */
+  date: IsoDate,
+  /** The description the file states. */
+  description: string,
+  /** Why, for a skip or a refusal. */
+  reason: string | null,
+};
+
+/**
+ * What applying an edited export did, or would do, from the
+ * `apply_transactions` command.
+ */
+export type ApplyReport = {
+  /** The import batch holding what was written; `None` when nothing was. */
+  batch_id: string | null,
+  /** One line per transaction in the file, in file order. */
+  lines: Array<ApplyLine>,
+  /** How many transactions met each fate. */
+  totals: ApplyTotals,
+};
+
+/** How many transactions of a file met each fate. */
+export type ApplyTotals = {
+  /** Transactions edited. */
+  edited: number,
+  /** Transactions created. */
+  created: number,
+  /** Transactions deleted. */
+  deleted: number,
+  /** Transactions left as they are. */
+  skipped: number,
+  /** Transactions refused. */
+  refused: number,
+};
+
+/** Arguments for the `apply_transactions` command. */
+export type ApplyTransactionsArgs = {
+  /** What messages call the file. It names no file on the server. */
+  file_name: string,
+  /** The text of the edited working export. */
+  contents: string,
+  /** The sidecar text the export came with. */
+  sidecar: string,
+  /** Report what would happen, writing nothing. */
+  dry_run: boolean,
+};
+
 /** Arguments for the `archive_account` command. */
 export type ArchiveAccountArgs = {
   /** Account ID. */
@@ -2951,7 +3007,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * All but the last six mirror `bc_core::Warning`'s variants.
+ * All but the last seven mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -2973,7 +3029,8 @@ export type WarningKind =
   | "imported_posting_removed"
   | "importer_not_installed"
   | "profile_config_invalid"
-  | "narrowed_archive";
+  | "narrowed_archive"
+  | "applied_transaction";
 
 /**
  * The intersection of a revision's reign with a display window.
@@ -3018,6 +3075,16 @@ export interface Commands {
    * balances of its offset accounts.
    */
   amortization_schedule: { args: AmortizationScheduleArgs; output: AmortizationSchedule };
+  /**
+   * Applies an edited working export as one import batch.
+   *
+   * A file with any problem is refused whole, listing every problem, one
+   * per line. Otherwise each transaction that was changed, reconciled or
+   * deleted since the export is refused and the rest are written, each
+   * flagged for review. The file is read on its own: an `include` in it is
+   * a problem.
+   */
+  apply_transactions: { args: ApplyTransactionsArgs; output: ApplyReport };
   /** Archives an account, optionally with its active descendants. */
   archive_account: { args: ArchiveAccountArgs; output: null };
   /** Archives a budget. */
