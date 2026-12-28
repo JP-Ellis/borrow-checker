@@ -1,0 +1,123 @@
+<script lang="ts">
+import { untrack } from 'svelte';
+import type { DecimalString } from '#lib/api/generated/contract.ts';
+import DateField from './DateField.svelte';
+import {
+  type AccountFields,
+  hasRate,
+  type Money,
+  type Policy,
+  readCost,
+  readRate,
+} from './fields.ts';
+
+interface Props {
+  fields: AccountFields;
+  /** The cost the server holds. */
+  stored: DecimalString | null;
+  money: Money;
+  onedit: (fields: Partial<AccountFields>) => void;
+}
+
+/** How an asset was acquired. It starts open when something is recorded. */
+const { fields, stored, money, onedit }: Props = $props();
+
+const POLICIES: readonly [value: Policy | '', label: string][] = [
+  ['', '(no policy)'],
+  ['none', 'none'],
+  ['straight_line', 'straight line'],
+  ['declining_balance', 'declining balance'],
+];
+
+const costError = $derived(readCost(fields.cost, fields.commodity_codes, money, stored).error);
+const rateError = $derived(hasRate(fields.policy) ? readRate(fields.rate).error : undefined);
+let open = $state(
+  untrack(() => fields.acquired !== null || fields.cost !== '' || fields.policy !== null),
+);
+
+function setPolicy(value: string) {
+  onedit({ policy: POLICIES.find(([policy]) => policy !== '' && policy === value)?.[0] || null });
+}
+</script>
+
+<details bind:open>
+  <summary>
+    Asset details{#if costError !== undefined || rateError !== undefined}
+      <span class="error">— cannot be saved</span>
+    {/if}
+  </summary>
+  <div class="boxes">
+    <DateField
+      label="acquired"
+      value={fields.acquired}
+      onchange={(acquired) => onedit({ acquired })}
+    />
+    <input
+      inputmode="decimal"
+      aria-label="cost"
+      placeholder="cost"
+      aria-invalid={costError !== undefined}
+      value={fields.cost}
+      oninput={({ currentTarget }) => onedit({ cost: currentTarget.value })}
+    >
+    {#if costError !== undefined}
+      <span class="error" role="alert">{costError}</span>
+    {/if}
+    <select
+      aria-label="depreciation"
+      value={fields.policy ?? ''}
+      onchange={({ currentTarget }) => setPolicy(currentTarget.value)}
+    >
+      {#each POLICIES as [value, label] (value)}
+        <option {value}>{label}</option>
+      {/each}
+    </select>
+    {#if hasRate(fields.policy)}
+      <input
+        inputmode="decimal"
+        aria-label="annual rate"
+        title="annual rate as a fraction, e.g. 0.25"
+        aria-invalid={rateError !== undefined}
+        value={fields.rate}
+        oninput={({ currentTarget }) => onedit({ rate: currentTarget.value })}
+      >
+      {#if rateError !== undefined}
+        <span class="error" role="alert">{rateError}</span>
+      {/if}
+    {/if}
+  </div>
+</details>
+
+<style lang="scss">
+@use 'accounts';
+@use 'mixins/focus';
+
+summary {
+  cursor: pointer;
+  color: var(--bc-ink-dim);
+  font-size: var(--bc-text-caption);
+
+  &:focus-visible { @include focus.focus-ring(2px); }
+
+  .error { margin-inline-start: var(--bc-space-1); }
+}
+
+.boxes {
+  margin-top: var(--bc-space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--bc-space-1);
+}
+
+input,
+select { @include accounts.field; }
+
+input {
+  width: 9ch;
+  text-align: end;
+
+  &[aria-invalid='true'] { border-color: var(--bc-bad); }
+}
+
+.error { @include accounts.error; }
+</style>

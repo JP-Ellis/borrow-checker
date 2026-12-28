@@ -2,6 +2,7 @@
 export const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'currencies', label: 'Currencies' },
+  { id: 'accounts', label: 'Accounts' },
   { id: 'backup', label: 'Backup' },
 ] as const;
 

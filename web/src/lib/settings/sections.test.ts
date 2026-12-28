@@ -4,6 +4,7 @@ import { sectionFromQuery } from './sections.ts';
 it.each([
   ['general', 'general'],
   ['currencies', 'currencies'],
+  ['accounts', 'accounts'],
   ['backup', 'backup'],
   ['Backup', 'general'],
   ['', 'general'],

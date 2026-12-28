@@ -23,6 +23,16 @@ const CARDS = [
     description: 'The currency registry: loading, failed, clean, edited and refused.',
   },
   {
+    title: 'Accounts',
+    path: '/__test/page/settings/accounts',
+    description: 'The accounts table: saved accounts of every kind, loading, failed and empty.',
+  },
+  {
+    title: 'Accounts (staged)',
+    path: '/__test/page/settings/accounts-staged',
+    description: 'Account rows that are edited, refused, focused and new.',
+  },
+  {
     title: 'Backup',
     path: '/__test/page/settings/backup',
     description: 'Backup settings and the pool: loading, failed, clean, edited and empty.',
