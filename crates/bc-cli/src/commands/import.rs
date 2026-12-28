@@ -2465,7 +2465,6 @@ mod tests {
         // runs a native importer.
         let mut importer_registry = bc_core::ImporterRegistry::new();
         importer_registry.register(bc_core::ImporterFactory::new("stub", make_stub));
-        ctx.importers = std::sync::Arc::new(importer_registry);
         let core = ctx
             .backend
             .local("import run")
@@ -2478,12 +2477,12 @@ mod tests {
             .commodities(core.commodities)
             .tags(core.tags)
             .batches(ctx.batches.clone())
-            .profiles(ctx.profiles.clone())
-            .importers(std::sync::Arc::clone(&ctx.importers))
+            .profiles(core.profiles.clone())
+            .importers(std::sync::Arc::new(importer_registry))
             .backup(std::sync::Arc::clone(&ctx.backup))
             .snapshot_before_write(auto_pre_import)
             .build();
-        ctx.profiles
+        core.profiles
             .create(
                 "nightly",
                 "stub",
@@ -2589,7 +2588,11 @@ mod tests {
 
     /// Adds a `monthly` profile over `stub` whose second file fails to parse.
     async fn monthly_profile(ctx: &crate::context::AppContext) {
-        ctx.profiles
+        ctx.backend
+            .local("import run")
+            .expect("a local ledger")
+            .core_handles()
+            .profiles
             .create(
                 "monthly",
                 "stub",

@@ -26,9 +26,18 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "id": "[PROFILE_ID]",
-  "importer": "ofx",
-  "name": "savings"
+  "value": {
+    "id": "[PROFILE_ID]",
+    "name": "savings",
+    "importer": "ofx",
+    "config": {
+      "account": "Assets:Bank:Checking",
+      "date_column": "Date",
+      "source_dir": "Assets/Bank/Checking"
+    },
+    "created_at": "[TIMESTAMP]"
+  },
+  "warnings": []
 }
 ----- stderr -----
 

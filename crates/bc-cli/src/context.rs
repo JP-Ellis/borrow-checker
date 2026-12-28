@@ -17,16 +17,12 @@ pub struct AppContext {
     pub fy_start_day: u8,
     /// The loaded plugins, or `None` when the registry failed to initialise.
     pub plugin_registry: Option<bc_plugins::PluginRegistry>,
-    /// Loaded importer plugins (WASM + any native adapters).
-    pub importers: std::sync::Arc<bc_core::ImporterRegistry>,
     /// Account service.
     pub accounts: bc_core::AccountService,
     /// Transaction service.
     pub transactions: bc_core::TransactionService,
     /// Import source references, for releasing rejected rows.
     pub sources: bc_core::SourceService,
-    /// Import profile service.
-    pub profiles: bc_core::ImportProfileService,
     /// Backup service (snapshot + restore + rotation).
     pub backup: std::sync::Arc<bc_core::BackupService>,
     /// Import batch provenance service.
@@ -70,11 +66,9 @@ impl AppContext {
             fy_start_month: settings.financial_year_start_month(),
             fy_start_day: settings.financial_year_start_day(),
             plugin_registry: core.plugin_registry,
-            importers: core.importers,
             accounts: core.accounts,
             transactions: core.transactions,
             sources: core.sources,
-            profiles: core.profiles,
             backup: core.backup,
             batches: core.batches,
             engine: core.engine,

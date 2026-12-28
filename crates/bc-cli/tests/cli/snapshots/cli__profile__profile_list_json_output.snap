@@ -6,13 +6,19 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "profiles": [
-    {
-      "created_at": "[TIMESTAMP]",
-      "id": "[PROFILE_ID]",
-      "importer": "csv",
-      "name": "bank"
-    }
-  ]
+  "value": {
+    "documents_root_set": false,
+    "profiles": [
+      {
+        "id": "[PROFILE_ID]",
+        "name": "bank",
+        "importer": "csv",
+        "installed": false,
+        "config_text": "{\n  \"account\": \"Assets:Bank:Checking\",\n  \"date_column\": \"Date\",\n  \"source_dir\": \"Assets/Bank/Checking\"\n}",
+        "created_at": "[TIMESTAMP]"
+      }
+    ]
+  },
+  "warnings": []
 }
 ----- stderr -----
