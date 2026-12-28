@@ -1,7 +1,7 @@
 //! Shared API types for the BorrowChecker web UI.
 //!
 //! This crate is the only channel between the native backend (`bc-server`)
-//! and the WASM frontend (`bc-ui`). It must compile to both
+//! and the WASM frontend (`bc-wasm`). It must compile to both
 //! `wasm32-unknown-unknown` and native targets — zero native-only dependencies.
 //!
 //! # Type conventions

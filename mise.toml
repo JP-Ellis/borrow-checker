@@ -14,7 +14,6 @@ experimental = true
 
 [monorepo]
 config_roots = [
-  "crates/bc-ui",
   "e2e",
   "web",
 ]
@@ -25,7 +24,7 @@ config_roots = [
   version = "1.101",
   components = "llvm-tools,rustfmt,clippy",
   # wasm32-wasip2: plugin system (Wasmtime)
-  # wasm32-unknown-unknown: Leptos frontend
+  # wasm32-unknown-unknown: bc-wasm, the web app's Rust module
   targets = "wasm32-wasip2,wasm32-unknown-unknown",
 }
 
@@ -37,18 +36,8 @@ config_roots = [
 
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9"
-"github:bram209/leptosfmt" = "0.1.34"
 "aqua:j178/prek" = "0.6.2"
-"github:basro/stylance-rs" = "0.8"
-"github:trunk-rs/trunk" = "v0.22.3"
 "github:wasm-bindgen/wasm-pack" = "0.15.2"
-"npm:sass" = "2"
-
-[env]
-# Leptos erases view types under this cfg, which takes a `bc-ui` debug
-# build from about 20 minutes to under a minute. `lint` checks the typed build
-# too.
-CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS = "--cfg erase_components"
 
 [tasks]
 # MARK: Development
@@ -212,11 +201,10 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   # MARK: Formatting
 
   [tasks.format]
-  description = "Check or apply formatting (nightly rustfmt + leptosfmt + Biome for web/)"
+  description = "Check or apply formatting (nightly rustfmt + Biome for web/)"
   usage = 'flag "--fix" help="Apply changes rather than checking"'
   run = [
     "cargo +nightly fmt {% if not usage.fix %}--check{% endif %}",
-    "leptosfmt {% if not usage.fix %}--check{% endif %} crates/",
     "mise run //web:format {% if usage.fix %}--fix{% endif %}",
   ]
 
@@ -224,7 +212,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
 
   # `--workspace` unifies features, so bc-service turns `api`/`models` on for
   # every crate. Naming the five feature-bearing crates on their own is the only
-  # way to lint them with those features off, the way bc-cli and bc-ui consume
+  # way to lint them with those features off, the way bc-cli and bc-wasm consume
   # them.
   [tasks."lint:full"]
   hide = true
@@ -240,8 +228,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = [
     "cargo clippy --workspace --all-targets --all-features -- -D warnings",
     "cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets -- -D warnings",
-    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings",
-    "cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings",
+    "cargo clippy -p bc-api -p bc-query -p bc-wasm --target wasm32-unknown-unknown -- -D warnings",
     "cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings",
     { task = "gen:api", args = ["--check"] },
   ]
@@ -260,14 +247,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
 {% if usage.fix %}
   cargo clippy --workspace --all-targets --all-features --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p bc-api -p bc-config -p bc-core -p bc-plugins -p bc-query --all-targets --fix --allow-staged --allow-dirty -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
-  cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-wasm --target wasm32-unknown-unknown --fix --allow-staged --allow-dirty -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 --fix --allow-staged --allow-dirty -- -D warnings
   mise run gen:api
 {% else %}
   cargo clippy --workspace --all-targets -- -D warnings
-  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings
-  cargo clippy -p bc-api -p bc-query -p bc-ui -p bc-wasm --target wasm32-unknown-unknown -- -D warnings
+  cargo clippy -p bc-api -p bc-query -p bc-wasm --target wasm32-unknown-unknown -- -D warnings
   cargo clippy -p 'bc-plugin-*' --target wasm32-wasip2 -- -D warnings
   mise run gen:api --check
 {% endif %}

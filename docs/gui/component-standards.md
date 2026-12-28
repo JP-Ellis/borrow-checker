@@ -1,22 +1,20 @@
 # Component Standards
 
-> Leptos 0.8 conventions for `bc-ui`. Read after `architecture.md`.
+> Read after `architecture.md`. `web/` is a Svelte app. The sections on
+> resources, skeletons, mutations, `unwrap`, naming, Clippy and Leptos traps
+> describe a Leptos app and do not apply to it.
 
 ## File Layout
 
 ```
-crates/bc-ui/src/
-  main.rs           — CSR entry: mount_to_body(App)
-  app.rs            — Router + ConsoleShell wrapper
-  shell.rs          — ConsoleShell (owns palette_open signal, ⌘K listener)
-  shell/            — TopBar, CommandPalette
-  components/       — Primitive design-system atoms (Num, TagToken, StatusPill)
-  pages/            — One directory per route
-web/src/styles/ — global SCSS: tokens, base, mixins, shell, utilities
+web/src/
+  routes/           — one directory per page, and the `/__test` QA pages
+  lib/shell/        — top bar and command palette
+  lib/components/   — components that several pages use
+  lib/<page>/       — components of one page
+  lib/stores/       — state read from context
+  styles/           — global SCSS: tokens, base, mixins, shell, utilities
 ```
-
-Each module has one clear responsibility. Domain logic belongs in `pages/` or
-`components/`, not in `shell/`.
 
 ## Resource Pattern
 
@@ -86,23 +84,18 @@ No optimistic updates.
 
 ## CSS Conventions
 
-Component styles live in a `.module.scss` file co-located with the Rust source. Stylance compiles these to hash-scoped classes, so class names can be short and descriptive without BEM nesting.
-
-```scss
-/* components/my_widget/my_widget.module.scss */
-.container { … }
-.label     { … }
-```
+A component's styles are in its own `<style lang="scss">`, which Svelte scopes
+to it.
 
 ### Shared imports
 
-A module file never declares `@use`. The shared imports — breakpoints as
-`bp`, and the `focus` and `interactive` mixins — come from `scss_prelude` in
-`crates/bc-ui/Cargo.toml`, which Stylance prepends to every module; an `@use`
-in a module file breaks the compilation of `style/bundle.scss`. Never hard-code
-a breakpoint or copy the focus-ring style.
+`web/src/styles/` is on the Sass load path. A component names what it needs with
+`@use`. Never hard-code a breakpoint or copy the focus-ring style.
 
 ```scss
+@use 'mixins/focus';
+@use 'tokens/breakpoints' as bp;
+
 .container {
   @media (min-width: bp.$bp-lg) {
     padding: var(--bc-space-6);
@@ -125,12 +118,6 @@ All workspace lints apply. Key implications:
 - `#[expect(reason = "...")]` — never `#[allow]`
 - `missing_docs`: all public items need rustdoc
 - `module_name_repetitions`: name types without their module prefix
-
-Check WASM-specifically:
-
-```sh
-cargo clippy -p bc-ui --target wasm32-unknown-unknown -- -D warnings
-```
 
 ## Leptos Traps
 

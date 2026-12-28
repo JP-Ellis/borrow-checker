@@ -27,15 +27,15 @@ ______________________________________________________________________
 
 ## Pattern Catalogue
 
-These patterns are the design target. Each entry marks whether it is implemented; build the unmarked ones as Leptos components with co-located `.module.scss` files following the conventions in `component-standards.md`.
+These patterns are the design target. Each entry marks whether it is implemented; build the unmarked ones as Svelte components following the CSS conventions in `component-standards.md`.
 
 ### Primitive Components
 
-**Num** — monetary value display. Always monospace, tabular-nums, negative tracking. Colour: `--bc-good` (positive), `--bc-bad` (negative), `--bc-ink` (neutral). Implemented: `components/num/`.
+**Num** — monetary value display. Always monospace, tabular-nums, negative tracking. Colour: `--bc-good` (positive), `--bc-bad` (negative), `--bc-ink` (neutral). Implemented: `web/src/lib/components/Num.svelte`.
 
-**TagToken** — inline tag badge. Fira Code, `--bc-radius-tag`, no background by default (caller provides context colour). Implemented: `components/tag_token/`.
+**TagToken** — inline tag badge. Fira Code, `--bc-radius-tag`, no background by default (caller provides context colour). Implemented: `web/src/lib/components/TagToken.svelte`.
 
-**StatusPill** — coloured pill with dot indicator. Four variants: good/warn/bad/muted. Implemented: `components/status_pill/`.
+**StatusPill** — coloured pill with dot indicator. Four variants: good/warn/bad/muted. Implemented: `web/src/lib/components/StatusPill.svelte`.
 
 **KbdHint** — keyboard shortcut display. Use `--bc-radius-kbd`, `--bc-surface`, `--bc-border`, `--bc-font-mono`, `var(--bc-text-eyebrow)`.
 
@@ -59,9 +59,9 @@ These patterns are the design target. Each entry marks whether it is implemented
 
 **Top bar** — 52px fixed height. Logo mark (24px square, `--bc-accent` fill), wordmark (mono, label weight), tab strip (`.top-bar__tab` / `.top-bar__tab--active`), active filter chips, a "New transaction" button (`--bc-accent` fill), search trigger (280px, shrinking to 160px beside the chips; ⌘K hint), avatar (28px circle). Below 1280px the new-transaction button shrinks to its `+`. Below 1024px the filter chips fold into one `N ▾` chip that opens them in a popover, search shrinks to a 30px icon, and the avatar hides. Below 768px the wordmark hides, and import, reports, plugins and settings move into a `⋯` menu. All implemented in `web/src/styles/shell/_top-bar.scss`.
 
-**Command palette** — full-screen overlay at `z-index: 900`, `--bc-surface` panel `--bc-space-9` from the top, at most 560px wide. A text-first query input highlights the query as it is typed. A hint line below it shows errors and describes the term at the caret. A suggestion dropdown completes the token at the caret, with keyboard navigation. Inside a text key's value, it offers the values that key already holds, those starting with the typed text first, then the most used. Implemented: `src/shell/palette.rs`, and `web/src/lib/shell/CommandPalette.svelte` in the Svelte app. Both take their behaviour from `bc_wasm::palette`.
+**Command palette** — full-screen overlay at `z-index: 900`, `--bc-surface` panel `--bc-space-9` from the top, at most 560px wide. A text-first query input highlights the query as it is typed. A hint line below it shows errors and describes the term at the caret. A suggestion dropdown completes the token at the caret, with keyboard navigation. Inside a text key's value, it offers the values that key already holds, those starting with the typed text first, then the most used. Implemented: `web/src/lib/shell/CommandPalette.svelte`. It takes its behaviour from `bc_wasm::palette`.
 
-**New-transaction overlay** — modal at the palette's layer (`z-index: 900`), a `--bc-surface` dialog at most 960px wide holding the transaction editor's new mode. Focus is trapped inside and returns to the opener on close. Escape, a backdrop click or discard closes it. The top bar's "New transaction" button opens it blank; a budget detail opens it seeded with the budget's account. Implemented: `components/new_transaction/`.
+**New-transaction overlay** — modal at the palette's layer (`z-index: 900`), a `--bc-surface` dialog at most 960px wide holding the transaction editor's new mode. Focus is trapped inside and returns to the opener on close. Escape, a backdrop click or discard closes it. The top bar's "New transaction" button opens it blank; a budget detail opens it seeded with the budget's account. Implemented: `web/src/lib/transactions/NewTransactionOverlay.svelte`.
 
 ### Log and Output
 
