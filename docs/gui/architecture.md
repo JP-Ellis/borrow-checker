@@ -113,6 +113,23 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
 - A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
 - In-process callers use `AppState::call::<C>(args)`
 - `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`, and `PUT /uploads/{profile}/{filename}` to `AppState::store_upload`
+- `contract.ts` also has `upload(profile, file)`, which fails as `call` does, and
+  `MAX_BODY_MIB`, the largest request body. `bc-server` enforces the same constant from `bc-api`
+
+## Import → Statement Upload
+
+In the Svelte app (`web/src/lib/import/`) each import profile that can run has an Upload control
+beside Preview. It sends the chosen files one at a time to `PUT /uploads/{profile}/{filename}`, and
+the profile's panel lists what became of each. The page then previews the profile if at least one
+file is on the server. If none is, the panel returns to what it showed.
+
+- An upload is a state of the page's one `ImportRun`, so no preview, commit, release or second
+  upload starts during it.
+- A file over `MAX_BODY_MIB` is refused without being sent. The server answers 413 and closes
+  the connection before the whole body has arrived, so its answer can be lost.
+- A file whose upload got no answer reads "unanswered". Sending it again is safe, because the server
+  accepts a file it already holds.
+- If the user leaves the page, the remaining files are still sent and a toast reports them.
 
 ## Settings → Backup Panel
 
