@@ -8,8 +8,8 @@ Install all tooling via [mise](https://mise.jdx.dev/):
 mise install
 ```
 
-This installs the Rust toolchain, `trunk`, `stylance` and all other required
-tools declared in `mise.toml`.
+This installs the Rust toolchain and all other required tools declared in
+`mise.toml`.
 
 ## Running in development mode
 
@@ -17,55 +17,33 @@ tools declared in `mise.toml`.
 mise run dev:web
 ```
 
-This seeds `.dev-db/borrow-checker.db` if it is absent, then runs three
-processes:
+This builds `bc-wasm`, seeds `.dev-db/borrow-checker.db` if it is absent, then
+runs two processes:
 
-- **`borrow-checker serve`** (background) — answers `/rpc` on
+- **`borrow-checker serve`** (background) — answers `/rpc` and `/uploads` on
   `127.0.0.1:7171` from the dev database.
-- **`stylance --watch`** (background) — watches `*.module.scss` files and regenerates
-  `style/bundle.scss` on each change, enabling CSS-only hot-reload without a full WASM
-  rebuild.
-- **`trunk serve`** (foreground) — compiles the Leptos WASM bundle, watches for Rust
-  source changes, and hot-reloads the page. It proxies `/rpc` to the server.
+- **Vite** (foreground) — serves the app from `web/`, hot-reloads it, and proxies
+  `/rpc` and `/uploads` to the server.
 
-Open `http://127.0.0.1:1421`. `--port` changes the port, and
-`--address 0.0.0.0` serves the LAN. To reseed the database, stop the task,
-delete `.dev-db/` and run it again.
+Open `http://127.0.0.1:1421`. The QA pages are at `/__test`. `--port` changes the
+port, and `--address 0.0.0.0` serves the LAN. `--reseed` replaces the database.
 
-A change to the server's own crates needs the task restarted.
+A change to a Rust crate, `bc-wasm` included, needs the task restarted.
 
-### Styles
+Global styles are in `crates/bc-ui/style/`. A component's styles are in its own
+`<style lang="scss">`.
 
-Global styles are authored in `crates/bc-ui/style/main.scss` and compiled by Trunk automatically — no separate `sass` command needed. Add new global partials by `@use`-ing them in `main.scss`.
+To test dark mode during development, add `data-theme="dark"` to the `<html>`
+element in `web/src/app.html` temporarily.
 
-Component styles use Stylance (`.module.scss` files). The `stylance --watch` process (started by `mise run dev:web`) recompiles `style/bundle.scss` on change.
-
-To test dark mode during development, add `data-theme="dark"` to the `<html>` element in `index.html` temporarily.
-
-## The Svelte app (`web/`)
-
-`web/` is the app that will replace `bc-ui`. `borrow-checker serve` serves
-`bc-ui` until then.
-
-### Running it
-
-```sh
-mise run //web:dev
-```
-
-The task builds `bc-wasm`, seeds `.dev-db/` if it is absent, starts the server on
-`127.0.0.1:7171` and runs Vite in front of it on `http://127.0.0.1:1421`. The QA
-pages are at `/__test`. `--address` and `--port` work as they do for `dev:web`.
-`--reseed` replaces the database.
-
-### Where a test goes
+## Where a test goes
 
 | The test is about | It goes in | It runs in |
 | --- | --- | --- |
 | Money, period or query rules | An `rstest` table in `crates/bc-wasm` | `mise run test` |
 | A pure TypeScript function | `*.test.ts` beside the module | `mise run //web:test`, in Node |
 | One component or page: its states, focus and keys | `*.svelte.test.ts` beside the component, or `page.svelte.test.ts` beside a `+page.svelte` | `mise run //web:test`, in Chromium |
-| A flow across pages, a stored effect, layout | `e2e/web/*.spec.ts` | `mise run test:web:svelte` |
+| A flow across pages, a stored effect, layout | `e2e/web/*.spec.ts` | `mise run test:web` |
 
 A rule tested in one layer is not repeated in the next. A component test stubs
 `fetch` and runs the real `bc-wasm`. `lib/testing/Harness.svelte` renders a
@@ -79,69 +57,27 @@ pages they can reach by link. A QA page reads fixed values and calls no
 command. SvelteKit warns about a file named `page.svelte` or `error.svelte`, so such
 a page is an `index.svelte` in a directory of that name.
 
-### Which specs run against which app
-
-The Svelte run collects every spec in `e2e/`. The Leptos run collects the same
-specs except those named in `SVELTE_ONLY` in `e2e/playwright.config.ts`. Add a
-spec there only when it tests something `bc-ui` does not have. Both UIs must
-pass every other spec, so run `mise run test:web` and `mise run test:web:svelte`
-after changing one.
-
 ## Building a release
 
 ```sh
 mise run build:server
 ```
 
-Compiles the Leptos frontend for release into `crates/bc-ui/dist-web/`, then
-builds `target/release/borrow-checker` with that bundle embedded.
+Builds the app into `web/build/`, then builds `target/release/borrow-checker`
+with it embedded.
 [Run the web server](../deploy/server.md) covers installing it.
 
-## Headless component screenshots
+## QA page checks
 
-Component QA routes under `/__test/component/*` are compiled in under
-`debug_assertions` and render from seeded fixtures with no API calls, so they can
-be screenshotted without a server.
-
-1. **Regenerate the Stylance bundle first.** `style/bundle.scss` is generated and
-   gitignored, so a fresh checkout has a stale copy missing any newly-added
-   module classes — and `trunk serve` alone does not run Stylance. Without this
-   step the screenshot silently renders with rules missing. Re-run after every
-   SCSS edit; Trunk picks up the change automatically.
-
-   ```sh
-   cd crates/bc-ui && stylance .
-   ```
-
-1. **Serve:** `trunk serve` from `crates/bc-ui` (port 1420).
-
-1. **Shoot:** drive Chrome directly.
-
-   ```sh
-   google-chrome-stable --headless=new --disable-gpu --no-sandbox \
-     --window-size=1400,900 --virtual-time-budget=8000 \
-     --screenshot=/tmp/shot.png http://127.0.0.1:1420/__test/component/<route>
-   ```
-
-   For interaction, `puppeteer-core` against the same `executablePath` works;
-   add a per-character delay on typing and settle time after each action so
-   Leptos reactivity lands before the capture.
-
-When a screenshot looks wrong, check whether the class is applied but the rule
-is absent (`getComputedStyle` in `page.evaluate`) — a correct class with a
-transparent computed background means the bundle is stale, so return to step 1.
-
-**Limitation: components that call the server on mount show its errors this
-way.** With no server behind `trunk serve`, every `/rpc` call fails and the
-component renders its error state. Use `mise run dev:web`, which serves the
-same `/__test` routes with a server behind them, or the browser suite.
-
-`mise run test:qa` checks every QA route automatically: APCA contrast floors
+`mise run test:qa` checks every QA page automatically: APCA contrast floors
 for the colour tokens, and layout (page overflow, clipped text, content cut
 off by a clipping container, render errors) at 375 and 1440 px in both
 themes. See `e2e/CLAUDE.md`.
 
-## Notes
+To screenshot one, run `mise run dev:web` and drive Chrome directly:
 
-- `crates/bc-ui/Trunk.toml` fixes the port of a bare `trunk serve` at
-  **1420**. `mise run dev:web` listens on **1421**.
+```sh
+google-chrome-stable --headless=new --disable-gpu --no-sandbox \
+  --window-size=1400,900 --virtual-time-budget=8000 \
+  --screenshot=target/shot.png http://127.0.0.1:1421/__test/component/<route>
+```

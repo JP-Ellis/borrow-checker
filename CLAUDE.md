@@ -9,12 +9,14 @@ Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
 `coverage`, `gen:api`, `dev:web`, `test:web`, `test:qa`, `build:server`,
 `build:wasm`.
 
-`web/` is the Svelte app that will replace `bc-ui`. Its tasks are `//web:dev`
-(Vite in front of the dev database; `--reseed` replaces it), `//web:build`
-(`--qa` adds the `/__test` pages), `//web:lint`, `//web:format` and
-`//web:test`. The root `lint`, `format` and `test` include them. `//web:test`
-needs `aubx playwright install chromium` once per Playwright version, run from
-`web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
+`web/` is the Svelte app that `borrow-checker serve` serves. `dev:web` runs Vite
+in front of the dev database (`--reseed` replaces it). The app's own tasks are
+`//web:build` (`--qa` adds the `/__test` pages), `//web:lint`, `//web:format`
+and `//web:test`. The root `lint`, `format` and `test` include the last three.
+Nothing serves `bc-ui`.
+
+`//web:test` needs `aubx playwright install chromium` once per Playwright
+version, run from `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
 in Node, both with `bc-wasm` loaded. App code imports it from `#lib/wasm.ts`.
 The global SCSS is compiled from `crates/bc-ui/style/`.
 
@@ -50,9 +52,11 @@ files is a method in `bc-service/src/local.rs`. `serve` runs `bc-server` in
 the same process, and `main.rs` dispatches it before a backend is chosen.
 
 **A CLI build needs no web bundle.** `bc-server` embeds
-`crates/bc-ui/dist-web/` in a release build and reads it from disk in a debug
-one. Without it a release `serve` refuses to start, and a debug one answers a
-page with 503. `mise run build:server` builds the bundle and then the CLI.
+`web/build/` in a release build and reads it from disk in a debug one. Without
+it a release `serve` refuses to start, and a debug one answers a page with 503.
+`mise run build:server` builds the bundle and then the CLI. The browser suite
+leaves a bundle with the `/__test` pages there, which a release build of
+`bc-server` refuses to embed. `mise run //web:build` replaces it.
 
 DTO↔domain conversions live in the crate that owns the non-API side, as
 `From`/`TryFrom` (the orphan rule forbids hosting them in `bc-service`).
@@ -82,7 +86,7 @@ amount parsing, the transaction editor's arithmetic, a budget form's target,
 intent and period, the currency marker rule, period windows, what the pages do
 with the transaction query and the command palette's highlighting, suggestions
 and keys. `bc-ui` links it as a Rust library. `mise run build:wasm` builds it
-for the Svelte app into `web/src/lib/wasm/`, which is gitignored. `//web:dev`,
+for the Svelte app into `web/src/lib/wasm/`, which is gitignored. `dev:web`,
 `//web:build`, `//web:lint` and `//web:test` run it first, and it does nothing
 when its sources are unchanged.
 
@@ -137,9 +141,8 @@ financial behaviour.
 
 **Debug `bc-ui` builds erase view types.** `mise.toml` sets
 `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--cfg erase_components"`, which
-takes a debug build from about 20 minutes to under a minute. `build:server`
-clears it for release, and `lint` checks both builds. In an interactive shell
-the `cargo` shim re-applies it, so
+takes a debug build from about 20 minutes to under a minute. `lint` checks both
+builds. In an interactive shell the `cargo` shim re-applies it, so
 `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo …` still builds erased;
 clear it inside `mise exec` instead.
 

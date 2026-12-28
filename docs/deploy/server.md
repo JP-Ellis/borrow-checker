@@ -12,9 +12,10 @@ mise run build:server
 install -m 755 target/release/borrow-checker ~/.local/bin/
 ```
 
-`cargo build --release -p bc-cli` alone embeds no web app unless
-`crates/bc-ui/dist-web/` is already built. Without it every other command works,
-and `serve` refuses to start.
+`cargo build --release -p bc-cli` alone embeds no web app unless `web/build/` is
+already built. Without it every other command works, and `serve` refuses to
+start. The build fails if `web/build/` holds the test pages that the browser
+suite leaves there. `mise run //web:build` replaces them.
 
 ## Start
 
@@ -57,6 +58,15 @@ refuses at once while the server runs. Stop the server first. It also refuses
 if another command still has the ledger open after two seconds. Each command
 holds a `<db file name>.open-lock` file beside the database until it exits.
 Leave both lock files in place.
+
+## Caching
+
+Files under `/_app/immutable/` have a hash of their content in their names, and
+browsers keep them for a year. Browsers ask for everything else again on each
+load, so an upgrade shows on the next one. A tab left open across an upgrade
+reloads itself when it needs a file that is gone, because the server answers
+404 for it. A proxy that caches must keep both the `Cache-Control` header and
+that 404.
 
 ## Request checks
 

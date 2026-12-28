@@ -4,4 +4,3 @@ package-lock.json
 test-results/
 playwright-report/
 qa/.routes.json
-qa/.routes.svelte.json

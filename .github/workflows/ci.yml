@@ -174,16 +174,8 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN || '' }}
 
   e2e-web:
-    name: E2E web (${{ matrix.ui }})
+    name: E2E web
     if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - ui: leptos
-            task: test:web
-          - ui: svelte
-            task: test:web:svelte
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,12 +189,12 @@ jobs:
       - name: Install Chromium
         run: cd e2e && aubx playwright install --with-deps chromium
       - name: Run browser suite
-        run: mise run "//e2e:${{ matrix.task }}"
+        run: mise run //e2e:test:web
       - name: Upload failed tests' files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-web-${{ matrix.ui }}
+          name: e2e-web
           path: e2e/test-results/
           include-hidden-files: true
           retention-days: 7
@@ -273,9 +265,6 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-          # The release build of bc-ui has warnings that lint does not see, and
-          # the action denies warnings by default.
-          build-warnings: warn
       - run: mise run build:image
       - name: Smoke-test the image
         run: scripts/smoke-image.sh localhost/borrow-checker-server:dev

@@ -14,7 +14,6 @@ experimental = true
 
 [monorepo]
 config_roots = [
-  "crates/bc-server",
   "crates/bc-ui",
   "e2e",
   "web",
@@ -47,37 +46,36 @@ config_roots = [
 
 [env]
 # Leptos erases view types under this cfg, which takes a `bc-ui` debug
-# build from about 20 minutes to under a minute. Release tasks clear it;
-# `lint` checks the typed build too.
+# build from about 20 minutes to under a minute. `lint` checks the typed build
+# too.
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS = "--cfg erase_components"
 
 [tasks]
 # MARK: Development
 
   [tasks."dev:web"]
-  description = "Run the web server on the dev database with Trunk hot-reload in front"
-  depends = ["//crates/bc-server:build:web"]
+  description = "Run the web server on the dev database with Vite hot-reload in front"
+  depends = ["//web:setup", "build:wasm"]
   usage = '''
-flag "--address <address>" default="127.0.0.1" help="Address the browser-facing Trunk server listens on; 0.0.0.0 serves the LAN"
-flag "--port <port>" default="1421" help="Port the browser-facing Trunk server listens on"
+flag "--address <address>" default="127.0.0.1" help="Address the browser-facing Vite server listens on; 0.0.0.0 serves the LAN"
+flag "--port <port>" default="1421" help="Port the browser-facing Vite server listens on"
+flag "--reseed" help="Replace the dev database with a fresh seed"
 '''
   run = '''
 #!/usr/bin/env bash
+set -euo pipefail
 DEV_DB="{{config_root}}/.dev-db/borrow-checker.db"
 mkdir -p "$(dirname "$DEV_DB")"
+{% if usage.reseed %}rm -f "$DEV_DB" "$DEV_DB-wal" "$DEV_DB-shm"{% endif %}
 [[ -f "$DEV_DB" ]] || cargo run -p bc-seed -- --db-path "$DEV_DB" --force
 export BC_DB__PATH="$DEV_DB" BC_BACKUP__DIR="$(dirname "$DEV_DB")/backups" \
   XDG_CONFIG_HOME="$(dirname "$DEV_DB")/config"
 cargo run -p bc-cli -- serve --bind 127.0.0.1:7171 &
 SERVER=$!
-cd "{{config_root}}/crates/bc-ui"
-stylance --watch . &
-STYLANCE=$!
-trap 'kill "$SERVER" "$STYLANCE" 2>/dev/null' EXIT
-# Only Trunk faces the browser; the server stays on loopback behind its proxy.
-trunk serve --dist dist-web \
-  --address "{{usage.address}}" --port "{{usage.port}}" \
-  --proxy-backend http://127.0.0.1:7171/rpc
+trap 'kill "$SERVER" 2>/dev/null' EXIT
+cd "{{config_root}}/web"
+# Only Vite faces the browser; the server stays on loopback behind its proxy.
+aubx vite dev --host "{{usage.address}}" --port "{{usage.port}}"
 '''
 
   [tasks."build:wasm"]
@@ -106,13 +104,9 @@ trunk serve --dist dist-web \
   run = "wasm-pack build crates/bc-wasm --release --target web --no-pack --out-dir ../../web/src/lib/wasm"
 
   [tasks."build:server"]
-  description = "Build a release `borrow-checker` with the browser bundle embedded"
-  env = {
-    WASM_RELEASE = "1",
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS = ""
-  }
+  description = "Build a release `borrow-checker` with the web app embedded"
   run = [
-    { task = "//crates/bc-server:build:web" },
+    { task = "//web:build" },
     "cargo build --release -p bc-cli",
   ]
 
@@ -182,20 +176,12 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = "cargo bench -p bc-core"
 
   [tasks."test:web"]
-  description = "Run the Playwright browser suite against the Leptos UI"
+  description = "Run the Playwright browser suite"
   run = "mise run //e2e:test:web"
 
-  [tasks."test:web:svelte"]
-  description = "Run the Playwright browser suite against the Svelte UI"
-  run = "mise run //e2e:test:web:svelte"
-
   [tasks."test:qa"]
-  description = "Run the Playwright QA-page contrast and layout checks against the Leptos UI"
+  description = "Run the Playwright QA-page contrast and layout checks"
   run = "mise run //e2e:test:qa"
-
-  [tasks."test:qa:svelte"]
-  description = "Run the Playwright QA-page contrast and layout checks against the Svelte UI"
-  run = "mise run //e2e:test:qa:svelte"
 
   # MARK: Quality
 
@@ -207,7 +193,6 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
     { task = "lint:full" },
     { task = "test" },
     { task = "test:web" },
-    { task = "test:web:svelte" },
   ]
 
   [tasks.prek]

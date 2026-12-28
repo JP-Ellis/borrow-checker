@@ -1,8 +1,7 @@
 # CLAUDE.md — e2e/
 
 Guidance for AI agents working on end-to-end tests: Playwright against
-`borrow-checker serve`. One suite covers two UIs: the Leptos bundle the server
-embeds, and the Svelte app in `web/`.
+`borrow-checker serve`, which serves the app in `web/`.
 
 ## Package manager
 
@@ -23,18 +22,18 @@ mise run //e2e:lint   # type-check the specs and the API contract
 From the repo root:
 
 ```sh
-mise run test:web          # build the plugins, Leptos bundle and `borrow-checker`; seed; run every project
-mise run test:qa           # the same build, then only the QA checks
-mise run test:web:svelte   # the same against the Svelte app: build `web/` in place of the Leptos bundle
-mise run test:qa:svelte    # the same build, then only the QA checks
+mise run test:web   # build the plugins, `web/` with its QA pages and `borrow-checker`; seed; run every project
+mise run test:qa    # the same build, then only the QA checks
 ```
 
 To run part of it once one of them has built and seeded, from this directory:
 
 ```sh
 aubx playwright test --project=web web/editor.spec.ts   # `--project web <file>` reads the file as a project
-aubx playwright test -c playwright.svelte.config.ts --project=web web/harness.spec.ts
 ```
+
+The server is a debug build that reads `web/build` from disk, so after a change
+to the app `mise run //web:build --qa` is enough.
 
 Each Playwright version needs `aubx playwright install chromium` once.
 
@@ -45,12 +44,7 @@ Each Playwright version needs `aubx playwright install chromium` once.
   `borrow-checker serve` on the copy and points `baseURL` at it. Writes never
   reach another test, so assert exact counts, edit any seeded row and pick
   plain names.
-- **A spec serves both UIs unchanged.** The Svelte run collects every spec. The
-  Leptos run leaves out those in `SVELTE_ONLY` in `playwright.config.ts`, which
-  test what only the Svelte app has. For the Svelte run, `web/support/front.ts`
-  serves `web/build` and forwards `/rpc/` and `/uploads/` to the test's own
-  server. To change page without a load, use `routeTo` from
-  `web/support/nav.ts`, which works with either router.
+- **To change page without a load,** use `routeTo` from `web/support/nav.ts`.
 - **Set state up per test, with `beforeEach`.** A `beforeAll` hook gets a server
   of its own, which is gone before the first test starts.
 - **`app` reaches behind the UI.** `app.cli(…)` runs `borrow-checker` on the
@@ -60,14 +54,11 @@ Each Playwright version needs `aubx playwright install chromium` once.
   into the server and the CLI. Each process then takes seconds to start, so
   only specs that import for real ask for it, with a longer timeout.
 - **A failed test keeps its files.** The database, backups and `server.log` stay
-  in `test-results/<project>/<test>/app-*/`, or under `test-results/svelte/` for
-  the Svelte run; the report links the log.
+  in `test-results/<project>/<test>/app-*/`; the report links the log.
 - **Three projects.** `web` drives the flows. `qa` checks the `/__test` QA pages
   (APCA contrast floors, layout at 375 and 1440 px in both themes).
-  `qa-discover` crawls `/__test` into `qa/.routes.json` (`.routes.svelte.json`
-  for the Svelte run) and must run first in
-  its own invocation, because Playwright collects every spec before any test
-  runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
+  `qa-discover` crawls `/__test` into `qa/.routes.json` and must run first in its
+  own invocation, because Playwright collects every spec before any test runs. `test:web` runs all three; `mise run test:qa` runs only the QA checks.
 - **The client uses `fetch`,** so `page.route('**/rpc/<command>', …)` can hold
   a request open or fail it. Use it to reach save-race and error paths. Wrap a
   mocked success in `reply()` from `web/support/rpc.ts`; a mocked failure is
@@ -79,7 +70,7 @@ Each Playwright version needs `aubx playwright install chromium` once.
 
 Specs assert on the DOM (paths, text, ARIA labels), never on pixels. Prefer
 `getByRole`, `getByLabel` and `getByText`. Use `getByTestId` only when no
-semantic alternative exists. Never select by Stylance class name, which changes
+semantic alternative exists. Never select by a component's class name, which changes
 on recompilation.
 
 Assert with web-first matchers (`await expect(locator)…`), which retry until

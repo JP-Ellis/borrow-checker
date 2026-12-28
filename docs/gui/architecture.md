@@ -9,11 +9,11 @@
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
 | `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-query` and `bc-wasm`. |
+| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend, which nothing serves, and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-query` and `bc-wasm`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
 | `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the budget forms' target and period, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A library for `bc-ui`, and a `wasm-bindgen` module for TypeScript. |
 | `bc-service` | native | Command bodies and `dispatch`. |
-| `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `bc-ui` bundle. |
+| `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `web/` app. |
 | `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-ui`. |
 
 `bc-ui` targets `wasm32-unknown-unknown` (the browser), so any crate with
@@ -44,17 +44,26 @@ The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin sys
 ## Build Pipeline
 
 **Development** — `mise run dev:web` runs the server against the dev
-database with Trunk hot-reloading the bundle in front of it. Trunk listens on
+database with Vite hot-reloading the app in front of it. Vite listens on
 `127.0.0.1:1421` by default; `--address` and `--port` change that, and
 `--address 0.0.0.0` serves the LAN. The server stays on loopback behind
-Trunk's proxy.
+Vite's proxy.
 
-**Release** — `mise run build:server` runs `stylance`, builds the `bc-ui`
-bundle into `crates/bc-ui/dist-web/`, then builds
-`borrow-checker`, whose `bc-server` embeds that bundle at compile time via
-`rust-embed`. A release build made without the bundle runs every command except
-`serve`, which refuses to start. A debug build reads the bundle from disk on
-each request.
+**Release** — `mise run build:server` builds the app into `web/build/`, then
+builds `borrow-checker`, whose `bc-server` embeds that bundle at compile time
+via `rust-embed`. A release build made without the bundle runs every command
+except `serve`, which refuses to start. A debug build reads the bundle from disk
+on each request.
+
+`mise run //web:build --qa` adds the `/__test` pages and a `.qa` file. The
+browser suite builds the app that way and drives a debug server. `bc-server`'s
+build script fails a release build that would embed a bundle with that file.
+
+**Serving** — `bc-server` answers a path it has no file for with `index.html`, so
+the app's router handles it. A path under `_app/`, or one with an extension, is
+404 instead. An open tab whose next chunk a deploy removed reloads on that 404.
+Files under `_app/immutable/` may be cached for a year, and every other answer is
+revalidated.
 
 **`bc-wasm` for TypeScript** — `mise run build:wasm` runs `wasm-pack` and writes
 the module and its `.d.ts` to `web/src/lib/wasm/`, which is gitignored. The
@@ -71,11 +80,8 @@ cargo clippy -p bc-ui -p bc-wasm --target wasm32-unknown-unknown
 
 ### CSS Build Pipeline
 
-Global styles compile from `crates/bc-ui/style/main.scss` via Trunk's built-in SCSS support (requires `sass` on PATH, provided by `npm:sass` in `mise.toml`). Trunk emits a single compiled CSS file linked from `index.html`.
-
-Component `.module.scss` files are processed separately by `stylance-cli`, which generates hash-scoped class names and bundles output into `style/bundle.scss`. Both outputs are linked from `index.html`; they are independent pipelines.
-
-In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev:web` task in `mise.toml`). Trunk's file watcher handles hot-reload for `main.scss` changes; Stylance's watcher handles module changes.
+Vite compiles the global styles from `crates/bc-ui/style/`, which
+`web/src/app.scss` uses, and each component's `<style lang="scss">`.
 
 ## Command Conventions
 
