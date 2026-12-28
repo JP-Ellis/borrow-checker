@@ -11,4 +11,6 @@ ACCOUNT               AMOUNT
 Assets                -30.00
   Bank                -30.00
     Everyday          -30.00
+
+note: 1 posting(s) could not be counted in AUD and were excluded, not converted
 ----- stderr -----
