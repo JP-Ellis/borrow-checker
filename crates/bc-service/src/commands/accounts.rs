@@ -10,6 +10,7 @@ use bc_core::api::AccountNodeExt as _;
 use bc_core::api::AuditEntryExt as _;
 use bc_core::api::TransactionExt as _;
 
+use super::record::check_spread;
 use super::record::settle_figures;
 use crate::AppState;
 use crate::Handle;
@@ -938,8 +939,8 @@ impl Handle<bc_api::commands::GetTransaction> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable account ID, an
-/// unknown tag, a currency that is not registered or postings the ledger
-/// refuses, or
+/// unknown tag, a currency that is not registered, a spread that starts after
+/// it ends or postings the ledger refuses, or
 /// [`bc_api::BcError::Internal`] on a service failure.
 impl Handle<bc_api::commands::CreateTransaction> for AppState {
     async fn handle(
@@ -949,13 +950,15 @@ impl Handle<bc_api::commands::CreateTransaction> for AppState {
         let bc_api::commands::CreateTransactionArgs { mut tx } = args;
         let currencies = Currencies::load(&self.commodities).await?;
         for (position, p) in (1_usize..).zip(&mut tx.postings) {
+            let label = format!("posting {position}");
             settle_figures(
                 &currencies,
-                &format!("posting {position}"),
+                &label,
                 p.amount.as_mut(),
                 p.price.as_mut(),
                 p.cost.as_mut().map(|cost| &mut cost.basis),
             )?;
+            check_spread(&label, p.spread_from, p.spread_until)?;
         }
         let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
 
@@ -1068,7 +1071,8 @@ fn model_from_edit(
         .build())
 }
 
-/// Settles each figure of `tx` that differs from `base`.
+/// Settles each figure and checks each spread of `tx` that differs from
+/// `base`.
 ///
 /// A figure the edit leaves alone keeps its stored currency, registered or not.
 ///
@@ -1080,7 +1084,7 @@ fn model_from_edit(
 ///
 /// # Errors
 ///
-/// As for [`settle_figures`].
+/// As for [`settle_figures`] and [`check_spread`].
 fn settle_edited(
     currencies: &Currencies,
     tx: &mut bc_api::EditTransaction,
@@ -1091,12 +1095,13 @@ fn settle_edited(
             .postings
             .iter()
             .find(|held| held.id.is_some() && held.id == p.id);
+        let label = format!("posting {position}");
         let amount = loaded.and_then(|held| held.amount.as_ref());
         let price = loaded.and_then(|held| held.price.as_ref());
         let cost = loaded.and_then(|held| held.cost.as_ref());
         settle_figures(
             currencies,
-            &format!("posting {position}"),
+            &label,
             p.amount.as_mut().filter(|new| amount != Some(&**new)),
             p.price.as_mut().filter(|new| price != Some(&**new)),
             p.cost
@@ -1104,6 +1109,10 @@ fn settle_edited(
                 .map(|new| &mut new.basis)
                 .filter(|new| cost.map(|held| &held.basis) != Some(&**new)),
         )?;
+        let spread = (p.spread_from, p.spread_until);
+        if loaded.map(|held| (held.spread_from, held.spread_until)) != Some(spread) {
+            check_spread(&label, p.spread_from, p.spread_until)?;
+        }
     }
     Ok(())
 }
@@ -1119,10 +1128,11 @@ fn settle_edited(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for unparsable IDs, an unknown tag
-/// in `tx`, a changed figure whose currency is not registered or domain rule
-/// violations, [`bc_api::BcError::NotFound`] if the transaction does not
-/// exist, [`bc_api::BcError::Conflict`] if the transaction changed since
-/// `base` was loaded, or [`bc_api::BcError::Internal`] for unexpected failures.
+/// in `tx`, a changed figure whose currency is not registered, a changed
+/// spread that starts after it ends or domain rule violations,
+/// [`bc_api::BcError::NotFound`] if the transaction does not exist,
+/// [`bc_api::BcError::Conflict`] if the transaction changed since `base` was
+/// loaded, or [`bc_api::BcError::Internal`] for unexpected failures.
 impl Handle<bc_api::commands::EditTransaction> for AppState {
     async fn handle(
         &self,
@@ -2010,7 +2020,7 @@ mod tests {
 
     // MARK: Editor commands
 
-    /// Saves a two-posting transfer of `value` `code` through the web editor's
+    /// Saves a two-posting transaction in `code` through the web editor's
     /// create command.
     async fn save_new(state: &AppState, code: &str) -> Result<String, bc_api::BcError> {
         let bank = account(state, "Bank", bc_models::AccountType::Asset, None).await;
@@ -2038,6 +2048,30 @@ mod tests {
             })
             .await?;
         Ok(reply.value.id)
+    }
+
+    /// The transaction [`save_new`] stored, as the web editor loads it.
+    fn as_loaded(id: &str, held: &[bc_models::Posting]) -> bc_api::EditTransaction {
+        let legs = held.iter().map(|p| {
+            bc_api::EditPosting::new(
+                Some(p.id().to_string()),
+                p.account_id().to_string(),
+                p.amount().map(bc_api::Amount::from),
+                Vec::new(),
+                Vec::new(),
+                None,
+                None,
+            )
+        });
+        bc_api::EditTransaction::new(
+            id,
+            jiff::civil::date(2026, 3, 1),
+            "Example",
+            Vec::new(),
+            bc_api::Reconciliation::Unreconciled,
+            Vec::new(),
+            legs.collect(),
+        )
     }
 
     /// The postings of every stored transaction.
@@ -2085,29 +2119,7 @@ mod tests {
             .execute(&pool)
             .await
             .expect("unregistered amounts");
-        let base = bc_api::EditTransaction::new(
-            id,
-            jiff::civil::date(2026, 3, 1),
-            "Example",
-            Vec::new(),
-            bc_api::Reconciliation::Unreconciled,
-            Vec::new(),
-            postings(&state)
-                .await
-                .iter()
-                .map(|p| {
-                    bc_api::EditPosting::new(
-                        Some(p.id().to_string()),
-                        p.account_id().to_string(),
-                        p.amount().map(bc_api::Amount::from),
-                        Vec::new(),
-                        Vec::new(),
-                        None,
-                        None,
-                    )
-                })
-                .collect(),
-        );
+        let base = as_loaded(&id, &postings(&state).await);
         let save = async |code: &str| {
             let mut tx = base.clone();
             tx.postings.first_mut().expect("a posting").amount =
@@ -2128,6 +2140,57 @@ mod tests {
         assert_eq!(amounts(&state).await, [xyz(dec!(5)), xyz(dec!(-5))]);
         save("aud").await.expect("edit");
         assert_eq!(amounts(&state).await, [aud(dec!(6)), xyz(dec!(-5))]);
+    }
+
+    #[tokio::test]
+    async fn the_editor_refuses_a_spread_that_starts_after_it_ends() {
+        let dir = TempDir::new().expect("tempdir");
+        let state = open_state(&dir).await;
+        let id = save_new(&state, "AUD").await.expect("create");
+        let held = postings(&state).await;
+        let first = held.first().expect("a posting");
+        let (from, until) = (
+            Some(jiff::civil::date(2026, 3, 31)),
+            Some(jiff::civil::date(2026, 3, 1)),
+        );
+        let new_leg = bc_api::NewPosting::new(
+            first.account_id().to_string(),
+            first.amount().map(bc_api::Amount::from),
+            Vec::new(),
+            Vec::new(),
+            from,
+            until,
+        );
+        let created = state
+            .call::<bc_api::commands::CreateTransaction>(bc_api::commands::CreateTransactionArgs {
+                tx: bc_api::NewTransaction::new(
+                    jiff::civil::date(2026, 3, 1),
+                    "Example",
+                    Vec::new(),
+                    bc_api::Reconciliation::Unreconciled,
+                    Vec::new(),
+                    vec![new_leg],
+                ),
+            })
+            .await
+            .map(|_reply| ());
+        let base = as_loaded(&id, &held);
+        let mut tx = base.clone();
+        let edited_leg = tx.postings.first_mut().expect("a posting");
+        (edited_leg.spread_from, edited_leg.spread_until) = (from, until);
+        let edited = state
+            .call::<bc_api::commands::EditTransaction>(bc_api::commands::EditTransactionArgs {
+                tx,
+                base,
+            })
+            .await
+            .map(|_reply| ());
+
+        let refused = Err(bc_api::BcError::Validation(
+            "posting 1: the spread starts on 2026-03-31, after it ends on 2026-03-01".to_owned(),
+        ));
+        assert_eq!([created, edited], [refused.clone(), refused]);
+        assert_eq!(postings(&state).await, held);
     }
 
     // MARK: Account management commands

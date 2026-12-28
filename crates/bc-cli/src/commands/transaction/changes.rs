@@ -104,8 +104,8 @@ impl Changes {
     /// Returns [`CliError::Arg`], prefixed with `context`, for a malformed
     /// value, a single-valued flag given twice, `--cost` with `--total-cost`,
     /// `--price` with `--total-price`, a `--no-*` flag beside what it clears,
-    /// one key under `--meta` and `--clear-meta`, one tag under `--tag` and
-    /// `--untag`, or a spread whose `FROM` is after its `UNTIL`.
+    /// one key under `--meta` and `--clear-meta`, or one tag under `--tag` and
+    /// `--untag`.
     pub(super) fn from_written(modifiers: &[Written], context: &str) -> CliResult<Self> {
         Self::build(modifiers).map_err(|e| CliError::Arg(format!("{context}: {e}")))
     }
@@ -159,9 +159,6 @@ impl Changes {
                 Flag::LotLabel => once(&mut out.lot_label, v(0).to_owned(), item.flag)?,
                 Flag::Spread => {
                     let (from, until) = (date_of(v(0)).map_err(err)?, date_of(v(1)).map_err(err)?);
-                    if from > until {
-                        return Err(format!("--spread FROM {from} is after UNTIL {until}"));
-                    }
                     once(&mut out.spread, (from, until), item.flag)?;
                 }
                 Flag::NoCost => out.no_cost = true,
@@ -384,7 +381,6 @@ mod tests {
     #[case::set_and_clear(&[w(Flag::Meta, &["note=x"]), w(Flag::ClearMeta, &["note"])], "both name 'note'")]
     #[case::tag_and_untag(&[w(Flag::Tag, &["person:a"]), w(Flag::Untag, &["person:a"])], "both name 'person:a'")]
     #[case::twice(&[w(Flag::Account, &["A"]), w(Flag::Account, &["B"])], "--account is given twice")]
-    #[case::inverted_spread(&[w(Flag::Spread, &["2026-12-31", "2026-01-01"])], "FROM 2026-12-31 is after UNTIL 2026-01-01")]
     #[case::bad_amount(&[w(Flag::Amount, &["abc", "AUD"])], "invalid amount 'abc'")]
     #[case::empty_commodity(&[w(Flag::Amount, &["5", ""])], "amount '5' has no commodity")]
     #[case::blank_cost_commodity(&[w(Flag::Cost, &["105", " "])], "amount '105' has no commodity")]
