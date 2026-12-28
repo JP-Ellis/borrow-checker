@@ -29,6 +29,7 @@ fn top_level_help(#[case] flag: &str) {
 #[case("profile")]
 #[case("plugin")]
 #[case("completions")]
+#[case("serve")]
 fn subcommand_help(#[case] subcommand: &str) {
     let ctx = TestContext::new();
     set_snapshot_suffix!("{subcommand}");

@@ -26,6 +26,7 @@ bc-config = { workspace = true }
 bc-models = { workspace = true }
 bc-otel = { workspace = true }
 bc-plugins = { workspace = true }
+bc-server = { workspace = true }
 bc-service = { workspace = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }
@@ -49,7 +50,6 @@ assert_cmd = { workspace = true }
 assert_fs = { workspace = true }
 axum = "0.8"
 bc-core = { workspace = true }
-bc-server = { workspace = true }
 insta = { workspace = true }
 pretty_assertions = { workspace = true }
 regex = { workspace = true }

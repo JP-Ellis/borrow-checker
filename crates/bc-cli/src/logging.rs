@@ -157,21 +157,8 @@ pub(crate) fn setup_tracing(
 ) -> Option<bc_otel::OtelGuard> {
     let (filter, show_spans) = if let Ok(rust_log) = std::env::var("RUST_LOG") {
         (EnvFilter::new(rust_log), false)
-    } else if verbose > 0 || quiet > 0 {
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "verbose and quiet are u8 values (max 255 each), so the \
-            computed range [-254, 256] cannot overflow i32"
-        )]
-        let net = (1_i32 + i32::from(verbose) - i32::from(quiet)).clamp(0_i32, 4_i32);
-        let (level_str, show_spans) = match net {
-            0_i32 => ("error", false),
-            1_i32 => ("warn", false),
-            2_i32 => ("info", false),
-            3_i32 => ("debug", true),
-            _ => ("trace", true),
-        };
-        (EnvFilter::new(level_str), show_spans)
+    } else if let Some((level, show_spans)) = flag_level(verbose, quiet) {
+        (EnvFilter::new(level), show_spans)
     } else if let Some(log_filter) = config_log {
         (EnvFilter::new(log_filter), false)
     } else {
@@ -180,14 +167,7 @@ pub(crate) fn setup_tracing(
 
     let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
 
-    #[expect(
-        clippy::expect_used,
-        reason = "OpenTelemetry initialisation failure is unrecoverable in a CLI binary; \
-        the user must fix the OTLP endpoint configuration before the process can continue"
-    )]
-    let otel_guard = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
-        .ok()
-        .map(|_| bc_otel::init().expect("failed to initialise OpenTelemetry"));
+    let otel_guard = init_otel();
 
     tracing_subscriber::registry()
         .with(filter)
@@ -205,4 +185,65 @@ pub(crate) fn setup_tracing(
 
     debug!("Tracing initialized");
     otel_guard
+}
+
+/// Initialises the tracing subscriber for `serve`.
+///
+/// `RUST_LOG` sets the level, else `-v` and `-q` as in [`setup_tracing`], else
+/// it is `info`. `[cli].log` does not apply. Every line has a timestamp. OTLP
+/// export works as in [`setup_tracing`].
+///
+/// # Arguments
+///
+/// * `verbose` - Count of `-v` flags passed by the user.
+/// * `quiet` - Count of `-q` flags passed by the user.
+///
+/// # Returns
+///
+/// The guard to keep alive while serving, or [`None`] without OTLP export.
+#[must_use = "dropping the returned `OtelGuard` shuts down telemetry; bind to a variable"]
+pub(crate) fn setup_serve_tracing(verbose: u8, quiet: u8) -> Option<bc_otel::OtelGuard> {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new(flag_level(verbose, quiet).map_or("info", |(level, _)| level))
+    });
+    let otel_guard = init_otel();
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(otel_guard.as_ref().map(|_| bc_otel::tracing_layer()))
+        .init();
+    otel_guard
+}
+
+/// The level that `-v` and `-q` ask for, and whether it shows spans. `None`
+/// without either flag.
+fn flag_level(verbose: u8, quiet: u8) -> Option<(&'static str, bool)> {
+    if verbose == 0 && quiet == 0 {
+        return None;
+    }
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "verbose and quiet are u8 values (max 255 each), so the \
+        computed range [-254, 256] cannot overflow i32"
+    )]
+    let net = (1_i32 + i32::from(verbose) - i32::from(quiet)).clamp(0_i32, 4_i32);
+    Some(match net {
+        0_i32 => ("error", false),
+        1_i32 => ("warn", false),
+        2_i32 => ("info", false),
+        3_i32 => ("debug", true),
+        _ => ("trace", true),
+    })
+}
+
+/// Starts OTLP export if `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+#[expect(
+    clippy::expect_used,
+    reason = "OpenTelemetry initialisation failure is unrecoverable in a CLI binary; \
+    the user must fix the OTLP endpoint configuration before the process can continue"
+)]
+fn init_otel() -> Option<bc_otel::OtelGuard> {
+    std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .ok()
+        .map(|_| bc_otel::init().expect("failed to initialise OpenTelemetry"))
 }

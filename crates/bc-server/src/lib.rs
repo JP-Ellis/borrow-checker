@@ -4,7 +4,9 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod assets;
+mod browser;
 mod guard;
+mod serve;
 
 use std::sync::Arc;
 
@@ -30,6 +32,10 @@ use bc_config::Token;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
+pub use crate::serve::ServeExit;
+pub use crate::serve::ServeOptions;
+pub use crate::serve::run;
+
 /// Largest request body: a `transaction apply` file or an uploaded statement.
 const MAX_BODY_BYTES: usize = MAX_BODY_MIB * 1024 * 1024;
 
@@ -38,7 +44,7 @@ const MAX_BODY_BYTES: usize = MAX_BODY_MIB * 1024 * 1024;
 pub struct Shared {
     /// Services over the open database.
     pub app: bc_service::AppState,
-    /// Set to `true` after a restore; `main` then exits for a restart.
+    /// Set to `true` after a restore, which ends [`run`].
     pub restart: watch::Sender<bool>,
     /// Hostnames answered besides IP literals and `localhost`, lowercase.
     pub allowed_hosts: Vec<String>,
@@ -166,7 +172,7 @@ async fn rpc(
         Err(rejection) => return unreadable(&rejection),
     };
     let running = shared.running.clone();
-    let command = async move { run(&shared, &cmd, &bytes).await };
+    let command = async move { run_command(&shared, &cmd, &bytes).await };
     answer(detached(&running, command).await)
 }
 
@@ -237,7 +243,11 @@ where
 }
 
 /// Parses the body, confines a restore, dispatches, and flags a restart.
-async fn run(shared: &Shared, cmd: &str, body: &[u8]) -> Result<serde_json::Value, BcError> {
+async fn run_command(
+    shared: &Shared,
+    cmd: &str,
+    body: &[u8],
+) -> Result<serde_json::Value, BcError> {
     let raw: serde_json::Value = if body.is_empty() {
         serde_json::json!({})
     } else {
