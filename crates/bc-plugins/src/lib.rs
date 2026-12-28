@@ -27,6 +27,7 @@ pub struct PluginMetadata {
     pub sdk_abi: u32,
 }
 
+pub use plugin_importer::PluginImporter;
 pub use registry::PluginRegistry;
 pub use registry::RegistryError;
 pub use registry::query_metadata;

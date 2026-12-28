@@ -9,7 +9,7 @@ use crate::common::TestContext;
 
 /// Writes `text` as the user config under the test's isolated home.
 #[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
-fn write_user_config(ctx: &TestContext, text: &str) {
+pub(crate) fn write_user_config(ctx: &TestContext, text: &str) {
     let dir = ctx.home_dir.path().join(".config").join("borrow-checker");
     std::fs::create_dir_all(&dir).expect("create config dir");
     std::fs::write(dir.join("config.toml"), text).expect("write config");

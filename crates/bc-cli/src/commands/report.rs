@@ -437,9 +437,7 @@ mod tests {
         let mut settings = bc_config::Settings::default();
         settings.set_db_path(dir.path().join("ledger.db"));
         settings.set_backup_dir(dir.path().join("backups"));
-        let mut ctx = AppContext::open(&settings, false).await.expect("open");
-        // The ledger's year starts in July; this machine's config differs.
-        ctx.fy_start_month = 1;
+        let ctx = AppContext::open(&settings, false).await.expect("open");
 
         let window = resolve_window(&ctx, PeriodArg::Monthly, None, Some(2026)).await;
 

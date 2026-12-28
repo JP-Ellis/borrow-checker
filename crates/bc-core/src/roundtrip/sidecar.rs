@@ -136,9 +136,21 @@ impl Sidecar {
     /// Returns [`BcError::Serialisation`] if encoding fails and
     /// [`BcError::BadData`] if the file cannot be written.
     pub fn write(&self, path: &Path) -> BcResult<()> {
-        let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, text)
+        std::fs::write(path, self.render()?)
             .map_err(|e| BcError::BadData(format!("cannot write {}: {e}", path.display())))
+    }
+
+    /// Renders the sidecar as JSON text.
+    ///
+    /// # Returns
+    ///
+    /// The text to store beside the export.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError::Serialisation`] if encoding fails.
+    pub fn render(&self) -> BcResult<String> {
+        Ok(serde_json::to_string_pretty(self)?)
     }
 
     /// Finds the entry for `handle`.

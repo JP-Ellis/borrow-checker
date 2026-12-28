@@ -20,6 +20,7 @@ use pretty_assertions::assert_ne;
 
 use crate::cmd_snapshot;
 use crate::common::TestContext;
+use crate::config::write_user_config;
 
 /// Stages the named built plugins in a directory of their own.
 ///
@@ -252,6 +253,35 @@ fn export_period_keeps_its_boundary_days() {
     for dropped in ["Supermarket", "Chemist", "Florist"] {
         assert!(!text.contains(dropped), "April drops {dropped}:\n{text}");
     }
+}
+
+#[test]
+fn export_period_follows_the_ledger_settings() {
+    let ctx = TestContext::new();
+    seed(&ctx);
+    write_user_config(&ctx, "[periods]\nfortnightly-anchor = \"2026-02-20\"\n");
+    let mut cmd = command(&ctx, &["beancount"]);
+    cmd.env("XDG_CONFIG_HOME", ctx.home_dir.path().join(".config"));
+    let out = ctx.home_dir.path().join("fortnight.beancount");
+
+    run_ok(
+        cmd,
+        &[
+            "export",
+            "--format",
+            "beancount",
+            "--period",
+            "fortnightly",
+            "--date",
+            "2026-03-01",
+            "-o",
+            out.to_str().expect("UTF-8 path"),
+        ],
+    );
+
+    let text = std::fs::read_to_string(&out).expect("fortnight file");
+    assert!(text.contains("Supermarket"), "{text}");
+    assert!(!text.contains("Bakery"), "{text}");
 }
 
 #[test]

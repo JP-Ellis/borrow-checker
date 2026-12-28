@@ -100,6 +100,17 @@ impl From<crate::BcError> for bc_api::BcError {
     }
 }
 
+// MARK: Export
+
+impl From<bc_api::ExportLevel> for crate::ExportLevel {
+    fn from(level: bc_api::ExportLevel) -> Self {
+        match level {
+            bc_api::ExportLevel::Working => Self::Working,
+            bc_api::ExportLevel::Archive => Self::Archive,
+        }
+    }
+}
+
 // MARK: Metadata keys
 
 impl From<&crate::MetaKeyUsage> for bc_api::MetadataUsage {

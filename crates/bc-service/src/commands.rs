@@ -14,6 +14,7 @@ pub(crate) mod assets;
 pub(crate) mod backup;
 pub(crate) mod budget;
 pub(crate) mod commodities;
+pub(crate) mod export;
 pub(crate) mod import;
 pub(crate) mod metadata;
 pub(crate) mod plugins;

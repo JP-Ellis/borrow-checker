@@ -1296,6 +1296,47 @@ export type EditTransactionArgs = {
 /** The date `resolve_effective_date` settled on. */
 export type EffectiveDate = IsoDate;
 
+/** Arguments for the `export_ledger` command. */
+export type ExportLedgerArgs = {
+  /** The name of a loaded exporter plugin, such as `beancount`. */
+  format: string,
+  /** How much bookkeeping to export. */
+  level: ExportLevel,
+  /** First day to export; `None` for no lower bound. */
+  from: IsoDate | null,
+  /** Exclusive end; `None` for no upper bound. */
+  until: IsoDate | null,
+  /** Query text a transaction must match; `None` matches every one. */
+  query: string | null,
+};
+
+/** How much bookkeeping an export carries. */
+export type ExportLevel = "working" | "archive";
+
+/** One exported file. */
+export type ExportedFile = {
+  /**
+   * Where the file belongs under the output directory, with `/` between its
+   * parts. A client checks that it stays there.
+   */
+  path: string,
+  /** The file's text. */
+  contents: string,
+};
+
+/** The files of an export, from the `export_ledger` command. */
+export type ExportedLedger = {
+  /** How many transactions the files hold. */
+  transactions: number,
+  /** The files. A working export has one. */
+  files: Array<ExportedFile>,
+  /**
+   * The text `apply_transactions` needs beside the edited file; `None` for
+   * an archive.
+   */
+  sidecar: string | null,
+};
+
 /** The step at which a profile's run stopped. */
 export type FailureStageInfo =
   | { "kind": "unknown_importer" }
@@ -2910,7 +2951,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * All but the last five mirror `bc_core::Warning`'s variants.
+ * All but the last six mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -2931,7 +2972,8 @@ export type WarningKind =
   | "metadata_mismatch"
   | "imported_posting_removed"
   | "importer_not_installed"
-  | "profile_config_invalid";
+  | "profile_config_invalid"
+  | "narrowed_archive";
 
 /**
  * The intersection of a revision's reign with a display window.
@@ -3068,6 +3110,12 @@ export interface Commands {
   discard_batch: { args: BatchArgs; output: DiscardInfo };
   /** Applies a desired transaction state (edit in place). */
   edit_transaction: { args: EditTransactionArgs; output: null };
+  /**
+   * Renders transactions through an exporter plugin and returns the files.
+   *
+   * Nothing is written on the server.
+   */
+  export_ledger: { args: ExportLedgerArgs; output: ExportedLedger };
   /** Gets one account, named by ID or colon path, with its editable fields. */
   get_account_detail: { args: GetAccountDetailArgs; output: AccountDetail };
   /** Gets period-bucketed cash-flow data for a sparkline chart. */

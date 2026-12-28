@@ -6,10 +6,13 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "files": [
-    "[TEMP_DIR]/json.beancount",
-    "[TEMP_DIR]/json.beancount.bc.json"
-  ],
-  "transactions": 2
+  "value": {
+    "files": [
+      "[TEMP_DIR]/json.beancount",
+      "[TEMP_DIR]/json.beancount.bc.json"
+    ],
+    "transactions": 2
+  },
+  "warnings": []
 }
 ----- stderr -----

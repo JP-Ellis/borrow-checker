@@ -13,6 +13,7 @@ mod account;
 mod asset;
 mod budget;
 mod commodities;
+mod export;
 mod import;
 mod metadata;
 mod report;
@@ -47,6 +48,7 @@ pub use budget::RemoveBudgetRevisionArgs;
 pub use budget::ResolveEffectiveDateArgs;
 pub use budget::ReviseBudgetArgs;
 pub use commodities::PatchCommodityArgs;
+pub use export::ExportLedgerArgs;
 pub use import::CreateImportProfileArgs;
 pub use import::DeleteImportProfileArgs;
 pub use import::GetImportProfileArgs;
@@ -253,6 +255,13 @@ registry! {
     /// it. Archived accounts are included. An unregistered commodity is
     /// refused.
     CategoryReport = "category_report", CategoryReportArgs => crate::CategoryReport;
+
+    // MARK: Export
+
+    /// Renders transactions through an exporter plugin and returns the files.
+    ///
+    /// Nothing is written on the server.
+    ExportLedger = "export_ledger", ExportLedgerArgs => crate::ExportedLedger;
 
     // MARK: Backup
 
