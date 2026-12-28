@@ -30,10 +30,10 @@ The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin sys
 1. `bc-ui` never imports `bc-core`, `bc-models`, or any native-only crate. Enforced by the
    WASM compilation target; these crates must not appear in `bc-ui`'s `Cargo.toml` outside
    native-only dev-dependencies.
-1. `bc-service` and `bc-cli` are the only crates that import both `bc-core`
-   and `bc-api`; `bc-core`, `bc-config` and `bc-plugins` each import `bc-api`
-   under an optional `api` feature for their own DTO conversion, never for
-   command logic.
+1. `bc-service` holds all command logic, and is where `bc-core` meets
+   `bc-api`. `bc-cli` calls it and imports `bc-core` in tests only. `bc-core`,
+   `bc-config` and `bc-plugins` each import `bc-api` under an optional `api`
+   feature for their own DTO conversion, never for command logic.
 1. All commands return `Result<Reply<T>, BcError>` where `T` is a `bc-api` type.
 1. Monetary amounts: `rust_decimal::Decimal`, never `f64`.
 1. IDs: `String` (mti newtype IDs serialise to their string form).

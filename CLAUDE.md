@@ -32,15 +32,23 @@ debug profile that cost dominates a loop over a hundred accounts.
 
 ## `bc-api` and the `models` feature
 
-`bc-api` is the serde contract between `bc-server` and `bc-ui` (WASM). Its
-`registry!` table lists every command once. Each command's body is a `Handle`
-impl in `bc-service`, and the HTTP client is in `bc-ui`. `bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. DTO↔domain
-conversions live in the crate that owns the non-API side, as `From`/`TryFrom`
-(the orphan rule forbids hosting them in `bc-service`).
+`bc-api` is the contract of every command, and the serde wire format between
+`bc-server` and `bc-ui` (WASM). Its `registry!` table lists every command once.
+Each command's body is a `Handle` impl in `bc-service`, and the HTTP client is in
+`bc-ui`. `bc-server` forwards `POST /rpc/{cmd}` to `bc_service::dispatch`.
+
+`bc-cli` parses arguments and prints results. It runs commands with
+`ctx.backend.call::<commands::X>(args)` and never depends on `bc-core` or `sqlx`
+outside its tests. When it needs more from the engine, add or extend a command.
+An operation that needs a file on this machine starts with
+`ctx.backend.local("…")?`. One on the ledger's own files is a method in
+`bc-service/src/local.rs`.
+
+DTO↔domain conversions live in the crate that owns the non-API side, as
+`From`/`TryFrom` (the orphan rule forbids hosting them in `bc-service`).
 `bc-models`-facing impls sit behind the optional `bc-api/models` feature, and
 `bc-core`, `bc-config`, `bc-plugins` and `bc-query` each gain an `api` feature
-for theirs,
-so the WASM bundle never pulls in `bc-models`.
+for theirs, so the WASM bundle never pulls in `bc-models`.
 
 **Run `mise run gen:api` after changing a DTO or the registry.** It writes the
 TypeScript types and client to `web/src/lib/api/generated/contract.ts`, their
