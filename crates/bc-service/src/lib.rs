@@ -11,6 +11,7 @@
 pub(crate) mod api;
 mod commands;
 mod core_handles;
+mod currencies;
 mod dispatch;
 mod leg;
 mod local;

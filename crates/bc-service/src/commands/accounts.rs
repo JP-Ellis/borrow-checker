@@ -10,8 +10,10 @@ use bc_core::api::AccountNodeExt as _;
 use bc_core::api::AuditEntryExt as _;
 use bc_core::api::TransactionExt as _;
 
+use super::record::settle_figures;
 use crate::AppState;
 use crate::Handle;
+use crate::currencies::Currencies;
 
 // MARK: Scope helper
 
@@ -936,14 +938,25 @@ impl Handle<bc_api::commands::GetTransaction> for AppState {
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for an unparsable account ID, an
-/// unknown tag or postings the ledger refuses, or
+/// unknown tag, a currency that is not registered or postings the ledger
+/// refuses, or
 /// [`bc_api::BcError::Internal`] on a service failure.
 impl Handle<bc_api::commands::CreateTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::CreateTransactionArgs,
     ) -> Result<Reply<bc_api::CreatedTransaction>, bc_api::BcError> {
-        let bc_api::commands::CreateTransactionArgs { tx } = args;
+        let bc_api::commands::CreateTransactionArgs { mut tx } = args;
+        let currencies = Currencies::load(&self.commodities).await?;
+        for (position, p) in (1_usize..).zip(&mut tx.postings) {
+            settle_figures(
+                &currencies,
+                &format!("posting {position}"),
+                p.amount.as_mut(),
+                p.price.as_mut(),
+                p.cost.as_mut().map(|cost| &mut cost.basis),
+            )?;
+        }
         let reconciliation = bc_models::Reconciliation::from(tx.reconciliation);
 
         let mut postings = Vec::with_capacity(tx.postings.len());
@@ -1055,6 +1068,46 @@ fn model_from_edit(
         .build())
 }
 
+/// Settles each figure of `tx` that differs from `base`.
+///
+/// A figure the edit leaves alone keeps its stored currency, registered or not.
+///
+/// # Arguments
+///
+/// * `currencies` - The registered currencies.
+/// * `tx` - The desired transaction state.
+/// * `base` - The transaction as the editor loaded it.
+///
+/// # Errors
+///
+/// As for [`settle_figures`].
+fn settle_edited(
+    currencies: &Currencies,
+    tx: &mut bc_api::EditTransaction,
+    base: &bc_api::EditTransaction,
+) -> Result<(), bc_api::BcError> {
+    for (position, p) in (1_usize..).zip(&mut tx.postings) {
+        let loaded = base
+            .postings
+            .iter()
+            .find(|held| held.id.is_some() && held.id == p.id);
+        let amount = loaded.and_then(|held| held.amount.as_ref());
+        let price = loaded.and_then(|held| held.price.as_ref());
+        let cost = loaded.and_then(|held| held.cost.as_ref());
+        settle_figures(
+            currencies,
+            &format!("posting {position}"),
+            p.amount.as_mut().filter(|new| amount != Some(&**new)),
+            p.price.as_mut().filter(|new| price != Some(&**new)),
+            p.cost
+                .as_mut()
+                .map(|new| &mut new.basis)
+                .filter(|new| cost.map(|held| &held.basis) != Some(&**new)),
+        )?;
+    }
+    Ok(())
+}
+
 /// Applies a desired transaction state (decomposed-event edit) only if the
 /// transaction is still in the state the editor loaded it in.
 ///
@@ -1066,16 +1119,18 @@ fn model_from_edit(
 /// # Errors
 ///
 /// Returns [`bc_api::BcError::Validation`] for unparsable IDs, an unknown tag
-/// in `tx` or domain rule violations, [`bc_api::BcError::NotFound`] if the
-/// transaction does not exist, [`bc_api::BcError::Conflict`] if the
-/// transaction changed since `base` was loaded, or
-/// [`bc_api::BcError::Internal`] for unexpected failures.
+/// in `tx`, a changed figure whose currency is not registered or domain rule
+/// violations, [`bc_api::BcError::NotFound`] if the transaction does not
+/// exist, [`bc_api::BcError::Conflict`] if the transaction changed since
+/// `base` was loaded, or [`bc_api::BcError::Internal`] for unexpected failures.
 impl Handle<bc_api::commands::EditTransaction> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::EditTransactionArgs,
     ) -> Result<Reply<()>, bc_api::BcError> {
-        let bc_api::commands::EditTransactionArgs { tx, base } = args;
+        let bc_api::commands::EditTransactionArgs { mut tx, base } = args;
+        let currencies = Currencies::load(&self.commodities).await?;
+        settle_edited(&currencies, &mut tx, &base)?;
         let base_model = model_from_edit(&base)?;
         let updated = model_from_edit(&tx)?;
         // A base tag that no longer exists is not on the stored transaction (FK),
@@ -1951,6 +2006,128 @@ mod tests {
                 .expect("reply decodes")
                 .value
         })
+    }
+
+    // MARK: Editor commands
+
+    /// Saves a two-posting transfer of `value` `code` through the web editor's
+    /// create command.
+    async fn save_new(state: &AppState, code: &str) -> Result<String, bc_api::BcError> {
+        let bank = account(state, "Bank", bc_models::AccountType::Asset, None).await;
+        let leg = |value| {
+            bc_api::NewPosting::new(
+                bank.to_string(),
+                Some(bc_api::Amount::new(value, code)),
+                Vec::new(),
+                Vec::new(),
+                None,
+                None,
+            )
+        };
+        let tx = bc_api::NewTransaction::new(
+            jiff::civil::date(2026, 3, 1),
+            "Example",
+            Vec::new(),
+            bc_api::Reconciliation::Unreconciled,
+            Vec::new(),
+            vec![leg(dec!(5)), leg(dec!(-5))],
+        );
+        let reply = state
+            .call::<bc_api::commands::CreateTransaction>(bc_api::commands::CreateTransactionArgs {
+                tx,
+            })
+            .await?;
+        Ok(reply.value.id)
+    }
+
+    /// The postings of every stored transaction.
+    async fn postings(state: &AppState) -> Vec<bc_models::Posting> {
+        let held = state.transactions.list().await.expect("transactions");
+        held.iter().flat_map(|tx| tx.postings().to_vec()).collect()
+    }
+
+    /// The amount of every stored posting.
+    async fn amounts(state: &AppState) -> Vec<Option<bc_models::Amount>> {
+        let held = postings(state).await;
+        held.iter().map(|p| p.amount().cloned()).collect()
+    }
+
+    #[tokio::test]
+    async fn the_editor_creates_only_in_a_registered_currency() {
+        let dir = TempDir::new().expect("tempdir");
+        let state = open_state(&dir).await;
+
+        let refused = save_new(&state, "XYZ").await.expect_err("unregistered");
+
+        assert_eq!(
+            refused,
+            bc_api::BcError::Validation(
+                "posting 1: currency 'XYZ' does not exist; create it first, in the currency \
+                 settings or with `borrow-checker commodity create`"
+                    .to_owned()
+            )
+        );
+        assert_eq!(amounts(&state).await, Vec::new());
+    }
+
+    #[tokio::test]
+    async fn the_editor_settles_only_the_figures_it_changes() {
+        let dir = TempDir::new().expect("tempdir");
+        let state = open_state(&dir).await;
+        let id = save_new(&state, " aud ").await.expect("create");
+        let aud = |value| Some(bc_models::Amount::new(value, "AUD"));
+        assert_eq!(amounts(&state).await, [aud(dec!(5)), aud(dec!(-5))]);
+        // The stored amounts are now in a currency nothing registers.
+        let pool = bc_core::open_db_at(&dir.path().join("ledger.db"))
+            .await
+            .expect("second connection");
+        sqlx::query("UPDATE postings SET commodity = 'XYZ'")
+            .execute(&pool)
+            .await
+            .expect("unregistered amounts");
+        let base = bc_api::EditTransaction::new(
+            id,
+            jiff::civil::date(2026, 3, 1),
+            "Example",
+            Vec::new(),
+            bc_api::Reconciliation::Unreconciled,
+            Vec::new(),
+            postings(&state)
+                .await
+                .iter()
+                .map(|p| {
+                    bc_api::EditPosting::new(
+                        Some(p.id().to_string()),
+                        p.account_id().to_string(),
+                        p.amount().map(bc_api::Amount::from),
+                        Vec::new(),
+                        Vec::new(),
+                        None,
+                        None,
+                    )
+                })
+                .collect(),
+        );
+        let save = async |code: &str| {
+            let mut tx = base.clone();
+            tx.postings.first_mut().expect("a posting").amount =
+                Some(bc_api::Amount::new(dec!(6), code));
+            let args = bc_api::commands::EditTransactionArgs {
+                tx,
+                base: base.clone(),
+            };
+            state.call::<bc_api::commands::EditTransaction>(args).await
+        };
+        let xyz = |value| Some(bc_models::Amount::new(value, "XYZ"));
+
+        let refused = save("XYZ").await.expect_err("unregistered");
+        assert!(
+            matches!(refused, bc_api::BcError::Validation(_)),
+            "{refused:?}"
+        );
+        assert_eq!(amounts(&state).await, [xyz(dec!(5)), xyz(dec!(-5))]);
+        save("aud").await.expect("edit");
+        assert_eq!(amounts(&state).await, [aud(dec!(6)), xyz(dec!(-5))]);
     }
 
     // MARK: Account management commands

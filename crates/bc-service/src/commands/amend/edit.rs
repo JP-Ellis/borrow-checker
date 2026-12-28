@@ -137,8 +137,8 @@ pub(super) struct LotWithoutCost;
 /// Checked changes to one stored posting.
 #[derive(Debug)]
 pub(super) struct PostingEdit {
-    /// The changes as the client sent them, of which the amount, price and
-    /// spread are read. The fields below settle the rest.
+    /// The changes as the client sent them, with each currency as registered.
+    /// The amount, price and spread are read. The fields below settle the rest.
     pub changes: PostingChanges,
     /// The new account, or `None` to keep it.
     pub account: Option<bc_models::AccountId>,
