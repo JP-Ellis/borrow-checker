@@ -21,7 +21,7 @@ use ts_rs::TS;
 /// let e = BcError::NotFound("account-001".to_owned());
 /// assert_eq!(e.to_string(), "not found: account-001");
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Error)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 #[ts(rename = "BcError")]
 #[non_exhaustive]

@@ -145,6 +145,7 @@ const failedCommit = (batch_id: string | null): CommitResult => ({
   kind: 'failed',
   stage: { kind: 'engine' },
   message: 'disk full',
+  error: { kind: 'internal', detail: 'disk full' },
   batch_id,
 });
 const STAGE = 'Import failed at the engine stage: disk full';
@@ -257,7 +258,12 @@ test('rows, legs, totals and messages that repeat all show', async () => {
         kind: 'ready',
         ...preview({
           rows: twice(repeated),
-          warnings: twice('A warning.'),
+          warnings: twice({
+            kind: 'posting_into_archived_account' as const,
+            account_id: null,
+            message: 'A warning.',
+            amounts: [],
+          }),
           other_diagnostics: twice(diagnostic),
           sources: twice({ source: 'a.csv', status: { kind: 'failed', reason: 'empty' } }),
         }),

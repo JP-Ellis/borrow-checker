@@ -53,6 +53,7 @@ pub use export::ExportLedgerArgs;
 pub use import::CreateImportProfileArgs;
 pub use import::DeleteImportProfileArgs;
 pub use import::GetImportProfileArgs;
+pub use import::SyncProfilesArgs;
 pub use import::UpdateImportProfileArgs;
 pub use metadata::DeleteMetadataKeyArgs;
 pub use metadata::RegisterMetadataKeyArgs;
@@ -474,6 +475,13 @@ registry! {
     /// its preview.
     CommitImport = "commit_import", CommitImportArgs => crate::CommitResult;
 
+    /// Runs one import profile, or every one in name order.
+    ///
+    /// A profile that fails does not stop the ones after it. The first
+    /// write waits for one snapshot, when `backup.auto-pre-import` is on.
+    /// A dry run writes nothing and takes no snapshot.
+    SyncProfiles = "sync_profiles", SyncProfilesArgs => crate::SyncReport;
+
     /// Lists every import batch, newest first.
     ListImportBatches = "list_import_batches", NoArgs => Vec<crate::ImportBatchInfo>;
 
@@ -571,7 +579,7 @@ pub struct TransactionProvenanceArgs {
 /// Arguments for the `list_rejected_sources` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct ListRejectedSourcesArgs {
-    /// Restrict to one account ID; `None` lists every account.
+    /// Restrict to one account, by path or ID; `None` lists every account.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub account: Option<String>,

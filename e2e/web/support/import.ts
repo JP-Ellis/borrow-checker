@@ -19,7 +19,7 @@ export const BATCH = {
   id: 'batch-0001', profile: 'mock-bank', importer: 'csv',
   started_at: '2026-10-10T01:00:00Z', finished_at: '2026-10-10T01:00:05Z',
   state: { kind: 'complete' },
-  counts: { new_transactions: 4, attached_postings: 0, skipped_postings: 0 },
+  counts: { new_transactions: 4, attached_postings: 0, skipped_postings: 0, unresolved_account_postings: 0, unresolved_commodity_postings: 0, other_skipped_postings: 0 },
   discard: null,
 };
 
@@ -39,6 +39,7 @@ export function previewBody(rows: object[], extra: object = {}): object {
   return {
     profile: 'mock-bank', fingerprint: '00000000000000aa', sources: [],
     new_transactions: 0, attached_postings: 0, already_imported: 0, skipped_postings: 0,
+    unresolved_account_postings: 0, unresolved_commodity_postings: 0, other_skipped_postings: 0,
     skipped_rejected: 0, unresolved_accounts: [], unresolved_commodities: [], skips_by_cause: [], warnings: [],
     would_create_accounts: [], declared: [], would_create_tags: [], account_totals: [], rows,
     balance_checks: [], other_diagnostics: [], ...extra,
@@ -49,7 +50,8 @@ export function previewBody(rows: object[], extra: object = {}): object {
 export function importedBody(extra: object = {}): object {
   return {
     kind: 'imported', batch_id: 'batch-0002', sources: [], new_transactions: 0, attached_postings: 0,
-    skipped_postings: 0, skipped_rejected: 0, skips_by_cause: [], unresolved_accounts: [], unresolved_commodities: [],
+    skipped_postings: 0, unresolved_account_postings: 0, unresolved_commodity_postings: 0, other_skipped_postings: 0,
+    skipped_rejected: 0, skips_by_cause: [], unresolved_accounts: [], unresolved_commodities: [],
     created_tags: [], created_accounts: [], declared: [], balance_checks: [], snapshot: null,
     ...extra,
   };

@@ -80,7 +80,7 @@ pub fn PreviewPanel(
             <div class=style::warnings data-testid="import-warnings">
                 {warnings
                     .into_iter()
-                    .map(|w| view! { <p class=style::warn>{w}</p> })
+                    .map(|w| view! { <p class=style::warn>{w.message}</p> })
                     .collect::<Vec<_>>()}
             </div>
         }

@@ -44,6 +44,8 @@ use bc_api::ExportedFile;
 use bc_api::ExportedLedger;
 use bc_api::FailureStageInfo;
 use bc_api::HoldingValuation;
+use bc_api::ImportBlocker;
+use bc_api::ImportBlockerKind;
 use bc_api::ImportFailure;
 use bc_api::ImportProfileInfo;
 use bc_api::ImportResult;
@@ -63,6 +65,8 @@ use bc_api::PostingSelector;
 use bc_api::PostingStep;
 use bc_api::PreviewResult;
 use bc_api::ProfileDetail;
+use bc_api::ProfileOutcome;
+use bc_api::ProfileRun;
 use bc_api::QueryProblem;
 use bc_api::Quote;
 use bc_api::RejectedLeg;
@@ -72,6 +76,7 @@ use bc_api::RowFateInfo;
 use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
 use bc_api::Spread;
+use bc_api::SyncReport;
 use bc_api::TransactionChanges;
 use bc_api::TransactionTarget;
 use bc_api::TypedMeta;
@@ -135,6 +140,7 @@ pub(crate) fn render() -> String {
     budget(&mut samples);
     reports(&mut samples);
     exports(&mut samples);
+    import_profiles(&mut samples);
     import(&mut samples);
     replies(&mut samples);
     let names: Vec<String> = samples.names.into_iter().collect();
@@ -546,8 +552,8 @@ fn exports(samples: &mut Samples) {
     );
 }
 
-/// Import profiles, and the enums an import reports through.
-fn import(samples: &mut Samples) {
+/// Import profiles.
+fn import_profiles(samples: &mut Samples) {
     let config = serde_json::json!({ "account": "Assets:Cash", "header": { "lines": 3_i32 } });
     samples.add(
         &ImportProfileInfo::builder()
@@ -574,6 +580,10 @@ fn import(samples: &mut Samples) {
         importer: Some("ofx".to_owned()),
         config: Some(config),
     });
+}
+
+/// What an import reports, and the enums it reports through.
+fn import(samples: &mut Samples) {
     samples.add(&SourceStatusInfo::Parsed { directives: 2 });
     samples.add(&SourceStatusInfo::Failed {
         reason: "unreadable".to_owned(),
@@ -599,23 +609,56 @@ fn import(samples: &mut Samples) {
         .build();
     samples.add(&PreviewResult::Failed(failure.clone()));
     samples.add(&CommitResult::Failed(failure));
-    samples.add(&CommitResult::Imported(
-        ImportResult::builder()
-            .batch_id("import_batch_1".to_owned())
-            .sources(vec![])
-            .new_transactions(1)
-            .attached_postings(0)
-            .skipped_postings(0)
-            .skipped_rejected(0)
-            .skips_by_cause(vec![])
-            .unresolved_accounts(vec![])
-            .unresolved_commodities(vec![])
-            .created_tags(vec![])
-            .created_accounts(vec![])
-            .declared(vec![])
-            .balance_checks(vec![])
+    let result = ImportResult::builder()
+        .batch_id("import_batch_1".to_owned())
+        .sources(vec![])
+        .new_transactions(1)
+        .attached_postings(0)
+        .skipped_postings(0)
+        .unresolved_account_postings(0)
+        .unresolved_commodity_postings(0)
+        .other_skipped_postings(0)
+        .skipped_rejected(0)
+        .skips_by_cause(vec![])
+        .unresolved_accounts(vec![])
+        .unresolved_commodities(vec![])
+        .created_tags(vec![])
+        .created_accounts(vec![])
+        .declared(vec![])
+        .balance_checks(vec![])
+        .build();
+    samples.add(&CommitResult::Imported(result.clone()));
+    let run = |outcome| {
+        ProfileRun::builder()
+            .profile("everyday".to_owned())
+            .importer("csv".to_owned())
+            .outcome(outcome)
+            .build()
+    };
+    samples.add(
+        &SyncReport::builder()
+            .profiles(vec![
+                run(ProfileOutcome::Committed {
+                    result,
+                    warnings: vec![],
+                }),
+                run(ProfileOutcome::Failed {
+                    failure: ImportFailure::builder()
+                        .stage(FailureStageInfo::Engine)
+                        .message("not found: account_1".to_owned())
+                        .error(BcError::NotFound("account_1".to_owned()))
+                        .batch_id("import_batch_2".to_owned())
+                        .build(),
+                }),
+            ])
             .build(),
-    ));
+    );
+    samples.add(
+        &ImportBlocker::builder()
+            .kind(ImportBlockerKind::UnresolvedAccount)
+            .items(vec!["Expenses:Dining".to_owned()])
+            .build(),
+    );
 }
 
 /// The envelope and the errors.

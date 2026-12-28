@@ -1,4 +1,4 @@
-//! Arguments of the import profile commands.
+//! Arguments of the import profile and sync commands.
 
 /// Arguments for the `create_import_profile` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -49,4 +49,16 @@ pub struct UpdateImportProfileArgs {
 pub struct DeleteImportProfileArgs {
     /// The profile's name.
     pub name: String,
+}
+
+/// Arguments for the `sync_profiles` command.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct SyncProfilesArgs {
+    /// The one profile to run, by name. `None` runs every profile in name
+    /// order.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub profile: Option<String>,
+    /// Plan each profile and write nothing.
+    pub dry_run: bool,
 }

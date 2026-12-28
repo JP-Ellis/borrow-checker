@@ -11,6 +11,7 @@ use super::balances_to_amounts;
 use crate::AccountPath;
 use crate::BalanceCheck;
 use crate::BalanceCheckStatus;
+use crate::Blocker;
 use crate::DeclarationKind;
 use crate::DeclaredAccount;
 use crate::Diagnostic;
@@ -26,11 +27,14 @@ use crate::LegFate;
 use crate::PlannedLeg;
 use crate::PlannedRow;
 use crate::ProfileFailure;
+use crate::ProfileResult;
+use crate::ProfileRun;
 use crate::RowFate;
 use crate::SkipCause;
 use crate::SourceFingerprint;
 use crate::SourceOutcome;
 use crate::SourceStatus;
+use crate::SyncReport;
 use crate::UncheckedReason;
 
 // MARK: Helpers
@@ -315,11 +319,14 @@ impl ImportPreviewExt for bc_api::ImportPreview {
             .attached_postings(count(plan.attached_postings))
             .already_imported(count(already_imported))
             .skipped_postings(count(plan.skipped_postings))
+            .unresolved_account_postings(count(plan.unresolved_account_postings))
+            .unresolved_commodity_postings(count(plan.unresolved_commodity_postings))
+            .other_skipped_postings(count(plan.other_skipped_postings))
             .skipped_rejected(count(plan.skipped_rejected))
             .unresolved_accounts(unresolved_items(&plan.unresolved_accounts, &accounts))
             .unresolved_commodities(unresolved_items(&plan.unresolved_commodities, &commodities))
             .skips_by_cause(cause_counts(&plan.charged_by_cause))
-            .warnings(plan.warnings.iter().map(ToString::to_string).collect())
+            .warnings(plan.warnings.iter().map(bc_api::Warning::from).collect())
             .would_create_accounts(plan.would_create_accounts.clone())
             .declared(declared_infos(&plan.declared))
             .would_create_tags(plan.would_create_tags.clone())
@@ -364,6 +371,7 @@ impl From<&ProfileFailure> for bc_api::ImportFailure {
         Self::builder()
             .stage(failure.stage.into())
             .message(failure.message.clone())
+            .maybe_error(failure.source.as_deref().map(bc_api::BcError::from))
             .maybe_batch_id(failure.batch_id.as_ref().map(ToString::to_string))
             .build()
     }
@@ -395,6 +403,9 @@ impl ImportResultExt for bc_api::ImportResult {
             .new_transactions(count(outcome.new_transactions))
             .attached_postings(count(outcome.attached_postings))
             .skipped_postings(count(outcome.skipped_postings))
+            .unresolved_account_postings(count(outcome.unresolved_account_postings))
+            .unresolved_commodity_postings(count(outcome.unresolved_commodity_postings))
+            .other_skipped_postings(count(outcome.other_skipped_postings))
             .skipped_rejected(count(outcome.skipped_rejected))
             .skips_by_cause(cause_counts(&outcome.charged_by_cause))
             .unresolved_accounts(outcome.unresolved_accounts.clone())
@@ -408,6 +419,76 @@ impl ImportResultExt for bc_api::ImportResult {
     }
 }
 
+// MARK: Sweeps
+
+impl From<&Blocker> for bc_api::ImportBlocker {
+    fn from(blocker: &Blocker) -> Self {
+        let kind = match blocker {
+            Blocker::UnreadableFiles(_) => bc_api::ImportBlockerKind::UnreadableFiles,
+            Blocker::UnresolvedAccounts(_) => bc_api::ImportBlockerKind::UnresolvedAccount,
+            Blocker::UnresolvedCommodities(_) => bc_api::ImportBlockerKind::UnresolvedCommodity,
+            Blocker::OtherSkips(_) => bc_api::ImportBlockerKind::OtherSkips,
+        };
+        Self::builder().kind(kind).items(blocker.items()).build()
+    }
+}
+
+/// Converts one profile's result, with the snapshot the sweep took.
+///
+/// A plan with no fingerprint converts to a failure, so that it cannot cost
+/// the report of the profiles beside it.
+fn profile_outcome(result: &ProfileResult, snapshot: Option<&Path>) -> bc_api::ProfileOutcome {
+    match (&result.result, result.fingerprint) {
+        (Ok(ProfileRun::Planned(plan)), Some(fingerprint)) => bc_api::ProfileOutcome::Planned {
+            preview: bc_api::ImportPreview::from_plan(&result.profile.name, fingerprint, plan),
+            blockers: plan
+                .blockers()
+                .iter()
+                .map(bc_api::ImportBlocker::from)
+                .collect(),
+        },
+        (Ok(ProfileRun::Planned(_)), None) => {
+            let message = "the plan carries no source fingerprint".to_owned();
+            bc_api::ProfileOutcome::Failed {
+                failure: bc_api::ImportFailure::builder()
+                    .stage(bc_api::FailureStageInfo::Engine)
+                    .message(message.clone())
+                    .error(bc_api::BcError::Internal(message))
+                    .build(),
+            }
+        }
+        (Ok(ProfileRun::Imported(outcome)), _) => bc_api::ProfileOutcome::Committed {
+            result: bc_api::ImportResult::from_outcome(outcome, snapshot),
+            warnings: outcome.warnings.iter().map(bc_api::Warning::from).collect(),
+        },
+        (Err(failure), _) => bc_api::ProfileOutcome::Failed {
+            failure: failure.into(),
+        },
+    }
+}
+
+impl From<&SyncReport> for bc_api::SyncReport {
+    fn from(report: &SyncReport) -> Self {
+        let snapshot = report.snapshot.as_deref();
+        Self::builder()
+            .maybe_snapshot(snapshot.map(|path| path.display().to_string()))
+            .profiles(
+                report
+                    .profiles
+                    .iter()
+                    .map(|result| {
+                        bc_api::ProfileRun::builder()
+                            .profile(result.profile.name.clone())
+                            .importer(result.profile.importer.clone())
+                            .outcome(profile_outcome(result, snapshot))
+                            .build()
+                    })
+                    .collect(),
+            )
+            .build()
+    }
+}
+
 // MARK: Batches
 
 impl From<&ImportBatchCounts> for bc_api::BatchCounts {
@@ -416,6 +497,9 @@ impl From<&ImportBatchCounts> for bc_api::BatchCounts {
             .new_transactions(count(counts.new_transactions))
             .attached_postings(count(counts.attached_postings))
             .skipped_postings(count(counts.skipped()))
+            .unresolved_account_postings(count(counts.unresolved_account_postings))
+            .unresolved_commodity_postings(count(counts.unresolved_commodity_postings))
+            .other_skipped_postings(count(counts.other_skipped_postings))
             .build()
     }
 }
@@ -843,7 +927,14 @@ mod tests {
                 cause("unregistered commodity", 1)
             ]
         );
-        assert_eq!(preview.warnings, vec!["Checking is archived".to_owned()]);
+        assert_eq!(
+            preview
+                .warnings
+                .iter()
+                .map(|w| w.message.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Checking is archived"]
+        );
         assert_eq!(
             preview.account_totals,
             vec![
@@ -1248,6 +1339,9 @@ mod tests {
                         .new_transactions(42)
                         .attached_postings(3)
                         .skipped_postings(7)
+                        .unresolved_account_postings(4)
+                        .unresolved_commodity_postings(2)
+                        .other_skipped_postings(1)
                         .build()
                 )
                 .discard(

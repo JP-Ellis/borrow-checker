@@ -3,7 +3,6 @@
 use bc_api::Reply;
 use bc_core::api::RejectedRowExt as _;
 use bc_core::api::TransactionProvenanceExt as _;
-use bc_models::AccountId;
 
 use crate::AppState;
 use crate::Handle;
@@ -11,12 +10,6 @@ use crate::Handle;
 /// Widens a count for the wire.
 fn to_u64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
-}
-
-/// Parses an account id argument.
-fn parse_account_id(raw: &str) -> Result<AccountId, bc_api::BcError> {
-    raw.parse::<AccountId>()
-        .map_err(|e| bc_api::BcError::Validation(format!("invalid account id: {e}")))
 }
 
 /// Deletes a transaction, keeping or forgetting its import provenance.
@@ -79,14 +72,18 @@ impl Handle<bc_api::commands::TransactionProvenance> for AppState {
 ///
 /// # Errors
 ///
-/// Returns [`bc_api::BcError::Validation`] for an unparsable account id.
+/// Returns [`bc_api::BcError::NotFound`] for a path or ID that no account
+/// has, and [`bc_api::BcError::Validation`] for a malformed one.
 impl Handle<bc_api::commands::ListRejectedSources> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ListRejectedSourcesArgs,
     ) -> Result<Reply<Vec<bc_api::RejectedRow>>, bc_api::BcError> {
         let bc_api::commands::ListRejectedSourcesArgs { account } = args;
-        let account_id = account.as_deref().map(parse_account_id).transpose()?;
+        let account_id = match account {
+            Some(raw) => Some(self.resolve_account(&raw).await?),
+            None => None,
+        };
         let rows = self.sources.rejected(account_id.as_ref()).await?;
         let resolver = bc_core::AccountResolver::load(&self.accounts).await?;
         Ok(Reply::new(
@@ -126,6 +123,7 @@ impl Handle<bc_api::commands::ReleaseRejectedSources> for AppState {
 mod tests {
     use bc_api::Command as _;
     use bc_api::commands;
+    use bc_models::AccountId;
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
@@ -153,8 +151,6 @@ mod tests {
         _dir: TempDir,
         state: AppState,
         everyday: AccountId,
-        savings: AccountId,
-        assets: AccountId,
         tx: TransactionId,
         postings: Vec<(PostingId, AccountId, Amount)>,
     }
@@ -189,7 +185,7 @@ mod tests {
         let savings = account(&state, "Savings", Some(&assets)).await;
         let aud = |value| Amount::new(value, CommodityCode::new("AUD"));
         let postings = vec![
-            (PostingId::new(), savings.clone(), aud(dec!(50.00))),
+            (PostingId::new(), savings, aud(dec!(50.00))),
             (PostingId::new(), everyday.clone(), aud(dec!(-50.00))),
         ];
         let draft = Transaction::builder()
@@ -222,8 +218,6 @@ mod tests {
             _dir: dir,
             state,
             everyday,
-            savings,
-            assets,
             tx,
             postings,
         }
@@ -274,10 +268,10 @@ mod tests {
         }
 
         /// Lists rejected rows, optionally for one account.
-        async fn rejected(&self, account: Option<&AccountId>) -> Vec<bc_api::RejectedRow> {
+        async fn rejected(&self, account: Option<&str>) -> Vec<bc_api::RejectedRow> {
             self.call(
                 commands::ListRejectedSources::NAME,
-                json!({ "account": account.map(ToString::to_string) }),
+                json!({ "account": account }),
             )
             .await
         }
@@ -386,9 +380,10 @@ mod tests {
         ledger.import_every_leg().await;
         ledger.delete(false).await;
 
-        assert_eq!(ledger.rejected(Some(&ledger.everyday)).await.len(), 1);
-        assert_eq!(ledger.rejected(Some(&ledger.savings)).await.len(), 1);
-        assert_eq!(ledger.rejected(Some(&ledger.assets)).await, vec![]);
+        let everyday = ledger.everyday.to_string();
+        assert_eq!(ledger.rejected(Some(&everyday)).await.len(), 1);
+        assert_eq!(ledger.rejected(Some("Assets:Savings")).await.len(), 1);
+        assert_eq!(ledger.rejected(Some("Assets")).await, vec![]);
     }
 
     #[tokio::test]

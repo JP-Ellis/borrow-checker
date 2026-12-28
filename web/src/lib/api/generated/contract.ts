@@ -419,6 +419,15 @@ export type BatchCounts = {
   attached_postings: number,
   /** Legs skipped, whatever the cause. */
   skipped_postings: number,
+  /** Legs skipped because their account path named no account. */
+  unresolved_account_postings: number,
+  /**
+   * Legs skipped because their commodity code named no registered
+   * commodity.
+   */
+  unresolved_commodity_postings: number,
+  /** Legs skipped for any other cause. */
+  other_skipped_postings: number,
 };
 
 /** Where an import batch stands. */
@@ -1564,12 +1573,38 @@ export type ImportBatchInfo = {
   discard: DiscardInfo | null,
 };
 
+/**
+ * One kind of problem a dry run found, which the user can fix before
+ * importing.
+ */
+export type ImportBlocker = {
+  /** The kind of problem. */
+  kind: ImportBlockerKind,
+  /**
+   * One line per problem: `<source>: <reason>`, an account path, a
+   * commodity code, or `<cause> ×<legs>`.
+   */
+  items: Array<string>,
+};
+
+/** The kind of problem an [`ImportBlocker`] lists. */
+export type ImportBlockerKind =
+  | "unreadable_files"
+  | "unresolved_account"
+  | "unresolved_commodity"
+  | "other_skips";
+
 /** Why a profile's run produced nothing, or stopped part-way. */
 export type ImportFailure = {
   /** The step that failed. */
   stage: FailureStageInfo,
   /** The underlying error's message. */
   message: string,
+  /**
+   * The error itself, when the ledger raised it. Unset when the importer
+   * is missing, could not read its files, or read a changed source.
+   */
+  error: BcError | null,
   /**
    * The batch a commit opened before it stopped, holding every row
    * written so far; discarding it undoes them.
@@ -1600,6 +1635,15 @@ export type ImportPreview = {
   already_imported: number,
   /** Legs it would skip, whatever the cause. */
   skipped_postings: number,
+  /** Legs it would skip because their account path names no account. */
+  unresolved_account_postings: number,
+  /**
+   * Legs it would skip because their commodity code names no registered
+   * commodity.
+   */
+  unresolved_commodity_postings: number,
+  /** Legs it would skip for any other cause. */
+  other_skipped_postings: number,
   /**
    * Legs it would skip because the user deleted them; not part of
    * `skipped_postings`.
@@ -1620,7 +1664,7 @@ export type ImportPreview = {
    * commit may raise more, such as a date outside an account's life or a
    * commodity outside its list.
    */
-  warnings: Array<string>,
+  warnings: Array<Warning>,
   /** Account paths the source's declarations would create, sorted. */
   would_create_accounts: Array<string>,
   /**
@@ -1686,6 +1730,15 @@ export type ImportResult = {
   attached_postings: number,
   /** Legs skipped, whatever the cause. */
   skipped_postings: number,
+  /** Legs skipped because their account path named no account. */
+  unresolved_account_postings: number,
+  /**
+   * Legs skipped because their commodity code named no registered
+   * commodity.
+   */
+  unresolved_commodity_postings: number,
+  /** Legs skipped for any other cause. */
+  other_skipped_postings: number,
   /**
    * Legs skipped because the user deleted them; not part of
    * `skipped_postings`.
@@ -1749,7 +1802,7 @@ export type ListBudgetsArgs = {
 
 /** Arguments for the `list_rejected_sources` command. */
 export type ListRejectedSourcesArgs = {
-  /** Restrict to one account ID; `None` lists every account. */
+  /** Restrict to one account, by path or ID; `None` lists every account. */
   account?: string | null,
 };
 
@@ -2285,6 +2338,38 @@ export type ProfileDetail = {
   created_at: IsoTimestamp,
 };
 
+/** How one profile's run ended. */
+export type ProfileOutcome =
+  | { "status": "planned",
+    /** What a commit would write. */
+    preview: ImportPreview,
+    /**
+     * What stops the plan from being clean. Empty when a commit would
+     * write every row the source holds.
+     */
+    blockers: Array<ImportBlocker>,
+  }
+  | { "status": "committed",
+    /** What the run wrote. */
+    result: ImportResult,
+    /** Advisory warnings about the rows it wrote. */
+    warnings: Array<Warning>,
+  }
+  | { "status": "failed",
+    /** Why it stopped. */
+    failure: ImportFailure,
+  };
+
+/** One profile's share of a [`SyncReport`]. */
+export type ProfileRun = {
+  /** The profile's name. */
+  profile: string,
+  /** The importer the profile names. */
+  importer: string,
+  /** How the run ended. */
+  outcome: ProfileOutcome,
+};
+
 /** Every fact query text resolves against: the server's query catalog. */
 export type QueryCatalog = {
   /** Every account, archived ones included. */
@@ -2766,6 +2851,28 @@ export type Spread = {
   from: IsoDate,
   /** The last day. */
   until: IsoDate,
+};
+
+/** Arguments for the `sync_profiles` command. */
+export type SyncProfilesArgs = {
+  /**
+   * The one profile to run, by name. `None` runs every profile in name
+   * order.
+   */
+  profile?: string | null,
+  /** Plan each profile and write nothing. */
+  dry_run: boolean,
+};
+
+/** What `sync_profiles` did. */
+export type SyncReport = {
+  /**
+   * The pre-import snapshot's path, when the call took one. One snapshot
+   * covers every profile.
+   */
+  snapshot: string | null,
+  /** One entry per profile, in the order they ran. */
+  profiles: Array<ProfileRun>,
 };
 
 /**
@@ -3331,6 +3438,14 @@ export interface Commands {
   set_reconciliation: { args: SetReconciliationArgs; output: null };
   /** Proposes candidate transfer pairs for review. */
   suggest_transfers: { args: NoArgs; output: Array<TransferSuggestion> };
+  /**
+   * Runs one import profile, or every one in name order.
+   *
+   * A profile that fails does not stop the ones after it. The first
+   * write waits for one snapshot, when `backup.auto-pre-import` is on.
+   * A dry run writes nothing and takes no snapshot.
+   */
+  sync_profiles: { args: SyncProfilesArgs; output: SyncReport };
   /** Summarises the import provenance a transaction carries. */
   transaction_provenance: { args: TransactionProvenanceArgs; output: TransactionProvenance };
   /** Unarchives an archived account. */

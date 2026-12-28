@@ -62,11 +62,11 @@ use crate::search::TransactionQuery;
 ///
 /// `NotFound` and the account-state errors carry only their ID — not the full
 /// `Display` string — because the API variant prepends its own text.
-impl From<crate::BcError> for bc_api::BcError {
-    fn from(e: crate::BcError) -> Self {
+impl From<&crate::BcError> for bc_api::BcError {
+    fn from(e: &crate::BcError) -> Self {
         use crate::BcError as Core;
 
-        match &e {
+        match e {
             Core::NotFound(id) => bc_api::BcError::NotFound(id.clone()),
             Core::AlreadyArchived(id) => bc_api::BcError::AlreadyArchived(id.to_string()),
             Core::AlreadyClosed(id) => bc_api::BcError::AlreadyClosed(id.to_string()),
@@ -97,6 +97,12 @@ impl From<crate::BcError> for bc_api::BcError {
             | Core::Serialisation(_)
             | Core::Migration(_) => bc_api::BcError::Internal(e.to_string()),
         }
+    }
+}
+
+impl From<crate::BcError> for bc_api::BcError {
+    fn from(e: crate::BcError) -> Self {
+        Self::from(&e)
     }
 }
 

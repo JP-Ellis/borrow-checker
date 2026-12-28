@@ -4,6 +4,7 @@ expression: round_trip(&dto)
 ---
 {
   "batch_id": null,
+  "error": null,
   "kind": "failed",
   "message": "parse error: unreadable statement",
   "stage": {

@@ -41,8 +41,8 @@ const repreview = () => run.preview(preview.profile);
   <Blockers {preview} {busy} onrepreview={repreview} />
   {#if preview.warnings.length > 0}
     <div class="warnings" data-testid="import-warnings">
-      {#each preview.warnings as warning, i (i)}
-        <p class="warn">{warning}</p>
+      {#each preview.warnings as { message }, i (i)}
+        <p class="warn">{message}</p>
       {/each}
     </div>
   {/if}

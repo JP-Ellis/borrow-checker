@@ -25,6 +25,7 @@ import type {
   EffectiveDate,
   ExportLedgerArgs,
   ExportedLedger,
+  ImportBlocker,
   ImportProfileInfo,
   LegFateInfo,
   MetaKeyDefDto,
@@ -43,6 +44,7 @@ import type {
   RowFateInfo,
   SetLoanTermsArgs,
   SourceStatusInfo,
+  SyncReport,
   UpdateImportProfileArgs,
 } from '../../web/src/lib/api/generated/contract.js';
 import type { Wire } from './wire.js';
@@ -775,6 +777,7 @@ import type { Wire } from './wire.js';
     "kind": "source_changed"
   },
   "message": "the source changed",
+  "error": null,
   "batch_id": null
 }) satisfies Wire<PreviewResult>;
 ({
@@ -783,6 +786,7 @@ import type { Wire } from './wire.js';
     "kind": "source_changed"
   },
   "message": "the source changed",
+  "error": null,
   "batch_id": null
 }) satisfies Wire<CommitResult>;
 ({
@@ -792,6 +796,9 @@ import type { Wire } from './wire.js';
   "new_transactions": 1,
   "attached_postings": 0,
   "skipped_postings": 0,
+  "unresolved_account_postings": 0,
+  "unresolved_commodity_postings": 0,
+  "other_skipped_postings": 0,
   "skipped_rejected": 0,
   "skips_by_cause": [],
   "unresolved_accounts": [],
@@ -802,6 +809,62 @@ import type { Wire } from './wire.js';
   "balance_checks": [],
   "snapshot": null
 }) satisfies Wire<CommitResult>;
+({
+  "snapshot": null,
+  "profiles": [
+    {
+      "profile": "everyday",
+      "importer": "csv",
+      "outcome": {
+        "status": "committed",
+        "result": {
+          "batch_id": "import_batch_1",
+          "sources": [],
+          "new_transactions": 1,
+          "attached_postings": 0,
+          "skipped_postings": 0,
+          "unresolved_account_postings": 0,
+          "unresolved_commodity_postings": 0,
+          "other_skipped_postings": 0,
+          "skipped_rejected": 0,
+          "skips_by_cause": [],
+          "unresolved_accounts": [],
+          "unresolved_commodities": [],
+          "created_tags": [],
+          "created_accounts": [],
+          "declared": [],
+          "balance_checks": [],
+          "snapshot": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "profile": "everyday",
+      "importer": "csv",
+      "outcome": {
+        "status": "failed",
+        "failure": {
+          "stage": {
+            "kind": "engine"
+          },
+          "message": "not found: account_1",
+          "error": {
+            "kind": "not_found",
+            "detail": "account_1"
+          },
+          "batch_id": "import_batch_2"
+        }
+      }
+    }
+  ]
+}) satisfies Wire<SyncReport>;
+({
+  "kind": "unresolved_account",
+  "items": [
+    "Expenses:Dining"
+  ]
+}) satisfies Wire<ImportBlocker>;
 ({
   "value": null,
   "warnings": [

@@ -28,6 +28,9 @@ fn preview_json() -> Value {
         "attached_postings": 0,
         "already_imported": 0,
         "skipped_postings": 0,
+        "unresolved_account_postings": 0,
+        "unresolved_commodity_postings": 0,
+        "other_skipped_postings": 0,
         "skipped_rejected": 0,
         "unresolved_accounts": [],
         "unresolved_commodities": [],
@@ -101,6 +104,9 @@ fn import_result_json(patch: Value) -> Value {
             "new_transactions": 0,
             "attached_postings": 0,
             "skipped_postings": 0,
+            "unresolved_account_postings": 0,
+            "unresolved_commodity_postings": 0,
+            "other_skipped_postings": 0,
             "skipped_rejected": 0,
             "skips_by_cause": [],
             "unresolved_accounts": [],
@@ -142,7 +148,11 @@ pub(crate) fn batch(patch: Value) -> bc_api::ImportBatchInfo {
             "started_at": "2026-10-10T01:00:00Z",
             "finished_at": "2026-10-10T01:00:05Z",
             "state": { "kind": "complete" },
-            "counts": { "new_transactions": 42, "attached_postings": 3, "skipped_postings": 7 },
+            "counts": {
+                "new_transactions": 42, "attached_postings": 3, "skipped_postings": 7,
+                "unresolved_account_postings": 4, "unresolved_commodity_postings": 2,
+                "other_skipped_postings": 1
+            },
             "discard": null
         }),
         patch,

@@ -7,7 +7,10 @@ expression: round_trip(&dto)
     "counts": {
       "attached_postings": 3,
       "new_transactions": 42,
-      "skipped_postings": 7
+      "other_skipped_postings": 1,
+      "skipped_postings": 7,
+      "unresolved_account_postings": 4,
+      "unresolved_commodity_postings": 2
     },
     "discard": null,
     "finished_at": "2026-01-05T09:00:05Z",
@@ -35,7 +38,10 @@ expression: round_trip(&dto)
     "counts": {
       "attached_postings": 3,
       "new_transactions": 42,
-      "skipped_postings": 7
+      "other_skipped_postings": 1,
+      "skipped_postings": 7,
+      "unresolved_account_postings": 4,
+      "unresolved_commodity_postings": 2
     },
     "discard": {
       "counts": {

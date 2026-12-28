@@ -172,7 +172,7 @@ test('a run that failed before writing shows its stage and no batch link', async
     [row(1, { kind: 'create' })], { new_transactions: 1 },
   ) }) }));
   await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply({
-    kind: 'failed', stage: { kind: 'importer' }, message: 'no column named Amount', batch_id: null,
+    kind: 'failed', stage: { kind: 'importer' }, message: 'no column named Amount', error: null, batch_id: null,
   }) }));
 
   await page.goto('/import?profile=mock-bank');
@@ -193,7 +193,8 @@ test('a run that failed after writing links to its batch with discard armed', as
     [row(1, { kind: 'create' })], { new_transactions: 1 },
   ) }) }));
   await page.route('**/rpc/commit_import', (route) => route.fulfill({ json: reply({
-    kind: 'failed', stage: { kind: 'engine' }, message: 'disk full', batch_id: 'batch-0001',
+    kind: 'failed', stage: { kind: 'engine' }, message: 'disk full',
+    error: { kind: 'internal', detail: 'disk full' }, batch_id: 'batch-0001',
   }) }));
   await page.route('**/rpc/preview_discard', (route) => route.fulfill({ json: reply({
     kind: 'ready', counts: { ...COUNTS, removed_postings: 1, removed_transactions: 1 }, snapshot_planned: true,

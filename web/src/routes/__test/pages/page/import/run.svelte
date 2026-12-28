@@ -14,7 +14,11 @@ const open = preview({
   new_transactions: 1,
   rows: [row({ kind: 'create' }, { legs: [leg({ amount: aud('42.50') })] })],
 });
-const failure = { message: 'disk full', stage: { kind: 'engine' } } as const;
+const failure = {
+  message: 'disk full',
+  stage: { kind: 'engine' },
+  error: { kind: 'internal', detail: 'disk full' },
+} as const;
 
 const STATES: [caption: string, state: RunState][] = [
   ['previewing', { kind: 'previewing' }],
@@ -36,6 +40,7 @@ const STATES: [caption: string, state: RunState][] = [
         new_transactions: 42,
         attached_postings: 3,
         skipped_postings: 7,
+        unresolved_account_postings: 7,
         skipped_rejected: 2,
         sources: [
           { source: 'statements/2026-03.csv', status: { kind: 'failed', reason: 'no header row' } },
