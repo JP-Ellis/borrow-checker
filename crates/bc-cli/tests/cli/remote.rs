@@ -1,6 +1,6 @@
 //! `--server`: which server a command reaches, and what it says when it fails.
 //!
-//! These tests cover the connection.
+//! These tests cover the connection. `parity` compares whole sessions.
 
 #![expect(
     clippy::tests_outside_test_module,
