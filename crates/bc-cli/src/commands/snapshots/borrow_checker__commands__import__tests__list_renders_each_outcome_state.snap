@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/src/commands/import.rs
+expression: "super::render_list(&batches)"
+---
+BATCH                                    STARTED                         IMPORTER    PROFILE            OUTCOME
+import_batch_01h455vb4pex5vsknk084sn02q  2026-01-03T09:00:00Z            beancount   -                  0 new, 0 attached, 0 skipped
+import_batch_01h455vb4pex5vsknk084sn02q  2026-01-03T09:00:00Z            ledger      cash               incomplete
+import_batch_01h455vb4pex5vsknk084sn02q  2026-01-03T09:00:00Z            ofx         -                  discarded
+import_batch_01h455vb4pex5vsknk084sn02q  2026-01-03T09:00:00Z            csv         everyday-spending  12 new, 3 attached, 7 skipped

@@ -1,8 +1,8 @@
 ---
 source: crates/bc-cli/src/commands/import.rs
-expression: stabilised
+expression: "blocked(json!([dependant(\"NEWEST\", 1, 1, 0), dependant(\"MIDDLE\", 2, 2, 0),]))"
 ---
 cannot discard batch OLDEST (csv, STARTED_AT): later batches built on its transactions
-  NEWEST (ledger, NEWEST_STARTED) — 1 posting on 1 transaction
+  NEWEST (csv, NEWEST_STARTED) — 1 posting on 1 transaction
   MIDDLE (csv, MIDDLE_STARTED) — 2 postings on 2 transactions
 Discard them first, in that order.

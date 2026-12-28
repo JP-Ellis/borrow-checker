@@ -1,11 +1,14 @@
 //! Import sub-command.
 
-use bc_core::api::RejectedRowExt as _;
-use rust_decimal::Decimal;
+use std::collections::BTreeMap;
 
-use crate::commands::transaction::spec::account_lookup;
+use bc_api::commands;
+
+use crate::commands::sync::exit_error;
 use crate::context::AppContext;
+use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for the `import` subcommand.
 #[non_exhaustive]
@@ -60,7 +63,7 @@ pub struct RunArgs {
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the chosen operation fails.
+/// Returns [`CliError`] if the chosen operation fails.
 #[inline]
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     match args.command {
@@ -73,110 +76,59 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
 
 /// Executes the `import run` subcommand.
 ///
+/// # Arguments
+///
+/// * `args` - The parsed arguments, naming the profile.
+/// * `ctx` - The shared application context.
+///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the profile does not exist, the
-/// snapshot cannot be written, or the profile's run failed (unknown
-/// importer, importer error, engine error). A committed run that could not
-/// read one of its files returns [`crate::error::CliError::FilesFailed`]
-/// after printing, with the files that parsed already written. A dry run
-/// whose plan has a blocker returns [`crate::error::CliError::Arg`] after
-/// printing, so a script can gate the real run on it.
-#[inline]
-pub async fn execute_run(args: RunArgs, ctx: &AppContext) -> CliResult<()> {
-    let mode = if args.dry_run {
-        bc_core::ImportMode::DryRun
-    } else {
-        bc_core::ImportMode::Commit { expect: None }
-    };
-
-    // A one-profile sweep: the engine looks the profile up, takes the
-    // pre-import snapshot when the policy asks for one, and runs it. A
-    // misconfigured profile (wrong date format, an inverted sign convention)
-    // produces plausible-looking wrong data whose source references then
-    // suppress a corrected re-import. Restoring the snapshot is one recovery
-    // path; `import discard` is the other, and unlike a restore it keeps
-    // everything else that has happened since.
-    let sync_report = ctx
-        .engine
-        .sync(bc_core::ImportSelection::One(args.profile), mode)
+/// Returns [`CliError`] if no profile has the name or the snapshot cannot be
+/// written. After the report it returns what [`exit_error`] makes of the run.
+async fn execute_run(args: RunArgs, ctx: &AppContext) -> CliResult<()> {
+    let reply = ctx
+        .backend
+        .call::<commands::SyncProfiles>(commands::SyncProfilesArgs {
+            profile: Some(args.profile),
+            dry_run: args.dry_run,
+        })
         .await?;
-    // `Selection::One` yields exactly one result once the lookup succeeds;
-    // the guard only keeps the invariant out of `expect`.
-    let result =
-        sync_report.profiles.into_iter().next().ok_or_else(|| {
-            crate::error::CliError::Arg("the engine returned no profile".to_owned())
-        })?;
-    let run = match result.result {
-        Ok(run) => run,
-        Err(failure) => {
+    emit(ctx, &reply, |report| {
+        for run in &report.profiles {
+            print_run(run);
+        }
+    })?;
+    exit_error(&reply.value, true).map_or(Ok(()), Err)
+}
+
+/// Prints one profile's run.
+///
+/// A failure's message is the command's own error, so only the batch that a
+/// stopped run left open prints here, to stderr.
+fn print_run(run: &bc_api::ProfileRun) {
+    let text = match &run.outcome {
+        bc_api::ProfileOutcome::Planned { preview, .. } => render_plan(preview, &run.importer),
+        bc_api::ProfileOutcome::Committed { result, warnings } => render_result(result, warnings),
+        bc_api::ProfileOutcome::Failed { failure } => {
             if let Some(batch) = &failure.batch_id {
                 #[expect(clippy::print_stderr, reason = "CLI output")]
                 {
-                    eprintln!("batch {batch} left open; `import discard {batch}` undoes it");
+                    eprintln!("{}", batch_left_open(batch));
                 }
             }
-            return Err(failure_error(failure));
+            return;
         }
+        _ => return,
     };
-
-    match run {
-        bc_core::ProfileRun::Planned(plan) => {
-            let report = PlanReport::from(&plan);
-            let output = render_dry_run(
-                &report,
-                &result.profile.name,
-                &result.profile.importer,
-                ctx.json,
-            )?;
-
-            #[expect(clippy::print_stdout, reason = "CLI output")]
-            {
-                print!("{output}");
-            }
-            if plan.blockers().is_empty() {
-                Ok(())
-            } else {
-                Err(crate::error::CliError::Arg("1 profile blocked".to_owned()))
-            }
-        }
-        bc_core::ProfileRun::Imported(outcome) => {
-            let report = Report::from(&outcome);
-            if ctx.json {
-                crate::output::print_json(&report.to_json(&outcome.batch_id.to_string()))?;
-            } else {
-                #[expect(clippy::print_stdout, reason = "CLI output")]
-                {
-                    print!("{}", report.render());
-                }
-            }
-            // What parsed is committed; the exit code says some file did not.
-            match failed_files(&report.files) {
-                0 => Ok(()),
-                failed => Err(files_failed_error(failed)),
-            }
-        }
-        other => Err(crate::error::CliError::Arg(format!(
-            "unexpected engine result: {other:?}"
-        ))),
+    #[expect(clippy::print_stdout, reason = "CLI output")]
+    {
+        print!("{text}");
     }
 }
 
-/// Maps a profile's failure to the CLI error `import run` and
-/// `sync --profile` exit with.
-///
-/// An engine-stage failure keeps its [`bc_core::BcError`], so the exit code
-/// stays the one `main` assigns that error (2 for a missing entity, and so
-/// on). The engine shares the error behind an `Arc`; the report is consumed
-/// by then, so the `Arc` is unique and the error comes back out. The
-/// fallback renders the failure as an argument error, exactly as the
-/// importer and unknown-importer stages always do.
-pub(crate) fn failure_error(failure: bc_core::ProfileFailure) -> crate::error::CliError {
-    let message = failure.to_string();
-    match failure.source.map(std::sync::Arc::try_unwrap) {
-        Some(Ok(error)) => crate::error::CliError::Core(error),
-        Some(Err(_)) | None => crate::error::CliError::Arg(message),
-    }
+/// Names the batch a stopped run left open, and the command that undoes it.
+pub(crate) fn batch_left_open(batch: &str) -> String {
+    format!("batch {batch} left open; `import discard {batch}` undoes it")
 }
 
 /// Executes `import list`.
@@ -187,19 +139,18 @@ pub(crate) fn failure_error(failure: bc_core::ProfileFailure) -> crate::error::C
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the batches cannot be read.
+/// Returns [`CliError`] if the batches cannot be read.
 async fn execute_list(ctx: &AppContext) -> CliResult<()> {
-    let batches = ctx.batches.list().await?;
-
-    if ctx.json {
-        return crate::output::print_json(&list_to_json(&batches));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        print!("{}", render_list(&batches));
-    }
-    Ok(())
+    let reply = ctx
+        .backend
+        .call::<commands::ListImportBatches>(commands::NoArgs {})
+        .await?;
+    emit(ctx, &reply, |batches| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            print!("{}", render_list(batches));
+        }
+    })
 }
 
 /// Arguments for `import discard`.
@@ -220,62 +171,51 @@ pub struct DiscardArgs {
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the ID is malformed, the batch does
-/// not exist or has already been discarded, a later batch built on it (the
-/// refusal names the batches to discard first), or the snapshot cannot be
-/// written.
+/// Returns [`CliError`] if the ID is malformed, the batch does not exist or
+/// has already been discarded, a later batch built on it (the refusal names
+/// the batches to discard first), or the snapshot cannot be written.
 async fn execute_discard(args: DiscardArgs, ctx: &AppContext) -> CliResult<()> {
-    let batch_id = args
-        .batch
-        .parse::<bc_models::ImportBatchId>()
-        .map_err(|e| crate::error::CliError::Arg(format!("invalid batch id: {e}")))?;
-
-    // Resolved before the snapshot so a mistyped ID costs nothing.
-    let record = ctx.batches.find_by_id(&batch_id).await?;
-
-    // Rejected before the snapshot too: core's `discard` is the authoritative
-    // guard against a repeat, but it only raises the error after this
-    // function has already written a full database copy. `ensure_discardable`
-    // runs the same predicate and message as a cheap short-circuit, so this
-    // check and `discard`'s own cannot drift apart.
-    match ctx.batches.ensure_discardable(&batch_id).await {
-        Err(bc_core::BcError::DiscardBlocked { dependants, .. }) => {
-            return Err(crate::error::CliError::Arg(render_blocked(
-                &record,
-                &dependants,
-            )));
-        }
-        other => other?,
-    }
-
-    // Discard deletes postings and transactions outright. Restoring this
-    // snapshot is the recovery path; the audit event records its path.
-    let snapshot = if ctx.auto_pre_discard {
-        let taken = ctx
-            .backup
-            .backup(bc_core::BackupKind::PreDiscard, None)
-            .await?;
-        tracing::info!(path = %taken.path.display(), "pre-discard snapshot taken");
-        Some(taken.path)
-    } else {
-        None
+    // Read before the discard, so that a failure to read cannot make a
+    // finished discard look like a failed one.
+    let batches = ctx
+        .backend
+        .call::<commands::ListImportBatches>(commands::NoArgs {})
+        .await?
+        .value;
+    let title = batches
+        .iter()
+        .find(|batch| batch.id == args.batch)
+        .map_or_else(|| args.batch.clone(), batch_title);
+    let batch = || commands::BatchArgs {
+        batch: args.batch.clone(),
     };
 
-    let outcome = ctx
-        .batches
-        .discard(&batch_id, snapshot.as_deref())
-        .await?
-        .outcome;
-
-    if ctx.json {
-        return crate::output::print_json(&discard_to_json(&outcome, &record, snapshot.as_deref()));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
+    let error = match ctx.backend.call::<commands::DiscardBatch>(batch()).await {
+        Ok(reply) => {
+            return emit(ctx, &reply, |discard| {
+                #[expect(clippy::print_stdout, reason = "CLI output")]
+                {
+                    print!("{}", render_discard(discard, &title));
+                }
+            });
+        }
+        Err(error) => error,
+    };
+    if matches!(error, bc_api::BcError::Conflict(_))
+        && let bc_api::DiscardPreview::Blocked { dependants } = ctx
+            .backend
+            .call::<commands::PreviewDiscard>(batch())
+            .await?
+            .value
     {
-        print!("{}", render_discard(&outcome, &record, snapshot.as_deref()));
+        return Err(CliError::Arg(render_blocked(&title, &dependants)));
     }
-    Ok(())
+    Err(error.into())
+}
+
+/// Names a batch by its ID, importer and start time.
+fn batch_title(batch: &bc_api::ImportBatchInfo) -> String {
+    format!("{} ({}, {})", batch.id, batch.importer, batch.started_at)
 }
 
 /// Renders the refusal for a batch later runs built on: the batch, then the
@@ -283,24 +223,20 @@ async fn execute_discard(args: DiscardArgs, ctx: &AppContext) -> CliResult<()> {
 ///
 /// # Arguments
 ///
-/// * `batch` - The batch that was refused, for the header.
+/// * `title` - The refused batch, as [`batch_title`] names it.
 /// * `dependants` - The batches that built on it, newest first.
 ///
 /// # Returns
 ///
 /// The diagnostic, without a trailing newline.
-fn render_blocked(
-    batch: &bc_core::ImportBatch,
-    dependants: &[bc_core::DiscardDependant],
-) -> String {
+fn render_blocked(title: &str, dependants: &[bc_api::DiscardDependant]) -> String {
     let (noun, closing) = if dependants.len() == 1 {
         ("a later batch", "Discard it first.")
     } else {
         ("later batches", "Discard them first, in that order.")
     };
     let mut lines: Vec<String> = vec![format!(
-        "cannot discard batch {} ({}, {}): {noun} built on its transactions",
-        batch.id, batch.importer, batch.started_at
+        "cannot discard batch {title}: {noun} built on its transactions"
     )];
     for dependant in dependants {
         let mut parts: Vec<String> = Vec::new();
@@ -337,9 +273,8 @@ fn render_blocked(
 ///
 /// # Arguments
 ///
-/// * `outcome` - What the discard removed.
-/// * `batch` - The batch record, for the header.
-/// * `snapshot` - The pre-discard backup, when one was taken.
+/// * `discard` - What the discard removed.
+/// * `title` - The batch, as [`batch_title`] names it.
 ///
 /// # Returns
 ///
@@ -348,16 +283,10 @@ fn render_blocked(
     clippy::too_many_lines,
     reason = "a flat run of independent conditional report lines"
 )]
-fn render_discard(
-    outcome: &bc_core::DiscardOutcome,
-    batch: &bc_core::ImportBatch,
-    snapshot: Option<&std::path::Path>,
-) -> String {
+fn render_discard(discard: &bc_api::DiscardInfo, title: &str) -> String {
+    let outcome = &discard.counts;
     let mut lines: Vec<String> = vec![
-        format!(
-            "Discarded batch {} ({}, {}).",
-            outcome.batch_id, batch.importer, batch.started_at
-        ),
+        format!("Discarded batch {title}."),
         format!(
             "  {} removed, {} removed",
             plural(outcome.removed_postings, "posting"),
@@ -477,58 +406,12 @@ fn render_discard(
         ));
     }
 
-    if let Some(path) = snapshot {
-        lines.push(format!("  Pre-discard snapshot: {}", path.display()));
+    if let Some(path) = &discard.snapshot {
+        lines.push(format!("  Pre-discard snapshot: {path}"));
     }
 
     lines.push(String::new());
     lines.join("\n")
-}
-
-/// Renders the machine-readable discard report.
-///
-/// Built from the same outcome and record as [`render_discard`], so the two
-/// surfaces cannot drift apart — including the importer and start time, which
-/// name the run a script has just destroyed without a second `import list`.
-///
-/// # Arguments
-///
-/// * `outcome` - What the discard removed.
-/// * `batch` - The batch record, for the identifying fields.
-/// * `snapshot` - The pre-discard backup, when one was taken.
-///
-/// # Returns
-///
-/// The payload `--json` prints.
-fn discard_to_json(
-    outcome: &bc_core::DiscardOutcome,
-    batch: &bc_core::ImportBatch,
-    snapshot: Option<&std::path::Path>,
-) -> serde_json::Value {
-    serde_json::json!({
-        "batch": outcome.batch_id.to_string(),
-        "importer": batch.importer,
-        "started_at": batch.started_at.to_string(),
-        "removed_postings": outcome.removed_postings,
-        "removed_transactions": outcome.removed_transactions,
-        "detached_adopted": outcome.detached_adopted,
-        "freed_tombstones": outcome.freed_tombstones,
-        "other_batch_references_removed": outcome.other_batch_references_removed,
-        "other_batch_references_tombstoned": outcome.other_batch_references_tombstoned,
-        "edited_postings": outcome.edited_postings,
-        "reconciled_postings": outcome.reconciled_postings,
-        "flagged_postings": outcome.flagged_postings,
-        "removed_tags": outcome.removed_tags,
-        "kept_tags": outcome.kept_tags,
-        "removed_accounts": outcome.removed_accounts,
-        "kept_accounts": outcome.kept_accounts,
-        "reverted_fields": outcome.reverted_fields,
-        "reverted_edits": outcome.reverted_edits,
-        "kept_edits": outcome.kept_edits,
-        "kept_added_postings": outcome.kept_added_postings,
-        "restored_transactions": outcome.restored_transactions,
-        "snapshot": snapshot.map(|path| path.display().to_string()),
-    })
 }
 
 /// Describes what a run did, in one column.
@@ -545,48 +428,28 @@ fn discard_to_json(
 /// # Returns
 ///
 /// The outcome column's text.
-fn outcome_of(batch: &bc_core::ImportBatch) -> String {
-    if batch.discarded_at.is_some() {
+fn outcome_of(batch: &bc_api::ImportBatchInfo) -> String {
+    if batch.state == bc_api::BatchState::Discarded {
         return "discarded".to_owned();
     }
-    match &batch.counts {
-        None => "incomplete".to_owned(),
-        Some(counts) => format!(
-            "{} new, {} attached, {} skipped",
-            counts.new_transactions,
-            counts.attached_postings,
-            counts.skipped()
-        ),
-    }
-}
-
-/// Renders the profile column: the profile's ID, or `-` if the run was not
-/// profile-driven.
-///
-/// A run's importer alone does not distinguish it from another run: two
-/// profiles can share the same importer (two CSV bank profiles, say), and the
-/// profile is what tells them apart in this table.
-///
-/// # Arguments
-///
-/// * `batch` - The run to describe.
-///
-/// # Returns
-///
-/// The profile column's text.
-fn profile_of(batch: &bc_core::ImportBatch) -> String {
-    batch
-        .profile_id
-        .as_ref()
-        .map_or_else(|| "-".to_owned(), ToString::to_string)
+    batch.counts.as_ref().map_or_else(
+        || "incomplete".to_owned(),
+        |counts| {
+            format!(
+                "{} new, {} attached, {} skipped",
+                counts.new_transactions, counts.attached_postings, counts.skipped_postings
+            )
+        },
+    )
 }
 
 /// Renders the human-readable batch listing.
 ///
-/// Columns are `BATCH`, `STARTED`, `IMPORTER`, `PROFILE`, `OUTCOME`. Column
-/// widths match the widest real value each column holds (a full
-/// [`bc_models::ImportBatchId`] or [`bc_models::ProfileId`], and an RFC 3339
-/// timestamp), so the header and every row line up.
+/// Columns are `BATCH`, `STARTED`, `IMPORTER`, `PROFILE`, `OUTCOME`. The
+/// profile column shows the profile's name, or `-` for a run that no profile
+/// drove or whose profile is gone. It fits the longest name. The other widths
+/// match the widest real value each column holds, a full batch ID and an RFC
+/// 3339 timestamp.
 ///
 /// # Arguments
 ///
@@ -595,61 +458,34 @@ fn profile_of(batch: &bc_core::ImportBatch) -> String {
 /// # Returns
 ///
 /// The listing, newline-terminated.
-fn render_list(batches: &[bc_core::ImportBatch]) -> String {
+fn render_list(batches: &[bc_api::ImportBatchInfo]) -> String {
     if batches.is_empty() {
         return "No import runs recorded.\n".to_owned();
     }
 
+    let width = batches
+        .iter()
+        .filter_map(|batch| batch.profile.as_ref())
+        .map(|name| name.chars().count())
+        .chain(core::iter::once("PROFILE".len()))
+        .max()
+        .unwrap_or_default();
     let mut lines: Vec<String> = vec![format!(
-        "{:<39}  {:<30}  {:<10}  {:<34}  {}",
+        "{:<39}  {:<30}  {:<10}  {:<width$}  {}",
         "BATCH", "STARTED", "IMPORTER", "PROFILE", "OUTCOME"
     )];
     lines.extend(batches.iter().map(|batch| {
         format!(
-            "{:<39}  {:<30}  {:<10}  {:<34}  {}",
+            "{:<39}  {:<30}  {:<10}  {:<width$}  {}",
             batch.id,
             batch.started_at,
             batch.importer,
-            profile_of(batch),
+            batch.profile.as_deref().unwrap_or("-"),
             outcome_of(batch)
         )
     }));
     lines.push(String::new());
     lines.join("\n")
-}
-
-/// Renders the machine-readable batch listing.
-///
-/// Built from the same values as [`render_list`], so the two surfaces cannot
-/// drift apart.
-///
-/// # Arguments
-///
-/// * `batches` - The runs to list, newest first.
-///
-/// # Returns
-///
-/// The payload `--json` prints.
-fn list_to_json(batches: &[bc_core::ImportBatch]) -> serde_json::Value {
-    serde_json::json!({
-        "batches": batches
-            .iter()
-            .map(|batch| serde_json::json!({
-                "id": batch.id.to_string(),
-                "importer": batch.importer,
-                "profile": batch.profile_id.as_ref().map(ToString::to_string),
-                "started_at": batch.started_at.to_string(),
-                "finished_at": batch.finished_at.map(|ts| ts.to_string()),
-                "discarded_at": batch.discarded_at.map(|ts| ts.to_string()),
-                "new_transactions": batch.counts.map(|c| c.new_transactions),
-                "attached_postings": batch.counts.map(|c| c.attached_postings),
-                "skipped_postings": batch.counts.map(|c| c.skipped()),
-                "unresolved_account_postings": batch.counts.map(|c| c.unresolved_account_postings),
-                "unresolved_commodity_postings": batch.counts.map(|c| c.unresolved_commodity_postings),
-                "other_skipped_postings": batch.counts.map(|c| c.other_skipped_postings),
-            }))
-            .collect::<Vec<_>>(),
-    })
 }
 
 /// Renders `count` with `noun`, pluralised.
@@ -664,8 +500,11 @@ fn list_to_json(batches: &[bc_core::ImportBatch]) -> serde_json::Value {
 /// # Returns
 ///
 /// A phrase such as `1 posting`, `4 postings`, or `2 unregistered commodities`.
-pub(crate) fn plural(count: usize, noun: &str) -> String {
-    if count == 1 {
+pub(crate) fn plural<N>(count: N, noun: &str) -> String
+where
+    N: Copy + core::fmt::Display + PartialEq + From<u8>,
+{
+    if count == N::from(1) {
         return format!("{count} {noun}");
     }
     let consonant_y = noun.strip_suffix('y').filter(|stem| {
@@ -679,71 +518,26 @@ pub(crate) fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-/// One source file a run read, as the reports render it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FileOutcome {
-    /// The file as the importer names it.
-    source: String,
-    /// Whether it parsed.
-    status: FileStatus,
-}
-
-/// Whether a [`FileOutcome`]'s file parsed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FileStatus {
-    /// Parsed into this many directives.
-    Parsed(usize),
-    /// Not read or not parsed, for this reason.
-    Failed(String),
-}
-
-impl From<&bc_core::SourceOutcome> for FileOutcome {
-    #[inline]
-    fn from(outcome: &bc_core::SourceOutcome) -> Self {
-        // A status this build does not know reads as a failure: claiming a
-        // file parsed when it may not have is the silent case this reports.
-        let status = if let bc_core::SourceStatus::Parsed { directives } = outcome.status {
-            FileStatus::Parsed(directives)
+/// Returns each source in `sources` that failed, with the reason, in order.
+pub(crate) fn failed_sources(
+    sources: &[bc_api::SourceOutcomeInfo],
+) -> impl Iterator<Item = (&str, &str)> {
+    sources.iter().filter_map(|outcome| {
+        if let bc_api::SourceStatusInfo::Failed { reason } = &outcome.status {
+            Some((outcome.source.as_str(), reason.as_str()))
         } else {
-            FileStatus::Failed(
-                outcome
-                    .failure()
-                    .unwrap_or("unrecognised source status")
-                    .to_owned(),
-            )
-        };
-        Self {
-            source: outcome.source.display.clone(),
-            status,
+            None
         }
-    }
-}
-
-/// Converts a run's source outcomes, keeping their order.
-fn file_outcomes(sources: &[bc_core::SourceOutcome]) -> Vec<FileOutcome> {
-    sources.iter().map(FileOutcome::from).collect()
-}
-
-/// Counts the files in `files` that failed.
-pub(crate) fn failed_files(files: &[FileOutcome]) -> usize {
-    files
-        .iter()
-        .filter(|file| matches!(file.status, FileStatus::Failed(_)))
-        .count()
-}
-
-/// The error a committed run exits with when `failed` files did not parse.
-pub(crate) fn files_failed_error(failed: usize) -> crate::error::CliError {
-    crate::error::CliError::FilesFailed(format!("{} failed to import", plural(failed, "file")))
+    })
 }
 
 /// Renders `1 of 6 files failed`, or `None` when every file parsed.
-pub(crate) fn files_failed_summary(files: &[FileOutcome]) -> Option<String> {
-    match failed_files(files) {
+pub(crate) fn files_failed_summary(sources: &[bc_api::SourceOutcomeInfo]) -> Option<String> {
+    match failed_sources(sources).count() {
         0 => None,
         failed => Some(format!(
             "{failed} of {} failed",
-            plural(files.len(), "file")
+            plural(sources.len(), "file")
         )),
     }
 }
@@ -753,604 +547,245 @@ pub(crate) fn files_failed_summary(files: &[FileOutcome]) -> Option<String> {
 ///
 /// # Arguments
 ///
-/// * `files` - The run's files.
+/// * `sources` - The files the run read.
 /// * `consequence` - What the failure cost, ending the block.
-fn render_failed_files(files: &[FileOutcome], consequence: &str) -> Vec<String> {
-    let Some(summary) = files_failed_summary(files) else {
+fn render_failed_files(sources: &[bc_api::SourceOutcomeInfo], consequence: &str) -> Vec<String> {
+    let Some(summary) = files_failed_summary(sources) else {
         return Vec::new();
     };
     let mut lines = vec![format!("{summary}:")];
-    lines.extend(files.iter().filter_map(|file| match &file.status {
-        FileStatus::Failed(reason) => Some(format!("  {}: {reason}", file.source)),
-        FileStatus::Parsed(_) => None,
-    }));
+    lines.extend(failed_sources(sources).map(|(source, reason)| format!("  {source}: {reason}")));
     lines.push(consequence.to_owned());
     lines
 }
 
-/// Renders the `files` array a `--json` payload carries.
-///
-/// Each entry is `{source, status: "parsed", directives}` or
-/// `{source, status: "failed", reason}`.
-pub(crate) fn files_to_json(files: &[FileOutcome]) -> serde_json::Value {
-    files
-        .iter()
-        .map(|file| match &file.status {
-            FileStatus::Parsed(directives) => serde_json::json!({
-                "source": file.source,
-                "status": "parsed",
-                "directives": directives,
-            }),
-            FileStatus::Failed(reason) => serde_json::json!({
-                "source": file.source,
-                "status": "failed",
-                "reason": reason,
-            }),
-        })
-        .collect()
-}
-
-/// The `api` form of a run's balance checks, the shape both the text and the
-/// `--json` report print.
-pub(crate) fn balance_infos(checks: &[bc_core::BalanceCheck]) -> Vec<bc_api::BalanceCheckInfo> {
-    checks.iter().map(bc_api::BalanceCheckInfo::from).collect()
-}
-
 /// The balance-check lines of a report, empty when there is nothing to say.
-fn render_balance_checks(lines: &[bc_api::BalanceCheckInfo]) -> Vec<String> {
-    lines
-        .iter()
-        .filter_map(bc_api::BalanceCheckInfo::line)
-        .collect()
-}
-
-/// The drift warnings among `warnings`, then the balance-check lines of
-/// `checks`, as `sync` prints them under a profile's row.
-pub(crate) fn balance_findings(
-    warnings: &[bc_core::Warning],
+pub(crate) fn balance_lines(
     checks: &[bc_api::BalanceCheckInfo],
-) -> Vec<String> {
-    warnings
-        .iter()
-        .filter(|warning| matches!(warning, bc_core::Warning::BalanceDrift(_)))
-        .map(ToString::to_string)
-        .chain(render_balance_checks(checks))
-        .collect()
+) -> impl Iterator<Item = String> + '_ {
+    checks.iter().filter_map(bc_api::BalanceCheckInfo::line)
 }
 
-/// The `balance_checks` entries of a `--json` payload.
-fn balance_checks_to_json(lines: &[bc_api::BalanceCheckInfo]) -> serde_json::Value {
-    serde_json::to_value(lines).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
-}
-
-/// The numbers the human-readable report is built from.
+/// Renders the human-readable report for a completed import run.
 ///
-/// A view over [`bc_core::ImportOutcome`], which is `#[non_exhaustive]` and so
-/// cannot be constructed in tests; this can.
-pub(crate) struct Report<'out> {
-    /// Transactions created by the run.
-    new_transactions: usize,
-    /// Postings appended to transactions an earlier run created.
-    attached_postings: usize,
-    /// Postings skipped because their account path named no existing account.
-    unresolved_account_postings: usize,
-    /// Postings skipped because their commodity code named no registered commodity.
-    unresolved_commodity_postings: usize,
-    /// Postings skipped for any other reason.
-    other_skipped_postings: usize,
-    /// Statement legs skipped because you deleted them.
-    skipped_rejected: usize,
-    /// The distinct account paths naming no account.
-    unresolved_accounts: &'out [String],
-    /// The distinct codes naming no registered commodity.
-    unresolved_commodities: &'out [String],
-    /// The tag paths the run created.
-    created_tags: &'out [String],
-    /// The account paths the run created, ancestors included.
-    created_accounts: &'out [String],
-    /// Advisory warnings raised by postings that were nonetheless written, and
-    /// by account declarations that conflicted or were refused. Complete: a
-    /// real run holds a database connection throughout, so every cause
-    /// `check_postings` can raise is checked for every posting.
-    warnings: &'out [bc_core::Warning],
-    /// What the run's balance checks found, one entry per series.
-    balance_checks: Vec<bc_api::BalanceCheckInfo>,
-    /// Each file the importer read, and whether it parsed.
-    files: Vec<FileOutcome>,
-}
-
-impl<'out> From<&'out bc_core::ImportOutcome> for Report<'out> {
-    #[inline]
-    fn from(outcome: &'out bc_core::ImportOutcome) -> Self {
-        Self {
-            new_transactions: outcome.new_transactions,
-            attached_postings: outcome.attached_postings,
-            unresolved_account_postings: outcome.unresolved_account_postings,
-            unresolved_commodity_postings: outcome.unresolved_commodity_postings,
-            other_skipped_postings: outcome.other_skipped_postings,
-            skipped_rejected: outcome.skipped_rejected,
-            unresolved_accounts: &outcome.unresolved_accounts,
-            unresolved_commodities: &outcome.unresolved_commodities,
-            created_tags: &outcome.created_tags,
-            created_accounts: &outcome.created_accounts,
-            warnings: &outcome.warnings,
-            balance_checks: balance_infos(&outcome.balance_checks),
-            files: file_outcomes(&outcome.sources),
-        }
-    }
-}
-
-impl Report<'_> {
-    /// The warnings block and the balance-check lines, each followed by a
-    /// blank line; empty when there is nothing to report.
-    fn render_findings(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        if !self.warnings.is_empty() {
-            lines.push(format!("Warnings ({}):", self.warnings.len()));
-            lines.extend(self.warnings.iter().map(|warning| format!("  {warning}")));
-            lines.push(String::new());
-        }
-        let checks = render_balance_checks(&self.balance_checks);
-        if !checks.is_empty() {
-            lines.extend(checks);
-            lines.push(String::new());
-        }
-        lines
-    }
-
-    /// Renders the human-readable report for a completed import run.
-    ///
-    /// Every number is attributed to its cause: legs skipped because their
-    /// account path named no account are actionable — create the accounts and
-    /// re-run — as are legs whose commodity code named nothing, which need the
-    /// commodity registered; legs skipped for any other reason were each warned about
-    /// as they happened. Reporting one total against the unresolved accounts
-    /// would misattribute the rest.
-    ///
-    /// # Returns
-    ///
-    /// The report, newline-terminated.
-    fn render(&self) -> String {
-        let mut lines = self.render_failed_files();
-
-        lines.extend(self.render_findings());
-
-        lines.push(format!(
-            "Imported {}, attached {}.",
-            plural(self.new_transactions, "transaction"),
-            plural(self.attached_postings, "posting"),
-        ));
-
-        if !self.unresolved_accounts.is_empty() {
-            lines.push(String::new());
-            lines.push(format!(
-                "Skipped {} naming {}:",
-                plural(self.unresolved_account_postings, "posting"),
-                plural(self.unresolved_accounts.len(), "unknown account"),
-            ));
-            lines.extend(
-                self.unresolved_accounts
-                    .iter()
-                    .map(|path| format!("  {path}")),
-            );
-            lines.push(format!(
-                "Create {} and re-run to import {}.",
-                if self.unresolved_accounts.len() == 1 {
-                    "it"
-                } else {
-                    "these accounts"
-                },
-                if self.unresolved_account_postings == 1 {
-                    "that posting"
-                } else {
-                    "those postings"
-                },
-            ));
-        }
-
-        if !self.unresolved_commodities.is_empty() {
-            lines.push(String::new());
-            lines.push(format!(
-                "Skipped {} naming {}:",
-                plural(self.unresolved_commodity_postings, "posting"),
-                plural(self.unresolved_commodities.len(), "unregistered commodity"),
-            ));
-            lines.extend(
-                self.unresolved_commodities
-                    .iter()
-                    .map(|code| format!("  {code}")),
-            );
-            lines.push(format!(
-                "Register {} and re-run to import {}.",
-                if self.unresolved_commodities.len() == 1 {
-                    "it"
-                } else {
-                    "these commodities"
-                },
-                if self.unresolved_commodity_postings == 1 {
-                    "that posting"
-                } else {
-                    "those postings"
-                },
-            ));
-        }
-
-        if !self.created_tags.is_empty() {
-            lines.push(String::new());
-            lines.push(format!(
-                "Created {}:",
-                plural(self.created_tags.len(), "tag"),
-            ));
-            lines.extend(self.created_tags.iter().map(|path| format!("  {path}")));
-            lines.push(
-                "Tags named by the source are created automatically; rename or delete any that \
-                 are typos."
-                    .to_owned(),
-            );
-        }
-
-        if !self.created_accounts.is_empty() {
-            lines.push(String::new());
-            lines.push(format!(
-                "Created {}:",
-                plural(self.created_accounts.len(), "account"),
-            ));
-            lines.extend(self.created_accounts.iter().map(|path| format!("  {path}")));
-        }
-
-        if self.other_skipped_postings > 0 {
-            lines.push(String::new());
-            lines.push(format!(
-                "Skipped {} for other reasons; each was reported as a warning.",
-                plural(self.other_skipped_postings, "posting"),
-            ));
-        }
-
-        if self.skipped_rejected > 0 {
-            lines.push(String::new());
-            lines.push(format!(
-                "Skipped {} (deleted earlier; see `import rejected`)",
-                plural(self.skipped_rejected, "rejected leg"),
-            ));
-        }
-
+/// Every number is attributed to its cause. Legs skipped because their account
+/// path named no account are actionable: create the accounts and re-run. So are
+/// legs whose commodity code named nothing, which need the commodity
+/// registered. One total against the unresolved accounts would misattribute
+/// the rest.
+///
+/// # Arguments
+///
+/// * `result` - What the run wrote.
+/// * `warnings` - The advisory warnings the run raised about it.
+///
+/// # Returns
+///
+/// The report, newline-terminated.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat run of independent conditional report blocks"
+)]
+fn render_result(result: &bc_api::ImportResult, warnings: &[bc_api::Warning]) -> String {
+    let mut lines = render_failed_files(
+        &result.sources,
+        "Their rows were not imported. Fix the profile or the file, then re-run.",
+    );
+    if !lines.is_empty() {
         lines.push(String::new());
-        lines.join("\n")
     }
-
-    /// Renders the failed-files block that leads [`Report::render`], with a
-    /// blank line after it. Empty when every file parsed.
-    fn render_failed_files(&self) -> Vec<String> {
-        let mut lines = render_failed_files(
-            &self.files,
-            "Their rows were not imported. Fix the profile or the file, then re-run.",
+    if !warnings.is_empty() {
+        lines.push(format!("Warnings ({}):", warnings.len()));
+        lines.extend(
+            warnings
+                .iter()
+                .map(|warning| format!("  {}", warning.message)),
         );
-        if !lines.is_empty() {
-            lines.push(String::new());
-        }
-        lines
+        lines.push(String::new());
+    }
+    let checks: Vec<String> = balance_lines(&result.balance_checks).collect();
+    if !checks.is_empty() {
+        lines.extend(checks);
+        lines.push(String::new());
     }
 
-    /// Renders the machine-readable report for a completed import run.
-    ///
-    /// Built from the same numbers as [`Report::render`], so the two surfaces
-    /// cannot drift apart.
-    ///
-    /// # Arguments
-    ///
-    /// * `batch` - Identifier of the batch recording the run.
-    ///
-    /// # Returns
-    ///
-    /// The payload `--json` prints.
-    pub(crate) fn to_json(&self, batch: &str) -> serde_json::Value {
-        let mut payload = serde_json::json!({
-            "batch": batch,
-            "new_transactions": self.new_transactions,
-            "attached_postings": self.attached_postings,
-            "skipped_postings": self
-                .unresolved_account_postings
-                .saturating_add(self.unresolved_commodity_postings)
-                .saturating_add(self.other_skipped_postings),
-            "unresolved_account_postings": self.unresolved_account_postings,
-            "unresolved_commodity_postings": self.unresolved_commodity_postings,
-            "other_skipped_postings": self.other_skipped_postings,
-            "skipped_rejected": self.skipped_rejected,
-            "unresolved_accounts": self.unresolved_accounts,
-            "unresolved_commodities": self.unresolved_commodities,
-            "created_tags": self.created_tags,
-            "created_accounts": self.created_accounts,
-            "warnings": self
-                .warnings
+    lines.push(format!(
+        "Imported {}, attached {}.",
+        plural(result.new_transactions, "transaction"),
+        plural(result.attached_postings, "posting"),
+    ));
+
+    if !result.unresolved_accounts.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Skipped {} naming {}:",
+            plural(result.unresolved_account_postings, "posting"),
+            plural(result.unresolved_accounts.len(), "unknown account"),
+        ));
+        lines.extend(
+            result
+                .unresolved_accounts
                 .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            "files": files_to_json(&self.files),
-        });
-        if let Some(map) = payload.as_object_mut() {
-            map.insert(
-                "balance_checks".to_owned(),
-                balance_checks_to_json(&self.balance_checks),
-            );
-        }
-        payload
+                .map(|path| format!("  {path}")),
+        );
+        lines.push(format!(
+            "Create {} and re-run to import {}.",
+            if result.unresolved_accounts.len() == 1 {
+                "it"
+            } else {
+                "these accounts"
+            },
+            if result.unresolved_account_postings == 1 {
+                "that posting"
+            } else {
+                "those postings"
+            },
+        ));
     }
-}
 
-/// One leg or row a planned run would skip, and why.
-///
-/// Owned rather than borrowing [`bc_core::Diagnostic`] fields: that type is
-/// `#[non_exhaustive]`, so `bc-cli` cannot construct one, and test fixtures
-/// need to build these directly.
-pub(crate) struct PlanDiagnostic {
-    /// Where the document says this came from.
-    location: String,
-    /// Why it was skipped.
-    cause: bc_core::SkipCause,
-    /// Human-readable detail: the offending path, code, or conflict.
-    detail: String,
-}
-
-/// The numbers the dry-run report is built from.
-///
-/// A view over [`bc_core::ImportPlan`], which is `#[non_exhaustive]` and so
-/// cannot be constructed in tests; this can. Unlike [`Report`], this owns its
-/// data rather than borrowing it: the diagnostics are grouped and counted
-/// during rendering, so a borrowing view would tie the grouped form's
-/// lifetime to the plan for no gain.
-pub(crate) struct PlanReport {
-    /// Transactions the run would create.
-    new_transactions: usize,
-    /// Legs it would book onto transactions an earlier run created.
-    attached_postings: usize,
-    /// Postings it could not persist, whatever the cause.
-    skipped_postings: usize,
-    /// Postings whose account path names no existing account.
-    unresolved_account_postings: usize,
-    /// Postings whose commodity code names no registered commodity.
-    unresolved_commodity_postings: usize,
-    /// Postings skipped for any other reason.
-    other_skipped_postings: usize,
-    /// Legs it would skip because the user deleted them; not part of
-    /// `skipped_postings`.
-    skipped_rejected: usize,
-    /// Account paths that resolve to no account, deduplicated and sorted.
-    unresolved_accounts: Vec<String>,
-    /// The distinct unregistered codes encountered, sorted.
-    unresolved_commodities: Vec<String>,
-    /// Tag paths the run would create, sorted.
-    would_create_tags: Vec<String>,
-    /// Account paths the run would create, ancestors included, sorted.
-    would_create_accounts: Vec<String>,
-    /// Per-account sums of the legs that would post, keyed by rendered
-    /// account path, each holding one `(commodity, total)` entry per
-    /// commodity touched. An account whose legs net to zero still holds an
-    /// entry, with an empty commodity list — touched, but netting to
-    /// nothing, which is not the same as untouched.
-    account_totals: Vec<(String, Vec<(String, Decimal)>)>,
-    /// Postings charged to each cause, in the cause's declaration order.
-    /// This is what the skipped-legs table's count column renders — not the
-    /// same as counting `diagnostics` per cause, since one diagnostic can
-    /// charge several postings (or none at all).
-    charged_by_cause: Vec<(bc_core::SkipCause, usize)>,
-    /// Every leg or row the run would skip, with its cause and location.
-    diagnostics: Vec<PlanDiagnostic>,
-    /// Advisory warnings raised while resolving legs and deciding account
-    /// declarations.
-    ///
-    /// Not the complete set a real run would produce: [`bc_core::ImportPlan`]
-    /// holds no database connection (its structural guarantee that a dry run
-    /// writes nothing), so the three `check_postings`-derived warnings —
-    /// commodity outside an account's declared list, dated before
-    /// `opened_on`, dated after `closed_on` — cannot be computed here. This
-    /// is a lower bound; see [`render_warnings`].
-    warnings: Vec<bc_core::Warning>,
-    /// What the run's balance checks would find, one entry per series.
-    balance_checks: Vec<bc_api::BalanceCheckInfo>,
-    /// Each file the importer read, and whether it parsed.
-    files: Vec<FileOutcome>,
-}
-
-impl From<&bc_core::ImportPlan> for PlanReport {
-    #[inline]
-    fn from(plan: &bc_core::ImportPlan) -> Self {
-        Self {
-            new_transactions: plan.new_transactions,
-            attached_postings: plan.attached_postings,
-            skipped_postings: plan.skipped_postings,
-            unresolved_account_postings: plan.unresolved_account_postings,
-            unresolved_commodity_postings: plan.unresolved_commodity_postings,
-            other_skipped_postings: plan.other_skipped_postings,
-            skipped_rejected: plan.skipped_rejected,
-            unresolved_accounts: plan.unresolved_accounts.clone(),
-            unresolved_commodities: plan.unresolved_commodities.clone(),
-            would_create_tags: plan.would_create_tags.clone(),
-            would_create_accounts: plan.would_create_accounts.clone(),
-            account_totals: plan
-                .account_totals
+    if !result.unresolved_commodities.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Skipped {} naming {}:",
+            plural(result.unresolved_commodity_postings, "posting"),
+            plural(
+                result.unresolved_commodities.len(),
+                "unregistered commodity"
+            ),
+        ));
+        lines.extend(
+            result
+                .unresolved_commodities
                 .iter()
-                .map(|(path, balances)| {
-                    (
-                        path.clone(),
-                        balances
-                            .iter()
-                            .map(|(code, amount)| (code.to_owned(), amount))
-                            .collect(),
-                    )
-                })
-                .collect(),
-            charged_by_cause: plan.charged_by_cause.clone(),
-            diagnostics: plan
-                .diagnostics
-                .iter()
-                .map(|diagnostic| PlanDiagnostic {
-                    location: diagnostic.location.clone(),
-                    cause: diagnostic.cause,
-                    detail: diagnostic.detail.clone(),
-                })
-                .collect(),
-            warnings: plan.warnings.clone(),
-            balance_checks: balance_infos(&plan.balance_checks),
-            files: file_outcomes(&plan.sources),
-        }
+                .map(|code| format!("  {code}")),
+        );
+        lines.push(format!(
+            "Register {} and re-run to import {}.",
+            if result.unresolved_commodities.len() == 1 {
+                "it"
+            } else {
+                "these commodities"
+            },
+            if result.unresolved_commodity_postings == 1 {
+                "that posting"
+            } else {
+                "those postings"
+            },
+        ));
     }
-}
 
-impl PlanReport {
-    /// Renders the machine-readable dry-run report.
-    ///
-    /// Built from the same fields [`render_plan`] draws on, so the two
-    /// surfaces cannot drift apart — but unlike the human report, nothing
-    /// here is truncated: this is the payload a profile-tuning script reads,
-    /// and a silent cap would hide the very rows it is looking for. Carries
-    /// no `batch_id` key at all, because a dry run opens no batch — there is
-    /// no unknown identifier to report, only the absence of one.
-    ///
-    /// `warnings_are_lower_bound` is always `true`: [`Self::warnings`] cannot
-    /// include the `check_postings`-derived variants (see that field's doc),
-    /// so a script must not treat an empty or short `warnings` array as proof
-    /// a real run would raise none.
-    ///
-    /// # Returns
-    ///
-    /// The payload `--json` prints for a dry run.
-    pub(crate) fn to_json(&self) -> serde_json::Value {
-        let mut payload = serde_json::json!({
-            "dry_run": true,
-            "warnings": self
-                .warnings
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            "warnings_are_lower_bound": true,
-            "new_transactions": self.new_transactions,
-            "attached_postings": self.attached_postings,
-            "skipped_postings": self.skipped_postings,
-            "unresolved_account_postings": self.unresolved_account_postings,
-            "unresolved_commodity_postings": self.unresolved_commodity_postings,
-            "other_skipped_postings": self.other_skipped_postings,
-            "skipped_rejected": self.skipped_rejected,
-            "unresolved_accounts": self.unresolved_accounts,
-            "unresolved_commodities": self.unresolved_commodities,
-            "would_create_tags": self.would_create_tags,
-            "would_create_accounts": self.would_create_accounts,
-            "account_totals": self
-                .account_totals
-                .iter()
-                .flat_map(|(account, balances)| {
-                    if balances.is_empty() {
-                        return vec![serde_json::json!({
-                            "account": account,
-                            "commodity": null,
-                            "amount": null,
-                        })];
-                    }
-                    balances
-                        .iter()
-                        .map(|(commodity, amount)| {
-                            serde_json::json!({
-                                "account": account,
-                                "commodity": commodity,
-                                "amount": amount.to_string(),
-                            })
-                        })
-                        .collect()
-                })
-                .collect::<Vec<_>>(),
-            "charged_by_cause": self
-                .charged_by_cause
-                .iter()
-                .map(|(cause, charged)| serde_json::json!({
-                    "cause": cause.label(),
-                    "charged_postings": charged,
-                }))
-                .collect::<Vec<_>>(),
-            "diagnostics": self
-                .diagnostics
-                .iter()
-                .map(|diagnostic| serde_json::json!({
-                    "location": diagnostic.location,
-                    "cause": diagnostic.cause.label(),
-                    "detail": diagnostic.detail,
-                }))
-                .collect::<Vec<_>>(),
-            "files": files_to_json(&self.files),
-        });
-        if let Some(map) = payload.as_object_mut() {
-            map.insert(
-                "balance_checks".to_owned(),
-                balance_checks_to_json(&self.balance_checks),
-            );
-        }
-        payload
+    if !result.created_tags.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Created {}:",
+            plural(result.created_tags.len(), "tag"),
+        ));
+        lines.extend(result.created_tags.iter().map(|path| format!("  {path}")));
+        lines.push(
+            "Tags named by the source are created automatically; rename or delete any that \
+             are typos."
+                .to_owned(),
+        );
     }
+
+    if !result.created_accounts.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Created {}:",
+            plural(result.created_accounts.len(), "account"),
+        ));
+        lines.extend(
+            result
+                .created_accounts
+                .iter()
+                .map(|path| format!("  {path}")),
+        );
+    }
+
+    if result.other_skipped_postings > 0 {
+        lines.push(String::new());
+        lines.push(format!(
+            "Skipped {} for other reasons; each was reported as a warning.",
+            plural(result.other_skipped_postings, "posting"),
+        ));
+    }
+
+    if result.skipped_rejected > 0 {
+        lines.push(String::new());
+        lines.push(format!(
+            "Skipped {} (deleted earlier; see `import rejected`)",
+            plural(result.skipped_rejected, "rejected leg"),
+        ));
+    }
+
+    lines.push(String::new());
+    lines.join("\n")
 }
 
 /// How many locations a skip-cause group prints before it truncates.
 const MAX_SAMPLE_LOCATIONS: usize = 3;
 
 /// Renders the "skipped" block: a header naming the total, then one line per
-/// [`bc_core::SkipCause`], ordered by descending charged-leg count.
+/// skip cause, ordered by descending charged-leg count.
 ///
-/// The count column renders [`PlanReport::charged_by_cause`], not the number
-/// of diagnostics in the group — a cause charges the postings it costs, and a
-/// single diagnostic can speak for several of them (or, for
-/// `SkipCause::MalformedTag`, for none). Location samples are a separate
-/// concern: they cap at [`MAX_SAMPLE_LOCATIONS`] with an explicit `… N of M`
-/// naming how many diagnostics the group holds, whenever the group holds more
-/// than that — a silent cap would read as "that is all of them".
+/// The count column renders [`bc_api::ImportPreview::skips_by_cause`]. It can
+/// differ from the number of diagnostics in the group: one diagnostic can speak
+/// for several postings, or for none when it only drops a malformed tag. The
+/// location samples stop at [`MAX_SAMPLE_LOCATIONS`], and `… N of M` then names
+/// how many diagnostics the group holds.
 ///
 /// # Arguments
 ///
-/// * `plan` - The report to render the skipped block for.
+/// * `plan` - The preview to render the skipped block for.
 ///
 /// # Returns
 ///
-/// The block's lines, not yet joined with the rest of the report.
-fn render_skips(plan: &PlanReport) -> Vec<String> {
-    let charged: std::collections::BTreeMap<bc_core::SkipCause, usize> =
-        plan.charged_by_cause.iter().copied().collect();
-
-    let mut groups: std::collections::BTreeMap<bc_core::SkipCause, Vec<&PlanDiagnostic>> =
-        std::collections::BTreeMap::new();
-    for diagnostic in &plan.diagnostics {
-        groups.entry(diagnostic.cause).or_default().push(diagnostic);
+/// The block's lines, empty when the plan has no diagnostic.
+fn render_skips(plan: &bc_api::ImportPreview) -> Vec<String> {
+    let mut locations: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for diagnostic in plan
+        .other_diagnostics
+        .iter()
+        .chain(plan.rows.iter().flat_map(|row| &row.diagnostics))
+    {
+        locations
+            .entry(diagnostic.cause.as_str())
+            .or_default()
+            .push(diagnostic.location.as_str());
     }
-    let mut grouped: Vec<(bc_core::SkipCause, Vec<&PlanDiagnostic>)> = groups.into_iter().collect();
-    grouped.sort_by(|left, right| {
-        let left_charged = charged.get(&left.0).copied().unwrap_or_default();
-        let right_charged = charged.get(&right.0).copied().unwrap_or_default();
-        right_charged
-            .cmp(&left_charged)
-            .then(left.0.label().cmp(right.0.label()))
-    });
+    if locations.is_empty() {
+        return Vec::new();
+    }
+    let charged = |cause: &str| {
+        plan.skips_by_cause
+            .iter()
+            .find(|count| count.cause == cause)
+            .map_or(0, |count| count.postings)
+    };
+    let mut groups: Vec<(&str, u64, Vec<&str>)> = locations
+        .into_iter()
+        .map(|(cause, found)| (cause, charged(cause), found))
+        .collect();
+    // The sort is stable, so causes with equal counts stay in label order.
+    groups.sort_by_key(|&(_, count, _)| core::cmp::Reverse(count));
 
-    // A cause can be worth reporting and still cost nothing — a malformed tag
-    // is dropped and its leg persists — so the heading must not read
-    // "skipped 0 legs" above a list of real problems.
+    // A cause can be worth reporting and still cost nothing: a malformed tag
+    // is dropped and its leg persists.
     let mut lines = vec![if plan.skipped_postings == 0 {
         "skipped no legs; the problems below cost none".to_owned()
     } else {
         format!("skipped {}", plural(plan.skipped_postings, "leg"))
     }];
-    for (cause, entries) in grouped {
-        let charged_count = charged.get(&cause).copied().unwrap_or_default();
-        let location_total = entries.len();
-        let locations: Vec<&str> = entries
-            .iter()
-            .take(MAX_SAMPLE_LOCATIONS)
-            .map(|diagnostic| diagnostic.location.as_str())
-            .collect();
-        let shown = locations.len();
-        let listed = locations.join(", ");
-        let suffix = if location_total > MAX_SAMPLE_LOCATIONS {
-            format!(" … {shown} of {location_total}")
+    for (cause, count, found) in groups {
+        let sample: Vec<&str> = found.iter().take(MAX_SAMPLE_LOCATIONS).copied().collect();
+        let suffix = if found.len() > sample.len() {
+            format!(" … {} of {}", sample.len(), found.len())
         } else {
             String::new()
         };
-        let label = cause.label();
         lines.push(format!(
-            "  {label:<24}{charged_count:>6}   {listed}{suffix}"
+            "  {cause:<24}{count:>6}   {}{suffix}",
+            sample.join(", ")
         ));
     }
     lines
@@ -1382,27 +817,27 @@ struct AccountRow {
 ///
 /// # Arguments
 ///
-/// * `plan` - The report to render the account table for.
+/// * `plan` - The preview to render the account table for.
 ///
 /// # Returns
 ///
 /// The block's lines, not yet joined with the rest of the report.
-fn render_account_totals(plan: &PlanReport) -> Vec<String> {
+fn render_account_totals(plan: &bc_api::ImportPreview) -> Vec<String> {
     let mut rows: Vec<AccountRow> = Vec::new();
-    for (path, entries) in &plan.account_totals {
-        if entries.is_empty() {
+    for total in &plan.account_totals {
+        if total.amounts.is_empty() {
             rows.push(AccountRow {
-                path: path.clone(),
+                path: total.account.clone(),
                 amount: "nets to zero".to_owned(),
                 code: String::new(),
             });
             continue;
         }
-        for (code, amount) in entries {
+        for amount in &total.amounts {
             rows.push(AccountRow {
-                path: path.clone(),
-                amount: amount.to_string(),
-                code: code.clone(),
+                path: total.account.clone(),
+                amount: amount.value.to_string(),
+                code: amount.currency_code.clone(),
             });
         }
     }
@@ -1440,27 +875,30 @@ fn render_account_totals(plan: &PlanReport) -> Vec<String> {
     lines
 }
 
-/// Renders the dry run's warnings block, always — even when
-/// [`PlanReport::warnings`] is empty — because the count is a lower bound,
-/// not the complete set a real run would report; a reader who sees an empty
-/// or short list and takes it as "nothing to worry about" would be surprised
-/// by the real run. See [`PlanReport::warnings`] for why the dry-run path
-/// cannot compute the rest.
+/// Renders the dry run's warnings block, always.
+///
+/// The count is a lower bound: a dry run cannot check a posting against its
+/// account's dates and commodities. A reader who took an absent block for
+/// "nothing to worry about" would be surprised by the real run.
 ///
 /// # Arguments
 ///
-/// * `plan` - The report to render the warnings block for.
+/// * `plan` - The preview to render the warnings block for.
 ///
 /// # Returns
 ///
 /// The block's lines, not yet joined with the rest of the report.
-fn render_warnings(plan: &PlanReport) -> Vec<String> {
+fn render_warnings(plan: &bc_api::ImportPreview) -> Vec<String> {
     let mut lines = vec![format!(
         "warnings ({}) — lower bound: a dry run opens no database connection, so it cannot \
          check postings against their accounts; a real run may report more",
         plan.warnings.len()
     )];
-    lines.extend(plan.warnings.iter().map(|warning| format!("  {warning}")));
+    lines.extend(
+        plan.warnings
+            .iter()
+            .map(|warning| format!("  {}", warning.message)),
+    );
     lines
 }
 
@@ -1480,23 +918,28 @@ fn render_warnings(plan: &PlanReport) -> Vec<String> {
 /// # Arguments
 ///
 /// * `plan` - What the run would do.
-/// * `profile` - Name of the profile driving the run.
 /// * `importer` - Stable name of the importer the profile uses.
 ///
 /// # Returns
 ///
 /// The report, newline-terminated.
-fn render_plan(plan: &PlanReport, profile: &str, importer: &str) -> String {
+fn render_plan(plan: &bc_api::ImportPreview, importer: &str) -> String {
     let mut blocks: Vec<Vec<String>> = vec![vec![
-        format!("dry run — profile '{profile}', importer '{importer}'"),
+        format!(
+            "dry run — profile '{}', importer '{importer}'",
+            plan.profile
+        ),
         "nothing was written".to_owned(),
     ]];
-    let failed = render_failed_files(&plan.files, "their rows are missing from everything below");
+    let failed = render_failed_files(
+        &plan.sources,
+        "their rows are missing from everything below",
+    );
     if !failed.is_empty() {
         blocks.push(failed);
     }
     blocks.push(render_warnings(plan));
-    let checks = render_balance_checks(&plan.balance_checks);
+    let checks: Vec<String> = balance_lines(&plan.balance_checks).collect();
     if !checks.is_empty() {
         blocks.push(checks);
     }
@@ -1510,7 +953,7 @@ fn render_plan(plan: &PlanReport, profile: &str, importer: &str) -> String {
         worklist.extend(
             plan.unresolved_accounts
                 .iter()
-                .map(|path| format!("  {path}")),
+                .map(|item| format!("  {}", item.name)),
         );
     }
     if !plan.unresolved_commodities.is_empty() {
@@ -1518,14 +961,20 @@ fn render_plan(plan: &PlanReport, profile: &str, importer: &str) -> String {
             "unregistered commodities ({})",
             plan.unresolved_commodities.len()
         ));
-        worklist.push(format!("  {}", plan.unresolved_commodities.join(", ")));
+        let codes: Vec<&str> = plan
+            .unresolved_commodities
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        worklist.push(format!("  {}", codes.join(", ")));
     }
     if !worklist.is_empty() {
         blocks.push(worklist);
     }
 
-    if !plan.diagnostics.is_empty() {
-        blocks.push(render_skips(plan));
+    let skips = render_skips(plan);
+    if !skips.is_empty() {
+        blocks.push(skips);
     }
 
     let mut totals = vec![format!(
@@ -1570,44 +1019,6 @@ fn render_plan(plan: &PlanReport, profile: &str, importer: &str) -> String {
     lines.join("\n")
 }
 
-/// Chooses and renders the text [`execute_run`] prints for a dry run.
-///
-/// This is the single point where the `--json` decision is made: both the
-/// production printer and tests for the routing decision itself call
-/// through here, so a test exercising this function is a test of what the
-/// CLI actually emits — not a restatement of [`PlanReport::to_json`]'s own
-/// contract, which is covered separately.
-///
-/// # Arguments
-///
-/// * `report` - What the run would do.
-/// * `profile` - Name of the profile driving the run.
-/// * `importer` - Stable name of the importer the profile uses.
-/// * `json` - Whether the caller asked for machine-readable output.
-///
-/// # Returns
-///
-/// The exact text to print, newline-terminated either way.
-///
-/// # Errors
-///
-/// Returns [`crate::error::CliError::Json`] if the JSON payload cannot be
-/// serialised.
-fn render_dry_run(
-    report: &PlanReport,
-    profile: &str,
-    importer: &str,
-    json: bool,
-) -> CliResult<String> {
-    if json {
-        return Ok(format!(
-            "{}\n",
-            serde_json::to_string_pretty(&report.to_json())?
-        ));
-    }
-    Ok(render_plan(report, profile, importer))
-}
-
 /// Arguments for `import rejected`.
 ///
 /// `--account` filters the list only, so clap refuses it alongside `release`.
@@ -1639,71 +1050,46 @@ pub enum RejectedAction {
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if `--account` names no account, an id
+/// Returns [`CliError`] if `--account` names no account, an id
 /// is malformed or cannot be released, or the database fails.
 async fn execute_rejected(args: RejectedArgs, ctx: &AppContext) -> CliResult<()> {
     match args.action {
-        Some(RejectedAction::Release { ids }) => execute_release(&ids, ctx).await,
-        None => execute_rejected_list(args.account.as_deref(), ctx).await,
+        Some(RejectedAction::Release { ids }) => execute_release(ids, ctx).await,
+        None => execute_rejected_list(args.account, ctx).await,
     }
 }
 
 /// Lists rejected statement rows, optionally for one account.
-async fn execute_rejected_list(account: Option<&str>, ctx: &AppContext) -> CliResult<()> {
-    let resolver = bc_core::AccountResolver::load(&ctx.accounts).await?;
-    let account_id = match account {
-        Some(text) => {
-            let lookup = account_lookup(&resolver);
-            Some(
-                lookup(text)
-                    .ok_or_else(|| crate::error::CliError::Arg(format!("no account '{text}'")))?,
-            )
+async fn execute_rejected_list(account: Option<String>, ctx: &AppContext) -> CliResult<()> {
+    let reply = ctx
+        .backend
+        .call::<commands::ListRejectedSources>(commands::ListRejectedSourcesArgs { account })
+        .await?;
+    emit(ctx, &reply, |rows| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            print!("{}", render_rejected(rows));
         }
-        None => None,
-    };
-
-    let rows: Vec<bc_api::RejectedRow> = ctx
-        .sources
-        .rejected(account_id.as_ref())
-        .await?
-        .iter()
-        .map(|row| bc_api::RejectedRow::from_core(row, &resolver))
-        .collect();
-
-    if ctx.json {
-        return crate::output::print_json(&rows);
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        print!("{}", render_rejected(&rows));
-    }
-    Ok(())
+    })
 }
 
 /// Releases rejected rows so the next import brings them back.
-async fn execute_release(ids: &[String], ctx: &AppContext) -> CliResult<()> {
-    let targets = ids
-        .iter()
-        .map(|id| id.parse::<bc_core::ReleaseTarget>())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| crate::error::CliError::Arg(e.to_string()))?;
-
-    // A release only frees slots, so there is nothing to snapshot.
-    let released = ctx.sources.release(&targets).await?;
-
-    if ctx.json {
-        return crate::output::print_json(&serde_json::json!({ "released": released }));
-    }
-
-    #[expect(clippy::print_stdout, reason = "CLI output")]
-    {
-        println!(
-            "Released {}; the next import brings them back.",
-            plural(released, "imported leg"),
-        );
-    }
-    Ok(())
+async fn execute_release(ids: Vec<String>, ctx: &AppContext) -> CliResult<()> {
+    let reply = ctx
+        .backend
+        .call::<commands::ReleaseRejectedSources>(commands::ReleaseRejectedSourcesArgs {
+            targets: ids,
+        })
+        .await?;
+    emit(ctx, &reply, |released| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!(
+                "Released {}; the next import brings them back.",
+                plural(*released, "imported leg"),
+            );
+        }
+    })
 }
 
 /// Renders the human-readable list of rejected rows, newline-terminated.
@@ -1771,33 +1157,90 @@ fn render_rejected(rows: &[bc_api::RejectedRow]) -> String {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) mod fixtures {
+    use serde_json::Value;
+    use serde_json::json;
+
+    /// `base` with `patch`'s fields replaced.
+    pub(crate) fn merge(mut base: Value, patch: Value) -> Value {
+        if let (Some(target), Value::Object(fields)) = (base.as_object_mut(), patch) {
+            target.extend(fields);
+        }
+        base
+    }
+
+    /// A run that wrote nothing, with `patch`'s fields replaced.
+    pub(crate) fn result(patch: Value) -> bc_api::ImportResult {
+        let base = json!({
+            "batch_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "sources": [],
+            "new_transactions": 0_u64,
+            "attached_postings": 0_u64,
+            "skipped_postings": 0_u64,
+            "unresolved_account_postings": 0_u64,
+            "unresolved_commodity_postings": 0_u64,
+            "other_skipped_postings": 0_u64,
+            "skipped_rejected": 0_u64,
+            "skips_by_cause": [],
+            "unresolved_accounts": [],
+            "unresolved_commodities": [],
+            "created_tags": [],
+            "created_accounts": [],
+            "declared": [],
+            "balance_checks": [],
+            "snapshot": null,
+        });
+        serde_json::from_value(merge(base, patch)).expect("fixture matches ImportResult")
+    }
+
+    /// A plan that would write nothing, with `patch`'s fields replaced.
+    pub(crate) fn plan(patch: Value) -> bc_api::ImportPreview {
+        let base = json!({
+            "profile": "bank-a-checking",
+            "fingerprint": "00000000000000aa",
+            "sources": [],
+            "new_transactions": 0_u64,
+            "attached_postings": 0_u64,
+            "already_imported": 0_u64,
+            "skipped_postings": 0_u64,
+            "unresolved_account_postings": 0_u64,
+            "unresolved_commodity_postings": 0_u64,
+            "other_skipped_postings": 0_u64,
+            "skipped_rejected": 0_u64,
+            "unresolved_accounts": [],
+            "unresolved_commodities": [],
+            "skips_by_cause": [],
+            "warnings": [],
+            "would_create_accounts": [],
+            "declared": [],
+            "would_create_tags": [],
+            "account_totals": [],
+            "rows": [],
+            "balance_checks": [],
+            "other_diagnostics": [],
+        });
+        serde_json::from_value(merge(base, patch)).expect("fixture matches ImportPreview")
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_core::SkipCause;
-    use bc_models::AccountId;
-    use bc_models::AccountType;
-    use bc_models::Amount;
-    use bc_models::CommodityCode;
-    use bc_models::ImportBatchId;
-    use bc_models::PostingId;
-    use bc_models::Reconciliation;
-    use bc_models::SourceRef;
-    use bc_models::TransactionId;
     use clap::Parser as _;
-    use jiff::Timestamp;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
     use rust_decimal::Decimal;
-    use sqlx::SqlitePool;
+    use serde_json::Value;
+    use serde_json::json;
 
     use super::Command;
-    use super::PlanDiagnostic;
-    use super::PlanReport;
-    use super::Report;
+    use super::fixtures::merge;
+    use super::fixtures::plan;
+    use super::fixtures::result;
     use super::plural;
-    use super::render_dry_run;
     use super::render_plan;
-    use crate::commands::sync;
+    use super::render_result;
 
     /// Wrapper needed because `Args` is a subcommand arg group.
     #[derive(clap::Parser)]
@@ -1892,24 +1335,6 @@ mod tests {
     }
 
     #[test]
-    fn rejected_json_is_tagged_by_kind() {
-        insta::assert_json_snapshot!(rejected_fixture());
-    }
-
-    #[test]
-    fn report_notes_rows_skipped_because_you_deleted_them() {
-        let report = Report {
-            skipped_rejected: 3,
-            ..report(1, 0, 0, 0, 0, &[], &[])
-        };
-        insta::assert_snapshot!(report.render());
-        assert_eq!(
-            report.to_json("b").get("skipped_rejected"),
-            Some(&serde_json::json!(3_usize))
-        );
-    }
-
-    #[test]
     fn rejected_release_requires_an_id() {
         assert!(Wrap::try_parse_from(["x", "rejected", "release"]).is_err());
     }
@@ -1931,72 +1356,6 @@ mod tests {
         assert_eq!(rejected.account.as_deref(), Some("Assets:Bank"));
     }
 
-    #[test]
-    fn report_lists_created_tags() {
-        let created = vec!["household".to_owned(), "group:alpha".to_owned()];
-        let report = Report {
-            new_transactions: 1,
-            attached_postings: 0,
-            unresolved_account_postings: 0,
-            unresolved_commodity_postings: 0,
-            other_skipped_postings: 0,
-            skipped_rejected: 0,
-            unresolved_accounts: &[],
-            unresolved_commodities: &[],
-            created_tags: &created,
-            created_accounts: &[],
-            warnings: &[],
-            balance_checks: Vec::new(),
-            files: Vec::new(),
-        };
-
-        insta::assert_snapshot!(report.render());
-    }
-
-    #[test]
-    fn report_lists_created_accounts() {
-        let created = paths(&["Assets:Bank", "Assets:Bank:Checking", "Assets:Bank:Savings"]);
-        let report = Report {
-            created_accounts: &created,
-            ..report(1, 0, 0, 0, 0, &[], &[])
-        };
-
-        insta::assert_snapshot!(report.render());
-    }
-
-    /// A report over the given counts, unresolved accounts and commodities.
-    fn report<'out>(
-        new_transactions: usize,
-        attached_postings: usize,
-        unresolved_account_postings: usize,
-        unresolved_commodity_postings: usize,
-        other_skipped_postings: usize,
-        unresolved_accounts: &'out [String],
-        unresolved_commodities: &'out [String],
-    ) -> Report<'out> {
-        Report {
-            new_transactions,
-            attached_postings,
-            unresolved_account_postings,
-            unresolved_commodity_postings,
-            other_skipped_postings,
-            skipped_rejected: 0,
-            unresolved_accounts,
-            unresolved_commodities,
-            created_tags: &[],
-            created_accounts: &[],
-            warnings: &[],
-            balance_checks: Vec::new(),
-            files: Vec::new(),
-        }
-    }
-
-    /// Owned strings, so the borrowed slices in [`Report`] have something to
-    /// point at.
-    fn paths(paths: &[&str]) -> Vec<String> {
-        paths.iter().map(|path| (*path).to_owned()).collect()
-    }
-
     #[rstest]
     #[case::one(1, "posting", "1 posting")]
     #[case::many(4, "posting", "4 postings")]
@@ -2008,695 +1367,261 @@ mod tests {
 
     #[test]
     fn report_for_a_clean_run() {
-        insta::assert_snapshot!(report(3, 0, 0, 0, 0, &[], &[]).render());
+        insta::assert_snapshot!(render_result(
+            &result(json!({ "new_transactions": 3_u64 })),
+            &[]
+        ));
     }
 
     #[test]
     fn report_for_a_partial_run_with_unknown_accounts() {
         // Some new, some attached, two unresolved accounts accounting for three legs.
-        let unresolved = paths(&["Assets:Brokerage", "Expenses:Fun"]);
-        insta::assert_snapshot!(report(2, 1, 3, 0, 0, &unresolved, &[]).render());
+        let partial = result(json!({
+            "new_transactions": 2_u64,
+            "attached_postings": 1_u64,
+            "unresolved_account_postings": 3_u64,
+            "unresolved_accounts": ["Assets:Brokerage", "Expenses:Fun"],
+        }));
+        insta::assert_snapshot!(render_result(&partial, &[]));
     }
 
     #[test]
     fn report_for_a_run_skipping_legs_for_other_reasons() {
-        insta::assert_snapshot!(report(1, 0, 0, 0, 2, &[], &[]).render());
+        let skipped = result(json!({
+            "new_transactions": 1_u64,
+            "other_skipped_postings": 2_u64,
+        }));
+        insta::assert_snapshot!(render_result(&skipped, &[]));
     }
 
     #[test]
     fn report_for_a_run_with_unregistered_commodities() {
         // Registering the commodity and re-running is the recovery path, so the
         // report has to name the codes rather than just count the legs.
-        let unregistered = paths(&["DOGE", "XYZ"]);
-        insta::assert_snapshot!(report(1, 0, 0, 3, 0, &[], &unregistered).render());
+        let unregistered = result(json!({
+            "new_transactions": 1_u64,
+            "unresolved_commodity_postings": 3_u64,
+            "unresolved_commodities": ["DOGE", "XYZ"],
+        }));
+        insta::assert_snapshot!(render_result(&unregistered, &[]));
     }
 
     #[test]
     fn report_attributes_every_cause_separately() {
-        let unresolved = paths(&["Expenses:Fun"]);
-        let unregistered = paths(&["DOGE"]);
-        insta::assert_snapshot!(report(1, 1, 1, 1, 1, &unresolved, &unregistered).render());
+        let mixed = result(json!({
+            "new_transactions": 1_u64,
+            "attached_postings": 1_u64,
+            "unresolved_account_postings": 1_u64,
+            "unresolved_commodity_postings": 1_u64,
+            "other_skipped_postings": 1_u64,
+            "unresolved_accounts": ["Expenses:Fun"],
+            "unresolved_commodities": ["DOGE"],
+        }));
+        insta::assert_snapshot!(render_result(&mixed, &[]));
     }
 
     #[test]
-    fn the_json_payload_names_every_number_and_its_cause() {
-        let unresolved = paths(&["Expenses:Fun", "Expenses:Rent"]);
-        let unregistered = paths(&["DOGE"]);
-        let payload =
-            report(3, 2, 4, 2, 1, &unresolved, &unregistered).to_json("import_batch_stub");
-
-        assert_eq!(
-            payload,
-            serde_json::json!({
-                "batch": "import_batch_stub",
-                "new_transactions": 3_usize,
-                "attached_postings": 2_usize,
-                "skipped_postings": 7_usize,
-                "unresolved_account_postings": 4_usize,
-                "unresolved_commodity_postings": 2_usize,
-                "other_skipped_postings": 1_usize,
-                "skipped_rejected": 0_usize,
-                "unresolved_accounts": ["Expenses:Fun", "Expenses:Rent"],
-                "unresolved_commodities": ["DOGE"],
-                "created_tags": Vec::<String>::new(),
-                "created_accounts": Vec::<String>::new(),
-                "warnings": Vec::<String>::new(),
-                "balance_checks": [],
-                "files": [],
-            }),
-            "a script reads these keys; renaming one or dropping the cause split is a \
-             breaking change"
-        );
+    fn report_notes_rows_skipped_because_you_deleted_them() {
+        let rejected = result(json!({ "new_transactions": 1_u64, "skipped_rejected": 3_u64 }));
+        insta::assert_snapshot!(render_result(&rejected, &[]));
     }
 
-    /// A [`PlanReport`] exercising every section: one warning, unresolved
-    /// accounts and commodities, two skip causes, tags it would create, and
-    /// per-account totals including one account whose legs net to zero.
-    fn sample_report() -> PlanReport {
-        PlanReport {
-            new_transactions: 2,
-            attached_postings: 1,
-            skipped_postings: 3,
-            unresolved_account_postings: 1,
-            unresolved_commodity_postings: 0,
-            other_skipped_postings: 2,
-            skipped_rejected: 2,
-            unresolved_accounts: vec![
-                "Expenses:Utilities:Gas".to_owned(),
-                "Income:Interest".to_owned(),
-            ],
-            unresolved_commodities: vec!["DOT".to_owned(), "XRP".to_owned()],
-            would_create_tags: vec!["groceries".to_owned(), "holiday".to_owned()],
-            would_create_accounts: vec![
-                "Assets:Bank".to_owned(),
-                "Assets:Bank:Checking".to_owned(),
-                "Assets:Bank:Savings".to_owned(),
-            ],
-            account_totals: vec![
-                (
-                    "Assets:BankA:Checking".to_owned(),
-                    vec![("AUD".to_owned(), Decimal::new(-1_240_518, 2))],
-                ),
-                (
-                    "Assets:Crypto:ExchangeA".to_owned(),
-                    vec![("BTC".to_owned(), Decimal::new(75, 2))],
-                ),
-                ("Expenses:Groceries".to_owned(), Vec::new()),
-            ],
-            // AmbiguousResidual is charged 2 (the row's two legs, noted once
-            // for the whole row) against UnresolvedAccount's 1, so the skip
-            // table's descending-count order is exercised, not just its
-            // alphabetical tie-break.
-            charged_by_cause: vec![
-                (SkipCause::UnresolvedAccount, 1),
-                (SkipCause::AmbiguousResidual, 2),
-            ],
-            diagnostics: vec![
-                PlanDiagnostic {
-                    location: "bank-a-2024-03.csv:14".to_owned(),
-                    cause: SkipCause::UnresolvedAccount,
-                    detail: "Expenses:Utilities:Gas".to_owned(),
+    #[test]
+    fn report_lists_created_tags() {
+        let created = result(json!({
+            "new_transactions": 1_u64,
+            "created_tags": ["household", "group:alpha"],
+        }));
+        insta::assert_snapshot!(render_result(&created, &[]));
+    }
+
+    #[test]
+    fn report_lists_created_accounts() {
+        let created = result(json!({
+            "new_transactions": 1_u64,
+            "created_accounts": ["Assets:Bank", "Assets:Bank:Checking", "Assets:Bank:Savings"],
+        }));
+        insta::assert_snapshot!(render_result(&created, &[]));
+    }
+
+    #[test]
+    fn report_leads_with_the_files_that_failed() {
+        let part = result(json!({
+            "new_transactions": 4_u64,
+            "sources": [
+                {
+                    "source": "statements/2026-02.csv",
+                    "status": { "kind": "parsed", "directives": 4_u64 },
                 },
-                PlanDiagnostic {
-                    location: "bank-a-2024-07.csv:88".to_owned(),
-                    cause: SkipCause::AmbiguousResidual,
-                    detail: "2 legs, two or more elided".to_owned(),
+                {
+                    "source": "statements/2026-03.csv",
+                    "status": { "kind": "failed", "reason": "bad value for field 'Date'" },
                 },
             ],
-            warnings: vec![bc_core::Warning::PostingIntoArchivedAccount {
-                account_id: AccountId::new(),
-                account_path: "Assets:BankA:Checking".to_owned(),
+        }));
+        insta::assert_snapshot!(render_result(&part, &[]));
+    }
+
+    /// The plan [`sample`] renders, as JSON: one warning, unresolved accounts
+    /// and commodities, two skip causes, tags and accounts it would create,
+    /// and an account whose legs net to zero.
+    ///
+    /// The ambiguous residual costs both of its row's legs, so the skip
+    /// table's order by count differs from its label order.
+    fn sample_json() -> Value {
+        let diagnostic = |location: &str, cause: &str| json!({ "location": location, "cause": cause, "detail": "" });
+        json!({
+            "new_transactions": 2_u64,
+            "attached_postings": 1_u64,
+            "skipped_postings": 3_u64,
+            "unresolved_account_postings": 1_u64,
+            "other_skipped_postings": 2_u64,
+            "skipped_rejected": 2_u64,
+            "unresolved_accounts": [
+                { "name": "Expenses:Utilities:Gas", "postings": 1_u64 },
+                { "name": "Income:Interest", "postings": 0_u64 },
+            ],
+            "unresolved_commodities": [
+                { "name": "DOT", "postings": 0_u64 },
+                { "name": "XRP", "postings": 0_u64 },
+            ],
+            "would_create_tags": ["groceries", "holiday"],
+            "would_create_accounts": [
+                "Assets:Bank",
+                "Assets:Bank:Checking",
+                "Assets:Bank:Savings",
+            ],
+            "account_totals": [
+                {
+                    "account": "Assets:BankA:Checking",
+                    "amounts": [{ "value": "-12405.18", "currency_code": "AUD" }],
+                },
+                {
+                    "account": "Assets:Crypto:ExchangeA",
+                    "amounts": [{ "value": "0.75", "currency_code": "BTC" }],
+                },
+                { "account": "Expenses:Groceries", "amounts": [] },
+            ],
+            "skips_by_cause": [
+                { "cause": "unresolved account", "postings": 1_u64 },
+                { "cause": "ambiguous residual", "postings": 2_u64 },
+            ],
+            "other_diagnostics": [
+                diagnostic("bank-a-2024-03.csv:14", "unresolved account"),
+                diagnostic("bank-a-2024-07.csv:88", "ambiguous residual"),
+            ],
+            "warnings": [{
+                "kind": "posting_into_archived_account",
+                "account_id": null,
+                "message": "Assets:BankA:Checking is archived",
+                "amounts": [],
             }],
-            balance_checks: Vec::new(),
-            files: Vec::new(),
-        }
+        })
     }
 
-    /// A [`PlanReport`] whose sole skip cause is charged `count` times, each
-    /// against a distinct location — enough to exercise the truncation rule
-    /// at whatever count the caller wants to probe.
-    fn report_with_many_skips(count: usize) -> PlanReport {
-        PlanReport {
-            new_transactions: 0,
-            attached_postings: 0,
-            skipped_postings: count,
-            unresolved_account_postings: count,
-            unresolved_commodity_postings: 0,
-            other_skipped_postings: 0,
-            skipped_rejected: 0,
-            unresolved_accounts: vec!["Expenses:Utilities:Gas".to_owned()],
-            unresolved_commodities: Vec::new(),
-            would_create_tags: Vec::new(),
-            would_create_accounts: Vec::new(),
-            account_totals: Vec::new(),
-            charged_by_cause: vec![(SkipCause::UnresolvedAccount, count)],
-            diagnostics: (0..count)
-                .map(|index| PlanDiagnostic {
-                    location: format!("bank-a-2024-03.csv:{}", 14_usize.saturating_add(index)),
-                    cause: SkipCause::UnresolvedAccount,
-                    detail: "Expenses:Utilities:Gas".to_owned(),
+    /// [`sample_json`] with `patch`'s fields replaced.
+    fn sample(patch: Value) -> bc_api::ImportPreview {
+        plan(merge(sample_json(), patch))
+    }
+
+    /// A plan whose one skip cause has `count` diagnostics, each at its own
+    /// location.
+    fn plan_with_skips(count: usize) -> bc_api::ImportPreview {
+        let diagnostics: Vec<Value> = (0..count)
+            .map(|index| {
+                json!({
+                    "location": format!("bank-a-2024-03.csv:{index}"),
+                    "cause": "unresolved account",
+                    "detail": "Expenses:Utilities:Gas",
                 })
-                .collect(),
-            warnings: Vec::new(),
-            balance_checks: Vec::new(),
-            files: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn plan_json_is_unabridged() {
-        let report = report_with_many_skips(201);
-
-        let json = report.to_json();
-
-        let diagnostics = json
-            .get("diagnostics")
-            .and_then(serde_json::Value::as_array)
-            .expect("a diagnostics array");
-        assert_eq!(
-            diagnostics.len(),
-            201,
-            "the human report truncates; --json must not"
-        );
-    }
-
-    #[test]
-    fn plan_json_carries_no_batch() {
-        let report = sample_report();
-
-        let json = report.to_json();
-
-        assert!(json.get("batch_id").is_none(), "a dry run opens no batch");
-        assert_eq!(json.get("dry_run"), Some(&serde_json::json!(true)));
-    }
-
-    #[test]
-    fn plan_json_matches_its_snapshot() {
-        let report = sample_report();
-
-        insta::assert_json_snapshot!(report.to_json());
-    }
-
-    #[test]
-    fn plan_json_keeps_a_zero_net_account_as_a_null_row() {
-        // `sample_report`'s `Expenses:Groceries` entry holds no commodity
-        // balances — its legs net to zero, but the account was touched. A
-        // consumer must be able to tell that apart from an account the run
-        // never mentioned, which an absent row cannot express.
-        let report = sample_report();
-
-        let json = report.to_json();
-
-        let account_totals = json
-            .get("account_totals")
-            .and_then(serde_json::Value::as_array)
-            .expect("an account_totals array");
-        let zero_net_row = account_totals
-            .iter()
-            .find(|row| row.get("account") == Some(&serde_json::json!("Expenses:Groceries")))
-            .expect("the zero-net account still gets a row");
-        assert_eq!(
-            zero_net_row.get("commodity"),
-            Some(&serde_json::Value::Null)
-        );
-        assert_eq!(zero_net_row.get("amount"), Some(&serde_json::Value::Null));
-    }
-
-    #[test]
-    fn render_dry_run_routes_on_json() {
-        let report = sample_report();
-
-        let human = render_dry_run(&report, "bank-a-checking", "csv", false).expect("renders");
-        let json = render_dry_run(&report, "bank-a-checking", "csv", true).expect("renders");
-
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&human).is_err(),
-            "json=false must produce the human report, not a JSON document: got:\n{human}"
-        );
-        let parsed: serde_json::Value =
-            serde_json::from_str(&json).expect("json=true must produce valid JSON");
-        assert_eq!(
-            parsed.get("dry_run"),
-            Some(&serde_json::json!(true)),
-            "json=true must route through PlanReport::to_json, not the human report"
-        );
+            })
+            .collect();
+        plan(json!({
+            "skipped_postings": count,
+            "skips_by_cause": [{ "cause": "unresolved account", "postings": count }],
+            "other_diagnostics": diagnostics,
+        }))
     }
 
     #[test]
     fn render_plan_leads_with_what_is_missing() {
-        let report = sample_report();
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        insta::assert_snapshot!(rendered);
+        insta::assert_snapshot!(render_plan(&sample(json!({})), "csv"));
     }
 
-    /// The warnings block is the one section that renders at zero. A dry run
-    /// opens no database connection, so it cannot run the write-time guards at
-    /// all; omitting the block when the count is zero — the way every sibling
-    /// section behaves — would let a reader take silence for "no warnings
-    /// exist" when it only ever meant "none were computed".
+    /// Silence would read as "no warnings exist", when a dry run cannot
+    /// compute them all.
     #[test]
     fn render_plan_shows_the_warnings_block_at_zero() {
-        let mut report = sample_report();
-        report.warnings = Vec::new();
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
+        let rendered = render_plan(&sample(json!({ "warnings": [] })), "csv");
 
         assert!(
-            rendered.contains("warnings (0)"),
-            "the zero-count header must still render: got:\n{rendered}"
+            rendered.contains("warnings (0) — lower bound"),
+            "got:\n{rendered}"
         );
+    }
+
+    #[test]
+    fn render_plan_omits_rejected_legs_when_there_are_none() {
+        let rendered = render_plan(&sample(json!({ "skipped_rejected": 0_u64 })), "csv");
+
+        assert!(!rendered.contains("rejected leg"), "got:\n{rendered}");
+    }
+
+    /// A malformed tag is dropped and its leg still posts, so it is worth
+    /// reporting while costing nothing.
+    #[test]
+    fn render_plan_does_not_announce_zero_skipped_legs() {
+        let free = sample(json!({
+            "skipped_postings": 0_u64,
+            "skips_by_cause": [],
+            "other_diagnostics": [{
+                "location": "bank-a-2024-03.csv:14",
+                "cause": "malformed tag",
+                "detail": "holiday::",
+            }],
+        }));
+
+        let rendered = render_plan(&free, "csv");
+
         assert!(
-            rendered.contains("lower bound"),
-            "and must still caveat the count: got:\n{rendered}"
+            rendered.contains("skipped no legs; the problems below cost none\n  malformed tag"),
+            "got:\n{rendered}"
         );
     }
 
     #[rstest]
-    #[case::none(0, false)]
-    #[case::some(2, true)]
-    fn render_plan_mentions_rejected_legs_only_when_there_are_some(
-        #[case] skipped_rejected: usize,
-        #[case] mentioned: bool,
+    #[case::at_the_cap(3, None)]
+    #[case::past_the_cap(201, Some(" 3 of 201"))]
+    fn render_plan_says_when_it_truncates_a_group(
+        #[case] skips: usize,
+        #[case] suffix: Option<&str>,
     ) {
-        let report = PlanReport {
-            skipped_rejected,
-            ..sample_report()
-        };
+        let rendered = render_plan(&plan_with_skips(skips), "csv");
 
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert_eq!(
-            rendered.contains("rejected leg"),
-            mentioned,
-            "got:\n{rendered}"
-        );
-        assert_eq!(
-            report.to_json().get("skipped_rejected"),
-            Some(&serde_json::json!(skipped_rejected))
-        );
-    }
-
-    /// A malformed tag is dropped and its leg still posts, so it is worth
-    /// reporting while costing nothing. The heading must say so rather than
-    /// announcing "skipped 0 legs" above a list of real problems.
-    #[test]
-    fn render_plan_does_not_announce_zero_skipped_legs() {
-        let mut report = sample_report();
-        report.skipped_postings = 0;
-        report.unresolved_account_postings = 0;
-        report.other_skipped_postings = 0;
-        report.charged_by_cause = Vec::new();
-        report.diagnostics = vec![PlanDiagnostic {
-            location: "bank-a-2024-03.csv:14".to_owned(),
-            cause: SkipCause::MalformedTag,
-            detail: "holiday::".to_owned(),
-        }];
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert!(!rendered.contains("skipped 0 legs"), "got:\n{rendered}");
-        assert!(
-            rendered.contains("malformed tag"),
-            "the problem is still reported: got:\n{rendered}"
-        );
+        // The rest of the report holds no ellipsis.
+        let found = rendered
+            .split_once('…')
+            .and_then(|(_, rest)| rest.lines().next());
+        assert_eq!(found, suffix, "got:\n{rendered}");
     }
 
     #[test]
-    fn render_plan_states_the_denominator_when_it_truncates() {
-        let report = report_with_many_skips(201);
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert!(rendered.contains("3 of 201"), "got:\n{rendered}");
-    }
-
-    #[test]
-    fn render_plan_orders_skip_causes_by_descending_charged_legs() {
-        // sample_report charges ambiguous residual 2 legs against unresolved
-        // account's 1, so a comparator flipped to ascending — or one that
-        // only ever breaks the alphabetical tie — would still pass a bare
-        // snapshot diff. Pin the order explicitly.
-        let report = sample_report();
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        let ambiguous = rendered
-            .find("\n  ambiguous residual")
-            .expect("an ambiguous residual row");
-        let unresolved = rendered
-            .find("\n  unresolved account ")
-            .expect("an unresolved account row");
-        assert!(
-            ambiguous < unresolved,
-            "ambiguous residual charges 2 legs against unresolved account's 1, so it must sort \
-             first: got:\n{rendered}"
+    fn render_plan_leads_with_the_files_that_failed() {
+        let rendered = render_plan(
+            &sample(json!({
+                "sources": [{
+                    "source": "bank-a-2024-08.csv",
+                    "status": { "kind": "failed", "reason": "no header row" },
+                }],
+            })),
+            "csv",
         );
-    }
 
-    #[test]
-    fn render_plan_says_nothing_was_written() {
-        let report = sample_report();
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert!(rendered.contains("nothing was written"), "got:\n{rendered}");
-    }
-
-    #[test]
-    fn render_plan_marks_a_zero_net_account_as_touched() {
-        let report = sample_report();
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert!(
-            rendered.contains("Expenses:Groceries") && rendered.contains("nets to zero"),
-            "an account whose legs net to zero must still show a row, not be omitted: got:\n\
-             {rendered}"
-        );
-    }
-
-    #[test]
-    fn render_plan_does_not_truncate_a_group_at_the_cap() {
-        let report = report_with_many_skips(3);
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        assert!(
-            !rendered.contains('…'),
-            "a group at or under the cap must print in full with no ellipsis: got:\n{rendered}"
-        );
-    }
-
-    /// An importer that yields one single-leg transaction from
-    /// `2026-02.csv`, so a run can be exercised without a compiled WASM
-    /// plugin. A config naming a `bad_file` adds that file as one that failed
-    /// to parse.
-    struct StubImporter;
-
-    impl bc_core::Importer for StubImporter {
-        fn name(&self) -> &'static str {
-            "stub"
-        }
-
-        fn import(
-            &self,
-            config: &bc_core::ImportConfig,
-        ) -> Result<bc_core::ImportOutput, bc_core::ImportError> {
-            let mut sources = vec![bc_core::SourceOutcome::parsed("2026-02.csv", 1)];
-            if let Some(bad) = config
-                .as_value()
-                .get("bad_file")
-                .and_then(serde_json::Value::as_str)
-            {
-                sources.push(bc_core::SourceOutcome::failed(
-                    bad,
-                    "bad value for field 'Date': no such month",
-                ));
-            }
-            let directives = vec![bc_core::Directive::Transaction(
-                bc_core::RawTransaction::builder()
-                    .date(jiff::civil::date(2026, 3, 14))
-                    .description("STUB ROW")
-                    .postings(vec![
-                        bc_core::RawPosting::builder()
-                            .account("Assets:Bank")
-                            .amount(bc_models::Amount::new(
-                                rust_decimal::Decimal::from(-25_i64),
-                                bc_models::CommodityCode::new("AUD"),
-                            ))
-                            .build(),
-                    ])
-                    .build(),
-            )];
-            Ok(bc_core::ImportOutput::new(directives, sources))
-        }
-
-        fn validate(&self, _config: &bc_core::ImportConfig) -> Result<(), bc_core::ImportError> {
-            Ok(())
-        }
-    }
-
-    /// Builds the stub importer behind the `stub` name.
-    fn make_stub() -> Box<dyn bc_core::Importer> {
-        Box::new(StubImporter)
-    }
-
-    /// Builds a context over a temporary database, with `stub` registered and a
-    /// `nightly` profile driving it.
-    ///
-    /// # Arguments
-    ///
-    /// * `home` - Directory to hold the database and the backup directory.
-    /// * `auto_pre_import` - The setting under test.
-    ///
-    /// # Returns
-    ///
-    /// The context, and the directory backups are written to.
-    async fn context_in(
-        home: &std::path::Path,
-        auto_pre_import: bool,
-    ) -> (crate::context::AppContext, std::path::PathBuf) {
-        let mut settings = bc_config::Settings::default();
-        settings.set_db_path(home.join("test.db"));
-        settings.set_backup_dir(home.join("backups"));
-        let mut ctx = crate::context::AppContext::open(&settings, false)
-            .await
-            .expect("open");
-
-        // Plugins are WASM components that need their own build, so the engine
-        // runs a native importer.
-        let mut importer_registry = bc_core::ImporterRegistry::new();
-        importer_registry.register(bc_core::ImporterFactory::new("stub", make_stub));
-        let core = ctx
-            .backend
-            .local("import run")
-            .expect("a local ledger")
-            .core_handles();
-        ctx.engine = bc_core::ImportEngine::builder()
-            .transactions(core.transactions)
-            .sources(core.sources)
-            .accounts(ctx.accounts.clone())
-            .commodities(core.commodities)
-            .tags(core.tags)
-            .batches(ctx.batches.clone())
-            .profiles(core.profiles.clone())
-            .importers(std::sync::Arc::new(importer_registry))
-            .backup(std::sync::Arc::clone(&ctx.backup))
-            .snapshot_before_write(auto_pre_import)
-            .build();
-        core.profiles
-            .create(
-                "nightly",
-                "stub",
-                bc_core::ImportConfig::from_value(serde_json::json!({})),
-            )
-            .await
-            .expect("create profile");
-        let pool_dir = ctx.backup.pool_dir();
-        (ctx, pool_dir)
-    }
-
-    /// Counts `pre-import` snapshots in `dir`.
-    fn pre_import_snapshots(dir: &std::path::Path) -> usize {
-        std::fs::read_dir(dir).map_or(0, |entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .ends_with(".pre-import.sqlite")
-                })
-                .count()
-        })
-    }
-
-    #[tokio::test]
-    async fn an_import_snapshots_the_database_first() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir) = context_in(home.path(), true).await;
-
-        super::execute_run(
-            super::RunArgs {
-                profile: "nightly".to_owned(),
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect("import runs");
-
-        assert_eq!(
-            pre_import_snapshots(&backup_dir),
-            1,
-            "a misconfigured profile writes plausible-looking wrong data whose source \
-             references then suppress a corrected re-import; restoring is the recovery path, \
-             so the snapshot must exist"
-        );
-    }
-
-    #[tokio::test]
-    async fn auto_pre_import_false_suppresses_the_snapshot() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir) = context_in(home.path(), false).await;
-
-        super::execute_run(
-            super::RunArgs {
-                profile: "nightly".to_owned(),
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect("import runs");
-
-        assert_eq!(
-            pre_import_snapshots(&backup_dir),
-            0,
-            "the setting must actually suppress the snapshot, not merely exist"
-        );
-    }
-
-    #[tokio::test]
-    async fn dry_run_with_json_completes_through_the_full_pipeline() {
-        // Confirms the full `execute_run` → `plan_import` → `render_dry_run`
-        // wiring compiles, runs and stays snapshot-free with `ctx.json` set.
-        // The stub posts to an account the fixture never creates, so the
-        // plan carries a blocker and the run exits non-zero after printing.
-        // It does not, on its own, prove the `--json` request was honoured
-        // over the human report — `render_dry_run_routes_on_json` covers
-        // that routing decision directly, since neither branch here writes
-        // anything this test could observe.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (mut ctx, backup_dir) = context_in(home.path(), true).await;
-        ctx.json = true;
-
-        super::execute_run(
-            super::RunArgs {
-                profile: "nightly".to_owned(),
-                dry_run: true,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("the stub's account is not in the database, so the plan is blocked");
-
-        assert_eq!(
-            pre_import_snapshots(&backup_dir),
-            0,
-            "a dry run takes no snapshot, whether or not --json is set"
-        );
-    }
-
-    /// Adds a `monthly` profile over `stub` whose second file fails to parse.
-    async fn monthly_profile(ctx: &crate::context::AppContext) {
-        ctx.backend
-            .local("import run")
-            .expect("a local ledger")
-            .core_handles()
-            .profiles
-            .create(
-                "monthly",
-                "stub",
-                bc_core::ImportConfig::from_value(serde_json::json!({ "bad_file": "2026-03.csv" })),
-            )
-            .await
-            .expect("create profile");
-    }
-
-    #[tokio::test]
-    async fn a_commit_with_a_failed_file_writes_the_rest_and_exits_five() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _) = context_in(home.path(), false).await;
-        monthly_profile(&ctx).await;
-
-        let error = super::execute_run(
-            super::RunArgs {
-                profile: "monthly".to_owned(),
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("a failed file fails the exit code");
-
-        assert!(
-            matches!(&error, crate::error::CliError::FilesFailed(message) if message == "1 file failed to import"),
-            "got {error:?}"
-        );
-        assert_eq!(
-            ctx.batches.list().await.expect("list").len(),
-            1,
-            "the file that parsed is committed"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_run_dry_run_with_a_blocker_fails_the_exit_code() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _) = context_in(home.path(), false).await;
-        monthly_profile(&ctx).await;
-
-        let error = super::execute_run(
-            super::RunArgs {
-                profile: "monthly".to_owned(),
-                dry_run: true,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("a blocker fails the dry run");
-
-        assert!(
-            matches!(&error, crate::error::CliError::Arg(message) if message == "1 profile blocked"),
-            "got {error:?}"
-        );
-        assert!(
-            ctx.batches.list().await.expect("list").is_empty(),
-            "a dry run opens no batch"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_sync_dry_run_blocks_on_a_failed_file_and_lists_every_file() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _) = context_in(home.path(), false).await;
-        monthly_profile(&ctx).await;
-
-        let report = ctx
-            .engine
-            .sync(
-                bc_core::ImportSelection::One("monthly".to_owned()),
-                bc_core::ImportMode::DryRun,
-            )
-            .await
-            .expect("sync");
-        let json = sync::to_json(&report, true);
-        let profile = json
-            .pointer("/profiles/0")
-            .expect("one profile")
-            .as_object()
-            .expect("an object");
-        let fragment: serde_json::Map<String, serde_json::Value> = profile
-            .iter()
-            .filter(|(key, _)| matches!(key.as_str(), "profile" | "ok" | "blockers" | "files"))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        insta::assert_json_snapshot!(fragment);
-
-        let error = sync::execute(
-            sync::Args {
-                profile: Some("monthly".to_owned()),
-                all: false,
-                dry_run: true,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("a blocker fails the dry run");
-        assert_eq!(error.to_string(), "1 profile blocked");
+        let failed = rendered
+            .find("1 of 1 file failed:\n  bank-a-2024-08.csv: no header row")
+            .expect("the failed file is listed");
+        let warnings = rendered.find("warnings").expect("a warnings block");
+        assert!(failed < warnings, "got:\n{rendered}");
     }
 
     /// One agreed, one differing and one of each unchecked reason.
@@ -2735,1661 +1660,205 @@ mod tests {
 
     #[test]
     fn plan_report_renders_balance_checks() {
-        let report = PlanReport {
-            balance_checks: balance_check_fixture(),
-            ..sample_report()
-        };
-        insta::assert_snapshot!(render_plan(&report, "bank-a-checking", "csv"));
-        insta::assert_json_snapshot!(report.to_json().get("balance_checks"));
+        let mut checked = sample(json!({}));
+        checked.balance_checks = balance_check_fixture();
+        insta::assert_snapshot!(render_plan(&checked, "csv"));
     }
 
     #[test]
     fn run_report_renders_balance_checks() {
-        let report = Report {
-            balance_checks: balance_check_fixture(),
-            ..report(1, 0, 0, 0, 0, &[], &[])
-        };
-        insta::assert_snapshot!(report.render());
-        insta::assert_json_snapshot!(report.to_json("b").get("balance_checks"));
+        let mut checked = result(json!({ "new_transactions": 1_u64 }));
+        checked.balance_checks = balance_check_fixture();
+        insta::assert_snapshot!(render_result(&checked, &[]));
     }
 
-    #[test]
-    fn reports_without_balance_checks_print_nothing_about_them() {
-        let run = report(1, 0, 0, 0, 0, &[], &[]);
-        assert!(!run.render().contains("Balance check"));
-        assert_eq!(
-            run.to_json("b").get("balance_checks"),
-            Some(&serde_json::json!([]))
-        );
-        let plan = sample_report();
-        assert!(!render_plan(&plan, "p", "csv").contains("Balance check"));
-        assert_eq!(
-            plan.to_json().get("balance_checks"),
-            Some(&serde_json::json!([]))
-        );
-    }
-
-    #[test]
-    fn report_leads_with_the_files_that_failed() {
-        let mut report = report(4, 0, 0, 0, 0, &[], &[]);
-        report.files = vec![
-            super::FileOutcome {
-                source: "statements/2026-02.csv".to_owned(),
-                status: super::FileStatus::Parsed(4),
-            },
-            super::FileOutcome {
-                source: "statements/2026-03.csv".to_owned(),
-                status: super::FileStatus::Failed("bad value for field 'Date'".to_owned()),
-            },
-        ];
-        insta::assert_snapshot!(report.render());
-        insta::assert_json_snapshot!(report.to_json("import_batch_1").get("files"));
-    }
-
-    #[test]
-    fn render_plan_leads_with_the_files_that_failed() {
-        let mut report = sample_report();
-        report.files = vec![super::FileOutcome {
-            source: "bank-a-2024-08.csv".to_owned(),
-            status: super::FileStatus::Failed("no header row".to_owned()),
-        }];
-
-        let rendered = render_plan(&report, "bank-a-checking", "csv");
-
-        let failed = rendered
-            .find("1 of 1 file failed:\n  bank-a-2024-08.csv: no header row")
-            .expect("the failed file is listed");
-        let warnings = rendered.find("warnings").expect("a warnings block");
-        assert!(
-            failed < warnings,
-            "missing rows lead the report: got:\n{rendered}"
-        );
-    }
-
-    #[test]
-    fn an_engine_failure_keeps_its_core_error() {
-        let failure = bc_core::ProfileFailure::from(bc_core::BcError::NotFound("row".to_owned()));
-
-        let error = super::failure_error(failure);
-
-        assert!(
-            matches!(
-                error,
-                crate::error::CliError::Core(bc_core::BcError::NotFound(_))
-            ),
-            "the exit code main assigns a core error must survive the engine: {error:?}"
-        );
-    }
-
-    #[test]
-    fn an_importer_failure_is_an_argument_error() {
-        let failure =
-            bc_core::ProfileFailure::new(bc_core::FailureStage::Importer, "no such file: nab.csv");
-
-        let error = super::failure_error(failure);
-
-        assert!(
-            matches!(&error, crate::error::CliError::Arg(message) if message == "import error: no such file: nab.csv"),
-            "the message `import run` has always printed must not change: {error:?}"
-        );
-    }
-
-    #[test]
-    fn a_shared_engine_error_falls_back_to_its_message() {
-        let failure = bc_core::ProfileFailure::from(bc_core::BcError::NotFound("row".to_owned()));
-        let _held = failure.clone();
-
-        let error = super::failure_error(failure);
-
-        assert!(
-            matches!(&error, crate::error::CliError::Arg(message) if message == "not found: row"),
-            "a still-shared error cannot be moved out, so the message stands in: {error:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_dry_run_sweep_names_the_unresolved_account_as_a_blocker() {
-        // The stub posts to `Assets:Bank`, which the fixture never creates.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir) = context_in(home.path(), false).await;
-
-        let report = ctx
-            .engine
-            .sync(bc_core::ImportSelection::All, bc_core::ImportMode::DryRun)
-            .await
-            .expect("sync");
-        let payload = sync::to_json(&report, true);
-        let first_blocker = payload
-            .get("profiles")
-            .and_then(serde_json::Value::as_array)
-            .and_then(|profiles| profiles.first())
-            .and_then(|profile| profile.get("blockers"))
-            .and_then(serde_json::Value::as_array)
-            .and_then(|blockers| blockers.first())
-            .expect("the nightly profile has a blocker");
-
-        assert_eq!(
-            first_blocker.get("kind"),
-            Some(&serde_json::Value::String("unresolved_account".to_owned()))
-        );
-        let items = first_blocker
-            .get("items")
-            .and_then(serde_json::Value::as_array)
-            .expect("items array");
-        assert!(
-            items.iter().any(|item| item
-                .as_str()
-                .is_some_and(|text| text.contains("Assets:Bank"))),
-            "the blocker must name the missing account: {items:?}"
-        );
-        assert_eq!(payload.get("dry_run"), Some(&serde_json::Value::Bool(true)));
-    }
-
-    #[tokio::test]
-    async fn a_sync_element_carries_every_import_run_key() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir) = context_in(home.path(), false).await;
-
-        let report = ctx
-            .engine
-            .sync(
-                bc_core::ImportSelection::One("nightly".to_owned()),
-                bc_core::ImportMode::Commit { expect: None },
-            )
-            .await
-            .expect("sync");
-        let payload = sync::to_json(&report, false);
-        let profile_object = payload
-            .get("profiles")
-            .and_then(serde_json::Value::as_array)
-            .and_then(|profiles| profiles.first())
-            .and_then(serde_json::Value::as_object)
-            .expect("one profile object");
-
-        let result = report.profiles.first().expect("one profile");
-        let run = result.result.as_ref().expect("an outcome");
-        assert!(
-            matches!(run, bc_core::ProfileRun::Imported(_)),
-            "a commit sweep yields an outcome"
-        );
-        if let bc_core::ProfileRun::Imported(outcome) = run {
-            let run_payload = Report::from(outcome).to_json(&outcome.batch_id.to_string());
-            for key in run_payload.as_object().expect("object").keys() {
-                assert!(
-                    profile_object.contains_key(key),
-                    "sync element is missing import run key {key}"
-                );
-            }
-        }
-        assert_eq!(
-            profile_object.get("profile"),
-            Some(&serde_json::Value::String("nightly".to_owned()))
-        );
-        assert_eq!(
-            profile_object.get("ok"),
-            Some(&serde_json::Value::Bool(true))
-        );
-    }
-
-    #[tokio::test]
-    async fn sync_over_one_profile_returns_the_engine_error_itself() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir) = context_in(home.path(), false).await;
-        // Failing the batch close stops the run at the engine stage, after
-        // the batch opened. A second handle on the same file plants the
-        // trigger; the context's own pool is not reachable from here.
-        let side = bc_core::open_db_at(ctx.backup.db_path())
-            .await
-            .expect("open");
-        sqlx::query(
-            "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
-             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-        )
-        .execute(&side)
-        .await
-        .expect("create trigger");
-
-        let error = sync::execute(
-            sync::Args {
-                profile: Some("nightly".to_owned()),
-                all: false,
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("the close failed");
-
-        assert!(
-            matches!(
-                error,
-                crate::error::CliError::Core(bc_core::BcError::Database(_))
-            ),
-            "one profile's engine error is the command's error, as under `import run`: {error:?}"
-        );
-        let open = ctx.batches.list().await.expect("list");
-        assert_eq!(open.len(), 1, "the batch stays open for `import discard`");
-    }
-
-    #[tokio::test]
-    async fn import_run_that_stops_after_opening_keeps_the_batch_and_the_error() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir) = context_in(home.path(), false).await;
-        let side = bc_core::open_db_at(ctx.backup.db_path())
-            .await
-            .expect("open");
-        sqlx::query(
-            "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
-             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-        )
-        .execute(&side)
-        .await
-        .expect("create trigger");
-
-        let error = super::execute_run(
-            super::RunArgs {
-                profile: "nightly".to_owned(),
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("the close failed");
-
-        assert!(
-            matches!(
-                error,
-                crate::error::CliError::Core(bc_core::BcError::Database(_))
-            ),
-            "the engine error keeps its exit code: {error:?}"
-        );
-        let open = ctx.batches.list().await.expect("list");
-        assert_eq!(open.len(), 1, "the batch stays open for `import discard`");
-        assert!(
-            open.first()
-                .is_some_and(|batch| batch.finished_at.is_none()),
-            "and is still marked open"
-        );
-    }
-
-    #[tokio::test]
-    async fn sync_over_every_profile_reports_failures_as_one_error() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir) = context_in(home.path(), false).await;
-        let side = bc_core::open_db_at(ctx.backup.db_path())
-            .await
-            .expect("open");
-        sqlx::query(
-            "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
-             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-        )
-        .execute(&side)
-        .await
-        .expect("create trigger");
-
-        let error = sync::execute(
-            sync::Args {
-                profile: None,
-                all: true,
-                dry_run: false,
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("the close failed");
-
-        assert!(
-            matches!(&error, crate::error::CliError::Arg(message) if message == "1 profile failed"),
-            "a sweep has no single error to forward: {error:?}"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn list_renders_each_outcome_state(pool: sqlx::SqlitePool) {
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let done = batches.open(None, "csv").await.expect("open");
-        let mut done_counts = bc_core::ImportBatchCounts::default();
-        done_counts.new_transactions = 12;
-        done_counts.attached_postings = 3;
-        batches.close(&done, done_counts).await.expect("close");
-        let thrown_away = batches.open(None, "ofx").await.expect("open");
-        batches
-            .close(&thrown_away, bc_core::ImportBatchCounts::default())
-            .await
-            .expect("close");
-        batches.discard(&thrown_away, None).await.expect("discard");
-        let _open = batches.open(None, "ledger").await.expect("open");
-        let nothing_to_do = batches.open(None, "beancount").await.expect("open");
-        batches
-            .close(&nothing_to_do, bc_core::ImportBatchCounts::default())
-            .await
-            .expect("close");
-
-        let listed = batches.list().await.expect("list");
-        let rendered = super::render_list(&listed);
-
-        let header = rendered.lines().next().expect("a header row");
-        for column in ["BATCH", "IMPORTER", "PROFILE", "STARTED", "OUTCOME"] {
-            assert!(header.contains(column), "the {column} column is named");
-        }
-        assert!(rendered.contains("incomplete"), "an open run says so");
-        assert!(rendered.contains("discarded"), "a discarded run says so");
-
-        // Scoped to the csv row rather than searched for across the whole
-        // table: the batch IDs and timestamps are random per run, so a bare
-        // `contains("12")` passes on a stray digit pair and stops discriminating.
-        // The row is found by its IMPORTER column: a random batch ID can
-        // itself contain `csv`.
-        let done_line = rendered
-            .lines()
-            .find(|line| line.split_whitespace().nth(2) == Some("csv"))
-            .expect("the completed run has a row");
-        assert!(
-            done_line.contains("12 new, 3 attached"),
-            "a completed run reports what it did: {done_line}"
-        );
-        let done_started_at = listed
-            .iter()
-            .find(|batch| batch.id == done)
-            .expect("the completed run is listed")
-            .started_at
-            .to_string();
-        assert!(
-            done_line.contains(&done_started_at),
-            "each row carries its run's start time: {done_line}"
-        );
-
-        let nothing_to_do_line = rendered
-            .lines()
-            .find(|line| line.contains("beancount"))
-            .expect("the completed-but-empty run has a row");
-        assert!(
-            nothing_to_do_line.contains("0 new, 0 attached, 0 skipped"),
-            "a run that completed but did nothing reports zeros, not silence"
-        );
-        assert!(
-            !nothing_to_do_line.contains("incomplete"),
-            "a completed run reporting zeros must read differently from one that never \
-             finished; collapsing the two hides a batch that legitimately imported nothing"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    #[expect(clippy::indexing_slicing, reason = "test code with known structure")]
-    async fn list_to_json_covers_each_outcome_state(pool: sqlx::SqlitePool) {
-        // Mirrors `list_renders_each_outcome_state`, but on the machine
-        // surface: `counts.map(...)` fans a single `Option<Counts>` out to
-        // six independent JSON fields, and a typo'd key or a wrong fanout
-        // would still leave the human-readable table looking fine.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-
-        let done = batches.open(None, "csv").await.expect("open");
-        let mut done_counts = bc_core::ImportBatchCounts::default();
-        done_counts.new_transactions = 12;
-        done_counts.attached_postings = 3;
-        done_counts.unresolved_account_postings = 1;
-        done_counts.unresolved_commodity_postings = 4;
-        done_counts.other_skipped_postings = 2;
-        batches.close(&done, done_counts).await.expect("close");
-
-        let thrown_away = batches.open(None, "ofx").await.expect("open");
-        batches
-            .close(&thrown_away, bc_core::ImportBatchCounts::default())
-            .await
-            .expect("close");
-        batches.discard(&thrown_away, None).await.expect("discard");
-
-        let open = batches.open(None, "ledger").await.expect("open");
-
-        let listed = batches.list().await.expect("list");
-        let payload = super::list_to_json(&listed);
-        let entries = payload["batches"].as_array().expect("batches array");
-        let find = |id: &bc_models::ImportBatchId| {
-            entries
-                .iter()
-                .find(|entry| entry["id"] == id.to_string())
-                .unwrap_or_else(|| panic!("no entry for batch {id}"))
-        };
-
-        let done_entry = find(&done);
-        pretty_assertions::assert_eq!(done_entry["new_transactions"], serde_json::json!(12_usize));
-        pretty_assertions::assert_eq!(done_entry["attached_postings"], serde_json::json!(3_usize));
-        pretty_assertions::assert_eq!(done_entry["skipped_postings"], serde_json::json!(7_usize));
-        pretty_assertions::assert_eq!(
-            done_entry["unresolved_account_postings"],
-            serde_json::json!(1_usize)
-        );
-        pretty_assertions::assert_eq!(
-            done_entry["unresolved_commodity_postings"],
-            serde_json::json!(4_usize)
-        );
-        pretty_assertions::assert_eq!(
-            done_entry["other_skipped_postings"],
-            serde_json::json!(2_usize)
-        );
-        pretty_assertions::assert_eq!(done_entry["discarded_at"], serde_json::Value::Null);
-
-        let discarded_entry = find(&thrown_away);
-        pretty_assertions::assert_ne!(
-            discarded_entry["discarded_at"],
-            serde_json::Value::Null,
-            "a discarded batch records when"
-        );
-        pretty_assertions::assert_eq!(
-            discarded_entry["new_transactions"],
-            serde_json::json!(0_usize),
-            "a completed-but-discarded batch still reports its recorded counts"
-        );
-
-        let open_entry = find(&open);
-        pretty_assertions::assert_eq!(
-            open_entry["new_transactions"],
-            serde_json::Value::Null,
-            "an incomplete batch reports null counts, not zeros"
-        );
-        pretty_assertions::assert_eq!(
-            open_entry["skipped_postings"],
-            serde_json::Value::Null,
-            "the derived skipped total must follow the same None, not become 0"
-        );
-        pretty_assertions::assert_eq!(open_entry["finished_at"], serde_json::Value::Null);
-        pretty_assertions::assert_eq!(open_entry["discarded_at"], serde_json::Value::Null);
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn an_empty_list_says_so(pool: sqlx::SqlitePool) {
-        let batches = bc_core::ImportBatchService::new(pool);
-        let listed = batches.list().await.expect("list");
-        assert!(super::render_list(&listed).contains("No import"));
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn the_discard_report_names_only_what_happened(pool: sqlx::SqlitePool) {
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let id = batches.open(None, "csv").await.expect("open");
-        batches
-            .close(&id, bc_core::ImportBatchCounts::default())
-            .await
-            .expect("close");
-        let record = batches.find_by_id(&id).await.expect("find");
-        let outcome = batches.discard(&id, None).await.expect("discard").outcome;
-
-        let rendered = super::render_discard(&outcome, &record, None);
-
-        assert!(rendered.contains("0 postings removed"));
-        assert!(
-            !rendered.contains("adopted"),
-            "a line with nothing to report is not printed"
-        );
-        assert!(!rendered.contains("edited"));
-        assert!(!rendered.contains("reconciled"));
-        assert!(!rendered.contains("freed"));
-        assert!(!rendered.contains("other reference"));
-    }
-
-    /// Creates a top-level asset account and returns its ID.
-    async fn account(pool: &SqlitePool, name: &str) -> AccountId {
-        bc_core::AccountService::new(pool.clone())
-            .create()
-            .name(name)
-            .account_type(AccountType::Asset)
-            .call()
-            .await
-            .expect("create account")
-    }
-
-    /// Inserts an unreconciled transaction on `account_id` holding
-    /// `posting_count` postings, each carrying `amount` AUD.
-    ///
-    /// Every posting shares the one amount because a reference has to record
-    /// what its posting holds. The amount varies *between* transactions instead:
-    /// it is part of the fingerprint, which does not otherwise differ from one
-    /// scenario to the next, so two scenarios sharing it would contend for the
-    /// same dedup slot.
-    async fn transaction_with_postings(
-        pool: &SqlitePool,
-        account_id: &AccountId,
-        posting_count: usize,
-        amount: i64,
-    ) -> (TransactionId, Vec<PostingId>) {
-        let posting_ids: Vec<PostingId> = core::iter::repeat_with(PostingId::new)
-            .take(posting_count)
-            .collect();
-        let tx = bc_models::Transaction::builder()
-            .id(TransactionId::new())
-            .date(date(2026, 1, 15))
-            .description("ACME")
-            .postings(
-                posting_ids
-                    .iter()
-                    .map(|posting_id| {
-                        bc_models::Posting::builder()
-                            .id(posting_id.clone())
-                            .account_id(account_id.clone())
-                            .amount(Amount::new(
-                                Decimal::from(amount),
-                                CommodityCode::new("AUD"),
-                            ))
-                            .build()
-                    })
-                    .collect(),
-            )
-            .reconciliation(Reconciliation::Unreconciled)
-            .created_at(Timestamp::now())
-            .build();
-        let id = tx.id().clone();
-        bc_core::TransactionService::new(pool.clone())
-            .create(tx)
-            .await
-            .expect("create tx");
-        (id, posting_ids)
-    }
-
-    /// What a test-only [`SourceRef`] attachment needs beyond the transaction
-    /// and posting it names — bundled so `attach_at` stays under the
-    /// argument-count lint rather than earning a suppression.
-    struct AttachSpec {
-        /// Whether the attaching batch created the posting.
-        owns_posting: bool,
-        /// Disambiguates same-day, same-amount rows on one account.
-        occurrence: u32,
-        /// Must match the named posting's own amount, as a real import's
-        /// reference would.
-        amount: i64,
-    }
-
-    /// Attaches a reference owned by `batch`, pointing at `posting_id`, per
-    /// `spec` — a distinct `occurrence` lets several references share an
-    /// account and fingerprint without colliding on the dedup slot.
-    async fn attach_at(
-        pool: &SqlitePool,
-        batch: &ImportBatchId,
-        transaction_id: &TransactionId,
-        posting_id: &PostingId,
-        account_id: &AccountId,
-        spec: &AttachSpec,
-    ) -> bc_models::SourceRefId {
-        let id = bc_models::SourceRefId::new();
-        let source = SourceRef::builder()
-            .id(id.clone())
-            .transaction_id(transaction_id.clone())
-            .posting_id(Some(posting_id.clone()))
-            .account_id(account_id.clone())
-            .date(date(2026, 1, 15))
-            .narration("ACME")
-            .amount(Some(Amount::new(
-                Decimal::from(spec.amount),
-                CommodityCode::new("AUD"),
-            )))
-            .reference(None)
-            .occurrence(spec.occurrence)
-            .import_batch_id(Some(batch.clone()))
-            .owns_posting(spec.owns_posting)
-            .created_at(Timestamp::now())
-            .build();
-        bc_core::SourceService::new(pool.clone())
-            .attach(&source)
-            .await
-            .expect("attach");
-        id
-    }
-
-    /// Tombstones a reference the way an edit does: clears its posting link,
-    /// leaving the reference itself as history.
-    async fn tombstone(pool: &SqlitePool, reference: &bc_models::SourceRefId) {
-        sqlx::query("UPDATE transaction_sources SET posting_id = NULL WHERE id = ?")
-            .bind(reference.to_string())
-            .execute(pool)
-            .await
-            .expect("tombstone");
-    }
-
-    /// Deletes a posting row outright, the way a fully-applied leg deletion
-    /// does once its reference has already been tombstoned.
-    async fn delete_posting(pool: &SqlitePool, posting_id: &PostingId) {
-        sqlx::query("DELETE FROM postings WHERE id = ?")
-            .bind(posting_id.to_string())
-            .execute(pool)
-            .await
-            .expect("delete posting");
-    }
-
-    /// Recategorises a posting, the way a user's edit does, so its reference no
-    /// longer agrees with what it recorded at attach time.
-    async fn recategorise(pool: &SqlitePool, posting_id: &PostingId, elsewhere: &AccountId) {
-        sqlx::query("UPDATE postings SET account_id = ? WHERE id = ?")
-            .bind(elsewhere.to_string())
-            .bind(posting_id.to_string())
-            .execute(pool)
-            .await
-            .expect("recategorise");
-    }
-
-    /// Marks a transaction reconciled, the way confirming it against a
-    /// statement does.
-    async fn reconcile(pool: &SqlitePool, transaction_id: &TransactionId) {
-        set_reconciliation(pool, transaction_id, "reconciled").await;
-    }
-
-    /// Marks a transaction flagged, the way sending it back for review does.
-    async fn flag(pool: &SqlitePool, transaction_id: &TransactionId) {
-        set_reconciliation(pool, transaction_id, "flagged").await;
-    }
-
-    /// Puts a transaction into the given stored reconciliation state.
-    async fn set_reconciliation(pool: &SqlitePool, transaction_id: &TransactionId, state: &str) {
-        sqlx::query("UPDATE transactions SET reconciliation = ? WHERE id = ?")
-            .bind(state)
-            .bind(transaction_id.to_string())
-            .execute(pool)
-            .await
-            .expect("set reconciliation");
-    }
-
-    /// Plain: `count` owned postings on one transaction, untouched — a
-    /// baseline contribution to `removed_postings`/`removed_transactions`
-    /// with no side effect on any other count.
-    async fn plain_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 2, 50).await;
-        for (index, posting_id) in postings.iter().enumerate() {
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence: u32::try_from(index).expect("small index"),
-                amount: 50,
-            };
-            attach_at(pool, batch, &tx, posting_id, acct, &spec).await;
-        }
-    }
-
-    /// Edited: one owned posting, recategorised before discard — contributes
-    /// `edited_postings` alongside `removed_postings`/`removed_transactions`.
-    async fn edited_scenario(
-        pool: &SqlitePool,
-        batch: &ImportBatchId,
-        acct: &AccountId,
-        elsewhere: &AccountId,
-    ) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 1, 51).await;
-        let posting = postings.first().expect("one posting");
-        let spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 51,
-        };
-        attach_at(pool, batch, &tx, posting, acct, &spec).await;
-        recategorise(pool, posting, elsewhere).await;
-    }
-
-    /// Reconciled: two owned postings on one transaction, reconciled before
-    /// discard — contributes `reconciled_postings` alongside
-    /// `removed_postings`/`removed_transactions`.
-    async fn reconciled_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 2, 52).await;
-        for (index, posting_id) in postings.iter().enumerate() {
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence: u32::try_from(index).expect("small index"),
-                amount: 52,
-            };
-            attach_at(pool, batch, &tx, posting_id, acct, &spec).await;
-        }
-        reconcile(pool, &tx).await;
-    }
-
-    /// Adopted: three references pointing at postings the batch did not
-    /// create, each on its own transaction (and its own amount) so none
-    /// collide on a slot — contributes only `detached_adopted`.
-    async fn adopted_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        for amount in [53_i64, 54, 55] {
-            let (tx, postings) = transaction_with_postings(pool, acct, 1, amount).await;
-            let posting = postings.first().expect("one posting");
-            let spec = AttachSpec {
-                owns_posting: false,
-                occurrence: 0,
-                amount,
-            };
-            attach_at(pool, batch, &tx, posting, acct, &spec).await;
-        }
-    }
-
-    /// Flagged: four owned postings on one transaction, flagged for review
-    /// before discard — contributes `flagged_postings` alongside
-    /// `removed_postings`/`removed_transactions`, and nothing to
-    /// `reconciled_postings`.
-    async fn flagged_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 4, 66).await;
-        for (index, posting_id) in postings.iter().enumerate() {
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence: u32::try_from(index).expect("small index"),
-                amount: 66,
-            };
-            attach_at(pool, batch, &tx, posting_id, acct, &spec).await;
-        }
-        flag(pool, &tx).await;
-    }
-
-    /// Tags: three the batch minted, one of them since applied to `acct` by
-    /// hand — contributing `removed_tags` = 2 and `kept_tags` = 1.
-    async fn tag_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        let paths: Vec<bc_models::TagPath> = ["gifts", "travel", "hobbies"]
-            .iter()
-            .map(|p| p.parse().expect("path"))
-            .collect();
-        let created = bc_core::TagService::new(pool.clone())
-            .create_paths(&paths)
-            .await
-            .expect("create tags");
-        bc_core::ImportBatchService::new(pool.clone())
-            .record_tags(batch, &created.minted)
-            .await
-            .expect("record tags");
-        sqlx::query("INSERT INTO account_tags (account_id, tag_id) VALUES (?, ?)")
-            .bind(acct.to_string())
-            .bind(created.ids.get("travel").expect("travel").to_string())
-            .execute(pool)
-            .await
-            .expect("tag account");
-    }
-
-    /// Declarations: three accounts the batch created and nothing names
-    /// (`removed_accounts` = 3), one it created that `other_batch` has since
-    /// filled (`kept_accounts` = 1), and one existing account it filled with
-    /// both dates, which still hold its values (`reverted_fields` = 2).
-    async fn declaration_scenario(
-        pool: &SqlitePool,
-        batch: &ImportBatchId,
-        other_batch: &ImportBatchId,
-    ) {
-        let mut created = Vec::new();
-        for name in ["Declared1", "Declared2", "Declared3", "Declared4"] {
-            created.push(account(pool, name).await);
-        }
-        let filled = account(pool, "Declared5").await;
-        sqlx::query(
-            "UPDATE accounts SET opened_on = '2026-01-01', closed_on = '2026-02-01' WHERE id = ?",
-        )
-        .bind(filled.to_string())
-        .execute(pool)
-        .await
-        .expect("date the filled account");
-        for id in &created {
-            sqlx::query("INSERT INTO import_batch_accounts (import_batch_id, account_id, created, event_count) VALUES (?1, ?2, 1, (SELECT COUNT(*) FROM events WHERE aggregate_id = ?2))")
-                .bind(batch.to_string())
-                .bind(id.to_string())
-                .execute(pool)
-                .await
-                .expect("record created account");
-        }
-        sqlx::query("INSERT INTO import_batch_accounts (import_batch_id, account_id, created, opened_on, closed_on, event_count) VALUES (?1, ?2, 0, '2026-01-01', '2026-02-01', (SELECT COUNT(*) FROM events WHERE aggregate_id = ?2))")
-            .bind(batch.to_string())
-            .bind(filled.to_string())
-            .execute(pool)
-            .await
-            .expect("record filled account");
-        let kept = created.last().expect("four accounts");
-        sqlx::query("INSERT INTO import_batch_accounts (import_batch_id, account_id, created, event_count) VALUES (?1, ?2, 0, (SELECT COUNT(*) FROM events WHERE aggregate_id = ?2))")
-            .bind(other_batch.to_string())
-            .bind(kept.to_string())
-            .execute(pool)
-            .await
-            .expect("record the later fill");
-    }
-
-    /// Edits: six transactions the batch edited and nobody touched since
-    /// (`reverted_edits` = 6), ten it edited that have since changed
-    /// (`kept_edits` = 10), and eleven it deleted (`restored_transactions` =
-    /// 11). Both legs of six kept edits are ones the batch added
-    /// (`kept_added_postings` = 12); no other reference is attached, so no
-    /// other count moves.
-    async fn edit_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        let transactions = bc_core::TransactionService::new(pool.clone());
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let renamed = |tx: &bc_models::Transaction, description: &str| {
-            bc_models::Transaction::builder()
-                .id(tx.id().clone())
-                .date(tx.date())
-                .description(description.to_owned())
-                .postings(tx.postings().to_vec())
-                .reconciliation(tx.reconciliation())
-                .created_at(*tx.created_at())
-                .build()
-        };
-        let mut occurrence = 0_u32;
-        for (count, stored_as) in [(6_usize, "ACME"), (10, "ACME since")] {
-            for index in 0..count {
-                let (id, legs) = transaction_with_postings(pool, acct, 2, 70).await;
-                if stored_as != "ACME" && index < 6 {
-                    for leg in &legs {
-                        let added = AttachSpec {
-                            owns_posting: true,
-                            occurrence,
-                            amount: 70,
-                        };
-                        attach_at(pool, batch, &id, leg, acct, &added).await;
-                        occurrence = occurrence.checked_add(1).expect("small count");
-                    }
-                }
-                let stored = transactions.find_by_id(&id).await.expect("find");
-                let after = renamed(&stored, "ACME");
-                if stored_as != "ACME" {
-                    transactions
-                        .edit(renamed(&stored, stored_as))
-                        .await
-                        .expect("edit since");
-                }
-                batches
-                    .record_edit(
-                        batch,
-                        &id,
-                        &renamed(&stored, "ACME before"),
-                        Some(&after),
-                        &[],
-                    )
-                    .await
-                    .expect("record edit");
-            }
-        }
-        for _ in 0_usize..11 {
-            let (id, _) = transaction_with_postings(pool, acct, 2, 71).await;
-            let before = transactions.find_by_id(&id).await.expect("find");
-            transactions
-                .delete(&id, bc_core::DeleteMode::ForgetProvenance)
-                .await
-                .expect("delete");
-            batches
-                .record_edit(batch, &id, &before, None, &[])
-                .await
-                .expect("record delete");
-        }
-    }
-
-    /// Surviving collateral: one transaction holding eight postings the batch
-    /// owns, each also carrying a reference from `other_batch` that merely
-    /// adopted it, plus a ninth posting nothing references.
-    ///
-    /// The ninth keeps the transaction alive through the sweep, so the other
-    /// batch's eight references are left naming deleted postings rather than
-    /// going away with their transaction — contributing
-    /// `other_batch_references_tombstoned` (not `..._removed`) alongside
-    /// `removed_postings`, and nothing to `removed_transactions`.
-    async fn surviving_collateral_scenario(
-        pool: &SqlitePool,
-        batch: &ImportBatchId,
-        other_batch: &ImportBatchId,
-        acct: &AccountId,
-    ) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 9, 67).await;
-        let (_survivor, owned) = postings.split_first().expect("at least one posting");
-        for (index, posting_id) in owned.iter().enumerate() {
-            let slot = u32::try_from(index).expect("small index");
-            let mine = AttachSpec {
-                owns_posting: true,
-                occurrence: slot.checked_mul(2).expect("small index"),
-                amount: 67,
-            };
-            attach_at(pool, batch, &tx, posting_id, acct, &mine).await;
-            let theirs = AttachSpec {
-                owns_posting: false,
-                occurrence: slot
-                    .checked_mul(2)
-                    .and_then(|even| even.checked_add(1))
-                    .expect("small index"),
-                amount: 67,
-            };
-            attach_at(pool, other_batch, &tx, posting_id, acct, &theirs).await;
-        }
-    }
-
-    /// Tombstoned: nine references the batch owns, already orphaned before
-    /// discard — the posting and its transaction are otherwise untouched, so
-    /// this contributes only `freed_tombstones`.
-    async fn tombstoned_scenario(pool: &SqlitePool, batch: &ImportBatchId, acct: &AccountId) {
-        for amount in [56_i64, 57, 58, 59, 60, 62, 63, 64, 65] {
-            let (tx, postings) = transaction_with_postings(pool, acct, 1, amount).await;
-            let posting = postings.first().expect("one posting");
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence: 0,
-                amount,
-            };
-            let reference = attach_at(pool, batch, &tx, posting, acct, &spec).await;
-            tombstone(pool, &reference).await;
-        }
-    }
-
-    /// Collateral: one transaction holding the discarded batch's own posting
-    /// plus seven already-orphaned references belonging to `other_batch`.
-    /// Once the discarded batch's posting is removed the transaction empties
-    /// and is deleted, sweeping the other batch's leftover tombstones with
-    /// it — contributing `other_batch_references_removed` alongside
-    /// `removed_postings`/`removed_transactions`.
-    async fn collateral_scenario(
-        pool: &SqlitePool,
-        batch: &ImportBatchId,
-        other_batch: &ImportBatchId,
-        acct: &AccountId,
-    ) {
-        let (tx, postings) = transaction_with_postings(pool, acct, 8, 61).await;
-        let (mine, others) = postings.split_first().expect("at least one posting");
-        let spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 61,
-        };
-        attach_at(pool, batch, &tx, mine, acct, &spec).await;
-        for (index, other_posting) in others.iter().enumerate() {
-            let occurrence = u32::try_from(index)
-                .expect("small index")
-                .checked_add(1)
-                .expect("small index");
-            let other_spec = AttachSpec {
-                owns_posting: true,
-                occurrence,
-                amount: 61,
-            };
-            let reference =
-                attach_at(pool, other_batch, &tx, other_posting, acct, &other_spec).await;
-            tombstone(pool, &reference).await;
-            delete_posting(pool, other_posting).await;
-        }
-    }
-
-    /// Builds a [`bc_core::DiscardOutcome`] (via a real discard) with every
-    /// optional count non-zero and pairwise distinct, so a transposed pair in
-    /// the report would be visible rather than coincidentally matching.
-    ///
-    /// The nine counts, by construction:
-    /// - `edited_postings` = 1 (one owned posting, recategorised before discard)
-    /// - `reconciled_postings` = 2 (two owned postings in one reconciled transaction)
-    /// - `detached_adopted` = 3 (three adopted-only references)
-    /// - `flagged_postings` = 4 (four owned postings in one flagged transaction)
-    /// - `removed_transactions` = 5 (plain, edited, reconciled, flagged, collateral)
-    /// - `other_batch_references_removed` = 7 (seven orphaned references from
-    ///   another batch, swept when the collateral transaction empties)
-    /// - `other_batch_references_tombstoned` = 8 (eight adopting references
-    ///   from another batch, left naming deleted postings on a transaction
-    ///   that survived)
-    /// - `freed_tombstones` = 9 (nine references tombstoned before discard)
-    /// - `removed_postings` = 18 (2 plain + 1 edited + 2 reconciled + 4 flagged
-    ///   + 1 collateral + 8 surviving-collateral)
-    /// - `removed_tags` = 2, `kept_tags` = 1 (three tags minted, one since
-    ///   applied to an account by hand)
-    /// - `reverted_edits` = 6, `kept_edits` = 10, `kept_added_postings` =
-    ///   12, `restored_transactions` = 11 (see [`edit_scenario`])
-    async fn discard_everything_at_once(
-        pool: &SqlitePool,
-    ) -> (bc_core::DiscardOutcome, bc_core::ImportBatch) {
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let batch = batches.open(None, "csv").await.expect("open");
-        let other_batch = batches.open(None, "ofx").await.expect("open other");
-        let acct = account(pool, "Checking").await;
-        let elsewhere = account(pool, "Savings").await;
-
-        plain_scenario(pool, &batch, &acct).await;
-        edited_scenario(pool, &batch, &acct, &elsewhere).await;
-        reconciled_scenario(pool, &batch, &acct).await;
-        flagged_scenario(pool, &batch, &acct).await;
-        adopted_scenario(pool, &batch, &acct).await;
-        tombstoned_scenario(pool, &batch, &acct).await;
-        collateral_scenario(pool, &batch, &other_batch, &acct).await;
-        surviving_collateral_scenario(pool, &batch, &other_batch, &acct).await;
-        tag_scenario(pool, &batch, &acct).await;
-        declaration_scenario(pool, &batch, &other_batch).await;
-        edit_scenario(pool, &batch, &acct).await;
-
-        let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches
-            .discard(&batch, None)
-            .await
-            .expect("discard")
-            .outcome;
-        (outcome, record)
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn every_optional_discard_line_fires_with_a_distinct_count(pool: SqlitePool) {
-        let (outcome, record) = discard_everything_at_once(&pool).await;
-
-        pretty_assertions::assert_eq!(outcome.removed_postings, 18);
-        pretty_assertions::assert_eq!(outcome.removed_transactions, 5);
-        pretty_assertions::assert_eq!(outcome.edited_postings, 1);
-        pretty_assertions::assert_eq!(outcome.reconciled_postings, 2);
-        pretty_assertions::assert_eq!(outcome.flagged_postings, 4);
-        pretty_assertions::assert_eq!(outcome.detached_adopted, 3);
-        pretty_assertions::assert_eq!(outcome.freed_tombstones, 9);
-        pretty_assertions::assert_eq!(outcome.other_batch_references_removed, 7);
-        pretty_assertions::assert_eq!(outcome.other_batch_references_tombstoned, 8);
-        pretty_assertions::assert_eq!(outcome.removed_tags, 2);
-        pretty_assertions::assert_eq!(outcome.kept_tags, 1);
-        pretty_assertions::assert_eq!(outcome.removed_accounts, 3);
-        pretty_assertions::assert_eq!(outcome.kept_accounts, 1);
-        pretty_assertions::assert_eq!(outcome.reverted_fields, 2);
-        pretty_assertions::assert_eq!(outcome.reverted_edits, 6);
-        pretty_assertions::assert_eq!(outcome.kept_edits, 10);
-        pretty_assertions::assert_eq!(outcome.kept_added_postings, 12);
-        pretty_assertions::assert_eq!(outcome.restored_transactions, 11);
-
-        // The header names the batch ID and start time, both fresh per test
-        // run; redact them to fixed placeholders so the snapshot is stable.
-        let stabilised = super::render_discard(&outcome, &record, None)
-            .replace(&outcome.batch_id.to_string(), "BATCH_ID")
-            .replace(&record.started_at.to_string(), "STARTED_AT");
-        insta::assert_snapshot!(stabilised);
-
-        let payload = super::discard_to_json(&outcome, &record, None);
-        pretty_assertions::assert_eq!(
-            payload,
-            serde_json::json!({
-                "batch": outcome.batch_id.to_string(),
-                "importer": "csv",
-                "started_at": record.started_at.to_string(),
-                "removed_postings": 18_usize,
-                "removed_transactions": 5_usize,
-                "detached_adopted": 3_usize,
-                "freed_tombstones": 9_usize,
-                "other_batch_references_removed": 7_usize,
-                "other_batch_references_tombstoned": 8_usize,
-                "edited_postings": 1_usize,
-                "reconciled_postings": 2_usize,
-                "flagged_postings": 4_usize,
-                "removed_tags": 2_usize,
-                "kept_tags": 1_usize,
-                "removed_accounts": 3_usize,
-                "kept_accounts": 1_usize,
-                "reverted_fields": 2_usize,
-                "reverted_edits": 6_usize,
-                "kept_edits": 10_usize,
-                "kept_added_postings": 12_usize,
-                "restored_transactions": 11_usize,
-                "snapshot": null,
-            }),
-            "the JSON surface must derive from the same outcome as the human report, \
-             not a separately maintained count"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_blocked_discard_names_a_later_edit(pool: SqlitePool) {
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let statement = batches.open(None, "csv").await.expect("open statement");
-        let apply = batches.open(None, "bc-apply").await.expect("open apply");
-        let acct = account(&pool, "Checking").await;
-        let (tx, legs) = transaction_with_postings(&pool, &acct, 1, 50).await;
-        let leg = legs.first().expect("one leg");
-        let spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 50,
-        };
-        attach_at(&pool, &statement, &tx, leg, &acct, &spec).await;
-        let stored = bc_core::TransactionService::new(pool.clone())
-            .find_by_id(&tx)
-            .await
-            .expect("find");
-        batches
-            .record_edit(&apply, &tx, &stored, Some(&stored), &[])
-            .await
-            .expect("record edit");
-
-        let record = batches.find_by_id(&statement).await.expect("find");
-        let err = batches
-            .ensure_discardable(&statement)
-            .await
-            .expect_err("blocked");
-        let bc_core::BcError::DiscardBlocked { dependants, .. } = err else {
-            panic!("expected DiscardBlocked, got {err:?}");
-        };
-
-        let rendered = super::render_blocked(&record, &dependants);
-        assert!(
-            rendered.contains(&format!("  {apply} (bc-apply, ")),
-            "the editing batch is named, got:\n{rendered}"
-        );
-        assert!(
-            rendered.contains(") — 1 transaction edited or deleted\n"),
-            "an edit with no legs reads as an edit, got:\n{rendered}"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_blocked_discard_counts_legs_and_edits_apart(pool: SqlitePool) {
-        // The later run adds a leg to one of the statement's transactions and
-        // edits the other, so neither count may absorb the other.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let statement = batches.open(None, "csv").await.expect("open statement");
-        let apply = batches.open(None, "bc-apply").await.expect("open apply");
-        let acct = account(&pool, "Checking").await;
-        let (split, split_legs) = transaction_with_postings(&pool, &acct, 2, 50).await;
-        for (occurrence, (leg, batch)) in split_legs.iter().zip([&statement, &apply]).enumerate() {
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence: u32::try_from(occurrence).expect("small index"),
-                amount: 50,
-            };
-            attach_at(&pool, batch, &split, leg, &acct, &spec).await;
-        }
-        let (edited, edited_legs) = transaction_with_postings(&pool, &acct, 1, 51).await;
-        let spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 51,
-        };
-        let leg = edited_legs.first().expect("one leg");
-        attach_at(&pool, &statement, &edited, leg, &acct, &spec).await;
-        let stored = bc_core::TransactionService::new(pool.clone())
-            .find_by_id(&edited)
-            .await
-            .expect("find");
-        batches
-            .record_edit(&apply, &edited, &stored, Some(&stored), &[])
-            .await
-            .expect("record edit");
-
-        let record = batches.find_by_id(&statement).await.expect("find");
-        let err = batches
-            .ensure_discardable(&statement)
-            .await
-            .expect_err("blocked");
-        let bc_core::BcError::DiscardBlocked { dependants, .. } = err else {
-            panic!("expected DiscardBlocked, got {err:?}");
-        };
-
-        let rendered = super::render_blocked(&record, &dependants);
-        assert!(
-            rendered.contains(") — 1 posting on 1 transaction; 1 transaction edited or deleted\n"),
-            "the leg and the edit are counted apart, got:\n{rendered}"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_blocked_discard_names_the_batches_to_discard_first(pool: SqlitePool) {
-        // Three runs on one account: the oldest owns two legs on each of two
-        // transactions, the middle run adds a leg to each, the newest adds a
-        // leg to the first. Real dependants, since the struct cannot be built
-        // outside core.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let oldest = batches.open(None, "csv").await.expect("open oldest");
-        let middle = batches.open(None, "csv").await.expect("open middle");
-        let newest = batches.open(None, "ledger").await.expect("open newest");
-        let acct = account(&pool, "Checking").await;
-        let (tx_a, legs_a) = transaction_with_postings(&pool, &acct, 4, 50).await;
-        let (tx_b, legs_b) = transaction_with_postings(&pool, &acct, 3, 50).await;
-        let [a0, a1, a2, a3] = legs_a.as_slice() else {
-            panic!("four legs");
-        };
-        let [b0, b1, b2] = legs_b.as_slice() else {
-            panic!("three legs");
-        };
-        let legs = [
-            (&oldest, &tx_a, a0),
-            (&oldest, &tx_a, a1),
-            (&oldest, &tx_b, b0),
-            (&oldest, &tx_b, b1),
-            (&middle, &tx_a, a2),
-            (&middle, &tx_b, b2),
-            (&newest, &tx_a, a3),
-        ];
-        for (occurrence, (batch, tx, leg)) in (0_u32..).zip(legs) {
-            let spec = AttachSpec {
-                owns_posting: true,
-                occurrence,
-                amount: 50,
-            };
-            attach_at(&pool, batch, tx, leg, &acct, &spec).await;
-        }
-
-        let record = batches.find_by_id(&oldest).await.expect("find");
-        let err = batches
-            .ensure_discardable(&oldest)
-            .await
-            .expect_err("blocked");
-        let bc_core::BcError::DiscardBlocked { dependants, .. } = err else {
-            panic!("expected DiscardBlocked, got {err:?}");
-        };
-
-        let mut stabilised = super::render_blocked(&record, &dependants)
-            .replace(&oldest.to_string(), "OLDEST")
-            .replace(&record.started_at.to_string(), "STARTED_AT")
-            .replace(&newest.to_string(), "NEWEST")
-            .replace(&middle.to_string(), "MIDDLE");
-        for (dependant, label) in dependants.iter().zip(["NEWEST_STARTED", "MIDDLE_STARTED"]) {
-            stabilised = stabilised.replace(&dependant.started_at.to_string(), label);
-        }
-        insta::assert_snapshot!(stabilised);
-
-        let one = super::render_blocked(&record, dependants.get(..1).expect("one dependant"));
-        assert!(
-            one.starts_with(&format!(
-                "cannot discard batch {oldest} ({}, {}): a later batch built on",
-                record.importer, record.started_at
-            )),
-            "a single dependant is named in the singular, got:\n{one}"
-        );
-        assert!(
-            one.ends_with("Discard it first."),
-            "a single dependant needs no ordering advice, got:\n{one}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_blocked_discard_does_not_snapshot() {
-        // The block is raised by the same pre-snapshot check as a repeat
-        // discard, so a refused discard costs no database copy either.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, older) = context_with_a_batch(home.path(), true).await;
-        // The test helpers build their services from a pool; the context
-        // exposes only the path, so open a second pool on the same file.
-        let pool = SqlitePool::connect(&format!("sqlite:{}", ctx.backup.db_path().display()))
-            .await
-            .expect("open the context's database");
-        let newer = ctx.batches.open(None, "ledger").await.expect("open newer");
-        let acct = account(&pool, "Checking").await;
-        let (tx, postings) = transaction_with_postings(&pool, &acct, 2, 50).await;
-        let [older_leg, newer_leg] = postings.as_slice() else {
-            panic!("two postings");
-        };
-        let older_spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 50,
-        };
-        attach_at(&pool, &older, &tx, older_leg, &acct, &older_spec).await;
-        let newer_spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 1,
-            amount: 50,
-        };
-        attach_at(&pool, &newer, &tx, newer_leg, &acct, &newer_spec).await;
-
-        let err = super::execute_discard(
-            super::DiscardArgs {
-                batch: older.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect_err("blocked");
-
-        assert!(
-            err.to_string().contains(&newer.to_string()),
-            "the diagnostic names the batch to discard first, got: {err}"
-        );
-        assert_eq!(pre_discard_snapshots(&backup_dir), 0);
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_mixed_discard_gates_each_line_on_its_own_count(pool: SqlitePool) {
-        // Only `reconciled_postings` is non-zero; every other optional count
-        // is zero. A line gated on the wrong field (say, the reconciled line
-        // keyed off `edited_postings`) would pass both the all-zero and
-        // all-non-zero cases above but fail here.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let batch = batches.open(None, "csv").await.expect("open");
-        let acct = account(&pool, "Checking").await;
-
-        reconciled_scenario(&pool, &batch, &acct).await;
-
-        let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches
-            .discard(&batch, None)
-            .await
-            .expect("discard")
-            .outcome;
-
-        pretty_assertions::assert_eq!(outcome.edited_postings, 0);
-        pretty_assertions::assert_eq!(outcome.reconciled_postings, 2);
-        pretty_assertions::assert_eq!(outcome.detached_adopted, 0);
-        pretty_assertions::assert_eq!(outcome.freed_tombstones, 0);
-        pretty_assertions::assert_eq!(outcome.other_batch_references_removed, 0);
-
-        let rendered = super::render_discard(&outcome, &record, None);
-        assert!(
-            rendered.contains("reconciled"),
-            "the one non-zero optional line must fire"
-        );
-        assert!(!rendered.contains("edited"));
-        assert!(!rendered.contains("adopted"));
-        assert!(!rendered.contains("freed"));
-        assert!(!rendered.contains("other reference"));
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_single_collateral_reference_reads_grammatically(pool: SqlitePool) {
-        // Drive a real discard with exactly one other-batch reference riding
-        // on the swept transaction. An inverted comparison in the
-        // pronoun/suffix ternaries would flip both branches at once and still
-        // read as grammatical nonsense, so this has to check the actual words,
-        // not just that a line fired.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let batch = batches.open(None, "csv").await.expect("open");
-        let other_batch = batches.open(None, "ofx").await.expect("open other");
-        let acct = account(&pool, "Checking").await;
-
-        let (tx, postings) = transaction_with_postings(&pool, &acct, 2, 62).await;
-        let (mine, others) = postings.split_first().expect("two postings");
-        let other_posting = others.first().expect("one other posting");
-        let spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 0,
-            amount: 62,
-        };
-        attach_at(&pool, &batch, &tx, mine, &acct, &spec).await;
-        let other_spec = AttachSpec {
-            owns_posting: true,
-            occurrence: 1,
-            amount: 62,
-        };
-        let reference =
-            attach_at(&pool, &other_batch, &tx, other_posting, &acct, &other_spec).await;
-        tombstone(&pool, &reference).await;
-        delete_posting(&pool, other_posting).await;
-
-        let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches
-            .discard(&batch, None)
-            .await
-            .expect("discard")
-            .outcome;
-
-        pretty_assertions::assert_eq!(outcome.other_batch_references_removed, 1);
-
-        let rendered = super::render_discard(&outcome, &record, None);
-        assert!(
-            rendered.contains("1 other reference removed with its transaction"),
-            "a singular count must read 'its transaction', not 'their transactions': {rendered}"
-        );
-        assert!(
-            !rendered.contains("their"),
-            "the plural pronoun must not appear for a singular count: {rendered}"
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn a_flagged_transaction_is_not_reported_as_reconciled(pool: SqlitePool) {
-        // `flagged` and `reconciled` are both "not unreconciled", so a
-        // predicate testing for that would fold them together and tell the
-        // user their flagged rows had been confirmed against a statement.
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let batch = batches.open(None, "csv").await.expect("open");
-        let acct = account(&pool, "Checking").await;
-
-        flagged_scenario(&pool, &batch, &acct).await;
-
-        let record = batches.find_by_id(&batch).await.expect("find");
-        let outcome = batches
-            .discard(&batch, None)
-            .await
-            .expect("discard")
-            .outcome;
-
-        pretty_assertions::assert_eq!(outcome.flagged_postings, 4);
-        pretty_assertions::assert_eq!(
-            outcome.reconciled_postings,
-            0,
-            "a flagged transaction was never reconciled"
-        );
-
-        let rendered = super::render_discard(&outcome, &record, None);
-        assert!(rendered.contains("4 of them sat in flagged transactions"));
-        assert!(
-            !rendered.contains("reconciled"),
-            "nothing here was reconciled: {rendered}"
-        );
-    }
-
-    /// Builds a context over a temporary database, with a batch already open
-    /// and closed, ready to discard.
-    ///
-    /// # Arguments
-    ///
-    /// * `home` - Directory to hold the database and the backup directory.
-    /// * `auto_pre_discard` - The setting under test.
-    ///
-    /// # Returns
-    ///
-    /// The context, the directory backups are written to, and the ID of the
-    /// closed batch.
-    async fn context_with_a_batch(
-        home: &std::path::Path,
-        auto_pre_discard: bool,
-    ) -> (
-        crate::context::AppContext,
-        std::path::PathBuf,
-        bc_models::ImportBatchId,
-    ) {
-        let (mut ctx, backup_dir) = context_in(home, true).await;
-        ctx.auto_pre_discard = auto_pre_discard;
-
-        let batch_id = ctx.batches.open(None, "stub").await.expect("open");
-        ctx.batches
-            .close(&batch_id, bc_core::ImportBatchCounts::default())
-            .await
-            .expect("close");
-
-        (ctx, backup_dir, batch_id)
-    }
-
-    /// Counts `pre-discard` snapshots in `dir`.
-    fn pre_discard_snapshots(dir: &std::path::Path) -> usize {
-        std::fs::read_dir(dir).map_or(0, |entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .ends_with(".pre-discard.sqlite")
-                })
-                .count()
+    /// A batch from the JSON its fields serialise to.
+    fn batch(importer: &str, profile: Option<&str>, state: &str, counts: &Value) -> Value {
+        json!({
+            "id": "import_batch_01h455vb4pex5vsknk084sn02q",
+            "profile": profile,
+            "importer": importer,
+            "started_at": "2026-01-03T09:00:00Z",
+            "finished_at": null,
+            "state": { "kind": state },
+            "counts": counts,
+            "discard": null,
         })
     }
 
-    #[tokio::test]
-    async fn a_discard_snapshots_the_database_first() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, batch_id) = context_with_a_batch(home.path(), true).await;
-
-        super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect("discard");
-
-        assert_eq!(pre_discard_snapshots(&backup_dir), 1);
-    }
-
-    #[tokio::test]
-    async fn auto_pre_discard_false_suppresses_the_snapshot() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, batch_id) = context_with_a_batch(home.path(), false).await;
-
-        super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect("discard");
-
-        assert_eq!(pre_discard_snapshots(&backup_dir), 0);
-    }
-
-    #[tokio::test]
-    async fn a_discard_records_the_snapshot_it_took() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, batch_id) = context_with_a_batch(home.path(), true).await;
-
-        super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect("discard");
-
-        let records = ctx.batches.discards().await.expect("discards");
-        let [record] = records.as_slice() else {
-            panic!("one discard, got {records:?}");
+    #[test]
+    fn list_renders_each_outcome_state() {
+        let counts = |new: u64, attached: u64, skipped: u64| {
+            json!({
+                "new_transactions": new,
+                "attached_postings": attached,
+                "skipped_postings": skipped,
+                "unresolved_account_postings": skipped,
+                "unresolved_commodity_postings": 0_u64,
+                "other_skipped_postings": 0_u64,
+            })
         };
-        let snapshot = record.snapshot.as_ref().expect("the snapshot is recorded");
-        assert!(snapshot.starts_with(&backup_dir), "{snapshot:?}");
-        assert!(
-            snapshot.exists(),
-            "the recorded path names the snapshot taken"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_discard_without_a_snapshot_records_none() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, _backup_dir, batch_id) = context_with_a_batch(home.path(), false).await;
-
-        super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect("discard");
-
-        let records = ctx.batches.discards().await.expect("discards");
-        assert_eq!(
-            records
-                .iter()
-                .map(|record| record.snapshot.clone())
-                .collect::<Vec<_>>(),
-            vec![None]
-        );
-    }
-
-    #[sqlx::test(migrations = "../bc-core/migrations")]
-    async fn the_discard_report_names_its_snapshot(pool: SqlitePool) {
-        let batches = bc_core::ImportBatchService::new(pool.clone());
-        let id = batches.open(None, "csv").await.expect("open");
-        let record = batches.find_by_id(&id).await.expect("find");
-        let snapshot = std::path::Path::new("/backups/ledger.pre-discard.sqlite");
-        let outcome = batches
-            .discard(&id, Some(snapshot))
-            .await
-            .expect("discard")
-            .outcome;
-
-        let rendered = super::render_discard(&outcome, &record, Some(snapshot));
-        let payload = super::discard_to_json(&outcome, &record, Some(snapshot));
-
-        assert!(
-            rendered.contains("  Pre-discard snapshot: /backups/ledger.pre-discard.sqlite\n"),
-            "{rendered}"
-        );
-        assert_eq!(
-            payload.get("snapshot"),
-            Some(&serde_json::json!("/backups/ledger.pre-discard.sqlite"))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_repeat_discard_does_not_snapshot() {
-        // The already-discarded guard lives in core's `discard`, but it must
-        // be checked here too, before the snapshot: otherwise a repeat
-        // discard pays for a full database copy and then errors anyway.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, batch_id) = context_with_a_batch(home.path(), true).await;
-
-        super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await
-        .expect("first discard");
-        assert_eq!(pre_discard_snapshots(&backup_dir), 1);
-
-        let result = super::execute_discard(
-            super::DiscardArgs {
-                batch: batch_id.to_string(),
-            },
-            &ctx,
-        )
-        .await;
-
-        assert!(
-            matches!(
-                result,
-                Err(crate::error::CliError::Core(
-                    bc_core::BcError::InvalidInput(_)
-                ))
+        let batches: Vec<bc_api::ImportBatchInfo> = serde_json::from_value(json!([
+            batch("beancount", None, "complete", &counts(0, 0, 0)),
+            batch("ledger", Some("cash"), "incomplete", &Value::Null),
+            batch("ofx", None, "discarded", &counts(1, 0, 0)),
+            batch(
+                "csv",
+                Some("everyday-spending"),
+                "complete",
+                &counts(12, 3, 7)
             ),
-            "a repeat discard must still surface core's own error"
+        ]))
+        .expect("fixture matches ImportBatchInfo");
+
+        insta::assert_snapshot!(super::render_list(&batches));
+    }
+
+    #[test]
+    fn an_empty_list_says_so() {
+        insta::assert_snapshot!(super::render_list(&[]), @"No import runs recorded.\n");
+    }
+
+    /// The discard report for `counts`, with every other count zero.
+    fn discard_report(counts: Value, snapshot: Option<&str>) -> String {
+        let zeros = json!({
+            "removed_postings": 0_u64,
+            "removed_transactions": 0_u64,
+            "detached_adopted": 0_u64,
+            "freed_tombstones": 0_u64,
+            "other_batch_references_removed": 0_u64,
+            "other_batch_references_tombstoned": 0_u64,
+            "edited_postings": 0_u64,
+            "reconciled_postings": 0_u64,
+            "flagged_postings": 0_u64,
+            "removed_tags": 0_u64,
+            "kept_tags": 0_u64,
+            "removed_accounts": 0_u64,
+            "kept_accounts": 0_u64,
+            "reverted_fields": 0_u64,
+            "reverted_edits": 0_u64,
+            "kept_edits": 0_u64,
+            "kept_added_postings": 0_u64,
+            "restored_transactions": 0_u64,
+        });
+        let discard = serde_json::from_value(json!({
+            "counts": merge(zeros, counts),
+            "discarded_at": "2026-01-04T10:00:00Z",
+            "snapshot": snapshot,
+        }))
+        .expect("fixture matches DiscardInfo");
+        super::render_discard(&discard, "BATCH_ID (csv, STARTED_AT)")
+    }
+
+    #[test]
+    fn the_discard_report_names_only_what_happened() {
+        insta::assert_snapshot!(discard_report(json!({}), None), @"
+        Discarded batch BATCH_ID (csv, STARTED_AT).
+          0 postings removed, 0 transactions removed
+        ");
+    }
+
+    #[test]
+    fn every_optional_discard_line_fires_with_a_distinct_count() {
+        let report = discard_report(
+            json!({
+                "removed_postings": 18_u64,
+                "removed_transactions": 5_u64,
+                "edited_postings": 1_u64,
+                "reconciled_postings": 2_u64,
+                "flagged_postings": 4_u64,
+                "detached_adopted": 3_u64,
+                "freed_tombstones": 9_u64,
+                "other_batch_references_removed": 7_u64,
+                "other_batch_references_tombstoned": 8_u64,
+                "removed_tags": 2_u64,
+                "kept_tags": 1_u64,
+                "removed_accounts": 3_u64,
+                "kept_accounts": 1_u64,
+                "reverted_fields": 2_u64,
+                "reverted_edits": 6_u64,
+                "kept_edits": 10_u64,
+                "kept_added_postings": 12_u64,
+                "restored_transactions": 11_u64,
+            }),
+            None,
         );
-        assert_eq!(
-            pre_discard_snapshots(&backup_dir),
-            1,
-            "the repeat must not write a second, wasted snapshot"
+        insta::assert_snapshot!(report);
+    }
+
+    /// Each line must depend on its own count: a line that read another one
+    /// would pass when every count is zero, and when none is.
+    #[rstest]
+    #[case::reconciled("reconciled_postings", "  1 of them sat in reconciled transactions")]
+    #[case::flagged("flagged_postings", "  1 of them sat in flagged transactions")]
+    #[case::one_reference(
+        "other_batch_references_removed",
+        "  1 other reference removed with its transaction"
+    )]
+    #[case::one_tombstone(
+        "other_batch_references_tombstoned",
+        "  1 reference from another batch lost its posting"
+    )]
+    fn a_discard_line_follows_its_own_count(#[case] count: &str, #[case] expected: &str) {
+        let counts = Value::Object(core::iter::once((count.to_owned(), json!(1_u64))).collect());
+
+        let report = discard_report(counts, None);
+
+        assert_eq!(report.lines().skip(2).collect::<Vec<_>>(), vec![expected]);
+    }
+
+    #[test]
+    fn the_discard_report_names_its_snapshot() {
+        let report = discard_report(json!({}), Some("/backups/ledger.pre-discard.sqlite"));
+
+        assert!(
+            report.ends_with("\n  Pre-discard snapshot: /backups/ledger.pre-discard.sqlite\n"),
+            "got:\n{report}"
         );
     }
 
-    #[tokio::test]
-    async fn an_unparsable_batch_id_is_an_argument_error() {
-        // Parsing happens before any database work, so a typo does not
-        // snapshot. Driving the whole command is what pins that ordering:
-        // parsing the ID in isolation would pass with the parse moved below
-        // the snapshot.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, _batch_id) = context_with_a_batch(home.path(), true).await;
-
-        let result = super::execute_discard(
-            super::DiscardArgs {
-                batch: "not-a-batch-id".to_owned(),
-            },
-            &ctx,
-        )
-        .await;
-
-        assert!(
-            matches!(result, Err(crate::error::CliError::Arg(_))),
-            "a malformed ID is the user's argument error, not a core failure"
-        );
-        assert_eq!(
-            pre_discard_snapshots(&backup_dir),
-            0,
-            "a typo must not cost a full database copy"
-        );
+    /// A later batch with `postings` on `transactions`, which it also changed
+    /// `edited` of.
+    fn dependant(name: &str, postings: u64, transactions: u64, edited: u64) -> Value {
+        json!({
+            "batch_id": name,
+            "importer": "csv",
+            "started_at": format!("{name}_STARTED"),
+            "postings": postings,
+            "transactions": transactions,
+            "edited": edited,
+        })
     }
 
-    #[tokio::test]
-    async fn an_unknown_batch_id_does_not_snapshot() {
-        // Same ordering guarantee one step later: the ID parses, but names no
-        // batch. Resolution has to happen before the snapshot too.
-        let home = tempfile::tempdir().expect("tempdir");
-        let (ctx, backup_dir, _batch_id) = context_with_a_batch(home.path(), true).await;
+    /// The refusal to discard `OLDEST` because of `batches`.
+    fn blocked(batches: Value) -> String {
+        let dependants: Vec<bc_api::DiscardDependant> =
+            serde_json::from_value(batches).expect("fixture matches DiscardDependant");
+        super::render_blocked("OLDEST (csv, STARTED_AT)", &dependants)
+    }
 
-        let result = super::execute_discard(
-            super::DiscardArgs {
-                batch: bc_models::ImportBatchId::new().to_string(),
-            },
-            &ctx,
-        )
-        .await;
+    #[test]
+    fn a_blocked_discard_names_the_batches_to_discard_first() {
+        insta::assert_snapshot!(blocked(json!([
+            dependant("NEWEST", 1, 1, 0),
+            dependant("MIDDLE", 2, 2, 0),
+        ])));
+    }
 
-        assert!(
-            matches!(
-                result,
-                Err(crate::error::CliError::Core(bc_core::BcError::NotFound(_)))
-            ),
-            "an unknown batch must be reported as not found"
-        );
+    #[rstest]
+    #[case::edits(0, 1, "1 transaction edited or deleted")]
+    #[case::legs_and_edits(1, 1, "1 posting on 1 transaction; 1 transaction edited or deleted")]
+    fn a_blocked_discard_counts_legs_and_edits_apart(
+        #[case] postings: u64,
+        #[case] edited: u64,
+        #[case] built: &str,
+    ) {
         assert_eq!(
-            pre_discard_snapshots(&backup_dir),
-            0,
-            "an unknown batch must not cost a full database copy"
+            blocked(json!([dependant("NEWER", postings, postings, edited)])),
+            format!(
+                "cannot discard batch OLDEST (csv, STARTED_AT): a later batch built on its \
+                 transactions\n  NEWER (csv, NEWER_STARTED) — {built}\nDiscard it first."
+            )
         );
     }
 }

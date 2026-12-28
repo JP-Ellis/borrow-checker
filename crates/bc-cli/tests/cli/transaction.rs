@@ -673,12 +673,19 @@ async fn delete_imported_transaction_then_release_it(#[case] imported: usize, #[
     );
 }
 
-/// Lists `import rejected --json` with `--account path`.
+/// The rows of `import rejected --json` with `--account path`.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper panics on a malformed reply"
+)]
 fn rejected_on(ctx: &TestContext, path: &str) -> serde_json::Value {
     json_of(
         ctx.command()
             .args(["--json", "import", "rejected", "--account", path]),
     )
+    .get("value")
+    .expect("the reply has a value")
+    .clone()
 }
 
 #[tokio::test]

@@ -660,6 +660,7 @@ async fn balance(
 mod tests {
     use bc_api::AccountPatchDto;
     use bc_api::BcError;
+    use bc_api::commands;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
 
@@ -675,35 +676,33 @@ mod tests {
         settings.set_db_path(dir.path().join("ledger.db"));
         settings.set_backup_dir(dir.path().join("backups"));
         let ctx = AppContext::open(&settings, false).await.expect("open");
-        let id = ctx
-            .accounts
-            .create()
-            .name("Cash")
-            .account_type(bc_models::AccountType::Asset)
-            .call()
+        ctx.backend
+            .call::<commands::CreateAccountPath>(commands::CreateAccountPathArgs {
+                path: "Assets".to_owned(),
+                account_type: None,
+                description: None,
+                tags: Vec::new(),
+                opened_on: None,
+                acquisition: None,
+            })
             .await
             .expect("create account");
-        let loaded = load(&ctx, "Cash".to_owned()).await.expect("load");
-        // A web edit lands between the command's read and its write.
-        ctx.accounts
-            .set_opened_on(&id, Some(date(2026, 1, 1)))
-            .await
-            .expect("web edit");
-
-        let refused = update(
-            &ctx,
-            &loaded,
+        let opened_on = |day| {
             AccountPatchDto::builder()
-                .opened_on(Some(date(2026, 2, 2)))
-                .build(),
-        )
-        .await;
+                .opened_on(Some(date(2026, 1, day)))
+                .build()
+        };
+        let loaded = load(&ctx, "Assets".to_owned()).await.expect("load");
+        // A web edit lands between the command's read and its write.
+        update(&ctx, &loaded, opened_on(1)).await.expect("web edit");
+
+        let refused = update(&ctx, &loaded, opened_on(2)).await;
 
         assert!(
             matches!(refused, Err(CliError::Service(BcError::Conflict(_)))),
             "{refused:?}"
         );
-        let stored = load(&ctx, id.to_string()).await.expect("reload");
+        let stored = load(&ctx, "Assets".to_owned()).await.expect("reload");
         assert_eq!(stored.opened_on, Some(date(2026, 1, 1)));
     }
 }

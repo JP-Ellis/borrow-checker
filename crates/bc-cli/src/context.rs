@@ -1,4 +1,4 @@
-//! Application context: the command backend and the core service handles.
+//! Application context: the command backend and the output mode.
 
 use crate::backend::Backend;
 
@@ -9,27 +9,14 @@ pub struct AppContext {
     pub json: bool,
     /// Runs the commands of `bc-api`.
     pub backend: Backend,
-    /// Account service.
-    pub accounts: bc_core::AccountService,
-    /// Import source references, for releasing rejected rows.
-    pub sources: bc_core::SourceService,
-    /// Backup service (snapshot + restore + rotation).
-    pub backup: std::sync::Arc<bc_core::BackupService>,
-    /// Import batch provenance service.
-    pub batches: bc_core::ImportBatchService,
-    /// Runs import profiles: `import run` and `sync` both go through it.
-    pub engine: bc_core::ImportEngine,
-    /// Whether to snapshot the database before discarding an import batch.
-    pub auto_pre_discard: bool,
 }
 
 impl AppContext {
     /// Opens the ledger named by [`bc_config::Settings::db_path`], creating it
     /// if it does not exist.
     ///
-    /// The core handles share the backend's connection pool and plugins, so
-    /// the ledger opens once. A plugin registry that fails to initialise is
-    /// logged, and the CLI runs without plugins.
+    /// A plugin registry that fails to initialise is logged, and the CLI runs
+    /// without plugins.
     ///
     /// # Arguments
     ///
@@ -44,16 +31,9 @@ impl AppContext {
     #[inline]
     pub async fn open(settings: &bc_config::Settings, json: bool) -> crate::error::CliResult<Self> {
         let state = bc_service::AppState::open_shared(settings).await?;
-        let core = state.core_handles();
         Ok(Self {
             json,
             backend: Backend::Local(Box::new(state)),
-            accounts: core.accounts,
-            sources: core.sources,
-            backup: core.backup,
-            batches: core.batches,
-            engine: core.engine,
-            auto_pre_discard: core.auto_pre_discard,
         })
     }
 }

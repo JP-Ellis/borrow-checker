@@ -10,7 +10,6 @@
 
 pub(crate) mod api;
 mod commands;
-mod core_handles;
 mod currencies;
 mod dispatch;
 mod leg;
@@ -20,7 +19,6 @@ mod restore;
 mod state;
 mod typed;
 
-pub use core_handles::CoreHandles;
 pub use dispatch::Handle;
 pub use dispatch::dispatch;
 pub use dispatch::parse_args;
