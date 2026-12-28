@@ -58,6 +58,7 @@ const STATS: AccountStats = {
   real_opening: null,
   real_closing: null,
   first_activity: null,
+  includes_archived: false,
 };
 const FILTERED: AccountStats = {
   ...STATS,
@@ -70,9 +71,24 @@ const FILTERED: AccountStats = {
 const CHART = {
   title: 'Cash Flow (Last 3 Months)',
   points: [
-    { label: "apr '26", inflow: amount('900.00'), outflow: amount('680.00') },
-    { label: 'may', inflow: amount('1200.00'), outflow: amount('435.00') },
-    { label: 'jun', inflow: amount('1050.00'), outflow: amount('710.00') },
+    {
+      label: "apr '26",
+      inflow: amount('900.00'),
+      outflow: amount('680.00'),
+      includes_archived: false,
+    },
+    {
+      label: 'may',
+      inflow: amount('1200.00'),
+      outflow: amount('435.00'),
+      includes_archived: false,
+    },
+    {
+      label: 'jun',
+      inflow: amount('1050.00'),
+      outflow: amount('710.00'),
+      includes_archived: false,
+    },
   ],
   error: undefined,
   busy: false,

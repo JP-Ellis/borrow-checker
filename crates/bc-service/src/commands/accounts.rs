@@ -105,6 +105,12 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
         let balances: HashMap<_, _> = totals.defaults().collect();
         let rollups: HashMap<_, _> = totals.rollups()?.collect();
 
+        let parents: HashSet<_> = ctx
+            .accounts
+            .iter()
+            .filter_map(bc_models::Account::parent_id)
+            .collect();
+
         let nodes = ctx
             .accounts
             .iter()
@@ -115,7 +121,8 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
                 let default_code = balance.as_ref().map(|b| b.currency_code.clone());
                 // An empty roll-up entry means the subtree's postings net to zero;
                 // a missing one means it has none. Only the first reads as a zero.
-                let rollup = match rollups.get(id) {
+                let subtree = rollups.get(id);
+                let rollup = match subtree.map(|held| &held.balances) {
                     Some(b) if b.is_empty() => {
                         totals.subtree_commodity(id).map_or_default(|code| {
                             vec![bc_api::Amount::new(rust_decimal::Decimal::ZERO, code)]
@@ -126,6 +133,10 @@ impl Handle<bc_api::commands::ListAccounts> for AppState {
                 };
                 bc_api::AccountNode::from_model(account, &ctx.forest, balance)
                     .with_rollup(rollup)
+                    .with_rollup_archived(
+                        subtree.map_or_default(|held| held.archived.iter().cloned().collect()),
+                    )
+                    .with_has_sub_accounts(parents.contains(id))
                     .with_has_postings(totals.has_own_legs(id))
             })
             .collect::<Vec<_>>();
@@ -1322,7 +1333,8 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
                     bc_api::Amount::from(&real.closing),
                     real.tx_count,
                 )
-                .with_first_activity(first_activity),
+                .with_first_activity(first_activity)
+                .with_includes_archived(include_descendants && real.includes_archived),
             ));
         };
 
@@ -1346,7 +1358,10 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
                 bc_api::Amount::from(&real.opening),
                 bc_api::Amount::from(&real.closing),
             )
-            .with_first_activity(first_activity),
+            .with_first_activity(first_activity)
+            .with_includes_archived(
+                include_descendants && (filtered.includes_archived || real.includes_archived),
+            ),
         ))
     }
 }
@@ -1409,7 +1424,8 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
             .account_id
             .parse::<bc_models::AccountId>()
             .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
-        let scope = scope_ids(self, &id, request.include_descendants).await?;
+        let include_descendants = request.include_descendants;
+        let scope = scope_ids(self, &id, include_descendants).await?;
         let cursor = request
             .cursor
             .as_ref()
@@ -1432,7 +1448,7 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
             .register_page(&query, &scope, cursor.as_ref(), request.limit)
             .await?;
 
-        Ok(Reply::new(bc_api::RegisterPage::new(
+        let reply = bc_api::RegisterPage::new(
             page.rows
                 .into_iter()
                 .map(|r| {
@@ -1453,7 +1469,12 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
             page.total,
             page.next_cursor
                 .map(|c| bc_api::RegisterCursor::new(c.date, c.id.to_string())),
-        )))
+        )
+        .with_accounts(
+            scope.iter().map(ToString::to_string).collect(),
+            include_descendants && page.includes_archived,
+        );
+        Ok(Reply::new(reply))
     }
 }
 
@@ -1773,6 +1794,7 @@ impl Handle<bc_api::commands::GetAccountSparkline> for AppState {
                     bc_api::Amount::from(&b.inflow),
                     bc_api::Amount::from(&b.outflow),
                 )
+                .with_includes_archived(include_descendants && b.includes_archived)
             })
             .collect::<Vec<_>>();
 
@@ -2777,22 +2799,10 @@ mod tests {
         let bank = account(&state, "Bank", bc_models::AccountType::Asset, Some(&assets)).await;
         let old = account(&state, "Old", bc_models::AccountType::Asset, Some(&assets)).await;
         let opening = account(&state, "Opening", bc_models::AccountType::Equity, None).await;
-        transfer(
-            &state,
-            &opening,
-            &bank,
-            jiff::civil::date(2026, 1, 1),
-            dec!(100),
-        )
-        .await;
-        transfer(
-            &state,
-            &opening,
-            &old,
-            jiff::civil::date(2026, 1, 2),
-            dec!(50),
-        )
-        .await;
+        for (to, day, amount) in [(&bank, 1, dec!(100)), (&old, 2, dec!(50))] {
+            let on = jiff::civil::date(2026, 1, day);
+            transfer(&state, &opening, to, on, amount).await;
+        }
         state
             .accounts
             .archive(&old, bc_core::Cascade::Reject)
@@ -2808,6 +2818,7 @@ mod tests {
             .find(|node| node.id == assets.to_string())
             .expect("assets");
         assert_eq!(parent.rollup, vec![aud(dec!(150))]);
+        assert_eq!(parent.rollup_archived, vec!["AUD"]);
 
         let figures: bc_api::AccountStats = run(
             &state,
@@ -2827,6 +2838,7 @@ mod tests {
             (&figures.closing_balance, &figures.inflow, figures.tx_count),
             (&aud(dec!(150)), &aud(dec!(150)), 2)
         );
+        assert!(figures.includes_archived);
 
         let chart: Vec<bc_api::SparkPoint> = run(
             &state,
@@ -2844,8 +2856,11 @@ mod tests {
         .await
         .expect("chart");
         assert_eq!(
-            chart.iter().map(|point| &point.inflow).collect::<Vec<_>>(),
-            vec![&aud(dec!(150))]
+            chart
+                .iter()
+                .map(|point| (&point.inflow, point.includes_archived))
+                .collect::<Vec<_>>(),
+            vec![(&aud(dec!(150)), true)]
         );
 
         let page: bc_api::RegisterPage = run(
@@ -2867,6 +2882,11 @@ mod tests {
                 .map(|row| row.balance_after.clone())
                 .collect::<Vec<_>>(),
             vec![Some(aud(dec!(150))), Some(aud(dec!(100)))]
+        );
+        assert!(page.includes_archived);
+        assert!(
+            page.account_ids.contains(&old.to_string()),
+            "the archived account's postings are the register's own"
         );
     }
 

@@ -236,6 +236,10 @@ pub struct RegisterPage {
     pub total: u32,
     /// Resume point, `None` at the end.
     pub next_cursor: Option<RegisterCursor>,
+    /// Whether an archived account of the scope shapes any matching row, on
+    /// this page or another: it moved money in the row, or holds some of the
+    /// balance after it.
+    pub includes_archived: bool,
 }
 
 /// Escapes SQL `LIKE` *wildcard* metacharacters (`\`, `%`, `_`) in `input` so a
@@ -338,24 +342,30 @@ pub(crate) async fn resolve_tag_subtree(
     Ok(set)
 }
 
-/// Signed values of `tx`'s legs on accounts in `ids`, in `commodity`.
+/// `tx`'s legs on accounts in `ids`, in `commodity`: each leg's account and
+/// signed value.
 ///
 /// An elided leg takes its residual. Legs in other commodities, and elided
 /// legs of a transaction without an attributable residual, are skipped.
-fn scope_legs(tx: &Transaction, ids: &HashSet<&AccountId>, commodity: &str) -> Vec<Decimal> {
+fn scope_legs<'a>(
+    tx: &'a Transaction,
+    ids: &HashSet<&AccountId>,
+    commodity: &str,
+) -> Vec<(&'a AccountId, Decimal)> {
     let residual = crate::residual::residual_of_postings(tx.postings());
     tx.postings()
         .iter()
         .filter(|posting| ids.contains(posting.account_id()))
         .filter_map(|posting| {
-            if let Some(amount) = posting.amount() {
+            let value = if let Some(amount) = posting.amount() {
                 (amount.commodity().as_str() == commodity).then(|| amount.value())
             } else {
                 let Ok(Residual::Attributable(ref balances)) = residual else {
                     return None;
                 };
                 balances.get(commodity)
-            }
+            };
+            value.map(|held| (posting.account_id(), held))
         })
         .collect()
 }
@@ -567,6 +577,7 @@ impl Service {
                 rows: Vec::new(),
                 total: 0,
                 next_cursor: None,
+                includes_archived: false,
             });
         }
         let effective_limit = limit.max(1);
@@ -712,6 +723,7 @@ impl Service {
             rows,
             total,
             next_cursor,
+            includes_archived: ordered.iter().any(|(id, _)| ledger.includes_archived(id)),
         })
     }
 
@@ -755,19 +767,24 @@ impl Service {
         let mut opening = Decimal::ZERO;
         let mut flows = crate::balance::FlowTotals::default();
         let mut in_window_txns: HashSet<TransactionId> = HashSet::new();
+        let mut archived = crate::balance::ArchivedShare::of(self.pool(), ids).await?;
 
         for tx in &matched {
             let date = tx.date();
             let legs = scope_legs(tx, &id_set, commodity);
             if date < from {
-                for leg in legs {
+                for (account, value) in legs {
                     opening = opening
-                        .checked_add(leg)
+                        .checked_add(value)
                         .ok_or_else(|| crate::BcError::BadData("opening overflow".into()))?;
+                    archived.add_opening(&account.to_string(), value)?;
                 }
             } else if date < until {
                 in_window_txns.insert(tx.id().clone());
-                flows.add_transaction(legs)?;
+                for (account, value) in &legs {
+                    archived.add_movement(&account.to_string(), *value);
+                }
+                flows.add_transaction(legs.into_iter().map(|(_, value)| value))?;
             }
         }
 
@@ -787,6 +804,7 @@ impl Service {
             opening: Amount::new(opening, commodity),
             closing: Amount::new(closing, commodity),
             tx_count: u32::try_from(in_window_txns.len()).unwrap_or(u32::MAX),
+            includes_archived: archived.is_included(),
         })
     }
 
@@ -857,8 +875,8 @@ impl Service {
 
         let id_set: HashSet<&AccountId> = ids.iter().collect();
         // Per-bucket accumulators aligned with `ranges`.
-        let mut acc: Vec<crate::balance::FlowTotals> =
-            vec![crate::balance::FlowTotals::default(); ranges.len()];
+        let mut acc = vec![(crate::balance::FlowTotals::default(), false); ranges.len()];
+        let archived = crate::balance::ArchivedShare::of(self.pool(), ids).await?;
 
         for tx in &matched {
             let date = tx.date();
@@ -869,18 +887,26 @@ impl Service {
             else {
                 continue;
             };
-            slot.add_transaction(scope_legs(tx, &id_set, commodity))?;
+            let legs = scope_legs(tx, &id_set, commodity);
+            slot.1 |= legs
+                .iter()
+                .any(|(account, value)| archived.moves(&account.to_string(), *value));
+            slot.0
+                .add_transaction(legs.into_iter().map(|(_, value)| value))?;
         }
 
         Ok(ranges
             .into_iter()
             .zip(acc)
-            .map(|((start, end), flows)| crate::balance::PostingBucket {
-                start,
-                end,
-                inflow: Amount::new(flows.inflow, commodity),
-                outflow: Amount::new(flows.outflow, commodity),
-            })
+            .map(
+                |((start, end), (flows, includes_archived))| crate::balance::PostingBucket {
+                    start,
+                    end,
+                    inflow: Amount::new(flows.inflow, commodity),
+                    outflow: Amount::new(flows.outflow, commodity),
+                    includes_archived,
+                },
+            )
             .collect())
     }
 }

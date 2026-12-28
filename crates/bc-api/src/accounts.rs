@@ -89,11 +89,17 @@ pub struct AccountNode {
     pub mask: Option<String>,
     /// Current balance in the account's default commodity, or `None` if no commodity is configured.
     pub balance: Option<Amount>,
-    /// Per-commodity totals over this account and every descendant, own
-    /// postings included. The first entry is the account's own default
+    /// Per-commodity totals over this account and every descendant, archived
+    /// ones and own postings included. The first entry is the account's own default
     /// commodity when it has one, then first-seen order. Empty when the
     /// subtree holds no postings.
     pub rollup: Vec<Amount>,
+    /// The commodities whose `rollup` total includes money an archived
+    /// descendant holds.
+    pub rollup_archived: Vec<String>,
+    /// Whether any account sits below this one. An archived one counts, and is
+    /// not itself listed.
+    pub has_sub_accounts: bool,
     /// Whether the account holds postings of its own, whatever they sum to.
     /// Separates a zero `balance` from an account with nothing posted.
     pub has_postings: bool,
@@ -150,6 +156,8 @@ impl AccountNode {
             has_postings: balance.is_some(),
             balance,
             rollup: Vec::new(),
+            rollup_archived: Vec::new(),
+            has_sub_accounts: false,
             parent_id: parent_id.map(Into::into),
             account_type,
             tags,
@@ -167,6 +175,30 @@ impl AccountNode {
     #[inline]
     pub fn with_rollup(mut self, rollup: Vec<Amount>) -> Self {
         self.rollup = rollup;
+        self
+    }
+
+    /// Returns this node with `rollup_archived` replaced.
+    ///
+    /// # Arguments
+    ///
+    /// * `codes` - The commodities whose roll-up includes archived money.
+    #[must_use = "returns the node with `rollup_archived` set; the original is consumed"]
+    #[inline]
+    pub fn with_rollup_archived(mut self, codes: Vec<String>) -> Self {
+        self.rollup_archived = codes;
+        self
+    }
+
+    /// Returns this node with `has_sub_accounts` replaced.
+    ///
+    /// # Arguments
+    ///
+    /// * `has_sub_accounts` - Whether any account, archived or not, sits below.
+    #[must_use = "returns the node with `has_sub_accounts` set; the original is consumed"]
+    #[inline]
+    pub fn with_has_sub_accounts(mut self, has_sub_accounts: bool) -> Self {
+        self.has_sub_accounts = has_sub_accounts;
         self
     }
 
@@ -1369,6 +1401,13 @@ pub struct RegisterPage {
     pub total: u32,
     /// Cursor for the next page; `None` when this page reached the end.
     pub next_cursor: Option<RegisterCursor>,
+    /// The accounts whose postings make up the rows' amounts: the one asked
+    /// for and, with sub-accounts, every one below it, archived included.
+    pub account_ids: Vec<String>,
+    /// Whether an archived sub-account shapes any matching row, on this page or
+    /// another: it moved money in the row, or holds some of the balance after
+    /// it. `false` without sub-accounts.
+    pub includes_archived: bool,
 }
 
 impl RegisterPage {
@@ -1386,7 +1425,23 @@ impl RegisterPage {
             rows,
             total,
             next_cursor,
+            account_ids: Vec::new(),
+            includes_archived: false,
         }
+    }
+
+    /// Attaches the accounts the rows cover.
+    ///
+    /// # Arguments
+    ///
+    /// * `account_ids` - The accounts whose postings make up the amounts.
+    /// * `includes_archived` - Whether an archived one shapes any row.
+    #[must_use = "returns the page with its accounts set; the original is consumed"]
+    #[inline]
+    pub fn with_accounts(mut self, account_ids: Vec<String>, includes_archived: bool) -> Self {
+        self.account_ids = account_ids;
+        self.includes_archived = includes_archived;
+        self
     }
 }
 
@@ -1422,6 +1477,10 @@ pub struct AccountStats {
     /// account with no postings. Spans the all-time sparkline.
     #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub first_activity: Option<Date>,
+    /// Whether an archived sub-account shapes any amount here, the real
+    /// balances included: it held a balance in the commodity at the window
+    /// start, or moved some within the window. `false` without sub-accounts.
+    pub includes_archived: bool,
 }
 
 impl AccountStats {
@@ -1458,7 +1517,20 @@ impl AccountStats {
             real_opening: None,
             real_closing: None,
             first_activity: None,
+            includes_archived: false,
         }
+    }
+
+    /// Sets whether an archived sub-account shapes the figures.
+    ///
+    /// # Arguments
+    ///
+    /// * `includes_archived` - Whether one does.
+    #[must_use = "returns the stats with `includes_archived` set; the original is consumed"]
+    #[inline]
+    pub fn with_includes_archived(mut self, includes_archived: bool) -> Self {
+        self.includes_archived = includes_archived;
+        self
     }
 
     /// Attaches the real (unfiltered) opening and closing balances.
@@ -1503,6 +1575,9 @@ pub struct SparkPoint {
     pub inflow: Amount,
     /// Net outflow for the bucket (non-negative magnitude, plotted separately).
     pub outflow: Amount,
+    /// Whether an archived sub-account moved money in the bucket. `false`
+    /// without sub-accounts.
+    pub includes_archived: bool,
 }
 
 impl SparkPoint {
@@ -1520,7 +1595,20 @@ impl SparkPoint {
             label: label.into(),
             inflow,
             outflow,
+            includes_archived: false,
         }
+    }
+
+    /// Sets whether an archived sub-account moved money in the bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `includes_archived` - Whether one did.
+    #[must_use = "returns the point with `includes_archived` set; the original is consumed"]
+    #[inline]
+    pub fn with_includes_archived(mut self, includes_archived: bool) -> Self {
+        self.includes_archived = includes_archived;
+        self
     }
 }
 

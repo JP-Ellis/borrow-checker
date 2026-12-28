@@ -8,7 +8,7 @@ import Specimen from '../../Specimen.svelte';
 provideCurrencies({ list: [], refresh: () => {} });
 
 function point(label: string, inflow: string, outflow: string): SparkPoint {
-  return { label, inflow: amount(inflow), outflow: amount(outflow) };
+  return { label, inflow: amount(inflow), outflow: amount(outflow), includes_archived: false };
 }
 
 const MONTHS = [

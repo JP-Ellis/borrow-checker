@@ -14,6 +14,8 @@ const NODE: AccountNode = {
   mask: null,
   balance: amount('USD'),
   rollup: [amount('AUD'), amount('USD')],
+  rollup_archived: [],
+  has_sub_accounts: false,
   has_postings: true,
   parent_id: null,
   account_type: 'Asset',
