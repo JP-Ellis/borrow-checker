@@ -316,6 +316,39 @@ fn add_costed_sale_then_list() {
 }
 
 #[test]
+fn list_shows_every_leg_when_none_is_positive() {
+    let ctx = TestContext::new();
+    let (checking_id, expenses_id) = setup_accounts(&ctx);
+    ctx.command()
+        .args([
+            "transaction",
+            "add",
+            "--date",
+            "2026-03-01",
+            "--description",
+            "Card payment",
+            "--posting",
+            &checking_id,
+            "-30.00",
+            "AUD",
+            "--posting",
+            &expenses_id,
+            "-12.50",
+            "AUD",
+        ])
+        .assert()
+        .success();
+
+    let out = ctx
+        .command()
+        .args(["transaction", "list"])
+        .output()
+        .expect("list");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("-30.00 AUD, -12.50 AUD"), "{stdout}");
+}
+
+#[test]
 fn add_leg_quoted_in_its_own_commodity_warns() {
     // A fee stated as N AUD @ P AUD is what Beancount weighs as N × P AUD;
     // the write succeeds and the warning names the account on stderr.

@@ -188,18 +188,21 @@ async fn metadata_paths(
 
 /// Builds the table row of one transaction.
 fn list_row(tx: &bc_api::Transaction, paths: &HashMap<String, String>) -> Vec<String> {
-    let amounts: Vec<String> = tx
+    let stored: Vec<_> = tx
         .postings
         .iter()
-        // The column names what the transaction moved: the positive legs, plus
-        // any leg whose cost or price would otherwise be seen only in
-        // `--json`, such as a sale.
-        .filter_map(|p| {
-            let amount = p.amount.stored()?;
-            let annotated = p.cost.is_some() || p.price.is_some();
-            (annotated || amount.value > Decimal::ZERO)
-                .then(|| render_leg(amount, p.cost.as_ref(), p.price.as_ref()))
-        })
+        .filter_map(|p| Some((p, p.amount.stored()?)))
+        .collect();
+    // The column names what the transaction moved: the positive legs, plus any
+    // leg whose cost or price would otherwise be seen only in `--json`, such as
+    // a sale. When no leg is either, it names them all.
+    let (moved, rest): (Vec<_>, Vec<_>) = stored.into_iter().partition(|(p, amount)| {
+        p.cost.is_some() || p.price.is_some() || amount.value > Decimal::ZERO
+    });
+    let shown = if moved.is_empty() { rest } else { moved };
+    let amounts: Vec<String> = shown
+        .into_iter()
+        .map(|(p, amount)| render_leg(amount, p.cost.as_ref(), p.price.as_ref()))
         .collect();
     let description = tx
         .metadata
