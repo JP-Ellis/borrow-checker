@@ -51,8 +51,9 @@ Each Playwright version needs `aubx playwright install chromium` once.
   test's database. `web/support/db.ts` reads the file at `app.dbPath`.
   `app.docs` is the server's `import.documents-root`, empty at start.
 - **Plugins are opt-in.** `test.use({ plugins: true })` loads the built plugins
-  into the server and the CLI. Each process then takes seconds to start, so
-  only specs that import for real ask for it, with a longer timeout.
+  into the server and the CLI. The server compiles them at start, and each CLI
+  call that uses one compiles them again, which takes seconds. Only specs that
+  import for real ask for them, with a longer timeout.
 - **A failed test keeps its files.** The database, backups and `server.log` stay
   in `test-results/<project>/<test>/app-*/`; the report links the log.
 - **Three projects.** `web` drives the flows. `qa` checks the `/__test` QA pages

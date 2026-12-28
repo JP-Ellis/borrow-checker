@@ -81,7 +81,7 @@ impl Handle<commands::ExportLedger> for AppState {
 
 /// Returns the loaded plugin named `name`, if there is one.
 pub(super) fn plugin(state: &AppState, name: &str) -> Option<Arc<PluginImporter>> {
-    state.plugin_registry.as_ref()?.exporter(name)
+    (**state.plugin_registry).as_ref()?.exporter(name)
 }
 
 /// Maps an exporter's failure to the error a client sees.

@@ -11,6 +11,7 @@
 //! [`crate::ImporterRegistry`].
 
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use super::Importer;
 
@@ -121,6 +122,11 @@ pub struct Registry {
     /// The ordered list of registered importer factories.
     factories: Vec<Factory>,
 }
+
+/// A [`Registry`] filled the first time an importer or a name is looked up.
+///
+/// Threads that look one up at once wait for a single fill.
+pub type LazyRegistry = LazyLock<Registry, Box<dyn FnOnce() -> Registry + Send>>;
 
 impl Registry {
     /// Creates an empty [`Registry`].

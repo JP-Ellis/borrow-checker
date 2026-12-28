@@ -672,7 +672,7 @@ The SDK uses a **single integer ABI version**, separate from semver. Only breaki
 | 1.x | `[1, 2]` | v1 deprecated, v2 active |
 | 2.x | `[2, 3]` | v1 dropped, v2 deprecated |
 
-During the grace period the host loads deprecated-ABI plugins via a compatibility shim and warns the user at startup with a link to the migration guide.
+During the grace period the host loads deprecated-ABI plugins via a compatibility shim and warns the user, with a link to the migration guide, when it loads them. `serve` loads its plugins before it listens. Any other command loads them when it first needs one, so a command that uses no plugin says nothing about them.
 
 **Before the first public release** this policy is not yet in force. ABI 0 is pre-public and may change; ABI 1 will be the first stable ABI, and the table above begins there. There are no plugins outside this repository, so the WIT world may gain or change exported functions without incrementing `SDK_ABI`; the mitigation is simply that all first-party plugins are rebuilt in the same change. Note the consequence: a stale `.wasm` fails to instantiate and is skipped at load with a generic probe error rather than the ABI-mismatch diagnostic, because the host must instantiate a component before it can call `sdk_abi()`. Once the app is public, every such change requires a real ABI bump and the support window above.
 

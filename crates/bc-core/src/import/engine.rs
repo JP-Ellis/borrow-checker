@@ -23,7 +23,7 @@ use crate::ImportAbort;
 use crate::ImportOutcome;
 use crate::ImportPlan;
 use crate::ImportProfile;
-use crate::ImporterRegistry;
+use crate::LazyImporterRegistry;
 use crate::RawTransaction;
 use crate::SourceOutcome;
 use crate::execute_import;
@@ -332,8 +332,8 @@ pub struct ImportEngine {
     batches: crate::ImportBatchService,
     /// Profile lookup, for [`Self::sync`]'s selection.
     profiles: crate::ImportProfileService,
-    /// Importers by name.
-    importers: Arc<ImporterRegistry>,
+    /// Importers by name, loaded when the first profile runs.
+    importers: Arc<LazyImporterRegistry>,
     /// Snapshot writer.
     backup: Arc<BackupService>,
     /// Take a `PreImport` snapshot before the first write of a commit sweep.
@@ -357,7 +357,7 @@ impl ImportEngine {
         tags: crate::TagService,
         batches: crate::ImportBatchService,
         profiles: crate::ImportProfileService,
-        importers: Arc<ImporterRegistry>,
+        importers: Arc<LazyImporterRegistry>,
         backup: Arc<BackupService>,
         snapshot_before_write: bool,
     ) -> Self {
@@ -892,7 +892,7 @@ mod tests {
             .tags(crate::TagService::new(pool.clone()))
             .batches(batches.clone())
             .profiles(profiles.clone())
-            .importers(Arc::new(importers))
+            .importers(Arc::new(LazyImporterRegistry::new(Box::new(|| importers))))
             .backup(Arc::new(crate::BackupService::new(
                 pool.clone(),
                 db_path,

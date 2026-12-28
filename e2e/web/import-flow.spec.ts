@@ -15,7 +15,7 @@ const SOURCE = 'import-test';
 const STATEMENT = 'statement.csv';
 
 test.use({ plugins: true });
-// Every CLI call compiles the plugins again.
+// The server and each CLI call that uses a plugin compile them again.
 test.describe.configure({ timeout: 120_000 });
 
 test.beforeEach(({ app }) => {

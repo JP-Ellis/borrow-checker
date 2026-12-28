@@ -9,7 +9,7 @@ const ACCOUNT = 'Assets:Upload Test:Everyday';
 const SOURCE = 'upload-test';
 
 test.use({ plugins: true });
-// Every CLI call compiles the plugins again.
+// The server and each CLI call that uses a plugin compile them again.
 test.describe.configure({ timeout: 120_000 });
 
 test.beforeEach(({ app }) => {

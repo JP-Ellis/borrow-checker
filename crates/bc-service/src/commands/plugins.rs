@@ -1,6 +1,10 @@
 //! Command handlers for plugin operations.
 
+use std::path::Path;
+use std::sync::LazyLock;
+
 use bc_api::Reply;
+use bc_plugins::PluginRegistry;
 
 use crate::AppState;
 use crate::Handle;
@@ -9,28 +13,35 @@ use crate::Handle;
 
 /// List all installed plugins.
 ///
-/// Reads the registry [`AppState`] loaded at startup. Plugins are not
-/// hot-reloaded, so the list is fixed for the life of the process.
+/// Plugins load once and are not hot-reloaded, so the list is fixed for the
+/// life of the process.
 ///
 /// # Errors
 ///
-/// This command does not perform I/O at call time and will not fail under
-/// normal operation. The `Result` wrapper matches every other command.
+/// This command never fails: a plugin that does not load is logged and left
+/// out. The `Result` wrapper matches every other command.
 impl Handle<bc_api::commands::ListPlugins> for AppState {
     async fn handle(
         &self,
         _args: bc_api::commands::NoArgs,
     ) -> Result<Reply<Vec<bc_api::PluginInfo>>, bc_api::BcError> {
         Ok(Reply::new(collect_plugin_info(
-            self.plugin_registry.as_ref(),
+            (**self.plugin_registry).as_ref(),
         )))
     }
 }
 
-// MARK: Startup helpers
+// MARK: Loading
 
-/// Loads the plugins in the configured search paths, each preopening
-/// `import.documents-root`.
+/// The plugins, compiled the first time one is needed. It holds `None` if the
+/// Wasmtime engine cannot be created.
+pub(crate) type LazyPlugins =
+    LazyLock<Option<PluginRegistry>, Box<dyn FnOnce() -> Option<PluginRegistry> + Send>>;
+
+/// Prepares to load the plugins in the configured search paths, each
+/// preopening `import.documents-root`.
+///
+/// Compiling them takes far longer than most commands, which use none.
 ///
 /// # Arguments
 ///
@@ -38,33 +49,33 @@ impl Handle<bc_api::commands::ListPlugins> for AppState {
 ///
 /// # Returns
 ///
-/// The registry, or `None` if the Wasmtime engine cannot be created; the
-/// failure is logged and the host starts without plugins.
-pub(crate) fn load_plugin_registry(
-    settings: &bc_config::Settings,
-) -> Option<bc_plugins::PluginRegistry> {
-    bc_plugins::PluginRegistry::load(settings.plugin_paths(), settings.documents_root())
-        .inspect_err(|e| {
-            tracing::warn!(
-                error = %e,
-                "plugin registry failed to initialise; no plugins will be available"
-            );
-        })
-        .ok()
+/// The registry, not yet loaded. A failure to load is logged then, and the
+/// host runs without plugins.
+pub(crate) fn lazy_plugins(settings: &bc_config::Settings) -> LazyPlugins {
+    let paths = settings.plugin_paths().to_vec();
+    let documents_root = settings.documents_root().map(Path::to_path_buf);
+    LazyLock::new(Box::new(move || {
+        PluginRegistry::load(&paths, documents_root.as_deref())
+            .inspect_err(|e| {
+                tracing::warn!(
+                    error = %e,
+                    "plugin registry failed to initialise; no plugins will be available"
+                );
+            })
+            .ok()
+    }))
 }
 
 /// Describes every plugin in `registry`.
 ///
 /// # Arguments
 ///
-/// * `registry` - The registry loaded at startup, if it loaded.
+/// * `registry` - The registry, if it loaded.
 ///
 /// # Returns
 ///
 /// One [`bc_api::PluginInfo`] per loaded plugin, empty without a registry.
-pub(crate) fn collect_plugin_info(
-    registry: Option<&bc_plugins::PluginRegistry>,
-) -> Vec<bc_api::PluginInfo> {
+pub(crate) fn collect_plugin_info(registry: Option<&PluginRegistry>) -> Vec<bc_api::PluginInfo> {
     registry.map_or_else(Vec::new, |loaded| {
         loaded
             .plugins()

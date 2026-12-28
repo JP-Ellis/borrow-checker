@@ -1,9 +1,9 @@
 //! Integration tests for the `export` subcommand.
 //!
-//! The exporter plugins are WASM components that a debug build compiles on
-//! every start, so only the `export` calls load them, and each loads just the
-//! plugins it needs. Seeding goes through plain `ctx.command()`, which loads
-//! none. The plugins come from `mise run build-plugins`.
+//! The exporter plugins are WASM components that a debug build is slow to
+//! compile, so each `export` call gets just the plugins it needs. Seeding goes
+//! through plain `ctx.command()`, which gets none. The plugins come from
+//! `mise run build-plugins`.
 
 #![expect(
     clippy::tests_outside_test_module,

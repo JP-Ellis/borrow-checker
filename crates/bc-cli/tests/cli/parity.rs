@@ -1,9 +1,9 @@
 //! Sessions that each run twice, on a local ledger and through a server on a
 //! copy of it. Stdout and exit codes must match.
 //!
-//! A debug build compiles every plugin it loads at each start, which takes most
-//! of the time. Each group of commands is a test of its own, so that they run
-//! side by side.
+//! A debug build is slow to compile plugins, and every command that uses one
+//! compiles them all, which takes most of the time. Each group of commands is a
+//! test of its own, so that they run side by side.
 //!
 //! The sessions load the importer and exporter plugins, which come from
 //! `mise run build-plugins`.
