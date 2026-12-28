@@ -20,7 +20,7 @@ mise run dev:web
 This seeds `.dev-db/borrow-checker.db` if it is absent, then runs three
 processes:
 
-- **`borrow-checker-server`** (background) — answers `/rpc` on
+- **`borrow-checker serve`** (background) — answers `/rpc` on
   `127.0.0.1:7171` from the dev database.
 - **`stylance --watch`** (background) — watches `*.module.scss` files and regenerates
   `style/bundle.scss` on each change, enabling CSS-only hot-reload without a full WASM
@@ -44,7 +44,7 @@ To test dark mode during development, add `data-theme="dark"` to the `<html>` el
 
 ## The Svelte app (`web/`)
 
-`web/` is the app that will replace `bc-ui`. `borrow-checker-server` serves
+`web/` is the app that will replace `bc-ui`. `borrow-checker serve` serves
 `bc-ui` until then.
 
 ### Running it
@@ -94,7 +94,7 @@ mise run build:server
 ```
 
 Compiles the Leptos frontend for release into `crates/bc-ui/dist-web/`, then
-builds `target/release/borrow-checker-server` with that bundle embedded.
+builds `target/release/borrow-checker` with that bundle embedded.
 [Run the web server](../deploy/server.md) covers installing it.
 
 ## Headless component screenshots

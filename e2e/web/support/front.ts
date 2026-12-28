@@ -1,4 +1,4 @@
-/** A web server for the built Svelte app, in front of `borrow-checker-server`. */
+/** A web server for the built Svelte app, in front of `borrow-checker serve`. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, request, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -49,7 +49,7 @@ function forward(backend: URL, req: IncomingMessage, res: ServerResponse): void 
 
 /**
  * Serves `dir` as the web app and forwards `/rpc/` and `/uploads/` to
- * `backend`. Everything else follows `borrow-checker-server`'s `assets::serve`: a file by its type,
+ * `backend`. Everything else follows `bc-server`'s `assets::serve`: a file by its type,
  * 404 for a missing path with an extension, `index.html` for any other path.
  */
 export async function serveFront(dir: string, backend: string): Promise<{ url: string; close(): Promise<void> }> {

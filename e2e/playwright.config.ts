@@ -1,5 +1,5 @@
 /**
- * Browser suite against `borrow-checker-server`. `support/app.ts` starts one
+ * Browser suite against `borrow-checker serve`. `support/app.ts` starts one
  * server per test on a private copy of the seeded database, so every project
  * runs fully parallel; `web:prepare` seeds and builds first.
  *

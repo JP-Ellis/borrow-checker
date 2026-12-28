@@ -51,8 +51,10 @@ Trunk's proxy.
 
 **Release** — `mise run build:server` runs `stylance`, builds the `bc-ui`
 bundle into `crates/bc-ui/dist-web/`, then builds
-`borrow-checker-server`, which embeds that bundle at compile time via
-`rust-embed`. The bundle must exist before the server binary compiles.
+`borrow-checker`, whose `bc-server` embeds that bundle at compile time via
+`rust-embed`. A release build made without the bundle runs every command except
+`serve`, which refuses to start. A debug build reads the bundle from disk on
+each request.
 
 **`bc-wasm` for TypeScript** — `mise run build:wasm` runs `wasm-pack` and writes
 the module and its `.d.ts` to `web/src/lib/wasm/`, which is gitignored. The
