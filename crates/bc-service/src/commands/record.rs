@@ -9,6 +9,7 @@ use bc_api::WarningKind;
 use bc_api::commands;
 use bc_models::MetaEntry;
 use bc_models::MetaKey;
+use jiff::civil::Date;
 
 use crate::AppState;
 use crate::Handle;
@@ -24,8 +25,9 @@ use crate::typed::Tags;
 ///
 /// Returns [`BcError::NotFound`] for an unknown account or tag ID, and
 /// [`BcError::Validation`] for a malformed account, tag path or metadata key,
-/// a figure whose currency is blank or not registered, a negative price or cost, or a set of
-/// postings the ledger refuses. A posting is named by its position and
+/// a figure whose currency is blank or not registered, a negative price or
+/// cost, a spread that starts after it ends, or a set of postings the ledger
+/// refuses. A posting is named by its position and
 /// account. Returns [`BcError::Internal`] if a lookup or the write fails, where
 /// the text names any tag already created, or if the stored transaction cannot
 /// be read back, where the text names the transaction.
@@ -188,6 +190,31 @@ pub(super) fn settle_figures(
     Ok(())
 }
 
+/// Refuses a spread that starts after it ends.
+///
+/// # Arguments
+///
+/// * `label` - How the error names the posting.
+/// * `from`, `until` - The first and last day. An absent one is not checked.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] naming the posting and both days.
+pub(super) fn check_spread(
+    label: &str,
+    from: Option<Date>,
+    until: Option<Date>,
+) -> Result<(), BcError> {
+    if let (Some(first), Some(last)) = (from, until)
+        && first > last
+    {
+        return Err(BcError::Validation(format!(
+            "{label}: the spread starts on {first}, after it ends on {last}"
+        )));
+    }
+    Ok(())
+}
+
 /// A posting to add, checked and looked up except for its tags.
 pub(super) struct NewLeg {
     /// The posting as the client sent it, with each currency as registered.
@@ -235,6 +262,11 @@ impl NewLeg {
             draft.amount.as_mut(),
             draft.price.as_mut(),
             draft.cost.as_mut().map(|cost| &mut cost.basis),
+        )?;
+        check_spread(
+            label,
+            draft.spread.map(|spread| spread.from),
+            draft.spread.map(|spread| spread.until),
         )?;
         let entries = typed_entries(state, &draft.metadata, label, flagged).await?;
         Ok(Self {
@@ -446,6 +478,16 @@ mod tests {
             posting.price = Some(Quote::PerUnit(Amount::new(dec!(0).neg(), "AUD")));
         },
         BcError::Validation("posting 2 (Checking): negative price not allowed".to_owned())
+    )]
+    #[case::inverted_spread(
+        |posting: &mut PostingDraft| {
+            let (first, last) = (jiff::civil::date(2026, 3, 1), jiff::civil::date(2026, 3, 31));
+            posting.spread = Some(bc_api::Spread::new(last, first));
+        },
+        BcError::Validation(
+            "posting 2 (Checking): the spread starts on 2026-03-31, after it ends on \
+             2026-03-01".to_owned()
+        )
     )]
     #[case::unknown_tag_id(
         |posting: &mut PostingDraft| posting.tags.push(UNKNOWN_TAG.to_owned()),

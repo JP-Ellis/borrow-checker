@@ -22,6 +22,7 @@ use edit::Labels;
 use edit::PostingEdit;
 
 use super::record::NewLeg;
+use super::record::check_spread;
 use super::record::map_detail;
 use super::record::naming_created;
 use super::record::read_back;
@@ -47,9 +48,9 @@ mod edit;
 ///
 /// Returns [`BcError::Validation`] when the search finds no transaction or
 /// several, a selector matches no posting or several, two steps name one
-/// posting, a lot date or label has no cost, a figure is refused, the edit
-/// leaves postings the ledger refuses, or it changes more than the description
-/// of a reversal.
+/// posting, a lot date or label has no cost, a figure or spread is refused, the
+/// edit leaves postings the ledger refuses, or it changes more than the
+/// description of a reversal.
 ///
 /// Returns [`BcError::Conflict`] if another writer changed the transaction
 /// since it was loaded, and [`BcError::Internal`] if a lookup or the write
@@ -400,8 +401,8 @@ async fn resolve_named(
 /// # Errors
 ///
 /// Returns [`BcError::NotFound`] for an unknown account, or
-/// [`BcError::Validation`] for a refused figure, a lot date or label without a
-/// cost, or malformed text.
+/// [`BcError::Validation`] for a refused figure or spread, a lot date or label
+/// without a cost, or malformed text.
 async fn check_posting(
     state: &AppState,
     currencies: &Currencies,
@@ -421,6 +422,8 @@ async fn check_posting(
         changes.price.as_mut().and_then(Option::as_mut),
         changes.cost.as_mut().and_then(Option::as_mut),
     )?;
+    let spread = changes.spread.flatten();
+    check_spread(label, spread.map(|s| s.from), spread.map(|s| s.until))?;
     let cost = edit::cost_after(stored.cost(), &changes).map_err(|edit::LotWithoutCost| {
         BcError::Validation(format!(
             "{label}: a lot date or label needs a cost; selecting a lot by date or label is not \
@@ -871,6 +874,14 @@ mod tests {
         set("Cash", PostingChanges::builder()
             .cost(Some(Quote::Total(Amount::new(dec!(-1), "AUD")))).build()),
         BcError::Validation("change 2 (set Cash): negative cost not allowed".to_owned())
+    )]
+    #[case::inverted_spread(
+        set("Cash", PostingChanges::builder()
+            .spread(Some(Spread::new(date(2026, 3, 31), DAY))).build()),
+        BcError::Validation(
+            "change 2 (set Cash): the spread starts on 2026-03-31, after it ends on \
+             2026-03-01".to_owned()
+        )
     )]
     #[case::lot_without_a_cost(
         set("Cash", PostingChanges::builder().lot_label("lot-a").build()),
