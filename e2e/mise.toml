@@ -50,7 +50,7 @@ exit $status
 '''
 
 [tasks."test:web:svelte"]
-description = "Run the specs in svelte-specs.ts against the Svelte UI"
+description = "Run the Playwright browser suite (flows and QA pages) against the Svelte UI"
 depends = [":web:prepare", "//web:build --qa"]
 run = '''
 #!/usr/bin/env bash
@@ -72,7 +72,7 @@ run = [
 ]
 
 [tasks."test:qa:svelte"]
-description = "Run only the QA specs in svelte-specs.ts against the Svelte UI"
+description = "Run only the QA-page contrast and layout checks against the Svelte UI"
 depends = [":web:prepare", "//web:build --qa"]
 run = [
   "aubx playwright test --config playwright.svelte.config.ts --project qa-discover",

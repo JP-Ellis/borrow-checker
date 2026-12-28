@@ -1,8 +1,7 @@
 /** A tab left open across a deploy, whose next page's code is gone from the server. */
 import { expect, test } from './support/app.js';
 
-test('a click on a page whose code a deploy removed reloads into that page', async ({ page, ui }) => {
-  test.skip(ui !== 'svelte', 'the Leptos bundle has no route chunks');
+test('a click on a page whose code a deploy removed reloads into that page', async ({ page }) => {
   await page.goto('/');
   const reports = page.getByTestId('nav-reports');
   await expect(reports).toBeVisible();

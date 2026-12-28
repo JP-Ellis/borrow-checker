@@ -25,8 +25,8 @@ From the repo root:
 ```sh
 mise run test:web          # build the plugins, Leptos bundle, server and CLI; seed; run every project
 mise run test:qa           # the same build, then only the QA checks
-mise run test:web:svelte   # build `web/` in place of the Leptos bundle; run the specs in svelte-specs.ts
-mise run test:qa:svelte    # the same build, then only the QA checks among them
+mise run test:web:svelte   # the same against the Svelte app: build `web/` in place of the Leptos bundle
+mise run test:qa:svelte    # the same build, then only the QA checks
 ```
 
 To run part of it once one of them has built and seeded, from this directory:
@@ -45,13 +45,12 @@ Each Playwright version needs `aubx playwright install chromium` once.
   `borrow-checker-server` on the copy and points `baseURL` at it. Writes never
   reach another test, so assert exact counts, edit any seeded row and pick
   plain names.
-- **A spec serves both UIs unchanged.** The Leptos run collects every spec
-  except `import-upload.spec.ts`, whose control only the Svelte app has. The
-  Svelte run collects those in `svelte-specs.ts`, and the change that ports a
-  page adds its specs there. For the Svelte run, `web/support/front.ts` serves
-  `web/build` and forwards `/rpc/` and `/uploads/` to the test's own server. To
-  change page without a load, use `routeTo` from `web/support/nav.ts`, which
-  works with either router.
+- **A spec serves both UIs unchanged.** The Svelte run collects every spec. The
+  Leptos run leaves out those in `SVELTE_ONLY` in `playwright.config.ts`, which
+  test what only the Svelte app has. For the Svelte run, `web/support/front.ts`
+  serves `web/build` and forwards `/rpc/` and `/uploads/` to the test's own
+  server. To change page without a load, use `routeTo` from
+  `web/support/nav.ts`, which works with either router.
 - **Set state up per test, with `beforeEach`.** A `beforeAll` hook gets a server
   of its own, which is gone before the first test starts.
 - **`app` reaches behind the UI.** `app.cli(…)` runs `borrow-checker` on the
