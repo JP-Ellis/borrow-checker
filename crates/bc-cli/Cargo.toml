@@ -36,7 +36,7 @@ owo-colors = { workspace = true }
 reqwest = { workspace = true, features = ["blocking"] }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
