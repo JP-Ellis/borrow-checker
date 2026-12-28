@@ -9,7 +9,7 @@ RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-COPY borrow-checker borrow-checker-server /usr/local/bin/
+COPY borrow-checker /usr/local/bin/
 COPY plugins/ /usr/lib/borrow-checker/plugins/
 
 # The container runs as any uid, with its state mounted at HOME.
@@ -23,4 +23,4 @@ ARG REVISION
 LABEL org.opencontainers.image.revision="$REVISION" \
     org.opencontainers.image.source="https://github.com/JP-Ellis/borrow-checker"
 
-CMD ["borrow-checker-server"]
+CMD ["borrow-checker", "serve"]

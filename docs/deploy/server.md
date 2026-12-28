@@ -1,6 +1,6 @@
 # Run the web server
 
-`borrow-checker server` serves the ledger to browsers on your network. Browsers
+`borrow-checker serve` serves the ledger to browsers on your network. Browsers
 do not sign in: bind it only to an interface you trust (loopback, or a
 Tailscale address), and never to a public interface. A
 [bearer token](#bearer-token) does not change that.
@@ -9,10 +9,27 @@ Tailscale address), and never to a public interface. A
 
 ```sh
 mise run build:server
-install -m 755 target/release/borrow-checker-server ~/.local/bin/
+install -m 755 target/release/borrow-checker ~/.local/bin/
 ```
 
-`borrow-checker server` finds the binary beside `borrow-checker` or on `PATH`.
+`cargo build --release -p bc-cli` alone embeds no web app unless
+`crates/bc-ui/dist-web/` is already built. Without it every other command works,
+and `serve` refuses to start.
+
+## Start
+
+```sh
+borrow-checker serve          # on this machine only: http://127.0.0.1:7171
+borrow-checker serve --open   # the same, and opens it in your browser
+```
+
+Ctrl-C or SIGTERM stops it, once the commands in progress are done. The log goes
+to stderr at level `info`. `-v` and `-q` change the level, and `RUST_LOG`
+overrides both. `[cli] log` does not apply. `serve` prints no result, so `--json`
+changes nothing.
+
+`--open` opens the loopback address when the server listens on every interface.
+If no browser starts, the server logs a warning and runs on.
 
 ## Configure
 
@@ -26,16 +43,10 @@ bind = "100.64.0.10:7171"   # this host's Tailscale address
 `--bind` overrides it, and `BC_SERVER__BIND` overrides the config file. The
 database, backup directory and plugins come from the same config as the CLI.
 
-The server has no `--db-path` flag. To pick the database, set `BC_DB__PATH`,
-or put `--db-path` before the subcommand:
+`--db-path` and `BC_DB__PATH` pick another database, as for every command.
 
-```sh
-borrow-checker --db-path ~/ledger.db server   # forwarded as BC_DB__PATH
-BC_DB__PATH=~/ledger.db borrow-checker-server
-```
-
-`--db-path` after `server` fails with an "unexpected argument" error. Every
-argument after `server` passes unchanged to `borrow-checker-server`.
+`serve` always serves the ledger on this machine. It ignores `BC_SERVER` and
+`[remote] url`, and refuses `--server`.
 
 Only one server may run against a database at a time. It locks a
 `<db file name>.lock` file beside the database. A second server waits briefly
@@ -169,11 +180,9 @@ server's own machine, with these differences:
   again.
 - `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and
   `plugin remove` work on local files, so they refuse a server. So does
-  `--db-path`.
+  `--db-path`. `serve` refuses `--server` and ignores a configured server.
 - An external subcommand gets `BC_SERVER` and `BC_TOKEN`, and no `BC_DB__PATH`.
-  `BC_TOKEN` is empty when the server gets no token. To start
-  `borrow-checker server` on a machine whose config has a `[remote] url`, write
-  `borrow-checker --server "" server`.
+  `BC_TOKEN` is empty when the server gets no token.
 
 The CLI sends each request once and follows no redirect. It connects directly
 and ignores proxy variables such as `HTTPS_PROXY`. When the connection is lost
@@ -240,7 +249,7 @@ Description=BorrowChecker web server
 After=network-online.target
 
 [Service]
-ExecStart=%h/.local/bin/borrow-checker-server
+ExecStart=%h/.local/bin/borrow-checker serve
 Restart=always
 RestartSec=2
 
@@ -293,8 +302,8 @@ commit is published as
 branch points at the newest published commit. Only the newest 100 images are
 kept.
 
-The image holds `borrow-checker-server`, which it runs by default, the
-`borrow-checker` CLI and the importer plugins. It sets these variables:
+The image holds `borrow-checker` and the importer plugins, and runs
+`borrow-checker serve` by default. It sets these variables:
 
 | Variable | Value |
 | --------------------------- | -------------------------------------- |

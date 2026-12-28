@@ -199,11 +199,11 @@ mod tests {
     fn prefers_the_binary_beside_the_cli() {
         let beside = tempfile::tempdir().expect("tempdir");
         let on_path = tempfile::tempdir().expect("tempdir");
-        let want = touch_exe(beside.path(), "borrow-checker-server");
-        touch_exe(on_path.path(), "borrow-checker-server");
+        let want = touch_exe(beside.path(), "borrow-checker-demo");
+        touch_exe(on_path.path(), "borrow-checker-demo");
 
         let got = resolve(
-            OsStr::new("server"),
+            OsStr::new("demo"),
             Some(beside.path()),
             Some(on_path.path().as_os_str()),
         );
@@ -215,10 +215,10 @@ mod tests {
     fn falls_back_to_path() {
         let beside = tempfile::tempdir().expect("tempdir");
         let on_path = tempfile::tempdir().expect("tempdir");
-        let want = touch_exe(on_path.path(), "borrow-checker-server");
+        let want = touch_exe(on_path.path(), "borrow-checker-demo");
 
         let got = resolve(
-            OsStr::new("server"),
+            OsStr::new("demo"),
             Some(beside.path()),
             Some(on_path.path().as_os_str()),
         );
@@ -236,21 +236,21 @@ mod tests {
     fn discover_lists_each_name_once_in_order() {
         let beside = tempfile::tempdir().expect("tempdir");
         let on_path = tempfile::tempdir().expect("tempdir");
-        touch_exe(beside.path(), "borrow-checker-server");
-        touch_exe(on_path.path(), "borrow-checker-server");
+        touch_exe(beside.path(), "borrow-checker-demo");
+        touch_exe(on_path.path(), "borrow-checker-demo");
         touch_exe(on_path.path(), "borrow-checker-alpha");
         touch_exe(on_path.path(), "unrelated");
 
         let got = discover(Some(beside.path()), Some(on_path.path().as_os_str()));
 
-        assert_eq!(got, ["alpha", "server"]);
+        assert_eq!(got, ["alpha", "demo"]);
     }
 
     #[cfg(unix)]
     #[test]
     fn discover_skips_files_that_are_not_executable() {
         let beside = tempfile::tempdir().expect("tempdir");
-        std::fs::write(beside.path().join("borrow-checker-server.d"), b"").expect("write");
+        std::fs::write(beside.path().join("borrow-checker-demo.d"), b"").expect("write");
 
         assert_eq!(discover(Some(beside.path()), None), Vec::<String>::new());
     }

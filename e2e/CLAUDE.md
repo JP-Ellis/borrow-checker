@@ -1,7 +1,7 @@
 # CLAUDE.md — e2e/
 
 Guidance for AI agents working on end-to-end tests: Playwright against
-`borrow-checker-server`. One suite covers two UIs: the Leptos bundle the server
+`borrow-checker serve`. One suite covers two UIs: the Leptos bundle the server
 embeds, and the Svelte app in `web/`.
 
 ## Package manager
@@ -23,7 +23,7 @@ mise run //e2e:lint   # type-check the specs and the API contract
 From the repo root:
 
 ```sh
-mise run test:web          # build the plugins, Leptos bundle, server and CLI; seed; run every project
+mise run test:web          # build the plugins, Leptos bundle and `borrow-checker`; seed; run every project
 mise run test:qa           # the same build, then only the QA checks
 mise run test:web:svelte   # the same against the Svelte app: build `web/` in place of the Leptos bundle
 mise run test:qa:svelte    # the same build, then only the QA checks
@@ -42,7 +42,7 @@ Each Playwright version needs `aubx playwright install chromium` once.
 
 - **Every test has its own server.** Import `test` and `expect` from
   `web/support/app.ts`. Its `app` fixture copies `fixtures/template.db`, starts
-  `borrow-checker-server` on the copy and points `baseURL` at it. Writes never
+  `borrow-checker serve` on the copy and points `baseURL` at it. Writes never
   reach another test, so assert exact counts, edit any seeded row and pick
   plain names.
 - **A spec serves both UIs unchanged.** The Svelte run collects every spec. The

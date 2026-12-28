@@ -306,7 +306,7 @@ struct RawPluginsSection {
 #[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RawServerSection {
-    /// Address `borrow-checker-server` listens on.
+    /// Address `borrow-checker serve` listens on.
     bind: String,
     /// Hostnames the server answers besides IP literals and `localhost`.
     #[serde(default)]
@@ -397,7 +397,7 @@ impl RawHostList {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct ServerSection {
-    /// Address `borrow-checker-server` listens on.
+    /// Address `borrow-checker serve` listens on.
     bind: std::net::SocketAddr,
     /// Lowercase hostnames the server answers besides IP literals and
     /// `localhost`.

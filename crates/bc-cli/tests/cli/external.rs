@@ -5,42 +5,10 @@
     reason = "integration test file — tests/ directory is implicitly cfg(test)"
 )]
 
-use std::env::consts::EXE_SUFFIX;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 use pretty_assertions::assert_eq;
-
-#[test]
-fn server_subcommand_runs_the_server_binary() {
-    // `cargo_bin` panics on a missing binary, so derive the sibling path.
-    let server = assert_cmd::cargo::cargo_bin("borrow-checker")
-        .with_file_name(format!("borrow-checker-server{EXE_SUFFIX}"));
-    if !server.exists() {
-        // `cargo nextest run -p bc-cli` does not build other packages' bins.
-        eprintln!("skipping: borrow-checker-server not built");
-        return;
-    }
-    let dir = assert_fs::TempDir::new().expect("tempdir");
-    std::fs::copy(&server, dir.path().join("borrow-checker-server")).expect("copy");
-    std::fs::copy(
-        assert_cmd::cargo::cargo_bin("borrow-checker"),
-        dir.path().join("borrow-checker"),
-    )
-    .expect("copy");
-
-    let o = std::process::Command::new(dir.path().join("borrow-checker"))
-        .args(["server", "--help"])
-        .output()
-        .expect("run");
-    assert!(
-        o.status.success(),
-        "status: {}, stderr: {}",
-        o.status,
-        String::from_utf8_lossy(&o.stderr)
-    );
-    assert!(String::from_utf8_lossy(&o.stdout).contains("borrow-checker-server"));
-}
 
 /// The child prints where it was told the ledger is.
 #[cfg(unix)]

@@ -15,7 +15,7 @@ run = [
 
 # Shared by both UIs. Each `test:*` task also depends on its own UI's bundle.
 [tasks."web:prepare"]
-description = "Seed the browser suite's template database and build the plugins, server and CLI"
+description = "Seed the browser suite's template database and build the plugins and `borrow-checker`"
 depends = [":setup", "//:build-plugins"]
 # The server embeds the Leptos bundle, so a run that builds it does so first.
 wait_for = ["//crates/bc-server:build:web"]
@@ -32,7 +32,7 @@ const db = new Database("fixtures/template.db");
 db.pragma("wal_checkpoint(TRUNCATE)");
 db.close();
 '
-cargo build -p bc-server -p bc-cli
+cargo build -p bc-cli
 '''
 
 [tasks."test:web"]

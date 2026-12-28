@@ -22,10 +22,10 @@ mkdir -p "$(dirname "$DEV_DB")"
 [[ -f "$DEV_DB" ]] || cargo run -p bc-seed -- --db-path "$DEV_DB" --force
 export BC_DB__PATH="$DEV_DB" BC_BACKUP__DIR="$(dirname "$DEV_DB")/backups" \
   XDG_CONFIG_HOME="$(dirname "$DEV_DB")/config"
-cargo run -p bc-server -- --bind 127.0.0.1:7171 &
+cargo run -p bc-cli -- serve --bind 127.0.0.1:7171 &
 SERVER=$!
 trap 'kill "$SERVER" 2>/dev/null' EXIT
-# Only Vite faces the browser; bc-server stays on loopback behind its proxy.
+# Only Vite faces the browser; the server stays on loopback behind its proxy.
 aubx vite dev --host "{{usage.address}}" --port "{{usage.port}}"
 '''
 

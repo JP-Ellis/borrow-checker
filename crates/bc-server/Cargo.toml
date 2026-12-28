@@ -12,17 +12,11 @@ license.workspace = true
 
 publish = false
 
-[[bin]]
-name = "borrow-checker-server"
-path = "src/main.rs"
-
 [dependencies]
 axum = "0.8"
 bc-api = { workspace = true }
 bc-config = { workspace = true }
-bc-otel = { workspace = true }
 bc-service = { workspace = true }
-clap = { workspace = true }
 open = "5"
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
@@ -31,13 +25,13 @@ subtle = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 reqwest = { workspace = true }
 rstest = { workspace = true }
 tempfile = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

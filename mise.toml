@@ -68,13 +68,13 @@ mkdir -p "$(dirname "$DEV_DB")"
 [[ -f "$DEV_DB" ]] || cargo run -p bc-seed -- --db-path "$DEV_DB" --force
 export BC_DB__PATH="$DEV_DB" BC_BACKUP__DIR="$(dirname "$DEV_DB")/backups" \
   XDG_CONFIG_HOME="$(dirname "$DEV_DB")/config"
-cargo run -p bc-server -- --bind 127.0.0.1:7171 &
+cargo run -p bc-cli -- serve --bind 127.0.0.1:7171 &
 SERVER=$!
 cd "{{config_root}}/crates/bc-ui"
 stylance --watch . &
 STYLANCE=$!
 trap 'kill "$SERVER" "$STYLANCE" 2>/dev/null' EXIT
-# Only Trunk faces the browser; bc-server stays on loopback behind its proxy.
+# Only Trunk faces the browser; the server stays on loopback behind its proxy.
 trunk serve --dist dist-web \
   --address "{{usage.address}}" --port "{{usage.port}}" \
   --proxy-backend http://127.0.0.1:7171/rpc
@@ -106,21 +106,20 @@ trunk serve --dist dist-web \
   run = "wasm-pack build crates/bc-wasm --release --target web --no-pack --out-dir ../../web/src/lib/wasm"
 
   [tasks."build:server"]
-  description = "Build a release web server with the browser bundle embedded"
+  description = "Build a release `borrow-checker` with the browser bundle embedded"
   env = {
     WASM_RELEASE = "1",
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS = ""
   }
   run = [
     { task = "//crates/bc-server:build:web" },
-    "cargo build --release -p bc-server",
+    "cargo build --release -p bc-cli",
   ]
 
   [tasks."build:image"]
   description = "Build the server's container image (CONTAINER_ENGINE: podman or docker)"
   run = [
     { task = "build:server" },
-    "cargo build --release -p bc-cli",
     { task = "build-plugins" },
     '''
 #!/usr/bin/env bash
@@ -129,7 +128,7 @@ set -euo pipefail
 # their crates because target/plugins/ can hold a removed plugin's artifact.
 rm -rf target/image
 mkdir -p target/image/plugins
-install -m 755 target/release/borrow-checker target/release/borrow-checker-server target/image/
+install -m 755 target/release/borrow-checker target/image/
 for manifest in plugins/*/Cargo.toml; do
   install -m 644 "target/plugins/$(basename "$(dirname "$manifest")").wasm" target/image/plugins/
 done

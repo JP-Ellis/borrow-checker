@@ -1,6 +1,6 @@
 /**
  * The `test` every browser spec imports. Each test gets its own
- * `borrow-checker-server` on a private copy of the seeded template database,
+ * `borrow-checker serve` on a private copy of the seeded template database,
  * and `baseURL` points at it, so no test sees another's writes. In the Svelte
  * run, a front server serves `web/build` and `baseURL` points at that.
  */
@@ -15,14 +15,13 @@ export { expect } from '@playwright/test';
 const E2E = join(import.meta.dirname, '..', '..');
 const TARGET = join(E2E, '..', 'target');
 const TEMPLATE_DB = join(E2E, 'fixtures', 'template.db');
-const SERVER_BIN = join(TARGET, 'debug', 'borrow-checker-server');
-const CLI_BIN = join(TARGET, 'debug', 'borrow-checker');
+const BIN = join(TARGET, 'debug', 'borrow-checker');
 const SVELTE_BUILD = join(E2E, '..', 'web', 'build');
 
 /** How long the server may take to listen; compiling the plugins on a busy CI runner is the slow case. */
 const START_MS = 60_000;
 
-/** `leptos` is the bundle `borrow-checker-server` embeds; `svelte` is `web/build`. */
+/** `leptos` is the bundle `bc-server` embeds; `svelte` is `web/build`. */
 export type Ui = 'leptos' | 'svelte';
 
 /** One test's server and the files it runs on. */
@@ -64,7 +63,7 @@ function listening(server: ChildProcess, log: () => string): Promise<string> {
   return new Promise((resolve, reject) => {
     const fail = (why: string) => {
       clearTimeout(timer);
-      reject(new Error(`borrow-checker-server ${why}\n${log()}`));
+      reject(new Error(`borrow-checker serve ${why}\n${log()}`));
     };
     const timer = setTimeout(() => fail(`did not listen within ${START_MS} ms`), START_MS);
     server.once('error', (err) => fail(`did not start: ${err.message}; run \`mise run //e2e:web:prepare\``));
@@ -119,7 +118,7 @@ export const test = base.extend<{ plugins: boolean; ui: Ui; app: App }>({
       };
 
       let log = '';
-      const server = spawn(SERVER_BIN, ['--bind', '127.0.0.1:0'], {
+      const server = spawn(BIN, ['serve', '--bind', '127.0.0.1:0'], {
         cwd: dir,
         env,
         stdio: ['ignore', 'ignore', 'pipe'],
@@ -144,7 +143,7 @@ export const test = base.extend<{ plugins: boolean; ui: Ui; app: App }>({
           docs,
           cli(...args) {
             try {
-              return execFileSync(CLI_BIN, args, { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+              return execFileSync(BIN, args, { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
             } catch (err) {
               const stderr = (err as { stderr?: string }).stderr?.trim() ?? '';
               throw new Error(`borrow-checker ${args.join(' ')} failed: ${stderr || String(err)}`, { cause: err });
