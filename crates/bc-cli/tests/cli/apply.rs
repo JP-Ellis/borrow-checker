@@ -402,16 +402,25 @@ fn replace_statement_leg(file: &Path, legs: &str) {
     });
 }
 
-/// The account, amount and ID of each posting of the only transaction.
+/// The only stored transaction.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn legs(ctx: &TestContext) -> Vec<(String, String, String)> {
+fn stored(ctx: &TestContext) -> serde_json::Value {
     let list = json(ctx, &["transaction", "list"]);
     let rows = list
         .pointer("/value")
         .and_then(serde_json::Value::as_array)
         .expect("transactions");
     assert_eq!(rows.len(), 1, "{list}");
-    list.pointer("/value/0/transaction/postings")
+    list.pointer("/value/0/transaction")
+        .cloned()
+        .expect("a transaction")
+}
+
+/// The account, amount and ID of each posting of the only transaction.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn legs(ctx: &TestContext) -> Vec<(String, String, String)> {
+    stored(ctx)
+        .get("postings")
         .and_then(serde_json::Value::as_array)
         .expect("postings")
         .iter()
@@ -435,12 +444,7 @@ fn legs(ctx: &TestContext) -> Vec<(String, String, String)> {
 fn a_statement_leg_split_over_sub_accounts_survives_a_re_import_and_a_discard() {
     let ctx = TestContext::new();
     seed_imported(&ctx);
-    let stored = || {
-        json(&ctx, &["transaction", "list"])
-            .pointer("/value/0/transaction")
-            .cloned()
-    };
-    let before = stored();
+    let before = stored(&ctx);
     let original = legs(&ctx);
     let file = export_working(&ctx);
     replace_statement_leg(
@@ -470,9 +474,35 @@ fn a_statement_leg_split_over_sub_accounts_survives_a_re_import_and_a_discard() 
     assert_eq!(legs(&ctx), split, "a re-import adds nothing");
 
     run_ok(ctx.command(), &["import", "discard", &batch]);
-    assert_eq!(stored(), before);
+    assert_eq!(stored(&ctx), before);
     run_ok(import::command(&ctx), &IMPORT);
     assert_eq!(legs(&ctx), original, "the original leg keeps its reference");
+}
+
+#[test]
+fn no_flag_keeps_the_review_state_and_a_second_apply_writes_nothing() {
+    let ctx = TestContext::new();
+    seed_imported(&ctx);
+    let before = stored(&ctx);
+    let file = export_working(&ctx);
+    replace_statement_leg(
+        &file,
+        "  Assets:Everyday  -30.00 AUD\n  Assets:Everyday:Holiday  -20.00 AUD\n",
+    );
+
+    insta::assert_snapshot!("no_flag", apply(&ctx, &file, &["--no-flag"]));
+    let applied = stored(&ctx);
+    assert_eq!(legs(&ctx).len(), 3);
+    assert_eq!(
+        applied.get("reconciliation"),
+        before.get("reconciliation"),
+        "{applied}"
+    );
+    insta::assert_snapshot!("no_flag_again", apply(&ctx, &file, &["--no-flag"]));
+    assert_eq!(stored(&ctx), applied);
+
+    run_ok(ctx.command(), &["import", "discard", &apply_batch(&ctx)]);
+    assert_eq!(stored(&ctx), before);
 }
 
 /// Each way a file is refused whole.

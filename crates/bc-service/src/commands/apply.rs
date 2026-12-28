@@ -26,6 +26,7 @@ use bc_core::RawTransaction;
 use bc_core::roundtrip::Action;
 use bc_core::roundtrip::ApplyOutcome;
 use bc_core::roundtrip::ApplyPlan;
+use bc_core::roundtrip::Review;
 use bc_core::roundtrip::Sidecar;
 use bc_core::roundtrip::SkipReason;
 use bc_core::roundtrip::Stopped;
@@ -72,6 +73,7 @@ impl Handle<commands::ApplyTransactions> for AppState {
             contents,
             sidecar: sidecar_text,
             dry_run,
+            flag,
         } = args;
         let sidecar = Sidecar::parse(&sidecar_text)?;
         let mut output = parse(self, contents, &file_name).await?;
@@ -105,7 +107,8 @@ impl Handle<commands::ApplyTransactions> for AppState {
                 .await?;
             tracing::info!(path = %taken.path.display(), "pre-import snapshot taken");
         }
-        let outcome = self.round_trip.apply(plan).await.map_err(stopped)?;
+        let review = if flag { Review::Flag } else { Review::Keep };
+        let outcome = self.round_trip.apply(plan, review).await.map_err(stopped)?;
         for refusal in &outcome.refused {
             if let Some(line) = lines.get_mut(refusal.index) {
                 line.action = ApplyAction::Refused;

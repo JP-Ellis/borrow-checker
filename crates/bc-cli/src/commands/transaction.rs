@@ -72,10 +72,10 @@ pub enum Command {
     ///
     /// Reads FILE with the beancount plugin and its handles through the
     /// sidecar beside it. A changed transaction is edited, a new one created
-    /// and one marked `bc-delete: TRUE` deleted; each ends flagged for
-    /// review. A file naming an unknown account, tag, commodity or metadata
-    /// key is refused whole and exits 5. `import discard` takes the batch
-    /// back.
+    /// and one marked `bc-delete: TRUE` deleted; an edited or new one ends
+    /// flagged for review, unless --no-flag is given. A file naming an unknown
+    /// account, tag, commodity or metadata key is refused whole and exits 5.
+    /// `import discard` takes the batch back.
     ///
     /// A statement leg may move to a sub-account of its account, or be split
     /// over several, when the amounts still sum to it. Any other change to it

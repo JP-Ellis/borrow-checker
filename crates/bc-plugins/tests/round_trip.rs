@@ -36,6 +36,7 @@ use bc_core::SourceService;
 use bc_core::TagService;
 use bc_core::TransactionService;
 use bc_core::execute_import;
+use bc_core::roundtrip::Review;
 use bc_core::roundtrip::RoundTripService;
 use bc_core::roundtrip::Sidecar;
 use bc_core::search::TransactionQuery;
@@ -715,7 +716,7 @@ async fn case(
         .await
         .expect("plan")
         .map_err(|refused| TestCaseError::fail(format!("{refused}; file:\n{text}")))?;
-    let outcome = service.apply(plan).await.expect("apply");
+    let outcome = service.apply(plan, Review::Flag).await.expect("apply");
     prop_assert_eq!(outcome.edited, 1, "{:?}; file:\n{}", outcome, text);
     prop_assert_eq!(outcome.created, 0);
     prop_assert_eq!(outcome.deleted, 0);

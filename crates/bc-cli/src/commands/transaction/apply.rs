@@ -30,6 +30,11 @@ pub struct Args {
     /// backup.
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Leave the review state of each edited transaction as it is, and create
+    /// new ones unreconciled.
+    #[arg(long)]
+    pub no_flag: bool,
 }
 
 // MARK: Execution
@@ -42,7 +47,7 @@ pub struct Args {
 ///
 /// # Arguments
 ///
-/// * `args` - The file and whether to write.
+/// * `args` - The file, whether to write and whether to flag.
 /// * `ctx` - The shared application context.
 ///
 /// # Errors
@@ -83,6 +88,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             contents,
             sidecar,
             dry_run,
+            flag: !args.no_flag,
         })
         .await
         .map_err(|error| {

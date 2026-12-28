@@ -36,8 +36,9 @@ use crate::RawTransaction;
 pub enum SkipReason {
     /// The file states the transaction as exported.
     Unchanged,
-    /// The stored transaction already carries the file's content and is
-    /// flagged: a rerun of a file already applied.
+    /// The stored transaction already carries the file's content, and is
+    /// flagged or in the state it was exported in: a rerun of a file already
+    /// applied.
     AlreadyApplied,
 }
 
@@ -161,8 +162,9 @@ fn unwritable(tx: &Transaction) -> Option<String> {
 /// 1. a delete marker deletes when the stored transaction is unchanged since
 ///    export, and is refused otherwise;
 /// 2. a file equal in content to the snapshot is skipped as unchanged;
-/// 3. a stored transaction that is `Flagged` and equal in content to the
-///    file is skipped as already applied;
+/// 3. a stored transaction equal in content to the file is skipped as already
+///    applied when it is `Flagged` or has the reconciliation it was exported
+///    with, the two states an apply leaves;
 /// 4. a stored transaction changed since export, reconciliation included,
 ///    is refused;
 /// 5. an edit the store would reject (no postings, two elided legs, a lone
@@ -414,7 +416,8 @@ where
 
         if same_content(&edited, snapshot) {
             skip(SkipReason::Unchanged)
-        } else if stored.reconciliation() == Reconciliation::Flagged
+        } else if (stored.reconciliation() == Reconciliation::Flagged
+            || stored.reconciliation() == snapshot.reconciliation())
             && same_content(stored, &edited)
         {
             skip(SkipReason::AlreadyApplied)
@@ -1721,8 +1724,10 @@ mod tests {
         assert_eq!(refusal_of(only(&plan)), "changed since export");
     }
 
-    #[test]
-    fn already_applied_skipped() {
+    #[rstest]
+    #[case::flagged(Reconciliation::Flagged)]
+    #[case::left_as_exported(Reconciliation::Unreconciled)]
+    fn already_applied_skipped(#[case] left: Reconciliation) {
         let l = ledger();
         let tx = purchase(&l);
         let bank = ids(&tx).first().cloned().expect("bank leg");
@@ -1730,7 +1735,7 @@ mod tests {
         raw.postings.push(raw_leg("Expenses:Fees", dec!(0.00)));
         let first = run(&l, vec![raw.clone()], &[("a1b", &tx)], &[&tx], &[&bank]).expect("plans");
         let (_, edited) = edit_of(only(&first));
-        let applied = reconciled_as(edited, Reconciliation::Flagged);
+        let applied = reconciled_as(edited, left);
 
         let rerun = run(
             &l,

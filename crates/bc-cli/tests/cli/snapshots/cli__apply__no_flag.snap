@@ -1,0 +1,12 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "apply(&ctx, &file, &[\"--no-flag\"])"
+---
+success: true
+exit_code: 0
+----- stdout -----
+edit     [HANDLE]  2026-01-05 Supermarket
+applied: 1 edited, 0 created, 0 deleted, 0 skipped, 0 refused
+batch [BATCH_ID]
+undo with: borrow-checker import discard [BATCH_ID]
+----- stderr -----
