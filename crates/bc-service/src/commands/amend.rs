@@ -259,7 +259,9 @@ async fn check(
             PostingStep::Set { posting, .. } | PostingStep::Remove { posting } => Some(posting),
         };
         let stored = match selector {
-            Some(posting) => Some(select(state, current, posting, &label, resolver).await?),
+            Some(posting) => {
+                Some(select(state, &currencies, current, posting, &label, resolver).await?)
+            }
             None => None,
         };
         if let Some(posting) = stored
@@ -304,9 +306,13 @@ fn summary(step: &PostingStep) -> String {
 
 /// Finds the one posting of `current` that `selector` names.
 ///
+/// An amount matches in the registered currency its code names, and in the code
+/// as typed, which finds a posting stored in an unregistered one.
+///
 /// # Arguments
 ///
 /// * `state` - Shared application state.
+/// * `currencies` - The registered currencies.
 /// * `current` - The transaction as stored.
 /// * `selector` - The posting, as typed.
 /// * `label` - How errors name the step.
@@ -319,6 +325,7 @@ fn summary(step: &PostingStep) -> String {
 /// several match.
 async fn select<'t>(
     state: &AppState,
+    currencies: &Currencies,
     current: &'t bc_models::Transaction,
     selector: &PostingSelector,
     label: &str,
@@ -332,13 +339,19 @@ async fn select<'t>(
             }
             (name, None)
         }
-        PostingSelector::AccountAmount { account, amount } => {
-            (account, Some(bc_models::Amount::from(amount)))
-        }
+        PostingSelector::AccountAmount { account, amount } => (account, Some(amount)),
     };
     let account_id = resolve_named(state, account, label).await?;
     let mut matched = current.postings().iter().filter(|p| {
-        *p.account_id() == account_id && amount.as_ref().is_none_or(|want| p.amount() == Some(want))
+        *p.account_id() == account_id
+            && amount.is_none_or(|want| {
+                p.amount().is_some_and(|held| {
+                    let code = held.commodity().as_str();
+                    held.value() == want.value
+                        && (code == want.currency_code
+                            || Some(code) == currencies.find(&want.currency_code))
+                })
+            })
     });
     match (matched.next(), matched.next()) {
         (Some(posting), None) => Ok(posting),
@@ -988,14 +1001,32 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::the_stored_code("AUD", "AUD")]
+    #[case::another_spelling(" aud ", "AUD")]
+    #[case::an_unregistered_code("aud", "aud")]
     #[tokio::test]
-    async fn an_amount_picks_one_of_two_postings_on_an_account() {
+    async fn an_amount_picks_one_of_two_postings_on_an_account(
+        #[case] typed: &str,
+        #[case] held: &str,
+    ) {
         let ledger = Ledger::open().await;
+        let pool = bc_core::open_db_at(&ledger.dir.path().join("ledger.db"))
+            .await
+            .expect("second connection");
+        sqlx::query("UPDATE postings SET commodity = ?")
+            .bind(held)
+            .execute(&pool)
+            .await
+            .expect("store the code");
         let reply = ledger
             .amend(
                 TransactionChanges::default(),
                 vec![PostingStep::Remove {
-                    posting: on_amount("Food", dec!(20)),
+                    posting: PostingSelector::AccountAmount {
+                        account: "Food".to_owned(),
+                        amount: Amount::new(dec!(20), typed),
+                    },
                 }],
             )
             .await
