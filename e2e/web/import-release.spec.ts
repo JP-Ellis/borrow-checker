@@ -79,6 +79,6 @@ test('a deleted row previews as rejected, and allowing re-import brings it back'
   await test.step('the commit books the row again', async () => {
     await commit.click();
     await expect(page.getByTestId('import-outcome')).toContainText('1 new');
-    expect(JSON.parse(app.cli('import', 'rejected', '--json'))).toEqual([]);
+    expect(JSON.parse(app.cli('import', 'rejected', '--json')).value).toEqual([]);
   });
 });

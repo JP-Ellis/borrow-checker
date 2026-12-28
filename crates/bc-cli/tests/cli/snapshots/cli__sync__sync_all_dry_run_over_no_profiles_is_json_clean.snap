@@ -6,8 +6,10 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "dry_run": true,
-  "profiles": [],
-  "snapshot": null
+  "value": {
+    "snapshot": null,
+    "profiles": []
+  },
+  "warnings": []
 }
 ----- stderr -----

@@ -9,6 +9,7 @@
 )]
 
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 
 use crate::cmd_snapshot;
 use crate::common::TestContext;
@@ -52,6 +53,42 @@ fn sync_requires_profile_or_all() {
     let mut cmd = ctx.command();
     cmd.args(["sync"]);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+/// Both commands exit alike for one profile.
+#[rstest]
+#[case::import_run(&["import", "run", "--profile"])]
+#[case::sync(&["sync", "--profile"])]
+fn one_profile_exits_by_what_it_did(#[case] subcommand: &[&str]) {
+    let ctx = TestContext::new();
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-01.csv",
+        &["2026-01-05,Supermarket,-42.50"],
+    );
+    statement(&ctx, "Part", "2026-01.csv", &["2026-01-08,Bakery,-1.25"]);
+    statement(&ctx, "Part", "2026-02.csv", &["05/02/2026,Bakery,-1.25"]);
+    profile(&ctx, "everyday", "Everyday");
+    profile(&ctx, "part", "Part");
+    profile(&ctx, "gone", "Gone");
+    accounts(&ctx, &["Assets:Everyday", "Assets:Part"]);
+    let exit = |profile: &str, flags: &[&str]| {
+        command(&ctx)
+            .args(subcommand)
+            .arg(profile)
+            .args(flags)
+            .output()
+            .expect("ran")
+            .status
+            .code()
+    };
+
+    assert_eq!(exit("nowhere", &[]), Some(2_i32), "no profile has the name");
+    assert_eq!(exit("gone", &[]), Some(1_i32), "the source is missing");
+    assert_eq!(exit("everyday", &["--dry-run"]), Some(1_i32), "blocked");
+    assert_eq!(exit("everyday", &[]), Some(0_i32), "skipped legs are fine");
+    assert_eq!(exit("part", &[]), Some(5_i32), "one file did not parse");
 }
 
 /// The second of three profiles has no source folder.

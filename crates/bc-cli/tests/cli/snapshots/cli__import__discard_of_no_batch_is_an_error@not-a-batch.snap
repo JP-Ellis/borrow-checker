@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: invalid batch id: invalid ImportBatchId: Suffix error: Invalid `TypeID` suffix: Suffix must be exactly 26 characters long
+error: invalid batch id 'not-a-batch': invalid ImportBatchId: Suffix error: Invalid `TypeID` suffix: Suffix must be exactly 26 characters long

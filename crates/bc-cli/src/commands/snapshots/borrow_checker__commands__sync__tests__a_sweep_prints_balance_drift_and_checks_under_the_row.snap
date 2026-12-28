@@ -1,9 +1,9 @@
 ---
 source: crates/bc-cli/src/commands/sync.rs
-expression: summary.render()
+expression: "render(&report, false)"
 ---
 profile              txns  attached   skipped  warnings  batch
-bank-a-checking        30         0         0         1  01ARZ3NDEKTSV4RRFFQ69G5FAV
+bank-a-checking        30         0         0         2  01ARZ3NDEKTSV4RRFFQ69G5FAV
     Assets:Bank AUD closing balance differs: source 100, ledger 90 (+10) at end of 2026-10-31
     Balance check: Assets:Savings AUD agrees with source 2026-10-01..2026-10-31.
     Balance check: Assets:Nowhere AUD not checked: account does not exist.

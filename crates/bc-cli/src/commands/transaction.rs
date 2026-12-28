@@ -18,7 +18,6 @@ use crate::output::emit;
 pub mod apply;
 mod changes;
 mod scope;
-pub(crate) mod spec;
 
 /// Arguments for the `transaction` subcommand.
 #[non_exhaustive]

@@ -1,24 +1,23 @@
-//! `sync` — run one import profile or every profile through the shared engine.
+//! `sync` runs one import profile or every profile.
 //!
-//! `import run` is the detailed single-profile tool; this is the sweep: one
+//! `import run` is the detailed single-profile tool. This is the sweep: one
 //! row per profile, blockers under each row in a dry run, a totals line, and
-//! the snapshot path when one was taken. The rows are a view over
-//! [`bc_core::SyncReport`] that tests can build directly, since the engine's
-//! result types are `#[non_exhaustive]`.
+//! the snapshot path when one was taken.
 
-use std::fmt::Write as _;
-use std::path::Path;
+use core::fmt::Write as _;
 
-use crate::commands::import::PlanReport;
-use crate::commands::import::Report;
-use crate::commands::import::balance_findings;
-use crate::commands::import::balance_infos;
-use crate::commands::import::failure_error;
-use crate::commands::import::files_failed_error;
+use bc_api::ProfileOutcome;
+use bc_api::commands;
+
+use crate::commands::import::balance_lines;
+use crate::commands::import::batch_left_open;
+use crate::commands::import::failed_sources;
+use crate::commands::import::files_failed_summary;
 use crate::commands::import::plural;
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
+use crate::output::emit;
 
 /// Arguments for `sync`.
 #[non_exhaustive]
@@ -52,640 +51,379 @@ pub struct Args {
 ///
 /// # Errors
 ///
-/// Returns [`CliError`] if `--profile` names no profile, the snapshot cannot
-/// be written, or — after the report has printed — any profile failed, or
-/// under `--dry-run` any profile has a blocker. A committing sweep whose
-/// only fault is a source file that did not parse returns
-/// [`CliError::FilesFailed`]. Committed batches stay committed either way;
-/// the report names the snapshot and each batch id.
-///
-/// A single profile's failure is the same error `import run` returns for
-/// it, so an engine-stage error keeps its exit code under either command.
-/// A sweep's failures share one exit code: several profiles have no single
-/// error to forward.
+/// Returns [`CliError`] if `--profile` names no profile or the snapshot cannot
+/// be written. After the report it returns what [`exit_error`] makes of the
+/// sweep.
 #[inline]
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     let single = args.profile.is_some();
-    let selection = match args.profile {
-        Some(name) => bc_core::ImportSelection::One(name),
-        None => bc_core::ImportSelection::All,
-    };
-    let mode = if args.dry_run {
-        bc_core::ImportMode::DryRun
-    } else {
-        bc_core::ImportMode::Commit { expect: None }
-    };
-
-    let report = ctx.engine.sync(selection, mode).await?;
-    let rows: Vec<Row> = report.profiles.iter().map(Row::from).collect();
-    let summary = Summary::new(rows, report.snapshot.as_deref(), args.dry_run);
-
-    if ctx.json {
-        crate::output::print_json(&to_json(&report, args.dry_run))?;
-    } else {
+    let dry_run = args.dry_run;
+    let reply = ctx
+        .backend
+        .call::<commands::SyncProfiles>(commands::SyncProfilesArgs {
+            profile: args.profile,
+            dry_run,
+        })
+        .await?;
+    emit(ctx, &reply, |report| {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
-            print!("{}", summary.render());
+            print!("{}", render(report, dry_run));
         }
-    }
+    })?;
+    exit_error(&reply.value, single).map_or(Ok(()), Err)
+}
 
-    let exit = summary.exit_error();
+// MARK: Exit
+
+/// What a sweep's profiles came to, for the totals line and the exit code.
+struct Tally {
+    /// Profiles that produced nothing, or stopped part-way.
+    failed: usize,
+    /// Planned profiles with at least one blocker.
+    blocked: usize,
+    /// Source files that failed, in committed and planned profiles alike.
+    failed_files: usize,
+    /// Those of a committed profile, whose other files are now stored.
+    committed_failed_files: usize,
+}
+
+impl Tally {
+    /// Counts the outcomes in `report`.
+    fn of(report: &bc_api::SyncReport) -> Self {
+        let mut tally = Self {
+            failed: 0,
+            blocked: 0,
+            failed_files: 0,
+            committed_failed_files: 0,
+        };
+        for run in &report.profiles {
+            match &run.outcome {
+                ProfileOutcome::Committed { result, .. } => {
+                    let files = failed_sources(&result.sources).count();
+                    tally.failed_files = tally.failed_files.saturating_add(files);
+                    tally.committed_failed_files =
+                        tally.committed_failed_files.saturating_add(files);
+                }
+                ProfileOutcome::Planned { preview, blockers } => {
+                    let files = failed_sources(&preview.sources).count();
+                    tally.failed_files = tally.failed_files.saturating_add(files);
+                    if !blockers.is_empty() {
+                        tally.blocked = tally.blocked.saturating_add(1);
+                    }
+                }
+                ProfileOutcome::Failed { .. } | _ => {
+                    tally.failed = tally.failed.saturating_add(1);
+                }
+            }
+        }
+        tally
+    }
+}
+
+/// The error `import run` and `sync` return after printing `report`, or
+/// `None` for exit 0.
+///
+/// One failed profile under `import run` or `sync --profile` is the command's
+/// own error, so it keeps the exit code of the ledger error behind it. A
+/// sweep's failures share exit code 1, since several profiles have no single
+/// error to forward. A blocked dry run exits 1 too: a script gates the real
+/// run on it.
+///
+/// A committed profile that skipped legs is reported, not fatal. The re-run
+/// after `account create` attaches them. One that could not read a file is
+/// not fatal either, but its rows are missing, so it earns
+/// [`CliError::FilesFailed`].
+///
+/// # Arguments
+///
+/// * `report` - What the command printed.
+/// * `single` - Whether the user named one profile.
+///
+/// # Returns
+///
+/// The error to exit with. Committed batches stay committed either way.
+pub(crate) fn exit_error(report: &bc_api::SyncReport, single: bool) -> Option<CliError> {
     if single
-        && let Some(bc_core::ProfileResult {
-            result: Err(failure),
-            ..
-        }) = report.profiles.into_iter().next()
+        && let [
+            bc_api::ProfileRun {
+                outcome: ProfileOutcome::Failed { failure },
+                ..
+            },
+        ] = report.profiles.as_slice()
     {
-        return Err(failure_error(failure));
+        return Some(failure_error(failure));
     }
-    exit.map_or(Ok(()), Err)
+    let tally = Tally::of(report);
+    let files = tally.committed_failed_files;
+    let files_failed = || format!("{} failed to import", plural(files, "file"));
+    let mut parts = Vec::new();
+    if tally.failed > 0 {
+        parts.push(format!("{} failed", plural(tally.failed, "profile")));
+    }
+    if tally.blocked > 0 {
+        parts.push(format!("{} blocked", plural(tally.blocked, "profile")));
+    }
+    if parts.is_empty() {
+        return (files > 0).then(|| CliError::FilesFailed(files_failed()));
+    }
+    if files > 0 {
+        parts.push(files_failed());
+    }
+    Some(CliError::Arg(parts.join(", ")))
 }
 
-/// One profile's line in the human report.
-struct Row {
-    /// The profile's name.
-    profile: String,
-    /// What happened to it.
-    outcome: RowOutcome,
-}
-
-/// The source files a profile's importer read.
-#[derive(Default)]
-struct Files {
-    /// How many it read.
-    total: usize,
-    /// Each one that failed, with the reason.
-    failed: Vec<(String, String)>,
-}
-
-impl Files {
-    /// Tallies a run's source outcomes.
-    fn of(sources: &[bc_core::SourceOutcome]) -> Self {
-        Self {
-            total: sources.len(),
-            failed: sources
-                .iter()
-                .filter_map(|outcome| {
-                    outcome
-                        .failure()
-                        .map(|reason| (outcome.source.display.clone(), reason.to_owned()))
-                })
-                .collect(),
+/// Maps one profile's failure to the error the command exits with.
+///
+/// A ledger error keeps its exit code. A failure without one names the
+/// importer's own complaint.
+fn failure_error(failure: &bc_api::ImportFailure) -> CliError {
+    match (&failure.error, &failure.stage) {
+        (Some(error), _) => CliError::Service(error.clone()),
+        (None, bc_api::FailureStageInfo::Importer) => {
+            CliError::Arg(format!("import error: {}", failure.message))
         }
-    }
-
-    /// Renders `  1 of 6 files failed` to end a row, or nothing when none did.
-    fn suffix(&self) -> String {
-        if self.failed.is_empty() {
-            return String::new();
-        }
-        format!(
-            "  {} of {} failed",
-            self.failed.len(),
-            plural(self.total, "file")
-        )
-    }
-
-    /// Renders one line per failed file, under the heading a dry run's
-    /// blocker uses.
-    fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        self.failed
-            .iter()
-            .map(|(source, reason)| format!("    {UNREADABLE_LABEL:<22}{source}: {reason}"))
+        (None, _) => CliError::Arg(failure.message.clone()),
     }
 }
 
-/// The three shapes a profile's row can take.
-enum RowOutcome {
-    /// A committed run.
-    Imported {
-        /// Transactions created.
-        new_transactions: usize,
-        /// Legs attached to earlier runs' transactions.
-        attached_postings: usize,
-        /// Postings skipped, whatever the cause.
-        skipped_postings: usize,
-        /// Advisory warnings raised.
-        warnings: usize,
-        /// The batch id, for `import discard`.
-        batch: String,
-        /// The source files read; the failed ones' rows are missing.
-        files: Files,
-        /// The drift warnings and balance-check lines, in print order.
-        balance: Vec<String>,
-    },
-    /// A dry run.
-    Planned {
-        /// Transactions the run would create.
-        new_transactions: usize,
-        /// Legs it would attach.
-        attached_postings: usize,
-        /// Postings it would skip.
-        skipped_postings: usize,
-        /// Advisory warnings raised (a lower bound; see `import run`).
-        warnings: usize,
-        /// Each blocker's label and its items. A failed file is one.
-        blockers: Vec<(String, Vec<String>)>,
-        /// The source files read.
-        files: Files,
-        /// The drift warnings and balance-check lines, in print order.
-        balance: Vec<String>,
-    },
-    /// The profile produced nothing, or stopped part-way through.
-    Failed {
-        /// The stage label.
-        stage: String,
-        /// The failure message.
-        message: String,
-        /// The batch a stopped run left open, for `import discard`.
-        batch: Option<String>,
-    },
-}
-
-impl From<&bc_core::ProfileResult> for Row {
-    #[inline]
-    fn from(result: &bc_core::ProfileResult) -> Self {
-        Self {
-            profile: result.profile.name.clone(),
-            outcome: RowOutcome::from(&result.result),
-        }
-    }
-}
-
-impl From<&Result<bc_core::ProfileRun, bc_core::ProfileFailure>> for RowOutcome {
-    #[inline]
-    fn from(result: &Result<bc_core::ProfileRun, bc_core::ProfileFailure>) -> Self {
-        match result {
-            Ok(bc_core::ProfileRun::Imported(outcome)) => Self::Imported {
-                new_transactions: outcome.new_transactions,
-                attached_postings: outcome.attached_postings,
-                skipped_postings: outcome.skipped_postings,
-                warnings: outcome.warnings.len(),
-                batch: outcome.batch_id.to_string(),
-                files: Files::of(&outcome.sources),
-                balance: findings(&outcome.warnings, &outcome.balance_checks),
-            },
-            Ok(bc_core::ProfileRun::Planned(plan)) => Self::Planned {
-                new_transactions: plan.new_transactions,
-                attached_postings: plan.attached_postings,
-                skipped_postings: plan.skipped_postings,
-                warnings: plan.warnings.len(),
-                blockers: plan
-                    .blockers()
-                    .iter()
-                    .map(|blocker| (blocker.label().to_owned(), blocker.items()))
-                    .collect(),
-                files: Files::of(&plan.sources),
-                balance: findings(&plan.warnings, &plan.balance_checks),
-            },
-            Ok(other) => Self::Failed {
-                stage: "engine".to_owned(),
-                message: format!("unexpected engine result: {other:?}"),
-                batch: None,
-            },
-            // The stage label already names the layer, so the row carries
-            // the bare message and not `Display`'s `import error: ` prefix.
-            Err(failure) => Self::Failed {
-                stage: failure.stage.label().to_owned(),
-                message: failure.message.clone(),
-                batch: failure.batch_id.as_ref().map(ToString::to_string),
-            },
-        }
-    }
-}
-
-/// The drift warnings and balance-check lines a profile's row prints.
-fn findings(warnings: &[bc_core::Warning], checks: &[bc_core::BalanceCheck]) -> Vec<String> {
-    balance_findings(warnings, &balance_infos(checks))
-}
-
-/// The whole human report: rows, the snapshot, and the exit policy.
-struct Summary {
-    /// One per profile, in the order they ran.
-    rows: Vec<Row>,
-    /// The pre-import snapshot, when one was taken.
-    snapshot: Option<String>,
-    /// Whether this was a dry run, which changes the columns and the exit rule.
-    dry_run: bool,
-}
+// MARK: Report
 
 /// Width of the numeric columns.
 const NUM_WIDTH: usize = 8;
 
-/// The heading a failed file prints under, matching
-/// [`bc_core::Blocker::UnreadableFiles`]'s label in a dry run.
+/// The heading a file that did not parse prints under.
 const UNREADABLE_LABEL: &str = "unreadable file";
 
-impl Summary {
-    /// Builds the summary.
-    fn new(rows: Vec<Row>, snapshot: Option<&Path>, dry_run: bool) -> Self {
-        Self {
-            rows,
-            snapshot: snapshot.map(|path| path.display().to_string()),
-            dry_run,
-        }
-    }
-
-    /// Profiles that produced nothing.
-    fn failed(&self) -> usize {
-        self.rows
-            .iter()
-            .filter(|row| matches!(row.outcome, RowOutcome::Failed { .. }))
-            .count()
-    }
-
-    /// Source files that failed, across every profile.
-    fn failed_files(&self) -> usize {
-        self.rows
-            .iter()
-            .map(|row| match &row.outcome {
-                RowOutcome::Imported { files, .. } | RowOutcome::Planned { files, .. } => {
-                    files.failed.len()
-                }
-                RowOutcome::Failed { .. } => 0,
-            })
-            .fold(0_usize, usize::saturating_add)
-    }
-
-    /// Planned profiles with at least one blocker.
-    fn blocked(&self) -> usize {
-        self.rows
-            .iter()
-            .filter(|row| matches!(&row.outcome, RowOutcome::Planned { blockers, .. } if !blockers.is_empty()))
-            .count()
-    }
-
-    /// The error `execute` returns after printing, or `None` for exit 0.
-    ///
-    /// A failed profile fails the command in either mode. A blocker fails it
-    /// only under `--dry-run`: that is the gate a script sequences before the
-    /// real sweep. A committed profile that skipped legs is reported, not
-    /// fatal — the re-run after `account create` attaches them. A committed
-    /// profile that could not read a file is not fatal either, but its rows
-    /// are missing, so it earns an exit code of its own.
-    fn exit_error(&self) -> Option<CliError> {
-        let failed = self.failed();
-        let blocked = if self.dry_run { self.blocked() } else { 0 };
-        let files = if self.dry_run { 0 } else { self.failed_files() };
-        let mut parts = Vec::new();
-        if failed > 0 {
-            parts.push(format!("{} failed", plural(failed, "profile")));
-        }
-        if blocked > 0 {
-            parts.push(format!("{} blocked", plural(blocked, "profile")));
-        }
-        if parts.is_empty() {
-            return (files > 0).then(|| files_failed_error(files));
-        }
-        if files > 0 {
-            parts.push(format!("{} failed to import", plural(files, "file")));
-        }
-        Some(CliError::Arg(parts.join(", ")))
-    }
-
-    /// Renders the totals line: profiles, failures, blocks, then rows.
-    ///
-    /// # Arguments
-    ///
-    /// * `txns` - Transactions across every row.
-    /// * `skipped` - Postings skipped across every row.
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "write! to a String is infallible; there is no error to surface from a \
-                   function returning String rather than fmt::Result"
-    )]
-    fn total_line(&self, txns: usize, skipped: usize) -> String {
-        let verb = if self.dry_run {
-            "would be imported"
-        } else {
-            "imported"
-        };
-        let mut total = plural(self.rows.len(), "profile");
-        let failed = self.failed();
-        if failed > 0 {
-            let _ = write!(total, ", {failed} failed");
-        }
-        let blocked = self.blocked();
-        if self.dry_run && blocked > 0 {
-            let _ = write!(total, ", {blocked} blocked");
-        }
-        let failed_files = self.failed_files();
-        if failed_files > 0 {
-            let _ = write!(total, ", {} failed", plural(failed_files, "file"));
-        }
-        let _ = write!(
-            total,
-            ". {} {verb}, {} skipped.",
-            plural(txns, "transaction"),
-            plural(skipped, "posting")
-        );
-        total
-    }
-
-    /// Renders the report, newline-terminated.
-    fn render(&self) -> String {
-        // Implicit format arguments capture locals, not consts.
-        let num_width = NUM_WIDTH;
-        let name_width = self
-            .rows
-            .iter()
-            .map(|row| row.profile.chars().count())
-            .max()
-            .unwrap_or(7)
-            .max(7);
-
-        let mut lines: Vec<String> = Vec::new();
-        let mut header = format!(
-            "{:<name_width$}  {:>num_width$}  {:>num_width$}  {:>num_width$}  {:>num_width$}",
-            "profile", "txns", "attached", "skipped", "warnings"
-        );
-        if !self.dry_run {
-            header.push_str("  batch");
-        }
-        lines.push(header);
-
-        let mut total_txns = 0_usize;
-        let mut total_skipped = 0_usize;
-        for row in &self.rows {
-            match &row.outcome {
-                RowOutcome::Imported {
-                    new_transactions,
-                    attached_postings,
-                    skipped_postings,
-                    warnings,
-                    batch,
-                    files,
-                    balance,
-                } => {
-                    total_txns = total_txns.saturating_add(*new_transactions);
-                    total_skipped = total_skipped.saturating_add(*skipped_postings);
-                    lines.push(format!(
-                        "{:<name_width$}  {new_transactions:>num_width$}  {attached_postings:>num_width$}  {skipped_postings:>num_width$}  {warnings:>num_width$}  {batch}{}",
-                        row.profile,
-                        files.suffix()
-                    ));
-                    lines.extend(files.lines());
-                    lines.extend(balance.iter().map(|line| format!("    {line}")));
-                }
-                RowOutcome::Planned {
-                    new_transactions,
-                    attached_postings,
-                    skipped_postings,
-                    warnings,
-                    blockers,
-                    files,
-                    balance,
-                } => {
-                    total_txns = total_txns.saturating_add(*new_transactions);
-                    total_skipped = total_skipped.saturating_add(*skipped_postings);
-                    // Each failed file is listed below among the blockers.
-                    lines.push(format!(
-                        "{:<name_width$}  {new_transactions:>num_width$}  {attached_postings:>num_width$}  {skipped_postings:>num_width$}  {warnings:>num_width$}{}",
-                        row.profile,
-                        files.suffix()
-                    ));
-                    for (label, items) in blockers {
-                        for item in items {
-                            lines.push(format!("    {label:<22}{item}"));
-                        }
-                    }
-                    lines.extend(balance.iter().map(|line| format!("    {line}")));
-                }
-                RowOutcome::Failed {
-                    stage,
-                    message,
-                    batch,
-                } => {
-                    let dash = format!("{:>num_width$}", "—");
-                    lines.push(format!(
-                        "{:<name_width$}  {dash}  {dash}  {dash}  {dash}  failed ({stage}): {message}",
-                        row.profile
-                    ));
-                    if let Some(open) = batch {
-                        lines.push(format!(
-                            "    batch {open} left open; `import discard {open}` undoes it"
-                        ));
-                    }
-                }
-            }
-        }
-
-        lines.push(String::new());
-        lines.push(self.total_line(total_txns, total_skipped));
-        if let Some(snapshot) = &self.snapshot {
-            lines.push(format!("snapshot: {snapshot}"));
-        }
-        lines.push(String::new());
-        lines.join("\n")
+/// The heading a blocker's items print under.
+fn blocker_label(kind: bc_api::ImportBlockerKind) -> &'static str {
+    match kind {
+        bc_api::ImportBlockerKind::UnreadableFiles => UNREADABLE_LABEL,
+        bc_api::ImportBlockerKind::UnresolvedAccount => "unresolved account",
+        bc_api::ImportBlockerKind::UnresolvedCommodity => "unresolved commodity",
+        bc_api::ImportBlockerKind::OtherSkips | _ => "other skips",
     }
 }
 
-/// One blocker for `--json`.
+/// The name a failed row gives the stage that failed.
+fn stage_label(stage: &bc_api::FailureStageInfo) -> &'static str {
+    match stage {
+        bc_api::FailureStageInfo::UnknownImporter => "unknown_importer",
+        bc_api::FailureStageInfo::Importer => "importer",
+        bc_api::FailureStageInfo::SourceChanged => "source_changed",
+        bc_api::FailureStageInfo::Engine | _ => "engine",
+    }
+}
+
+/// The four numbers a profile's row starts with.
+struct Counts {
+    /// Transactions created.
+    transactions: u64,
+    /// Legs attached to earlier runs' transactions.
+    attached: u64,
+    /// Postings skipped, whatever the cause.
+    skipped: u64,
+    /// Advisory warnings raised.
+    warnings: usize,
+}
+
+impl Counts {
+    /// Renders the four columns.
+    fn columns(&self) -> String {
+        format!(
+            "{:>NUM_WIDTH$}  {:>NUM_WIDTH$}  {:>NUM_WIDTH$}  {:>NUM_WIDTH$}",
+            self.transactions, self.attached, self.skipped, self.warnings
+        )
+    }
+}
+
+/// Renders `  1 of 6 files failed` to end a row, or nothing when none did.
+fn files_suffix(sources: &[bc_api::SourceOutcomeInfo]) -> String {
+    files_failed_summary(sources).map_or_else(String::new, |summary| format!("  {summary}"))
+}
+
+/// The drift warnings among `warnings`, then the lines of `checks`.
+fn balance_findings(
+    warnings: &[bc_api::Warning],
+    checks: &[bc_api::BalanceCheckInfo],
+) -> impl Iterator<Item = String> {
+    warnings
+        .iter()
+        .filter(|warning| warning.kind == bc_api::WarningKind::BalanceDrift)
+        .map(|warning| warning.message.clone())
+        .chain(balance_lines(checks))
+        .map(|line| format!("    {line}"))
+}
+
+/// Renders the totals line: profiles, failures, blocks, then rows.
 ///
-/// `items` are the identifiers a script acts on: account paths and
-/// commodity codes as strings, for `unreadable_files` a `{source, reason}`
-/// object per file, and for `other_skips` a `{cause, count}` object per
-/// cause — the human line's `<cause> ×<count>` is not for parsing.
-fn blocker_to_json(blocker: &bc_core::Blocker) -> serde_json::Value {
-    let items = match blocker {
-        bc_core::Blocker::OtherSkips(charged) => charged
-            .iter()
-            .map(|(cause, count)| {
-                serde_json::json!({
-                    "cause": cause.label(),
-                    "count": count,
-                })
-            })
-            .collect(),
-        bc_core::Blocker::UnreadableFiles(failed) => failed
-            .iter()
-            .map(|(source, reason)| {
-                serde_json::json!({
-                    "source": source,
-                    "reason": reason,
-                })
-            })
-            .collect(),
-        bc_core::Blocker::UnresolvedAccounts(_)
-        | bc_core::Blocker::UnresolvedCommodities(_)
-        | _ => blocker
-            .items()
-            .into_iter()
-            .map(serde_json::Value::String)
-            .collect(),
+/// # Arguments
+///
+/// * `report` - What the sweep did.
+/// * `dry_run` - Whether it only planned.
+/// * `transactions` - Transactions across every row.
+/// * `skipped` - Postings skipped across every row.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "write! to a String is infallible"
+)]
+fn total_line(
+    report: &bc_api::SyncReport,
+    dry_run: bool,
+    transactions: u64,
+    skipped: u64,
+) -> String {
+    let tally = Tally::of(report);
+    let mut total = plural(report.profiles.len(), "profile");
+    if tally.failed > 0 {
+        let _ = write!(total, ", {} failed", tally.failed);
+    }
+    if tally.blocked > 0 {
+        let _ = write!(total, ", {} blocked", tally.blocked);
+    }
+    if tally.failed_files > 0 {
+        let _ = write!(total, ", {} failed", plural(tally.failed_files, "file"));
+    }
+    let verb = if dry_run {
+        "would be imported"
+    } else {
+        "imported"
     };
-    serde_json::json!({
-        "kind": blocker.kind(),
-        "items": serde_json::Value::Array(items),
-    })
+    let _ = write!(
+        total,
+        ". {} {verb}, {} skipped.",
+        plural(transactions, "transaction"),
+        plural(skipped, "posting")
+    );
+    total
 }
 
-/// Builds the `--json` payload: the per-profile object is the `import run`
-/// payload for that mode, so a script that reads one reads the other.
-pub(crate) fn to_json(report: &bc_core::SyncReport, dry_run: bool) -> serde_json::Value {
-    let profiles: Vec<serde_json::Value> = report
+/// Renders the report, newline-terminated.
+///
+/// # Arguments
+///
+/// * `report` - What the sweep did.
+/// * `dry_run` - Whether it only planned, which drops the batch column.
+fn render(report: &bc_api::SyncReport, dry_run: bool) -> String {
+    let name_width = report
         .profiles
         .iter()
-        .map(|result| {
-            let mut object = serde_json::json!({
-                "profile": result.profile.name,
-                "importer": result.profile.importer,
-                "ok": result.result.is_ok(),
-                "failure": serde_json::Value::Null,
-            });
-            let Some(map) = object.as_object_mut() else {
-                return object;
-            };
-            match &result.result {
-                Ok(bc_core::ProfileRun::Imported(outcome)) => {
-                    let payload = Report::from(outcome).to_json(&outcome.batch_id.to_string());
-                    if let Some(fields) = payload.as_object() {
-                        map.extend(fields.clone());
-                    }
-                }
-                Ok(bc_core::ProfileRun::Planned(plan)) => {
-                    let payload = PlanReport::from(plan).to_json();
-                    if let Some(fields) = payload.as_object() {
-                        map.extend(fields.clone());
-                    }
-                    map.insert(
-                        "blockers".to_owned(),
-                        serde_json::Value::Array(
-                            plan.blockers().iter().map(blocker_to_json).collect(),
-                        ),
+        .map(|run| run.profile.chars().count())
+        .chain(core::iter::once("profile".len()))
+        .max()
+        .unwrap_or_default();
+
+    let mut lines = vec![format!(
+        "{:<name_width$}  {:>NUM_WIDTH$}  {:>NUM_WIDTH$}  {:>NUM_WIDTH$}  {:>NUM_WIDTH$}{}",
+        "profile",
+        "txns",
+        "attached",
+        "skipped",
+        "warnings",
+        if dry_run { "" } else { "  batch" }
+    )];
+
+    let mut transactions = 0_u64;
+    let mut skipped = 0_u64;
+    for run in &report.profiles {
+        let name = format!("{:<name_width$}", run.profile);
+        match &run.outcome {
+            ProfileOutcome::Committed { result, warnings } => {
+                transactions = transactions.saturating_add(result.new_transactions);
+                skipped = skipped.saturating_add(result.skipped_postings);
+                let counts = Counts {
+                    transactions: result.new_transactions,
+                    attached: result.attached_postings,
+                    skipped: result.skipped_postings,
+                    warnings: warnings.len(),
+                };
+                lines.push(format!(
+                    "{name}  {}  {}{}",
+                    counts.columns(),
+                    result.batch_id,
+                    files_suffix(&result.sources)
+                ));
+                lines.extend(
+                    failed_sources(&result.sources)
+                        .map(|(source, why)| format!("    {UNREADABLE_LABEL:<22}{source}: {why}")),
+                );
+                lines.extend(balance_findings(warnings, &result.balance_checks));
+            }
+            ProfileOutcome::Planned { preview, blockers } => {
+                transactions = transactions.saturating_add(preview.new_transactions);
+                skipped = skipped.saturating_add(preview.skipped_postings);
+                let counts = Counts {
+                    transactions: preview.new_transactions,
+                    attached: preview.attached_postings,
+                    skipped: preview.skipped_postings,
+                    warnings: preview.warnings.len(),
+                };
+                // Each failed file is listed below among the blockers.
+                lines.push(format!(
+                    "{name}  {}{}",
+                    counts.columns(),
+                    files_suffix(&preview.sources)
+                ));
+                for blocker in blockers {
+                    let label = blocker_label(blocker.kind);
+                    lines.extend(
+                        blocker
+                            .items
+                            .iter()
+                            .map(|item| format!("    {label:<22}{item}")),
                     );
                 }
-                Ok(other) => {
-                    map.insert("ok".to_owned(), serde_json::Value::Bool(false));
-                    map.insert(
-                        "failure".to_owned(),
-                        serde_json::json!({
-                            "stage": "engine",
-                            "message": format!("unexpected engine result: {other:?}"),
-                            "batch": serde_json::Value::Null,
-                        }),
-                    );
-                }
-                Err(failure) => {
-                    map.insert(
-                        "failure".to_owned(),
-                        serde_json::json!({
-                            "stage": failure.stage.label(),
-                            "message": failure.message,
-                            "batch": failure.batch_id.as_ref().map(ToString::to_string),
-                        }),
-                    );
+                lines.extend(balance_findings(&preview.warnings, &preview.balance_checks));
+            }
+            ProfileOutcome::Failed { failure } => {
+                let dash = format!("{:>NUM_WIDTH$}", "—");
+                lines.push(format!(
+                    "{name}  {dash}  {dash}  {dash}  {dash}  failed ({}): {}",
+                    stage_label(&failure.stage),
+                    failure.message
+                ));
+                if let Some(batch) = &failure.batch_id {
+                    lines.push(format!("    {}", batch_left_open(batch)));
                 }
             }
-            object
-        })
-        .collect();
+            _ => lines.push(format!("{name}  an outcome this version cannot show")),
+        }
+    }
 
-    serde_json::json!({
-        "dry_run": dry_run,
-        "snapshot": report.snapshot.as_ref().map(|path| path.display().to_string()),
-        "profiles": profiles,
-    })
+    lines.push(String::new());
+    lines.push(total_line(report, dry_run, transactions, skipped));
+    if let Some(snapshot) = &report.snapshot {
+        lines.push(format!("snapshot: {snapshot}"));
+    }
+    lines.push(String::new());
+    lines.join("\n")
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_api::BcError;
+    use bc_api::ProfileOutcome;
+    use bc_api::ProfileRun;
+    use bc_api::SyncReport;
     use clap::Parser as _;
-    use jiff::civil::date;
     use pretty_assertions::assert_eq;
-    use rust_decimal_macros::dec;
+    use rstest::rstest;
+    use serde_json::Value;
+    use serde_json::json;
 
     use super::Args;
-    use super::Files;
-    use super::Row;
-    use super::RowOutcome;
-    use super::Summary;
+    use super::exit_error;
+    use super::render;
+    use crate::commands::import::fixtures::plan;
+    use crate::commands::import::fixtures::result;
+    use crate::error::exit_code;
 
     /// Wrapper so `Args` can be parsed on its own.
     #[derive(Debug, clap::Parser)]
     struct Wrapper {
         #[command(flatten)]
         args: Args,
-    }
-
-    fn imported(name: &str, txns: usize, skipped: usize, warnings: usize) -> Row {
-        Row {
-            profile: name.to_owned(),
-            outcome: RowOutcome::Imported {
-                new_transactions: txns,
-                attached_postings: 0,
-                skipped_postings: skipped,
-                warnings,
-                batch: "01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
-                files: Files::default(),
-                balance: Vec::new(),
-            },
-        }
-    }
-
-    /// Six monthly files, the given ones failed with a bad date.
-    fn monthly_files(failed: &[&str]) -> Files {
-        Files {
-            total: 6,
-            failed: failed
-                .iter()
-                .map(|source| {
-                    (
-                        (*source).to_owned(),
-                        "bad value for field 'Date'".to_owned(),
-                    )
-                })
-                .collect(),
-        }
-    }
-
-    /// `skipped` is given, not derived: an `other skips` item carries its
-    /// own `×N`, so the count is not the number of items.
-    fn planned(name: &str, txns: usize, skipped: usize, blockers: Vec<(&str, Vec<&str>)>) -> Row {
-        Row {
-            profile: name.to_owned(),
-            outcome: RowOutcome::Planned {
-                new_transactions: txns,
-                attached_postings: 0,
-                skipped_postings: skipped,
-                warnings: 0,
-                blockers: blockers
-                    .into_iter()
-                    .map(|(label, items)| {
-                        (
-                            label.to_owned(),
-                            items.into_iter().map(str::to_owned).collect(),
-                        )
-                    })
-                    .collect(),
-                files: Files::default(),
-                balance: Vec::new(),
-            },
-        }
-    }
-
-    fn failed(name: &str, stage: &str, message: &str) -> Row {
-        Row {
-            profile: name.to_owned(),
-            outcome: RowOutcome::Failed {
-                stage: stage.to_owned(),
-                message: message.to_owned(),
-                batch: None,
-            },
-        }
-    }
-
-    /// A run that stopped after opening its batch.
-    fn stopped(name: &str, message: &str, batch: &str) -> Row {
-        Row {
-            profile: name.to_owned(),
-            outcome: RowOutcome::Failed {
-                stage: "engine".to_owned(),
-                message: message.to_owned(),
-                batch: Some(batch.to_owned()),
-            },
-        }
     }
 
     #[test]
@@ -712,298 +450,306 @@ mod tests {
         assert!(Wrapper::try_parse_from(["bc", "--profile", "a", "--dry-run"]).is_ok());
     }
 
-    #[test]
-    fn a_failed_row_carries_the_bare_message() {
-        let result = Err(bc_core::ProfileFailure::new(
-            bc_core::FailureStage::Importer,
+    /// One profile's run.
+    fn run(profile: &str, outcome: ProfileOutcome) -> ProfileRun {
+        ProfileRun::builder()
+            .profile(profile.to_owned())
+            .importer("csv".to_owned())
+            .outcome(outcome)
+            .build()
+    }
+
+    /// A committed run of `transactions`, with `patch`'s fields replaced.
+    fn committed(profile: &str, transactions: u64, patch: Value) -> ProfileRun {
+        let mut wrote = result(patch);
+        wrote.new_transactions = transactions;
+        run(
+            profile,
+            ProfileOutcome::Committed {
+                result: wrote,
+                warnings: Vec::new(),
+            },
+        )
+    }
+
+    /// A dry run of `transactions` with `blockers`, with `patch`'s fields
+    /// replaced.
+    fn planned(profile: &str, transactions: u64, blockers: Value, patch: Value) -> ProfileRun {
+        let mut preview = plan(patch);
+        preview.new_transactions = transactions;
+        run(
+            profile,
+            ProfileOutcome::Planned {
+                preview,
+                blockers: serde_json::from_value(blockers).expect("fixture matches ImportBlocker"),
+            },
+        )
+    }
+
+    /// A run that failed at `stage`.
+    fn failed(
+        profile: &str,
+        stage: bc_api::FailureStageInfo,
+        message: &str,
+        error: Option<BcError>,
+        batch: Option<&str>,
+    ) -> ProfileRun {
+        run(
+            profile,
+            ProfileOutcome::Failed {
+                failure: bc_api::ImportFailure::builder()
+                    .stage(stage)
+                    .message(message.to_owned())
+                    .maybe_error(error)
+                    .maybe_batch_id(batch.map(str::to_owned))
+                    .build(),
+            },
+        )
+    }
+
+    /// A run whose importer found no file.
+    fn unreadable(profile: &str) -> ProfileRun {
+        failed(
+            profile,
+            bc_api::FailureStageInfo::Importer,
             "no such file: nab.csv",
-        ));
-
-        let outcome = RowOutcome::from(&result);
-
-        assert!(
-            matches!(
-                &outcome,
-                RowOutcome::Failed { stage, message, batch: None }
-                    if stage == "importer" && message == "no such file: nab.csv"
-            ),
-            "the stage label names the layer; the message must not repeat it"
-        );
+            None,
+            None,
+        )
     }
 
-    #[test]
-    fn other_skips_serialise_as_cause_and_count() {
-        let blocker = bc_core::Blocker::OtherSkips(vec![
-            (bc_core::SkipCause::AmbiguousResidual, 3_usize),
-            (bc_core::SkipCause::BlankCommodity, 1_usize),
-        ]);
-
-        let json = super::blocker_to_json(&blocker);
-
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "kind": "other_skips",
-                "items": [
-                    {"cause": "ambiguous residual", "count": 3_usize},
-                    {"cause": "blank commodity code", "count": 1_usize},
-                ],
-            })
-        );
+    /// A run the ledger stopped with `error`, after it opened a batch.
+    fn stopped(profile: &str, error: BcError) -> ProfileRun {
+        failed(
+            profile,
+            bc_api::FailureStageInfo::Engine,
+            "database error: disk full",
+            Some(error),
+            Some("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+        )
     }
 
-    #[test]
-    fn unresolved_accounts_serialise_as_paths() {
-        let blocker = bc_core::Blocker::UnresolvedAccounts(vec!["Expenses:Food".to_owned()]);
+    /// Six monthly files, the third failed.
+    fn monthly_files() -> Value {
+        let sources: Vec<Value> = (1_u64..=6)
+            .map(|month| {
+                let status = if month == 3 {
+                    json!({ "kind": "failed", "reason": "bad value for field 'Date'" })
+                } else {
+                    json!({ "kind": "parsed", "directives": 1_u64 })
+                };
+                json!({ "source": format!("statements/2026-0{month}.csv"), "status": status })
+            })
+            .collect();
+        json!({ "sources": sources })
+    }
 
-        let json = super::blocker_to_json(&blocker);
+    /// The blocker a failed file gives a dry run.
+    fn unreadable_file() -> Value {
+        json!([{
+            "kind": "unreadable_files",
+            "items": ["statements/2026-03.csv: bad value for field 'Date'"],
+        }])
+    }
+
+    /// A sweep over `runs`.
+    fn sweep(runs: Vec<ProfileRun>, snapshot: Option<&str>) -> SyncReport {
+        SyncReport::builder()
+            .maybe_snapshot(snapshot.map(str::to_owned))
+            .profiles(runs)
+            .build()
+    }
+
+    /// The exit rules both commands share. `single` is `import run` and
+    /// `sync --profile`. The other cases are `sync --all`.
+    #[rstest]
+    #[case::clean(true, vec![committed("a", 1, json!({}))], None)]
+    #[case::no_profiles(false, vec![], None)]
+    #[case::skipped_legs_are_reported(
+        true,
+        vec![committed("a", 1, json!({ "skipped_postings": 4_u64 }))],
+        None
+    )]
+    #[case::clean_dry_run(true, vec![planned("a", 1, json!([]), json!({}))], None)]
+    #[case::blocked_dry_run(
+        true,
+        vec![planned("a", 1, unreadable_file(), monthly_files())],
+        Some((1_i32, "1 profile blocked"))
+    )]
+    #[case::failed_file(
+        true,
+        vec![committed("a", 1, monthly_files())],
+        Some((5_i32, "1 file failed to import"))
+    )]
+    #[case::failed_file_in_a_sweep(
+        false,
+        vec![committed("a", 1, monthly_files()), committed("b", 1, json!({}))],
+        Some((5_i32, "1 file failed to import"))
+    )]
+    #[case::one_importer_failure(
+        true,
+        vec![unreadable("a")],
+        Some((1_i32, "import error: no such file: nab.csv"))
+    )]
+    #[case::one_missing_importer(
+        true,
+        vec![failed(
+            "a",
+            bc_api::FailureStageInfo::UnknownImporter,
+            "no importer named 'ofx'",
+            None,
+            None,
+        )],
+        Some((1_i32, "no importer named 'ofx'"))
+    )]
+    #[case::one_ledger_error_keeps_its_code(
+        true,
+        vec![stopped("a", BcError::NotFound("row".to_owned()))],
+        Some((2_i32, "not found: row"))
+    )]
+    #[case::a_ledger_error_in_a_sweep_of_one(
+        false,
+        vec![stopped("a", BcError::NotFound("row".to_owned()))],
+        Some((1_i32, "1 profile failed"))
+    )]
+    #[case::a_failed_profile_outranks_a_failed_file(
+        false,
+        vec![committed("a", 1, monthly_files()), unreadable("b")],
+        Some((1_i32, "1 profile failed, 1 file failed to import"))
+    )]
+    #[case::failed_and_blocked(
+        false,
+        vec![
+            planned("a", 1, unreadable_file(), monthly_files()),
+            unreadable("b"),
+            unreadable("c"),
+        ],
+        Some((1_i32, "2 profiles failed, 1 profile blocked"))
+    )]
+    fn a_run_exits_by_its_worst_profile(
+        #[case] single: bool,
+        #[case] runs: Vec<ProfileRun>,
+        #[case] expected: Option<(i32, &str)>,
+    ) {
+        let error = exit_error(&sweep(runs, None), single);
 
         assert_eq!(
-            json,
-            serde_json::json!({
-                "kind": "unresolved_account",
-                "items": ["Expenses:Food"],
-            })
+            error.map(|e| (exit_code(&e), e.to_string())),
+            expected.map(|(code, text)| (code, text.to_owned()))
         );
     }
 
     #[test]
     fn a_stopped_run_renders_the_batch_it_left_open() {
-        let summary = Summary::new(
+        let report = sweep(
             vec![
-                imported("nab-credit", 88, 0, 0),
-                stopped(
-                    "ubank-everyday",
-                    "database error: disk full",
-                    "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                ),
+                committed("nab-credit", 88, json!({})),
+                stopped("ubank-everyday", BcError::Internal("disk full".to_owned())),
             ],
             None,
-            false,
         );
-        insta::assert_snapshot!(summary.render());
-        assert_eq!(
-            summary.exit_error().map(|e| e.to_string()),
-            Some("1 profile failed".to_owned())
-        );
+        insta::assert_snapshot!(render(&report, false));
     }
 
     #[test]
-    fn a_clean_commit_sweep_renders_rows_totals_and_the_snapshot() {
-        let summary = Summary::new(
+    fn a_failed_profile_renders_beside_one_that_committed() {
+        let report = sweep(
             vec![
-                imported("nab-credit", 88, 0, 0),
-                imported("ubank-everyday", 412, 0, 2),
+                unreadable("nab-credit"),
+                committed("ubank-everyday", 412, json!({})),
             ],
-            Some(std::path::Path::new(
-                "/backups/db.2026-09-13.pre-import.sqlite",
-            )),
-            false,
+            Some("/backups/db.pre-import.sqlite"),
         );
-        insta::assert_snapshot!(summary.render());
-        assert!(summary.exit_error().is_none());
+        insta::assert_snapshot!(render(&report, false));
     }
 
     #[test]
-    fn a_failed_profile_renders_and_fails_the_exit_code() {
-        let summary = Summary::new(
-            vec![
-                failed("nab-credit", "importer", "no such file: nab.csv"),
-                imported("ubank-everyday", 412, 0, 0),
-            ],
-            Some(std::path::Path::new("/backups/db.pre-import.sqlite")),
-            false,
-        );
-        insta::assert_snapshot!(summary.render());
-        assert_eq!(
-            summary.exit_error().map(|e| e.to_string()),
-            Some("1 profile failed".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_dry_run_lists_blockers_under_each_row_and_fails_the_exit_code() {
-        let summary = Summary::new(
+    fn a_dry_run_lists_blockers_under_each_row() {
+        let blockers = json!([
+            {
+                "kind": "unresolved_account",
+                "items": ["Expenses:Food:Cafes", "Income:Interest"],
+            },
+            { "kind": "other_skips", "items": ["ambiguous residual ×3"] },
+        ]);
+        let report = sweep(
             vec![
                 planned(
                     "amp-saver",
                     31,
-                    5,
-                    vec![
-                        (
-                            "unresolved account",
-                            vec!["Expenses:Food:Cafes", "Income:Interest"],
-                        ),
-                        ("other skips", vec!["ambiguous residual ×3"]),
-                    ],
+                    blockers,
+                    json!({ "skipped_postings": 5_u64 }),
                 ),
-                planned("ubank-everyday", 412, 0, vec![]),
+                planned("ubank-everyday", 412, json!([]), json!({})),
             ],
             None,
-            true,
         );
-        insta::assert_snapshot!(summary.render());
-        assert_eq!(
-            summary.exit_error().map(|e| e.to_string()),
-            Some("1 profile blocked".to_owned())
-        );
+        insta::assert_snapshot!(render(&report, true));
     }
 
     #[test]
-    fn a_clean_dry_run_exits_zero() {
-        let summary = Summary::new(vec![planned("a", 1, 0, vec![])], None, true);
-        assert!(summary.exit_error().is_none());
-    }
-
-    #[test]
-    fn blocked_and_failed_are_both_named_in_the_exit_error() {
-        let summary = Summary::new(
+    fn a_commit_sweep_names_each_failed_file() {
+        let report = sweep(
             vec![
-                planned("a", 1, 1, vec![("unresolved account", vec!["X:Y"])]),
-                failed("b", "importer", "boom"),
-                failed("c", "engine", "boom"),
+                committed("checking", 112, monthly_files()),
+                committed("savings", 9, json!({})),
             ],
             None,
-            true,
         );
-        assert_eq!(
-            summary.exit_error().map(|e| e.to_string()),
-            Some("2 profiles failed, 1 profile blocked".to_owned())
-        );
+        insta::assert_snapshot!(render(&report, false));
     }
 
     #[test]
-    fn a_commit_sweep_names_each_failed_file_and_exits_five() {
-        let mut checking = imported("checking", 112, 0, 0);
-        if let RowOutcome::Imported { files, .. } = &mut checking.outcome {
-            *files = monthly_files(&["statements/2026-03.csv"]);
-        }
-        let summary = Summary::new(vec![checking, imported("savings", 9, 0, 0)], None, false);
-
-        insta::assert_snapshot!(summary.render());
-        let error = summary.exit_error();
-        assert!(
-            matches!(&error, Some(crate::error::CliError::FilesFailed(message)) if message == "1 file failed to import"),
-            "a failed file earns its own exit code: {error:?}"
-        );
-    }
-
-    #[test]
-    fn a_failed_profile_outranks_a_failed_file_in_the_exit_code() {
-        let mut checking = imported("checking", 112, 0, 0);
-        if let RowOutcome::Imported { files, .. } = &mut checking.outcome {
-            *files = monthly_files(&["statements/2026-03.csv"]);
-        }
-        let summary = Summary::new(
-            vec![checking, failed("savings", "importer", "boom")],
+    fn a_dry_run_counts_a_failed_file_on_the_row() {
+        let report = sweep(
+            vec![planned("checking", 112, unreadable_file(), monthly_files())],
             None,
-            false,
         );
-
-        let error = summary.exit_error();
-        assert!(
-            matches!(&error, Some(crate::error::CliError::Arg(message)) if message == "1 profile failed, 1 file failed to import"),
-            "got {error:?}"
-        );
-    }
-
-    #[test]
-    fn a_dry_run_counts_a_failed_file_on_the_row_and_blocks() {
-        let mut checking = planned(
-            "checking",
-            112,
-            0,
-            vec![(
-                "unreadable file",
-                vec!["statements/2026-03.csv: bad value for field 'Date'"],
-            )],
-        );
-        if let RowOutcome::Planned { files, .. } = &mut checking.outcome {
-            *files = monthly_files(&["statements/2026-03.csv"]);
-        }
-        let summary = Summary::new(vec![checking], None, true);
-
-        insta::assert_snapshot!(summary.render());
-        assert_eq!(
-            summary.exit_error().map(|e| e.to_string()),
-            Some("1 profile blocked".to_owned())
-        );
-    }
-
-    #[test]
-    fn unreadable_files_serialise_as_source_and_reason() {
-        let blocker = bc_core::Blocker::UnreadableFiles(vec![(
-            "statements/2026-03.csv".to_owned(),
-            "bad value for field 'Date'".to_owned(),
-        )]);
-
-        let json = super::blocker_to_json(&blocker);
-
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "kind": "unreadable_files",
-                "items": [
-                    {"source": "statements/2026-03.csv", "reason": "bad value for field 'Date'"},
-                ],
-            })
-        );
+        insta::assert_snapshot!(render(&report, true));
     }
 
     #[test]
     fn a_sweep_prints_balance_drift_and_checks_under_the_row() {
-        let drift = bc_core::Warning::BalanceDrift(
-            bc_core::BalanceDrift::builder()
-                .account_id(bc_models::AccountId::new())
-                .account_path("Assets:Bank")
-                .commodity_code("AUD")
-                .date(date(2026, 10, 31))
-                .reported(dec!(100))
-                .derived(dec!(90))
-                .kind(bc_core::DriftKind::Closing)
-                .build(),
+        let check = |account: &str, status: Value| {
+            json!({
+                "account": account,
+                "commodity": "AUD",
+                "from": "2026-10-01",
+                "to": "2026-10-31",
+                "status": status,
+            })
+        };
+        let mut checking = committed(
+            "bank-a-checking",
+            30,
+            json!({
+                "balance_checks": [
+                    check("Assets:Savings", json!({ "kind": "agreed" })),
+                    check(
+                        "Assets:Nowhere",
+                        json!({ "kind": "unchecked", "reason": "missing_account" }),
+                    ),
+                ],
+            }),
         );
-        let checks: Vec<bc_core::BalanceCheck> = serde_json::from_value(serde_json::json!([
-            {
-                "account_path": "Assets:Savings",
-                "commodity_code": "AUD",
-                "from": "2026-10-01",
-                "to": "2026-10-31",
-                "status": "agreed",
-            },
-            {
-                "account_path": "Assets:Nowhere",
-                "commodity_code": "AUD",
-                "from": "2026-10-01",
-                "to": "2026-10-31",
-                "status": { "unchecked": { "reason": "missing_account" } },
-            },
-        ]))
-        .expect("fixture matches BalanceCheck");
-        let mut checking = imported("bank-a-checking", 30, 0, 1);
-        if let RowOutcome::Imported { balance, .. } = &mut checking.outcome {
-            *balance = super::findings(core::slice::from_ref(&drift), &checks);
+        if let ProfileOutcome::Committed { warnings, .. } = &mut checking.outcome {
+            *warnings = vec![
+                bc_api::Warning::new(
+                    bc_api::WarningKind::BalanceDrift,
+                    None,
+                    "Assets:Bank AUD closing balance differs: source 100, ledger 90 (+10) at end of 2026-10-31",
+                ),
+                bc_api::Warning::new(
+                    bc_api::WarningKind::PostingIntoArchivedAccount,
+                    None,
+                    "Assets:Bank is archived",
+                ),
+            ];
         }
-        let summary = Summary::new(
-            vec![checking, imported("bank-b-savings", 12, 0, 0)],
+        let report = sweep(
+            vec![checking, committed("bank-b-savings", 12, json!({}))],
             None,
-            false,
         );
-        insta::assert_snapshot!(summary.render());
-    }
-
-    #[test]
-    fn a_commit_sweep_ignores_skips_for_the_exit_code() {
-        // Warn, don't block: a committed profile that skipped legs is reported,
-        // and the re-run after `account create` attaches them.
-        let summary = Summary::new(vec![imported("a", 10, 4, 0)], None, false);
-        assert!(summary.exit_error().is_none());
-    }
-
-    #[test]
-    fn an_empty_sweep_renders_a_zero_total() {
-        let summary = Summary::new(Vec::new(), None, false);
-        insta::assert_snapshot!(summary.render());
-        assert!(summary.exit_error().is_none());
+        insta::assert_snapshot!(render(&report, false));
     }
 }
