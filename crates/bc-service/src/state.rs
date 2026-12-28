@@ -407,6 +407,7 @@ mod tests {
     use bc_core::Importer;
     use bc_core::ImporterFactory;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
     use super::*;
 
@@ -594,11 +595,18 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::deleted(None)]
+    #[case::emptied(Some(""))]
     #[tokio::test]
-    async fn open_shared_reports_a_failed_restore_once() {
+    async fn open_shared_reports_a_failed_restore_once(#[case] backup_now_holds: Option<&str>) {
         let dir = tempfile::tempdir().expect("tempdir");
-        ledger_with_backup(&dir).await;
-        request_restore(&dir, &dir.path().join("missing.sqlite"));
+        let backup = ledger_with_backup(&dir).await;
+        request_restore(&dir, &backup);
+        match backup_now_holds {
+            Some(content) => std::fs::write(&backup, content).expect("overwrite the backup"),
+            None => std::fs::remove_file(&backup).expect("delete the backup"),
+        }
 
         let failed = AppState::open_shared(&settings_in(&dir)).await.err();
         let state = AppState::open_shared(&settings_in(&dir))

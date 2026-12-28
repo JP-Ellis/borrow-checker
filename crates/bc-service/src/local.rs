@@ -85,8 +85,9 @@ impl AppState {
     /// Also returns [`BcError::Internal`] if the restore succeeded but a
     /// pending one could not be removed; the message says what to delete.
     pub async fn restore_in_place(&self, candidate: &Path) -> Result<Reply<()>, BcError> {
-        let _lock = bc_core::DbLock::acquire(&self.db_path)?;
+        // Before the lock, whose file would outlive a refusal.
         bc_core::BackupService::validate(candidate).await?;
+        let _lock = bc_core::DbLock::acquire(&self.db_path)?;
         self.backup.pre_restore_snapshot().await?;
         self.close().await;
         bc_core::BackupService::swap_in(candidate, &self.db_path).await?;
