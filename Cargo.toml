@@ -78,6 +78,7 @@ members = [
   opentelemetry-otlp = "0.33"
   opentelemetry_sdk = "0.33"
   owo-colors = "4"
+  percent-encoding = "2"
   pretty_assertions = { version = "1", features = ["unstable"] }
   proc-macro2 = "1"
   proptest = "1"

@@ -7,8 +7,12 @@ use std::sync::Once;
 use bc_api::BcError;
 use bc_api::Command;
 use bc_api::Reply;
+use bc_api::StoredUpload;
 use bc_config::Token;
 use bc_config::TokenFor;
+use percent_encoding::AsciiSet;
+use percent_encoding::NON_ALPHANUMERIC;
+use percent_encoding::utf8_percent_encode;
 use reqwest::StatusCode;
 use reqwest::Url;
 use reqwest::header;
@@ -20,9 +24,13 @@ use crate::error::CliResult;
 /// import can take minutes.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What a failed write says when the server may have carried it out.
-const UNCERTAIN: &str =
-    "The change may have been made. Check the ledger before you run the command again.";
+/// What a URL path segment percent-encodes: all but RFC 3986's unreserved
+/// characters.
+const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 // MARK: Selection
 
@@ -140,9 +148,87 @@ fn is_loopback(url: &Url) -> bool {
     })
 }
 
+// MARK: Failure
+
+/// Why a request to a server got no reply, by what it means for the next one.
+///
+/// Each holds the error to show the user.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Failure {
+    /// The server refused this request, and may accept another.
+    Refused(BcError),
+    /// The server refuses this client, or the address is not a BorrowChecker
+    /// server. Every request would fail so.
+    Rejected(BcError),
+    /// There was no connection, so nothing was sent.
+    Unreached(BcError),
+    /// The server may have carried the request out.
+    Unknown(BcError),
+}
+
+impl Failure {
+    /// The error to show the user.
+    fn into_error(self) -> BcError {
+        match self {
+            Self::Refused(error)
+            | Self::Rejected(error)
+            | Self::Unreached(error)
+            | Self::Unknown(error) => error,
+        }
+    }
+}
+
+/// What a request does, as far as its failures are worded by it.
+struct Operation {
+    /// Whether it changes stored data.
+    writes: bool,
+    /// What to do when a write may have been carried out.
+    uncertain: &'static str,
+    /// What was too large, and what to do about it.
+    too_large: &'static str,
+}
+
+impl Operation {
+    /// Storing a statement.
+    const UPLOAD: Self = Self {
+        writes: true,
+        uncertain: "The file may have been stored. Run the same command again: it accepts a \
+                    file that is already there. If the connection is lost again, check the \
+                    token and the size of the file.",
+        too_large: "the file as too large. Split the statement into smaller files, or copy it \
+                    into the documents folder on the server. A proxy in front of the server can \
+                    have a lower limit than the server.",
+    };
+
+    /// Running command `C`.
+    const fn command<C>() -> Self
+    where
+        C: Command,
+    {
+        Self {
+            writes: C::WRITES,
+            uncertain: "The change may have been made. Check the ledger before you run the \
+                        command again.",
+            too_large: "the request as too large. To apply an edited export, export a smaller \
+                        window with --from and --until, and apply that.",
+        }
+    }
+
+    /// The failure that says `problem`, and that a write may have happened.
+    fn unknown(&self, problem: &str) -> Failure {
+        Failure::Unknown(BcError::Internal(if self.writes {
+            format!("{problem} {}", self.uncertain)
+        } else {
+            problem.to_owned()
+        }))
+    }
+}
+
 // MARK: Client
 
-/// Sends commands to a server's `POST /rpc/{name}`.
+/// Sends commands to a server's `POST /rpc/{name}`, and statements to its
+/// `PUT /uploads/{profile}/{filename}`.
 #[non_exhaustive]
 pub struct RemoteClient {
     /// Follows no redirect and repeats no request.
@@ -200,9 +286,9 @@ impl RemoteClient {
 
     /// Runs command `C` on the server, sending it at most once.
     ///
-    /// The first call says on stderr when the configured token is not sent, and
-    /// warns about a server elsewhere over `http://`. The first write prints the
-    /// server's address there.
+    /// The first request says on stderr when the configured token is not sent,
+    /// and warns about a server elsewhere over `http://`. The first write prints
+    /// the server's address there.
     ///
     /// # Arguments
     ///
@@ -214,65 +300,122 @@ impl RemoteClient {
     ///
     /// # Errors
     ///
-    /// Returns the command's own [`BcError`], or a [`BcError::Internal`] that
-    /// says what went wrong between here and the server. After a write whose
-    /// outcome is unknown, the message says so.
+    /// Returns the command's own [`BcError`], or one that says what went wrong
+    /// between here and the server. After a write whose outcome is unknown, the
+    /// message says so.
     pub async fn call<C>(&self, args: C::Args) -> Result<Reply<C::Output>, BcError>
     where
         C: Command,
     {
         let body = serde_json::to_vec(&args)
             .map_err(|e| BcError::Internal(format!("cannot encode the request: {e}")))?;
-        self.announce::<C>();
-        let mut request = self
+        let request = self
             .http
-            .post(self.endpoint(C::NAME))
+            .post(self.endpoint(&["rpc", C::NAME]))
             .header(header::CONTENT_TYPE, "application/json")
-            .header(bc_api::CONTRACT_HASH_HEADER, bc_api::contract_hash())
             .body(body);
-        if let Some(token) = &self.remote.token {
-            request = request.bearer_auth(token.expose());
-        }
         tracing::debug!(command = C::NAME, url = %self.url(), "running on the server");
-        let response = request.send().await.map_err(|e| self.unanswered::<C>(&e))?;
+        self.send(request, &Operation::command::<C>())
+            .await
+            .map_err(Failure::into_error)
+    }
+
+    /// Stores a statement on the server, sending it at most once.
+    ///
+    /// It prints the same notes on stderr as [`Self::call`].
+    ///
+    /// # Arguments
+    ///
+    /// * `profile` - The import profile's name.
+    /// * `file_name` - The name to store the statement under.
+    /// * `bytes` - The statement.
+    ///
+    /// # Returns
+    ///
+    /// The name, and whether the same file was already there.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Failure`], which tells a refusal of this file from one
+    /// that the next file would meet too.
+    pub async fn store_upload(
+        &self,
+        profile: &str,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Reply<StoredUpload>, Failure> {
+        // A URL drops these segments, even percent-encoded.
+        if matches!(profile, "" | "." | "..") {
+            return Err(Failure::Rejected(BcError::Validation(format!(
+                "a server cannot be sent the profile name {profile:?}"
+            ))));
+        }
+        let request = self
+            .http
+            .put(self.endpoint(&["uploads", profile, file_name]))
+            .body(bytes);
+        tracing::debug!(profile, file_name, url = %self.url(), "uploading to the server");
+        self.send(request, &Operation::UPLOAD).await
+    }
+
+    /// Sends `request` once, with the token and the contract hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Failure`], worded for `operation`.
+    async fn send<T>(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation: &Operation,
+    ) -> Result<Reply<T>, Failure>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        self.announce(operation);
+        let mut stamped = request.header(bc_api::CONTRACT_HASH_HEADER, bc_api::contract_hash());
+        if let Some(token) = &self.remote.token {
+            stamped = stamped.bearer_auth(token.expose());
+        }
+        let response = stamped
+            .send()
+            .await
+            .map_err(|e| self.unanswered(operation, &e))?;
         let status = response.status();
         let location = response.headers().get(header::LOCATION).cloned();
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| self.unanswered::<C>(&e))?;
+            .map_err(|e| self.unanswered(operation, &e))?;
         if status.is_success() {
             return serde_json::from_slice(&bytes).map_err(|_not_a_reply| {
-                failure::<C>(
-                    format!(
-                        "{} answered with something other than a BorrowChecker reply. Check the \
-                         address, and that both machines have the same version.",
-                        self.url()
-                    ),
-                    true,
-                )
+                operation.unknown(&format!(
+                    "{} answered with something other than a BorrowChecker reply. Check the \
+                     address, and that both machines have the same version.",
+                    self.url()
+                ))
             });
         }
         if status.is_redirection() {
-            return Err(self.redirected(location.as_ref()));
+            return Err(Failure::Rejected(self.redirected(location.as_ref())));
         }
-        Err(self.refused::<C>(status, serde_json::from_slice(&bytes).ok()))
+        Err(self.refused(operation, status, serde_json::from_slice(&bytes).ok()))
     }
 
-    /// The URL of the command called `name`, below any path in the address.
-    fn endpoint(&self, name: &str) -> Url {
+    /// The URL of the path `segments`, below any path in the address.
+    fn endpoint(&self, segments: &[&str]) -> Url {
         let mut url = self.url().clone();
-        let path = format!("{}/rpc/{name}", url.path().trim_end_matches('/'));
+        let mut path = url.path().trim_end_matches('/').to_owned();
+        for segment in segments {
+            path.push('/');
+            path.extend(utf8_percent_encode(segment, SEGMENT));
+        }
         url.set_path(&path);
         url
     }
 
-    /// Prints what the user must know before `C` is sent, once each.
+    /// Prints what the user must know before `operation` is sent, once each.
     #[expect(clippy::print_stderr, reason = "CLI output")]
-    fn announce<C>(&self)
-    where
-        C: Command,
-    {
+    fn announce(&self, operation: &Operation) {
         let url = self.url();
         self.warned.call_once(|| {
             self.remote.note_withheld_token();
@@ -285,78 +428,71 @@ impl RemoteClient {
                 eprintln!("warning: {url} is not encrypted, so {exposed} the network in clear");
             }
         });
-        if C::WRITES {
+        if operation.writes {
             self.announced.call_once(|| eprintln!("server: {url}"));
         }
     }
 
     // MARK: Failures
 
-    /// The error for a request that got no whole answer.
-    fn unanswered<C>(&self, error: &reqwest::Error) -> BcError
-    where
-        C: Command,
-    {
+    /// The failure of a request that got no whole answer.
+    fn unanswered(&self, operation: &Operation, error: &reqwest::Error) -> Failure {
         let cause = root_cause(error);
         if error.is_connect() {
-            return BcError::Internal(format!("cannot connect to {}: {cause}", self.url()));
+            return Failure::Unreached(BcError::Internal(format!(
+                "cannot connect to {}: {cause}",
+                self.url()
+            )));
         }
-        failure::<C>(
-            format!("lost the connection to {}: {cause}.", self.url()),
-            true,
-        )
+        operation.unknown(&format!("lost the connection to {}: {cause}.", self.url()))
     }
 
-    /// The error for an answer of `status`, with the server's own error if the
-    /// body held one.
-    fn refused<C>(&self, status: StatusCode, error: Option<BcError>) -> BcError
-    where
-        C: Command,
-    {
+    /// The failure for an answer of `status`, with the server's own error if
+    /// the body held one.
+    fn refused(
+        &self,
+        operation: &Operation,
+        status: StatusCode,
+        error: Option<BcError>,
+    ) -> Failure {
         let url = self.url();
-        let (problem, may_have_run) = match (status, error) {
-            (StatusCode::UNAUTHORIZED, _) if self.remote.token.is_some() => (
-                format!(
-                    "{url} refused the token in BC_TOKEN or [remote] token. It must be the \
-                     server's own [server] token."
-                ),
-                false,
+        let problem = match (status, error) {
+            (StatusCode::UNAUTHORIZED, _) if self.remote.token.is_some() => format!(
+                "{url} refused the token in BC_TOKEN or [remote] token. It must be the \
+                 server's own [server] token."
             ),
-            (StatusCode::UNAUTHORIZED, _) => (
-                format!(
-                    "{url} wants a token. Put the server's [server] token in BC_TOKEN, or in \
-                     [remote] token beside this server's [remote] url."
-                ),
-                false,
+            (StatusCode::UNAUTHORIZED, _) => format!(
+                "{url} wants a token. Put the server's [server] token in BC_TOKEN, or in \
+                 [remote] token beside this server's [remote] url."
             ),
             // The client sends no `Origin`, so the server's own 403 is about the
             // host name.
-            (StatusCode::FORBIDDEN, Some(_)) => (
-                format!(
-                    "{url} does not answer to the name {}. Add it to [server] allowed-hosts in \
-                     the server's config.",
-                    url.host_str().unwrap_or_default()
-                ),
-                false,
+            (StatusCode::FORBIDDEN, Some(_)) => format!(
+                "{url} does not answer to the name {}. Add it to [server] allowed-hosts in \
+                 the server's config.",
+                url.host_str().unwrap_or_default()
             ),
-            (StatusCode::PAYLOAD_TOO_LARGE, _) => (
-                format!(
-                    "{url} refused the request as too large. To apply an edited export, export \
-                     a smaller window with --from and --until, and apply that."
-                ),
-                false,
-            ),
-            (_, Some(own)) => return own,
-            (_, None) => (
-                format!(
+            (StatusCode::PAYLOAD_TOO_LARGE, _) => {
+                return Failure::Refused(BcError::Validation(format!(
+                    "{url} refused {}",
+                    operation.too_large
+                )));
+            }
+            (_, Some(own @ BcError::ContractMismatch(_))) => return Failure::Rejected(own),
+            (_, Some(own)) => return Failure::Refused(own),
+            (_, None) => {
+                let foreign = format!(
                     "{url} answered HTTP {status}, which did not come from BorrowChecker. Check \
                      the address and any proxy in front of the server."
-                ),
+                );
                 // A proxy can give up on a server that is still at work.
-                status.is_server_error(),
-            ),
+                if status.is_server_error() {
+                    return operation.unknown(&foreign);
+                }
+                foreign
+            }
         };
-        failure::<C>(problem, may_have_run)
+        Failure::Rejected(BcError::Internal(problem))
     }
 
     /// The error for a redirect, naming the site it points at.
@@ -370,18 +506,6 @@ impl RemoteClient {
             "{} redirects{target}, and the CLI follows no redirect. Give the server's own address.",
             self.url()
         ))
-    }
-}
-
-/// The error that says `problem`, and whether a write may have happened.
-fn failure<C>(problem: String, may_have_run: bool) -> BcError
-where
-    C: Command,
-{
-    if C::WRITES && may_have_run {
-        BcError::Internal(format!("{problem} {UNCERTAIN}"))
-    } else {
-        BcError::Internal(problem)
     }
 }
 

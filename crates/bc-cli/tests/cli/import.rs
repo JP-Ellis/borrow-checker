@@ -106,6 +106,48 @@ fn output(ctx: &TestContext, args: &[&str]) -> String {
 }
 
 #[test]
+fn uploads_go_in_order_past_a_refused_file() {
+    let ctx = TestContext::new();
+    let home = ctx.home_dir.path();
+    for (path, text) in [
+        ("docs/Everyday/readme.txt", ""),
+        ("new/june.csv", "invented"),
+        ("other/june.csv", "different"),
+        ("new/july.csv", "invented"),
+    ] {
+        let file = home.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("create folder");
+        std::fs::write(file, text).expect("write file");
+    }
+    profile(&ctx, "everyday", "Everyday");
+    let upload = |paths: &[&str]| {
+        let mut cmd = command(&ctx);
+        cmd.current_dir(home)
+            .args(["import", "upload", "--profile", "everyday"])
+            .args(paths);
+        cmd
+    };
+
+    insta::assert_snapshot!(
+        "upload_mixed",
+        ctx.run(&mut upload(&[
+            "new/june.csv",
+            "other/june.csv",
+            "new",
+            "new/july.csv"
+        ]))
+    );
+    insta::assert_snapshot!(
+        "upload_mixed_json",
+        ctx.run(upload(&["other/june.csv", "new/june.csv"]).arg("--json"))
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join("docs/Everyday/june.csv")).expect("read"),
+        "invented"
+    );
+}
+
+#[test]
 fn import_missing_profile_returns_error() {
     let ctx = TestContext::new();
 

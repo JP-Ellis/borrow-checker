@@ -3,11 +3,13 @@
 use bc_api::BcError;
 use bc_api::Command;
 use bc_api::Reply;
+use bc_api::StoredUpload;
 use bc_service::AppState;
 use bc_service::Handle;
 
 use crate::error::CliError;
 use crate::error::CliResult;
+use crate::remote::Failure;
 use crate::remote::RemoteClient;
 
 /// The note after output that holds a path from the ledger's machine.
@@ -45,6 +47,37 @@ impl Backend {
         match self {
             Self::Local(state) => state.call::<C>(args).await,
             Self::Remote(client) => client.call::<C>(args).await,
+        }
+    }
+
+    /// Stores a statement where an import profile reads its files.
+    ///
+    /// # Arguments
+    ///
+    /// * `profile` - The import profile's name.
+    /// * `file_name` - The name to store the statement under.
+    /// * `bytes` - The statement.
+    ///
+    /// # Returns
+    ///
+    /// The name, and whether the same file was already there.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of [`AppState::store_upload`] as
+    /// [`Failure::Refused`], or the failure of [`RemoteClient::store_upload`].
+    pub async fn store_upload(
+        &self,
+        profile: &str,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Reply<StoredUpload>, Failure> {
+        match self {
+            Self::Local(state) => state
+                .store_upload(profile, file_name, bytes)
+                .await
+                .map_err(Failure::Refused),
+            Self::Remote(client) => client.store_upload(profile, file_name, bytes).await,
         }
     }
 

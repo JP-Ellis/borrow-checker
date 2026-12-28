@@ -1,0 +1,13 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "ctx.run(&mut\nupload(&[\"new/june.csv\", \"other/june.csv\", \"new\", \"new/july.csv\"]))"
+---
+success: false
+exit_code: 5
+----- stdout -----
+stored         new/june.csv
+refused        other/june.csv: a different file named 'june.csv' is already there
+refused        new: this is a directory
+stored         new/july.csv
+----- stderr -----
+error: 2 of 4 files not stored
