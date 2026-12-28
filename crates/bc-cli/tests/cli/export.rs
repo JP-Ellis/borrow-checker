@@ -73,7 +73,13 @@ fn export(ctx: &TestContext, args: &[&str]) -> String {
 }
 
 /// Creates the two accounts and adds a transaction, without loading plugins.
-fn seed_tx(ctx: &TestContext, tags: &[&str], date: &str, description: &str, amount: &str) {
+pub(crate) fn seed_tx(
+    ctx: &TestContext,
+    tags: &[&str],
+    date: &str,
+    description: &str,
+    amount: &str,
+) {
     let negative = format!("-{amount}");
     let mut args = vec![
         "transaction",

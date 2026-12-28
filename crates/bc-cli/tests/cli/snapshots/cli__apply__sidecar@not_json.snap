@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: ctx.run(&mut cmd)
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: serialisation error: expected ident at line 1 column 2

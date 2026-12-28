@@ -14,11 +14,14 @@ use std::path::PathBuf;
 
 use pretty_assertions::assert_eq;
 use pretty_assertions::assert_ne;
+use rstest::Context;
+use rstest::rstest;
 
 use crate::common::TestContext;
 use crate::export::command;
 use crate::export::run_ok;
 use crate::export::seed;
+use crate::export::seed_tx;
 
 // MARK: Helpers
 
@@ -137,6 +140,48 @@ fn report_lines(output: &str, tail: usize) -> Vec<String> {
 fn seed_with_household(ctx: &TestContext) {
     seed(ctx);
     run_ok(ctx.command(), &["account", "create", "Expenses:Household"]);
+}
+
+/// The ID of the transaction described as `description`.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn id_of(ctx: &TestContext, description: &str) -> String {
+    let list = json(ctx, &["transaction", "list"]);
+    list.pointer("/value")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions")
+        .iter()
+        .filter_map(|row| row.get("transaction"))
+        .find(|tx| {
+            tx.get("description")
+                .is_some_and(|text| text == description)
+        })
+        .and_then(|tx| tx.get("id")?.as_str())
+        .expect("the transaction is stored")
+        .to_owned()
+}
+
+/// The ID of the newest import batch.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn apply_batch(ctx: &TestContext) -> String {
+    let list = json(ctx, &["import", "list"]).to_string();
+    regex::Regex::new("import_batch_[0-9a-z]{26}")
+        .expect("valid regex")
+        .find(&list)
+        .expect("a batch")
+        .as_str()
+        .to_owned()
+}
+
+/// Runs a plugin-free command with `--json` and parses its stdout.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn json(ctx: &TestContext, args: &[&str]) -> serde_json::Value {
+    let output = ctx
+        .command()
+        .arg("--json")
+        .args(args)
+        .output()
+        .expect("command ran");
+    serde_json::from_slice(&output.stdout).expect("stdout is JSON")
 }
 
 // MARK: Tests
@@ -259,4 +304,107 @@ fn export_then_apply_unchanged_reports_zero_changes() {
     assert_eq!(plain(&ctx, &["transaction", "list"]), transactions);
     let batches = plain(&ctx, &["import", "list"]);
     assert!(!batches.contains("bc-apply"), "{batches}");
+}
+
+#[test]
+fn apply_refuses_each_transaction_changed_since_export() {
+    let ctx = TestContext::new();
+    seed_with_household(&ctx);
+    seed_tx(&ctx, &[], "2026-04-05", "Butcher", "20.00");
+    let file = export_working(&ctx);
+    edit_file(&file, |text| {
+        text.replace("Expenses:Groceries ", "Expenses:Household ")
+    });
+    run_ok(
+        ctx.command(),
+        &[
+            "transaction",
+            "edit",
+            "--find",
+            "Assets:Checking",
+            "2026-03-01",
+            "--description",
+            "Corner shop",
+        ],
+    );
+    run_ok(
+        ctx.command(),
+        &["transaction", "delete", &id_of(&ctx, "Bakery")],
+    );
+
+    insta::assert_snapshot!("stale", apply(&ctx, &file, &[]));
+    insta::assert_snapshot!("stale_ledger", plain(&ctx, &["transaction", "list"]));
+}
+
+#[test]
+fn a_mixed_apply_is_taken_back_by_its_batch() {
+    let ctx = TestContext::new();
+    seed_with_household(&ctx);
+    seed_tx(&ctx, &[], "2026-04-05", "Butcher", "20.00");
+    let file = export_working(&ctx);
+    let before = plain(&ctx, &["transaction", "list"]);
+    // One posting is added, one is dropped, one transaction goes and one is new.
+    edit_file(&file, |text| {
+        let mut edited = split_supermarket(&text)
+            .replacen("\"Bakery\"\n", "\"Bakery\"\n  bc-delete: TRUE\n", 1)
+            .replacen(
+                "  Expenses:Groceries                               20.00 AUD\n",
+                "",
+                1,
+            );
+        edited.push_str(NEWSAGENT);
+        edited
+    });
+
+    insta::assert_snapshot!("mixed", apply(&ctx, &file, &[]));
+    insta::assert_snapshot!("mixed_ledger", plain(&ctx, &["transaction", "list"]));
+    let backups = plain(&ctx, &["backup", "list"]);
+    assert_eq!(backups.matches(".pre-import").count(), 1, "{backups}");
+
+    run_ok(ctx.command(), &["import", "discard", &apply_batch(&ctx)]);
+    assert_eq!(plain(&ctx, &["transaction", "list"]), before);
+}
+
+/// Each way a file is refused whole.
+#[rstest]
+#[case::unparsable(|text: &str| format!("{text}\n2026-04-10 txn \"Unclosed\n"))]
+#[case::missing_include(|text: &str| format!("{text}\ninclude \"more.bean\"\n"))]
+#[case::moved_date(|text: &str| text.replacen("2026-03-01", "2026-03-02", 1))]
+#[case::unknown_handle(|text: &str| {
+    format!("{text}\n2026-04-10 txn \"Newsagent\"\n  bc: \"zzz\"\n  Assets:Checking  -5.00 AUD\n  Expenses:Groceries  5.00 AUD\n")
+})]
+#[case::unregistered_currency(|text: &str| text.replace("50.00 AUD", "50.00 XYZ"))]
+fn a_refused_file_writes_nothing(#[context] test: Context, #[case] edit: fn(&str) -> String) {
+    let ctx = TestContext::new();
+    seed(&ctx);
+    let file = export_working(&ctx);
+    edit_file(&file, |text| edit(&text));
+    let transactions = plain(&ctx, &["transaction", "list"]);
+
+    let name = format!("refused@{}", test.description.unwrap_or_default());
+    insta::assert_snapshot!(name, apply(&ctx, &file, &[]));
+
+    assert_eq!(plain(&ctx, &["transaction", "list"]), transactions);
+    let backups = plain(&ctx, &["backup", "list"]);
+    assert!(!backups.contains(".pre-import"), "{backups}");
+}
+
+/// Each sidecar apply cannot use.
+#[rstest]
+#[case::not_json(|_: &str| "not JSON".to_owned())]
+#[case::newer_version(|text: &str| text.replacen("\"version\": 1", "\"version\": 2", 1))]
+#[case::another_ledger(|text: &str| {
+    text.replacen("\"database_id\": \"", "\"database_id\": \"other-", 1)
+})]
+fn an_unusable_sidecar_is_refused(#[context] test: Context, #[case] edit: fn(&str) -> String) {
+    let ctx = TestContext::new();
+    seed(&ctx);
+    let file = export_working(&ctx);
+    let sidecar = ctx.home_dir.path().join("slice.bean.bc.json");
+    edit_file(&sidecar, |text| edit(&text));
+
+    let mut cmd = command(&ctx, &["beancount"]);
+    cmd.args(["transaction", "apply", file.to_str().expect("UTF-8 path")]);
+    let name = format!("sidecar@{}", test.description.unwrap_or_default());
+    insta::assert_snapshot!(name, ctx.run(&mut cmd));
 }
