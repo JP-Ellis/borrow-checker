@@ -235,7 +235,7 @@ function toggle(event: Event) {
   color: var(--bc-ink-mute);
 }
 
-.detailed { background: var(--bc-surface-alt); }
+.detailed { background: var(--bc-surface-accent); }
 
 /* MARK: Account */
 
