@@ -2,15 +2,8 @@
 
 monorepo_root = true
 
-# 2026.7.6 stopped consulting cargo-quickinstall by default and added the
-# setting below to opt back in — older versions cannot parse this file.
-min_version = "2026.7.6"
-
 [settings]
 experimental = true
-
-  [settings.cargo]
-  binstall_quickinstall = true
 
 [monorepo]
 config_roots = [
@@ -27,9 +20,6 @@ config_roots = [
   # wasm32-unknown-unknown: bc-wasm, the web app's Rust module
   targets = "wasm32-wasip2,wasm32-unknown-unknown",
 }
-
-# Binstall ensures fast installs of cargo binaries
-"aqua:cargo-bins/cargo-binstall" = "1"
 
 # JS package manager (aube) and runner (aubx)
 "github:endevco/aube" = "2"
