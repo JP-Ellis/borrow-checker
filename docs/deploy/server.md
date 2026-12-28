@@ -58,12 +58,15 @@ browser:
   your server's address, so its requests carry that hostname and fail.
   Behind a reverse proxy, every `X-Forwarded-Host` entry must pass the
   same check.
-- **Bearer token.** An RPC request or an [upload](#statement-uploads) with `Authorization: Bearer <token>` must
-  carry the server's token. Any other token gets 401, even from the same
-  origin. See [Bearer token](#bearer-token).
-- **Same origin.** An RPC request or an upload without a bearer token gets 403 when its
-  `Origin` matches neither its `Host` nor its `X-Forwarded-Host`. So does one
-  marked `Sec-Fetch-Site: cross-site`.
+- **Bearer token.** An RPC request or an [upload](#statement-uploads) with
+  `Authorization: Bearer <token>` must carry the server's token. Any other token
+  gets 401, even from the same origin. See [Bearer token](#bearer-token).
+- **Same origin.** An RPC request or an upload without a bearer token gets 403
+  when its `Origin` matches neither its `Host` nor its `X-Forwarded-Host`. So
+  does one marked `Sec-Fetch-Site: cross-site`.
+- **Same version.** An RPC request or an upload whose `X-Contract-Hash` differs
+  from the server's gets 409. Only a request with a bearer token must send the
+  header.
 - **JSON only.** An RPC request must send `Content-Type: application/json`.
   Anything else gets 415. A browser sends that content type to another site
   only after a CORS preflight. The server answers no preflight.
@@ -151,8 +154,8 @@ host and port must all match. When you choose another server, the CLI sends no
 token and says so. `BC_TOKEN` goes to whichever server you choose.
 
 Set the same token as `[server] token` on the server, which refuses any other.
-Install the same version on both machines. The server checks the version only on
-requests that carry a token.
+Install the same version on both machines. The server refuses a CLI of another
+version.
 
 A command prints the same output and exits with the same code as on the
 server's own machine, with these differences:

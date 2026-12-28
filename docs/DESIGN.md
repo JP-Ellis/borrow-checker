@@ -870,7 +870,7 @@ Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (s
 
 ### 8.2 Web UI (`bc-ui`, `bc-server`)
 
-`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a matching contract hash; see `docs/deploy/server.md`.
+`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
 
 Layout: **icon rail + context-sensitive content**.
 

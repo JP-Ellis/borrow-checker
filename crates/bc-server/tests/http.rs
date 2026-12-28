@@ -784,19 +784,19 @@ async fn a_server_without_a_token_refuses_every_token() {
 }
 
 #[rstest]
-#[case::missing(None)]
-#[case::other(Some("0000"))]
+#[case::missing(&[("authorization", "Bearer not-a-real-token-123456789")])]
+#[case::other(&[
+    ("authorization", "Bearer not-a-real-token-123456789"),
+    (bc_api::CONTRACT_HASH_HEADER, "0000"),
+])]
+#[case::other_without_a_token(&[(bc_api::CONTRACT_HASH_HEADER, "0000")])]
 #[tokio::test]
-async fn a_bearer_client_of_another_contract_is_409_before_its_body_is_read(
-    #[case] hash: Option<&str>,
+async fn a_client_of_another_contract_is_409_before_its_body_is_read(
+    #[case] sent: &[(&str, &str)],
 ) {
     let s = start_with(Some(TOKEN)).await;
-    let authorization = format!("Bearer {TOKEN}");
-    let mut headers = vec![
-        ("content-type", "application/json"),
-        ("authorization", authorization.as_str()),
-    ];
-    headers.extend(hash.map(|value| (bc_api::CONTRACT_HASH_HEADER, value)));
+    let mut headers = vec![("content-type", "application/json")];
+    headers.extend(sent);
 
     let (status, body) = post_with(&s.base, "list_tags", "{not json", &headers).await;
 
@@ -1070,6 +1070,14 @@ async fn an_upload_over_64_mib_is_413_before_the_rest_arrives() {
 #[case::rebound_host(&[("host", "evil.example")], 403)]
 #[case::wrong_token(&[("authorization", "Bearer example-wrong")], 401)]
 #[case::no_contract(&[("authorization", "Bearer not-a-real-token-123456789")], 409)]
+#[case::other_contract(&[(bc_api::CONTRACT_HASH_HEADER, "0000")], 409)]
+#[case::origin_beats_contract(
+    &[
+        (bc_api::CONTRACT_HASH_HEADER, "0000"),
+        ("origin", "http://evil.example"),
+    ],
+    403
+)]
 #[case::token_beats_origin(
     &[
         ("authorization", "Bearer not-a-real-token-123456789"),
