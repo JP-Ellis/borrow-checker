@@ -1,5 +1,6 @@
 //! Plugin management sub-commands.
 
+use bc_api::BcError;
 use bc_api::Reply;
 use bc_api::commands;
 use clap::Subcommand;
@@ -140,9 +141,7 @@ fn remove_from_dir(name: &str, dest_dir: &std::path::Path) -> CliResult<()> {
     let wasm_path = dest_dir.join(format!("{name}.wasm"));
 
     if !wasm_path.exists() {
-        return Err(crate::error::CliError::Core(bc_core::BcError::NotFound(
-            format!("plugin '{name}'"),
-        )));
+        return Err(BcError::NotFound(format!("plugin '{name}'")).into());
     }
 
     std::fs::remove_file(&wasm_path).map_err(crate::error::CliError::Io)?;
@@ -246,7 +245,10 @@ fn remove(name: &str, ctx: &AppContext) -> CliResult<()> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use pretty_assertions::assert_eq;
+
     use super::*;
+    use crate::error::exit_code;
 
     #[test]
     fn is_url_recognises_http_and_https() {
@@ -260,10 +262,10 @@ mod tests {
     #[test]
     fn remove_from_dir_returns_not_found_for_missing_plugin() {
         let dest_dir = tempfile::tempdir().expect("tempdir");
-        let result = remove_from_dir("nonexistent", dest_dir.path());
-        assert!(
-            result.is_err(),
-            "removing absent plugin must return an error"
+        let refused = remove_from_dir("nonexistent", dest_dir.path()).expect_err("absent");
+        assert_eq!(
+            (exit_code(&refused), refused.to_string()),
+            (2_i32, "not found: plugin 'nonexistent'".to_owned())
         );
     }
 

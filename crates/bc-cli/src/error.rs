@@ -7,11 +7,8 @@ pub type CliResult<T> = Result<T, CliError>;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CliError {
-    /// An error propagated from the core engine.
-    #[error("{0}")]
-    Core(#[from] bc_core::BcError),
-
-    /// An error from the command layer the CLI shares with the server.
+    /// An error from the command layer the CLI shares with the server, which
+    /// is how every ledger error arrives.
     #[error("{}", service_message(.0))]
     Service(#[from] bc_api::BcError),
 
@@ -76,22 +73,15 @@ fn service_message(error: &bc_api::BcError) -> String {
 #[must_use = "returns the exit code without exiting"]
 pub fn exit_code(error: &CliError) -> i32 {
     use bc_api::BcError as Service;
-    use bc_core::BcError as Core;
 
     match error {
-        CliError::Core(Core::NotFound(_)) | CliError::Service(Service::NotFound(_)) => 2,
-        CliError::Core(Core::AlreadyArchived(_) | Core::AlreadyClosed(_))
-        | CliError::Service(Service::AlreadyArchived(_) | Service::AlreadyClosed(_)) => 3,
-        CliError::Core(Core::NotArchived(_) | Core::NotClosed(_))
-        | CliError::Service(Service::NotArchived(_) | Service::NotClosed(_)) => 4,
+        CliError::Service(Service::NotFound(_)) => 2,
+        CliError::Service(Service::AlreadyArchived(_) | Service::AlreadyClosed(_)) => 3,
+        CliError::Service(Service::NotArchived(_) | Service::NotClosed(_)) => 4,
         CliError::FilesFailed(_)
         | CliError::Preflight(_)
         | CliError::Service(Service::Preflight(_)) => 5,
-        CliError::Core(_)
-        | CliError::Service(_)
-        | CliError::Io(_)
-        | CliError::Json(_)
-        | CliError::Arg(_) => 1,
+        CliError::Service(_) | CliError::Io(_) | CliError::Json(_) | CliError::Arg(_) => 1,
     }
 }
 
@@ -139,30 +129,5 @@ mod tests {
             (exit_code(&shown), shown.to_string()),
             (code, text.to_owned())
         );
-    }
-
-    /// A command group keeps its exit codes when it moves onto the backend.
-    #[rstest]
-    #[case::not_found(bc_core::BcError::NotFound("a".to_owned()), 2_i32)]
-    #[case::already_archived(bc_core::BcError::AlreadyArchived(bc_models::AccountId::new()), 3_i32)]
-    #[case::already_closed(bc_core::BcError::AlreadyClosed(bc_models::AccountId::new()), 3_i32)]
-    #[case::not_archived(bc_core::BcError::NotArchived(bc_models::AccountId::new()), 4_i32)]
-    #[case::not_closed(bc_core::BcError::NotClosed(bc_models::AccountId::new()), 4_i32)]
-    #[case::invalid_input(bc_core::BcError::InvalidInput("a".to_owned()), 1_i32)]
-    #[case::conflict(bc_core::BcError::Conflict("a".to_owned()), 1_i32)]
-    #[case::in_use(bc_core::BcError::DatabaseInUse("a.lock".into()), 1_i32)]
-    fn a_core_error_exits_alike_through_the_service(
-        #[case] error: bc_core::BcError,
-        #[case] code: i32,
-    ) {
-        let direct = CliError::from(error);
-        let direct_result = (exit_code(&direct), direct.to_string());
-        let CliError::Core(core) = direct else {
-            unreachable!("built from a core error")
-        };
-        let service = CliError::from(BcError::from(core));
-
-        assert_eq!(direct_result.0, code);
-        assert_eq!((exit_code(&service), service.to_string()), direct_result);
     }
 }
