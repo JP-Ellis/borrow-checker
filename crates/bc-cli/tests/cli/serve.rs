@@ -29,6 +29,8 @@ struct Serving {
     child: Child,
     /// `http://127.0.0.1:<port>`.
     url: String,
+    /// The log lines up to the one that gives the address.
+    opening: Vec<String>,
 }
 
 impl Serving {
@@ -42,7 +44,6 @@ impl Serving {
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("BC_SERVER", NOWHERE)
-            .env("NO_COLOR", "1")
             .args(["serve", "--bind", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -57,11 +58,23 @@ impl Serving {
                 drop(heard.send(line));
             }
         });
-        let url = log
+        let mut opening = Vec::new();
+        let port = log
             .iter()
-            .find_map(|line| Some(format!("http://{}", line.split_once("serving addr=")?.1)))
+            .find_map(|line| {
+                let address = line
+                    .contains("serving")
+                    .then(|| line.rsplit_once("127.0.0.1:"));
+                let port = address.flatten().map(|(_, port)| port.to_owned());
+                opening.push(line);
+                port
+            })
             .expect("the server listens");
-        Self { child, url }
+        Self {
+            child,
+            url: format!("http://127.0.0.1:{port}"),
+            opening,
+        }
     }
 
     /// Runs `args` on this server from another machine, and returns stdout.
@@ -97,6 +110,20 @@ fn a_configured_server_leaves_serve_on_the_local_ledger() {
 
     let tags = serving.cli(&["tag", "list"]);
     assert!(tags.contains("on-this-machine"), "{tags}");
+}
+
+#[test]
+fn a_log_that_is_not_a_terminal_has_no_colour_codes() {
+    let machine = TestContext::new();
+
+    let serving = Serving::start(&machine);
+
+    let coloured: Vec<_> = serving
+        .opening
+        .iter()
+        .filter(|line| line.contains('\u{1b}'))
+        .collect();
+    assert!(coloured.is_empty(), "{coloured:?}");
 }
 
 #[test]
