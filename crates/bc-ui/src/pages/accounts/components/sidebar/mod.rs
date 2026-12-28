@@ -265,12 +265,14 @@ fn SidebarRow(
     let own = node.balance.clone();
     let has_postings = node.has_postings;
     let rollup = node.rollup.clone();
+    let rollup_archived = node.rollup_archived.clone();
 
     let figure = Memo::new(move |_| {
         crate::pages::accounts::figure::row_figure(
             own.as_ref(),
             has_postings,
             &rollup,
+            &rollup_archived,
             include_descendants.get(),
         )
     });
@@ -315,8 +317,13 @@ fn SidebarRow(
                 <span class=style::row_name>{node.name.clone()}</span>
                 {closed_on
                     .map(|d| {
-                        view! { <span class=style::row_closed_on>{format!("closed {d}")}</span> }
+                        view! { <span class=style::row_note>{format!("closed {d}")}</span> }
                     })}
+                {move || {
+                    figure
+                        .with(|f| f.archived)
+                        .then(|| view! { <span class=style::row_note>"includes archived"</span> })
+                }}
             </span>
             <span class=move || {
                 if figure.with(RowFigure::is_negative) { style::bal_neg } else { style::bal }

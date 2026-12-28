@@ -456,22 +456,15 @@ pub fn Accounts() -> impl IntoView {
     // under this, so an account-list refetch after a Save leaves it mounted.
     let shown_account =
         Memo::new(move |_| selected_node.with(|n| n.as_ref().map(|n| n.id.clone())));
-    // Accounts whose postings count as the register's own: the shown account,
-    // plus its descendants when rolling up. Holds its last value while the
-    // account list refetches, so a Save does not flash a rolled-up register's
-    // headers to the shown account's postings alone.
-    let focal_account_ids = Memo::new(move |prev: Option<&Vec<String>>| {
-        let Some(id) = shown_account.get() else {
-            return Vec::new();
-        };
-        let mut ids = vec![id.clone()];
-        if include_descendants.get() {
-            match accounts_resource.get() {
-                Some(Ok(nodes)) => ids.extend(tree::descendants_of(&nodes, &id)),
-                _ => return prev.cloned().unwrap_or(ids),
-            }
+    // Accounts whose postings count as the register's own, as the server
+    // scoped the rows on screen. The shown account stands in until rows land.
+    let focal_account_ids = Memo::new(move |_| {
+        let scope = register.with(|r| r.account_ids.clone());
+        if scope.is_empty() {
+            shown_account.get().into_iter().collect()
+        } else {
+            scope
         }
-        ids
     });
     let account_refs = Memo::new(move |_| {
         accounts_resource
@@ -495,19 +488,8 @@ pub fn Accounts() -> impl IntoView {
         account_refs.with(|refs| refs.iter().find(|r| r.id == id).map(|r| r.name.clone()))
     });
     let account_path = Signal::derive(move || account_path.get().unwrap_or_default());
-    let has_children = Memo::new(move |_| {
-        let Some(id) = shown_account.get() else {
-            return false;
-        };
-        accounts_resource
-            .get()
-            .and_then(Result::ok)
-            .is_some_and(|nodes| {
-                nodes
-                    .iter()
-                    .any(|n| n.parent_id.as_deref() == Some(id.as_str()))
-            })
-    });
+    let has_children =
+        Memo::new(move |_| selected_node.with(|n| n.as_ref().is_some_and(|n| n.has_sub_accounts)));
 
     // MARK: New-transaction draft
 

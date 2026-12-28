@@ -135,7 +135,7 @@ where
 /// * `on_load_more` - Asks the page for the next page of rows.
 /// * `balance_mode` - What the balance column shows (page-owned, persisted).
 /// * `focal_account_ids` - Accounts whose postings the Category column leaves
-///   out: the viewed account, plus its descendants when the page rolls them up.
+///   out: the viewed account, plus every sub-account when the page includes them.
 /// * `on_change` - Optional callback invoked with the mutated row's
 ///   transaction id after any mutation (e.g. reverse), so the parent can
 ///   refresh its transaction list.
@@ -495,6 +495,10 @@ pub fn TransactionRegister(
                     {move || balance_mode.get().label(filter_active.get())}
                 </button>
             </div>
+
+            <Show when=move || register.with(|r| r.includes_archived)>
+                <div class=style::archived>"// includes archived accounts"</div>
+            </Show>
 
             <div class=style::col_headers>
                 <span class=style::col_date>"date"</span>

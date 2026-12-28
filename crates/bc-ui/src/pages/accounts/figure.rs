@@ -12,6 +12,8 @@ pub struct RowFigure {
     pub amount: Option<Amount>,
     /// Roll-up commodities beyond the one shown; drives the `+N` badge.
     pub extra: usize,
+    /// Whether `amount` includes money in archived sub-accounts.
+    pub archived: bool,
 }
 
 impl RowFigure {
@@ -37,23 +39,29 @@ impl RowFigure {
 /// * `has_postings` - Whether the account holds postings of its own.
 /// * `rollup` - The subtree roll-up, default commodity first; empty when the
 ///   subtree holds no postings.
+/// * `rollup_archived` - The commodities whose roll-up includes archived money.
 /// * `include_descendants` - The page-level "include sub-accounts" toggle.
 #[must_use = "returns the figure to show for the row and changes nothing"]
 pub fn row_figure(
     own: Option<&Amount>,
     has_postings: bool,
     rollup: &[Amount],
+    rollup_archived: &[String],
     include_descendants: bool,
 ) -> RowFigure {
     if include_descendants {
         RowFigure {
             amount: rollup.first().cloned(),
             extra: rollup.len().saturating_sub(1),
+            archived: rollup
+                .first()
+                .is_some_and(|shown| rollup_archived.contains(&shown.currency_code)),
         }
     } else {
         RowFigure {
             amount: own.filter(|_| has_postings).cloned(),
             extra: 0,
+            archived: false,
         }
     }
 }
@@ -101,9 +109,31 @@ mod tests {
         #[case] extra: usize,
     ) {
         assert_eq!(
-            row_figure(own.as_ref(), has_postings, &rollup, include_descendants),
-            RowFigure { amount, extra }
+            row_figure(
+                own.as_ref(),
+                has_postings,
+                &rollup,
+                &[],
+                include_descendants
+            ),
+            RowFigure {
+                amount,
+                extra,
+                archived: false
+            }
         );
+    }
+
+    /// The note follows the commodity shown, and only a roll-up carries it.
+    #[rstest]
+    #[case::shown("AUD", true, true)]
+    #[case::another("USD", true, false)]
+    #[case::own_balance("AUD", false, false)]
+    fn archived_flag(#[case] code: &str, #[case] include: bool, #[case] expected: bool) {
+        let own = amt(1_000, "AUD");
+        let rollup = [amt(5_000, "AUD"), amt(200, "USD")];
+        let figure = row_figure(Some(&own), true, &rollup, &[code.to_owned()], include);
+        assert_eq!(figure.archived, expected);
     }
 
     #[rstest]
@@ -112,6 +142,14 @@ mod tests {
     #[case::positive(Some(amt(1, "AUD")), false)]
     #[case::absent(None, false)]
     fn negative_flag(#[case] amount: Option<Amount>, #[case] expected: bool) {
-        assert_eq!(RowFigure { amount, extra: 0 }.is_negative(), expected);
+        assert_eq!(
+            RowFigure {
+                amount,
+                extra: 0,
+                archived: false
+            }
+            .is_negative(),
+            expected
+        );
     }
 }
