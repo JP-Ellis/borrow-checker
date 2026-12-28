@@ -9,15 +9,12 @@
  */
 import { defineConfig } from '@playwright/test';
 
-/** Specs of what only the Svelte app has: an Upload control, a separate WASM module and route chunks. */
-const SVELTE_ONLY = ['import-upload.spec.ts', 'load-failure.spec.ts', 'stale-chunk.spec.ts'];
-
 export default defineConfig({
   workers: '100%',
   fullyParallel: true,
   // One directory per project: a run clears its own, and `test:web` runs three.
   projects: [
-    { name: 'web', testDir: './web', testIgnore: SVELTE_ONLY, outputDir: './test-results/web' },
+    { name: 'web', testDir: './web', outputDir: './test-results/web' },
     { name: 'qa-discover', testDir: './qa', testMatch: 'discover.spec.ts', outputDir: './test-results/qa-discover' },
     { name: 'qa', testDir: './qa', testIgnore: 'discover.spec.ts', outputDir: './test-results/qa' },
   ],

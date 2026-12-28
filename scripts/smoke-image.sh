@@ -84,13 +84,27 @@ done
 [[ $status == 200 ]] || fail "GET / returned $status: $(head -c 200 "$state/index.html")"
 grep -q '<html' "$state/index.html" || fail "GET / did not return an HTML page"
 
-# Trunk names both files after a content hash, so read their paths off the page.
-for pattern in "/bc-ui-[^'\"]*\.js" "/bc-ui-[^'\"]*_bg\.wasm"; do
-  asset=$(grep -o -m 1 "$pattern" "$state/index.html" | head -n 1) ||
-    fail "GET / names no file matching $pattern"
-  curl --fail --silent --show-error --max-time 30 --output /dev/null \
-    "http://$address$asset" || fail "GET $asset failed"
+# Each file is named after a content hash. The page names its scripts, and one
+# of those names the WASM module.
+scripts=$(grep -oE '/_app/immutable/[^"]+\.js' "$state/index.html" | sort -u) ||
+  fail "GET / names no script under /_app/immutable/"
+for script in $scripts; do
+  curl --fail --silent --show-error --max-time 30 \
+    "http://$address$script" >>"$state/scripts.js" || fail "GET $script failed"
 done
+module=$(grep -oE 'bc_wasm_bg\.[A-Za-z0-9_-]+\.wasm' "$state/scripts.js" | head -n 1) ||
+  fail "no script on the page names the WASM module"
+curl --fail --silent --show-error --max-time 30 --output /dev/null \
+  "http://$address/_app/immutable/assets/$module" || fail "GET $module failed"
+
+status=$(curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}' \
+  "http://$address/_app/immutable/chunks/missing.js")
+[[ $status == 404 ]] || fail "a missing chunk returned $status"
+
+# The label of the /__test pages' own navigation.
+if "$engine" exec "$container" grep -q 'QA navigation' /usr/local/bin/borrow-checker; then
+  fail "the image holds the /__test QA pages"
+fi
 
 # MARK: Plugins
 

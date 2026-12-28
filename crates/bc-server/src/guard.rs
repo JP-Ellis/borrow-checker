@@ -38,9 +38,9 @@ use crate::Shared;
 /// with any port.
 ///
 /// A DNS-rebinding page reaches the server under the attacker's hostname,
-/// so its `Host` names that hostname. Behind a reverse proxy such as
-/// `trunk serve`, `Host` names the proxy's backend and the attacker's
-/// hostname moves to `X-Forwarded-Host`.
+/// so its `Host` names that hostname. Behind a reverse proxy that rewrites
+/// `Host` to name its backend, the attacker's hostname moves to
+/// `X-Forwarded-Host`.
 pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: Next) -> Response {
     let answers = |h: &str| {
         HostPort::parse(h).is_some_and(|a| {
@@ -209,9 +209,9 @@ fn cross_site(req: &Request) -> Option<Response> {
     }
     if headers.contains_key(header::ORIGIN) {
         let origin = header_str(headers, header::ORIGIN.as_str());
-        // A reverse proxy such as `trunk serve` rewrites `Host` and names the
-        // browser's host in `X-Forwarded-Host`. A cross-site page cannot set
-        // that header without a preflight, which the server never answers.
+        // A reverse proxy may rewrite `Host` and name the browser's host in
+        // `X-Forwarded-Host`. A cross-site page cannot set that header without
+        // a preflight, which the server never answers.
         let forwarded = header_str(headers, "x-forwarded-host")
             .and_then(|h| h.split(',').next())
             .map(str::trim);

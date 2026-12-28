@@ -1,14 +1,13 @@
 /**
  * The `test` every browser spec imports. Each test gets its own
  * `borrow-checker serve` on a private copy of the seeded template database,
- * and `baseURL` points at it, so no test sees another's writes. In the Svelte
- * run, a front server serves `web/build` and `baseURL` points at that.
+ * and `baseURL` points at it, so no test sees another's writes. The server
+ * reads the app from `web/build`.
  */
 import { test as base } from '@playwright/test';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { serveFront } from './front.js';
 
 export { expect } from '@playwright/test';
 
@@ -16,13 +15,9 @@ const E2E = join(import.meta.dirname, '..', '..');
 const TARGET = join(E2E, '..', 'target');
 const TEMPLATE_DB = join(E2E, 'fixtures', 'template.db');
 const BIN = join(TARGET, 'debug', 'borrow-checker');
-const SVELTE_BUILD = join(E2E, '..', 'web', 'build');
 
 /** How long the server may take to listen; compiling the plugins on a busy CI runner is the slow case. */
 const START_MS = 60_000;
-
-/** `leptos` is the bundle `bc-server` embeds; `svelte` is `web/build`. */
-export type Ui = 'leptos' | 'svelte';
 
 /** One test's server and the files it runs on. */
 export interface App {
@@ -80,18 +75,15 @@ function listening(server: ChildProcess, log: () => string): Promise<string> {
 
 // MARK: Fixtures
 
-export const test = base.extend<{ plugins: boolean; ui: Ui; app: App }>({
+export const test = base.extend<{ plugins: boolean; app: App }>({
   /**
    * Whether the server loads the built plugins. Compiling them adds seconds
    * to every start, so only specs that import turn it on.
    */
   plugins: [false, { option: true }],
 
-  /** Which UI the browser loads; the Playwright config sets it for a whole run. */
-  ui: ['leptos', { option: true }],
-
   app: [
-    async ({ plugins, ui }, use, testInfo) => {
+    async ({ plugins }, use, testInfo) => {
       mkdirSync(testInfo.outputDir, { recursive: true });
       const dir = mkdtempSync(join(testInfo.outputDir, 'app-'));
       const dbPath = join(dir, 'ledger.db');
@@ -127,16 +119,8 @@ export const test = base.extend<{ plugins: boolean; ui: Ui; app: App }>({
       server.once('exit', () => running.delete(server));
       server.stderr.setEncoding('utf8').on('data', (chunk: string) => { log += chunk; });
 
-      let front: Awaited<ReturnType<typeof serveFront>> | undefined;
       try {
-        const backend = await listening(server, () => log);
-        if (ui === 'svelte') {
-          if (!existsSync(join(SVELTE_BUILD, 'index.html'))) {
-            throw new Error(`${SVELTE_BUILD} has no app; run \`mise run //web:build --qa\``);
-          }
-          front = await serveFront(SVELTE_BUILD, backend);
-        }
-        const url = front?.url ?? backend;
+        const url = await listening(server, () => log);
         await use({
           url,
           dbPath,
@@ -151,7 +135,6 @@ export const test = base.extend<{ plugins: boolean; ui: Ui; app: App }>({
           },
         });
       } finally {
-        await front?.close();
         await stop(server);
       }
 

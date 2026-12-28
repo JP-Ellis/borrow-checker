@@ -1,7 +1,4 @@
-/**
- * Statement upload against the real server and csv plugin. Svelte only:
- * `bc-ui` has no Upload control.
- */
+/** Statement upload against the real server and csv plugin. */
 import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

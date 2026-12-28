@@ -1,4 +1,4 @@
-//! BorrowChecker web server: the Leptos UI, `POST /rpc/{cmd}` and
+//! BorrowChecker web server: the web app, `POST /rpc/{cmd}` and
 //! `PUT /uploads/{profile}/{filename}`.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]

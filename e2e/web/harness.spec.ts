@@ -1,6 +1,6 @@
 /**
- * The harness itself: which UI a test's server serves and how, and that its
- * server and CLI share one private database.
+ * The harness itself: how a test's server serves the app, and that its server
+ * and CLI share one private database.
  */
 import { expect, test } from './support/app.js';
 import type { Reply } from './support/rpc.js';
@@ -16,10 +16,13 @@ for (const n of [1, 2]) {
   });
 }
 
-test('a route is the app of the UI under test, and a missing file is a 404', async ({ request, ui }) => {
+test('a route is the app, revalidated on each load, and names files a browser may keep', async ({ request }) => {
   const route = await request.get('/accounts/some-id?q=a.b');
   expect(route.headers()['content-type']).toBe('text/html; charset=utf-8');
-  expect((await route.text()).includes('/_app/immutable/')).toBe(ui === 'svelte');
+  expect(route.headers()['cache-control']).toBe('no-cache');
 
-  expect((await request.get('/missing.js')).status()).toBe(404);
+  const chunk = /\/_app\/immutable\/[^"]+\.js/.exec(await route.text())![0];
+  const file = await request.get(chunk);
+  expect(file.headers()['content-type']).toBe('text/javascript');
+  expect(file.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
 });

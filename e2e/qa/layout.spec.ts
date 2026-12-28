@@ -12,8 +12,8 @@ requireRoutes();
 const WIDTHS = [375, 1440] as const;
 const HEIGHT = 900;
 
-/** The debug WASM bundle hydrates slowly when every worker loads it at once. */
-const HYDRATE_MS = 20_000;
+/** The app starts slowly when every worker loads it at once. */
+const START_MS = 20_000;
 
 /**
  * Console errors expected per route: the colour page imports APCA from a CDN
@@ -22,23 +22,6 @@ const HYDRATE_MS = 20_000;
 const ALLOWED_CONSOLE: Record<string, readonly RegExp[]> = {
   '/__test/fundamentals/colour': [/esm\.sh/],
 };
-
-/**
- * Commands that routes' fixtures call on mount. The fixture IDs are not valid
- * TypeIDs, so the server answers 4xx; that failed request is the only error
- * allowed, for exactly these commands. A 5xx from any `/rpc/` call fails.
- */
-const LIVE_RPC: Record<string, readonly string[]> = {
-  '/__test/page/accounts/full': ['get_account_sparkline', 'get_account_detail'],
-  '/__test/page/accounts/hero': ['get_account_sparkline', 'get_account_detail'],
-  '/__test/page/budget/budget-detail': ['get_budget_row_transactions', 'list_budget_revisions'],
-  '/__test/page/budget/native-period-list': ['get_native_periods'],
-};
-
-/** The command an `/rpc/<command>` URL names, if it is one. */
-function rpcCommand(url: string): string | undefined {
-  return /\/rpc\/([a-z_]+)(?:[?#]|$)/.exec(url)?.[1];
-}
 
 /**
  * Exemptions keyed by route, or by `route@width` for one width, each with its
@@ -53,16 +36,10 @@ for (const route of ROUTES) {
       test(`${route.replace(/^\/__test\/?/, '') || 'index'} @${width} ${theme}`, async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-        page.on('response', (r) => {
-          const command = rpcCommand(r.url());
-          if (command && r.status() >= 500) errors.push(`rpc ${command}: ${r.status()}`);
-        });
         page.on('console', (m) => {
           const text = `${m.text()} ${m.location().url}`;
-          const command = rpcCommand(m.location().url);
-          const liveRpc = command !== undefined && (LIVE_RPC[route] ?? []).includes(command);
           const allowed = (ALLOWED_CONSOLE[route] ?? []).some((r) => r.test(text));
-          if (m.type() === 'error' && !liveRpc && !allowed) {
+          if (m.type() === 'error' && !allowed) {
             errors.push(`console.error: ${m.text()}`);
           }
         });
@@ -71,7 +48,7 @@ for (const route of ROUTES) {
         await page.route('https://esm.sh/**', (r) => r.abort());
         await page.setViewportSize({ width, height: HEIGHT });
         await page.goto(route);
-        await expect(page.locator('nav[aria-label="QA navigation"]')).toBeVisible({ timeout: HYDRATE_MS });
+        await expect(page.locator('nav[aria-label="QA navigation"]')).toBeVisible({ timeout: START_MS });
         await expect(page.locator('.not-found')).toHaveCount(0);
         // Lets a fetch made on mount resolve, so an error it causes is captured.
         await page.waitForLoadState('networkidle');

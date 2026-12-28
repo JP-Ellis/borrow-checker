@@ -65,11 +65,11 @@ borrow-checker/
 │   ├── bc-cli/                 # the `borrow-checker` binary: arguments and output over bc-service
 │   ├── bc-api/                 # serde wire contract, and its TypeScript export
 │   ├── bc-service/             # every command's body, for the CLI and the web server
-│   ├── bc-ui/                  # Leptos frontend (WASM)
+│   ├── bc-ui/                  # Leptos frontend (WASM), which nothing serves
 │   ├── bc-wasm/                # money and period logic for the browser
-│   └── bc-server/              # web server library: bc-ui and the RPC commands over HTTP
+│   └── bc-server/              # web server library: the web app and the RPC commands over HTTP
 ├── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
-└── web/                        # generated TypeScript types and client for the RPC commands, and the built bc-wasm
+└── web/                        # Svelte web app that bc-server serves, with its generated TypeScript client
 ```
 
 **Design philosophy — keep crates small and focused.** Each crate should have one clear purpose, a well-defined public API, and minimal dependencies. As the project grows it is expected and encouraged to introduce new crates or split existing ones. Utility crates will likely emerge as needed — e.g. `bc-config` (configuration management), `bc-otel` (OpenTelemetry tracing/metrics). Prefer creating a new crate over stuffing shared functionality into an existing one.
@@ -874,9 +874,9 @@ All commands but `serve` and `completions` support `--json` for structured outpu
 
 Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are CLI commands over the `bc-service` commands the web UI uses. `restore` takes a file name from `backup list`, or a path: a name without a directory always means a pooled backup, so a file in the current directory is `./name`. `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and `plugin remove` work on local files only, refuse a server and have no web equivalent.
 
-### 8.2 Web UI (`bc-ui`, `bc-server`)
+### 8.2 Web UI (`web/`, `bc-server`)
 
-`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
+`bc-server` embeds the built `web/` app and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
 
 Layout: **icon rail + context-sensitive content**.
 
@@ -904,7 +904,7 @@ ______________________________________________________________________
 | 5 | Budgeting (account-anchored budgets, tag-filtered sub-budgets, allocation, all periods) | 1 |
 | 5A | Illiquid asset tracking (valuations, depreciation, loan terms) | 1, 5 |
 | 6 | Plugin Phase 1: Importers | 2, 3 |
-| 7 | Web UI (`bc-ui`, `bc-server`) | 1, 2, 5 |
+| 7 | Web UI (`web/`, `bc-server`) | 1, 2, 5 |
 | 8 | Plugin Phase 2: Transaction Processors | 6 |
 | 9 | Plugin Phase 3: Report Generators | 8 |
 | 10 | Plugin Phase 4: UI Extensions | 7, 9 |
@@ -919,7 +919,7 @@ ______________________________________________________________________
 | Storage | SQLite via `sqlx` | Portable, zero-server, fast for single-user workloads |
 | Event log | Append-only SQLite table | Audit trail, undo/redo, future sync without full CQRS overhead |
 | WASM runtime | wasmtime + WIT / `wit-bindgen` | Component-model interfaces; WASI preopens let importers read their own files |
-| UI framework | Leptos (WASM), served by `bc-server` | Shares Rust types with the backend; real DOM for accessibility and charting |
+| UI framework | Svelte (TypeScript), served by `bc-server` | Types generated from the Rust contract; real DOM for accessibility and charting |
 | Filter exactness | Coarse in SQL, exact in Rust | SQL magnitude comparison cannot respect commodity; the superset is narrowed by the query engine's `Matcher` |
 | Transaction admission | Permissive; balance is a derived flag | One-sided imports are the normal case and must persist to be categorised |
 | Plugin ABI versioning | Integer ABI + N+2 grace period | Simple, explicit, protects the community ecosystem |
@@ -934,4 +934,4 @@ canvas rather than the DOM (weak accessibility, no browser devtools or CSS),
 it has no mature charting library for the sparkline and budget visuals,
 it offers no webview-plugin injection point equivalent to the `bc-api` seam,
 and it is single-vendor licensed. Revisit only if those change; the near-term
-alternative is better Leptos hot-reload, not a framework swap.
+alternative is the Svelte app in `web/`.

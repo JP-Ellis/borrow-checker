@@ -4,36 +4,13 @@ sources = ["package.json", "aube-lock.yaml"]
 outputs = ["node_modules/.aube-state/state.json"]
 run = "aube install"
 
-[tasks.dev]
-description = "Run the web server on the dev database with Vite hot-reload in front"
-depends = [":setup", "//:build:wasm"]
-usage = '''
-flag "--address <address>" default="127.0.0.1" help="Address the browser-facing Vite server listens on; 0.0.0.0 serves the LAN"
-flag "--port <port>" default="1421" help="Port the browser-facing Vite server listens on"
-flag "--reseed" help="Replace the dev database with a fresh seed"
-'''
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-ROOT="$(dirname "{{config_root}}")"
-DEV_DB="$ROOT/.dev-db/borrow-checker.db"
-mkdir -p "$(dirname "$DEV_DB")"
-{% if usage.reseed %}rm -f "$DEV_DB" "$DEV_DB-wal" "$DEV_DB-shm"{% endif %}
-[[ -f "$DEV_DB" ]] || cargo run -p bc-seed -- --db-path "$DEV_DB" --force
-export BC_DB__PATH="$DEV_DB" BC_BACKUP__DIR="$(dirname "$DEV_DB")/backups" \
-  XDG_CONFIG_HOME="$(dirname "$DEV_DB")/config"
-cargo run -p bc-cli -- serve --bind 127.0.0.1:7171 &
-SERVER=$!
-trap 'kill "$SERVER" 2>/dev/null' EXIT
-# Only Vite faces the browser; the server stays on loopback behind its proxy.
-aubx vite dev --host "{{usage.address}}" --port "{{usage.port}}"
-'''
-
 [tasks.build]
 description = "Build the static web app into web/build"
 depends = [":setup", "//:build:wasm"]
 usage = 'flag "--qa" help="Include the /__test QA pages, for Playwright"'
-run = "aubx vite build {% if usage.qa %}--mode qa{% endif %}"
+# A release build of `bc-server` refuses a bundle that holds `.qa`. Each build
+# replaces the whole directory.
+run = "aubx vite build {% if usage.qa %}--mode qa && touch build/.qa{% endif %}"
 
 [tasks.lint]
 description = "Lint with Biome and type-check with svelte-check"

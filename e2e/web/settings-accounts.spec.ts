@@ -171,14 +171,7 @@ test('a cost shows its currency and outlives a new default', async ({ page }) =>
   const cost = field(page, 'Rowboat', 'cost');
   await cost.fill('12,000');
   await cost.blur();
-  // The Leptos page rewrites the box. The Svelte page reads the cost beside it.
-  await expect
-    .poll(() =>
-      row(page, 'Rowboat')
-        .locator('details')
-        .evaluate((el) => `${el.querySelector<HTMLInputElement>('[aria-label=cost]')?.value} ${el.textContent}`),
-    )
-    .toContain('$12,000');
+  await expect(row(page, 'Rowboat').locator('details')).toContainText('$12,000');
   await page.getByRole('button', { name: 'save 1 change' }).click();
   await expect(page.getByTestId('accounts-savebar')).toBeHidden();
   await expect(cost).toHaveValue('$12,000');

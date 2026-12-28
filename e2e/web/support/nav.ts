@@ -53,7 +53,7 @@ async function expandBranches(tree: Locator, names: readonly string[]): Promise<
   }
 }
 
-/** Navigates in-app to `path` through a temporary link, which either UI's router follows. */
+/** Navigates in-app to `path` through a temporary link, which the app's router follows. */
 export async function routeTo(page: Page, path: string): Promise<void> {
   await page.evaluate((to) => {
     const link = document.createElement('a');

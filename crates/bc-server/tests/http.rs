@@ -409,12 +409,9 @@ async fn get_on_rpc_is_405() {
 }
 
 #[tokio::test]
-async fn a_deep_link_serves_the_app_shell_and_a_missing_asset_is_404() {
+async fn a_deep_link_serves_the_app_shell() {
     let s = start().await;
     let deep = reqwest::get(format!("{}/accounts/abc", s.base))
-        .await
-        .expect("get");
-    let asset = reqwest::get(format!("{}/missing.js", s.base))
         .await
         .expect("get");
     // Without a built frontend the shell answers 503 with build instructions;
@@ -424,7 +421,19 @@ async fn a_deep_link_serves_the_app_shell_and_a_missing_asset_is_404() {
         "{}",
         deep.status()
     );
-    assert_eq!(asset.status().as_u16(), 404);
+}
+
+#[rstest]
+#[case::file("missing.js")]
+#[case::chunk("_app/immutable/chunks/missing.js")]
+#[case::chunk_without_extension("_app/immutable/chunks/missing")]
+#[tokio::test]
+async fn a_missing_file_is_404(#[case] path: &str) {
+    let s = start().await;
+    let response = reqwest::get(format!("{}/{path}", s.base))
+        .await
+        .expect("get");
+    assert_eq!(response.status().as_u16(), 404);
 }
 
 #[rstest]
@@ -531,8 +540,8 @@ async fn a_same_origin_json_rpc_is_200() {
 
 #[tokio::test]
 async fn an_origin_matching_the_forwarded_host_is_200() {
-    // `trunk serve --proxy-backend` sends this shape: `Host` without the
-    // dev server's port, and the browser's host in `X-Forwarded-Host`.
+    // A reverse proxy that rewrites `Host` names the browser's host in
+    // `X-Forwarded-Host`.
     let s = start().await;
     let (status, body) = post_with(
         &s.base,
@@ -551,9 +560,9 @@ async fn an_origin_matching_the_forwarded_host_is_200() {
 }
 
 #[tokio::test]
-async fn a_rebound_name_behind_the_dev_proxy_is_403() {
-    // A rebinding page on `trunk serve`'s port: the proxy puts its own
-    // backend in `Host`, and the page's name in `X-Forwarded-Host`.
+async fn a_rebound_name_behind_a_proxy_is_403() {
+    // A rebinding page on the proxy's port: the proxy puts its own backend in
+    // `Host`, and the page's name in `X-Forwarded-Host`.
     let s = start().await;
     let (status, body) = post_with(
         &s.base,
