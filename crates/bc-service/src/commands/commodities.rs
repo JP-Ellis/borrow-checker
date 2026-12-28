@@ -4,6 +4,7 @@ use bc_api::Reply;
 
 use crate::AppState;
 use crate::Handle;
+use crate::currencies::Currencies;
 
 /// Lists all active commodities/currencies for the UI.
 ///
@@ -19,6 +20,28 @@ impl Handle<bc_api::commands::ListCurrencies> for AppState {
         Ok(Reply::new(
             list.iter().map(bc_api::CommodityInfo::from).collect(),
         ))
+    }
+}
+
+/// Finds the commodity a marker names, by the rule an import resolves one.
+///
+/// # Errors
+///
+/// Returns [`bc_api::BcError::NotFound`] if nothing matches, or
+/// [`bc_api::BcError::Internal`] if the registry cannot be read.
+impl Handle<bc_api::commands::FindCommodity> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::FindCommodityArgs,
+    ) -> Result<Reply<bc_api::CommodityInfo>, bc_api::BcError> {
+        let bc_api::commands::FindCommodityArgs { marker } = args;
+        let all = self.commodities.list_all().await?;
+        let currencies = Currencies::from(bc_core::CommodityResolver::from_commodities(&all));
+        let code = currencies.marked(&marker);
+        all.iter()
+            .find(|c| Some(c.code()) == code)
+            .map(|c| Reply::new(bc_api::CommodityInfo::from(c)))
+            .ok_or_else(|| bc_api::BcError::NotFound(format!("commodity '{marker}'")))
     }
 }
 
@@ -350,6 +373,35 @@ mod tests {
                 true
             )
         );
+    }
+
+    #[rstest]
+    #[case::code("ACME", true)]
+    #[case::code_in_another_case("acme", true)]
+    #[case::symbol("AC", true)]
+    #[case::alias("acme-shares", true)]
+    #[case::symbol_in_another_case("ac", false)]
+    #[case::alias_in_another_case("Acme-Shares", false)]
+    #[case::spaces_around(" ACME ", false)]
+    #[case::unknown("NOPE", false)]
+    #[case::empty("", false)]
+    #[tokio::test]
+    async fn a_marker_finds_the_commodity_it_names(#[case] marker: &str, #[case] found: bool) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let created = full_commodity(&state).await;
+
+        let outcome = state
+            .call::<commands::FindCommodity>(commands::FindCommodityArgs {
+                marker: marker.to_owned(),
+            })
+            .await
+            .map(|reply| reply.value);
+
+        let expected = found
+            .then_some(created)
+            .ok_or_else(|| BcError::NotFound(format!("commodity '{marker}'")));
+        assert_eq!(outcome, expected);
     }
 
     #[rstest]

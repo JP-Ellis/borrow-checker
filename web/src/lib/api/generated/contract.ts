@@ -1465,6 +1465,12 @@ export type FilteredTransaction = {
   matched_postings: Array<string>,
 };
 
+/** Arguments for the `find_commodity` command. */
+export type FindCommodityArgs = {
+  /** A commodity's code, symbol or alias. */
+  marker: string,
+};
+
 /** Arguments for the `get_account_detail` command. */
 export type GetAccountDetailArgs = {
   /** Account ID, or colon path such as `Assets:Bank`. */
@@ -3319,6 +3325,12 @@ export interface Commands {
    * Nothing is written on the server.
    */
   export_ledger: { args: ExportLedgerArgs; output: ExportedLedger };
+  /**
+   * Finds the commodity a code, symbol or alias names.
+   *
+   * A code matches in any case, a symbol or an alias exactly.
+   */
+  find_commodity: { args: FindCommodityArgs; output: CommodityInfo };
   /** Gets one account, named by ID or colon path, with its editable fields. */
   get_account_detail: { args: GetAccountDetailArgs; output: AccountDetail };
   /** Gets period-bucketed cash-flow data for a sparkline chart. */

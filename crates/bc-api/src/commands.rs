@@ -47,6 +47,7 @@ pub use budget::ListBudgetsArgs;
 pub use budget::RemoveBudgetRevisionArgs;
 pub use budget::ResolveEffectiveDateArgs;
 pub use budget::ReviseBudgetArgs;
+pub use commodities::FindCommodityArgs;
 pub use commodities::PatchCommodityArgs;
 pub use export::ApplyTransactionsArgs;
 pub use export::ExportLedgerArgs;
@@ -361,6 +362,11 @@ registry! {
 
     /// Lists registered commodities/currencies.
     ListCurrencies = "list_currencies", NoArgs => Vec<crate::CommodityInfo>;
+
+    /// Finds the commodity a code, symbol or alias names.
+    ///
+    /// A code matches in any case, a symbol or an alias exactly.
+    FindCommodity = "find_commodity", FindCommodityArgs => crate::CommodityInfo;
 
     /// Creates a new commodity/currency.
     CreateCurrency = "create_currency", CreateCurrencyArgs => crate::CommodityInfo;
