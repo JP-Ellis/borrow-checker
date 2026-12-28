@@ -493,7 +493,7 @@ fn export_and_apply(s: &mut Session<'_>) {
         "2026-04-10 txn \"Bakery\"\n  Assets:Everyday  -5.00 AUD\n  Expenses:Food  5.00 AUD\n";
     s.write("slice.bean", &format!("{exported}\n{bakery}"));
     s.ok(&["transaction", "apply", "slice.bean", "--dry-run"]);
-    s.ok(&["transaction", "apply", "slice.bean"]);
+    s.ok(&["transaction", "apply", "slice.bean", "--no-flag"]);
     s.write("slice.bean", &exported.replace("42.50", "forty"));
     s.exits(5, &["transaction", "apply", "slice.bean"]);
     s.ok(&["transaction", "edit", &shop, "--date", "2026-03-04"]);

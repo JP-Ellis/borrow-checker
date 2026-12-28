@@ -330,6 +330,11 @@ export type ApplyTransactionsArgs = {
   sidecar: string,
   /** Report what would happen, writing nothing. */
   dry_run: boolean,
+  /**
+   * Flag each edited or created transaction for review. Otherwise an edited
+   * one keeps its review state and a created one is unreconciled.
+   */
+  flag: boolean,
 };
 
 /** Arguments for the `archive_account` command. */
@@ -3183,8 +3188,8 @@ export interface Commands {
    * A file with any problem is refused whole, listing every problem, one
    * per line. Otherwise each transaction that was changed, reconciled or
    * deleted since the export is refused and the rest are written, each
-   * flagged for review. The file is read on its own: an `include` in it is
-   * a problem.
+   * flagged for review if `flag` is set. The file is read on its own: an
+   * `include` in it is a problem.
    */
   apply_transactions: { args: ApplyTransactionsArgs; output: ApplyReport };
   /** Archives an account, optionally with its active descendants. */

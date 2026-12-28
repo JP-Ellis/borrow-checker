@@ -28,4 +28,7 @@ pub struct ApplyTransactionsArgs {
     pub sidecar: String,
     /// Report what would happen, writing nothing.
     pub dry_run: bool,
+    /// Flag each edited or created transaction for review. Otherwise an edited
+    /// one keeps its review state and a created one is unreconciled.
+    pub flag: bool,
 }

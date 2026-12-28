@@ -99,6 +99,16 @@ impl Refusal {
     }
 }
 
+/// The review state apply leaves on what it writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Review {
+    /// Every edit and create ends `Flagged`.
+    Flag,
+    /// An edit keeps the stored state. A create is `Unreconciled`.
+    Keep,
+}
+
 /// Why an apply run stopped, and the batch holding what it had written.
 #[derive(Debug, thiserror::Error)]
 #[error("{error}{}", taken_back_by(.batch.as_ref()))]
@@ -252,9 +262,9 @@ impl RoundTripService {
     /// Applies `plan` as one import batch, importer `bc-apply`.
     ///
     /// Actions run in file order. An edit is written only while the stored
-    /// transaction still equals its base, reconciliation included, and ends
-    /// `Flagged`. A create's legs take the positions the plan gave them while
-    /// those slots are free. A delete
+    /// transaction still equals its base, reconciliation included. `review`
+    /// says which reconciliation it ends with. A create's legs take the
+    /// positions the plan gave them while those slots are free. A delete
     /// keeps the transaction's source references as orphans. Each edit and
     /// delete records the transaction's state before and after against the
     /// batch. A transaction found stale, or refused by validation, is
@@ -265,6 +275,7 @@ impl RoundTripService {
     /// # Arguments
     ///
     /// * `plan` - The plan from [`Self::plan_file`].
+    /// * `review` - Whether each edit and create ends flagged for review.
     ///
     /// # Returns
     ///
@@ -275,7 +286,7 @@ impl RoundTripService {
     /// Returns [`Stopped`] on database failure. Transactions already written
     /// stay written under the batch it names, which is left open.
     #[inline]
-    pub async fn apply(&self, plan: ApplyPlan) -> Result<ApplyOutcome, Stopped> {
+    pub async fn apply(&self, plan: ApplyPlan, review: Review) -> Result<ApplyOutcome, Stopped> {
         let ApplyPlan { actions, warnings } = plan;
         let mut outcome = ApplyOutcome {
             warnings,
@@ -287,6 +298,7 @@ impl RoundTripService {
             .map_err(|error| Stopped::new(None, error))?;
         let mut run = Run {
             service: self,
+            review,
             sources: &sources,
             slots: &mut slots,
             outcome: &mut outcome,
@@ -328,6 +340,8 @@ impl RoundTripService {
 struct Run<'a> {
     /// The service whose pool and transactions the run writes through.
     service: &'a RoundTripService,
+    /// The review state each write ends with.
+    review: Review,
     /// Attaches the sources of apply's legs.
     sources: &'a SourceService,
     /// The occurrence slots of apply's fingerprints.
@@ -340,6 +354,20 @@ struct Run<'a> {
     batch: Option<ImportBatchId>,
     /// Reversals the run deleted along with their originals.
     cascaded: HashSet<TransactionId>,
+}
+
+/// `tx`, a new transaction of the file, as unreconciled.
+fn unreconciled(tx: &Transaction) -> Transaction {
+    Transaction::builder()
+        .id(tx.id().clone())
+        .date(tx.date())
+        .description(tx.description())
+        .postings(tx.postings().to_vec())
+        .reconciliation(Reconciliation::Unreconciled)
+        .tag_ids(tx.tag_ids().to_vec())
+        .metadata(tx.metadata().clone())
+        .created_at(*tx.created_at())
+        .build()
 }
 
 /// What one written transaction added to the run.
@@ -387,7 +415,10 @@ impl Run<'_> {
             Action::Create {
                 edited, positions, ..
             } => {
-                let result = self.create(&edited, &positions).await;
+                let result = match self.review {
+                    Review::Flag => self.create(&edited, &positions).await,
+                    Review::Keep => self.create(&unreconciled(&edited), &positions).await,
+                };
                 match result {
                     Ok(Written {
                         already_applied: true,
@@ -430,9 +461,9 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Replaces `base` with `edited`, flags it, sources its new legs and
-    /// records it with the sources of the legs it removed, in one database
-    /// transaction.
+    /// Replaces `base` with `edited`, flags it if asked to, sources its new
+    /// legs and records it with the sources of the legs it removed, in one
+    /// database transaction.
     ///
     /// # Errors
     ///
@@ -463,8 +494,11 @@ impl Run<'_> {
             .transactions
             .edit_if_unchanged_in_tx(&mut db_tx, base, edited.clone())
             .await?;
-        let written = TransactionService::find_in(&mut db_tx, base.id()).await?;
-        TransactionService::reconcile_in_tx(&mut db_tx, &written, Reconciliation::Flagged).await?;
+        if self.review == Review::Flag {
+            let written = TransactionService::find_in(&mut db_tx, base.id()).await?;
+            TransactionService::reconcile_in_tx(&mut db_tx, &written, Reconciliation::Flagged)
+                .await?;
+        }
         for leg in &new_legs {
             let occurrence = self.slots.claim(edited, leg, None);
             self.sources
@@ -1193,7 +1227,7 @@ mod tests {
             .await
             .expect("plans")
             .expect("passes pre-flight");
-        svc.apply(plan).await.expect("applies")
+        svc.apply(plan, Review::Flag).await.expect("applies")
     }
 
     async fn find(pool: &SqlitePool, id: &TransactionId) -> Transaction {
@@ -1359,6 +1393,45 @@ mod tests {
         assert_eq!(counts.attached_postings, 1);
     }
 
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_run_that_does_not_flag_keeps_the_state_and_a_rerun_writes_nothing(pool: SqlitePool) {
+        let l = ledger(&pool).await;
+        let id = purchase(&pool, &l).await;
+        let transactions = TransactionService::new(pool.clone());
+        transactions
+            .reconcile(&id, Reconciliation::Reconciled)
+            .await
+            .expect("reconciles");
+        let sidecar = sidecar(&pool).await;
+        let svc = RoundTripService::new(pool.clone());
+        let mut runs = Vec::new();
+        let mut stored = Vec::new();
+        for _ in 0..2_u8 {
+            let file = output(vec![split_fee(&handle(&sidecar, &id)), coles()]);
+            let plan = svc
+                .plan_file(&file, &sidecar)
+                .await
+                .expect("plans")
+                .expect("passes pre-flight");
+            let outcome = svc.apply(plan, Review::Keep).await.expect("applies");
+            runs.push((outcome.edited, outcome.created, outcome.skipped));
+            stored.push(
+                serde_json::to_value(transactions.list().await.expect("list")).expect("encode"),
+            );
+        }
+
+        assert_eq!(runs, [(1, 1, 0), (0, 0, 2)]);
+        assert_eq!(stored.first(), stored.last());
+        let all = transactions.list().await.expect("list");
+        let state = |description: &str| {
+            all.iter()
+                .find(|tx| tx.description() == description)
+                .map(Transaction::reconciliation)
+        };
+        assert_eq!(state("Woolworths"), Some(Reconciliation::Reconciled));
+        assert_eq!(state("Coles"), Some(Reconciliation::Unreconciled));
+    }
+
     // MARK: Create
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1492,10 +1565,13 @@ mod tests {
             .expect("plans")
             .expect("passes pre-flight");
 
-        let first = svc.apply(plan.clone()).await.expect("applies");
+        let first = svc
+            .apply(plan.clone(), Review::Flag)
+            .await
+            .expect("applies");
         let transactions = count(&pool, "transactions").await;
         let sources = count(&pool, "transaction_sources").await;
-        let second = svc.apply(plan).await.expect("applies again");
+        let second = svc.apply(plan, Review::Flag).await.expect("applies again");
 
         assert_eq!((first.created, first.skipped), (2, 0));
         assert_eq!((second.created, second.skipped), (0, 2));
@@ -1519,10 +1595,13 @@ mod tests {
         };
         let (first_plan, second_plan) = (plan().await, plan().await);
 
-        let first = svc.apply(first_plan).await.expect("applies");
+        let first = svc.apply(first_plan, Review::Flag).await.expect("applies");
         let transactions = count(&pool, "transactions").await;
         let sources = count(&pool, "transaction_sources").await;
-        let second = svc.apply(second_plan).await.expect("applies again");
+        let second = svc
+            .apply(second_plan, Review::Flag)
+            .await
+            .expect("applies again");
 
         assert_eq!((first.created, first.skipped), (2, 0));
         assert_eq!((second.created, second.skipped), (0, 2));
@@ -1682,7 +1761,7 @@ mod tests {
             ),
             "{plan:#?}"
         );
-        let first = svc.apply(plan).await.expect("applies");
+        let first = svc.apply(plan, Review::Flag).await.expect("applies");
         let rerun = run(&pool, file(), &exported).await;
 
         assert_eq!((first.edited, first.created, first.skipped), (1, 1, 0));
@@ -1723,7 +1802,7 @@ mod tests {
             .expect("edit in the UI");
         let after_ui = find(&pool, &stale).await;
 
-        let first = svc.apply(plan).await.expect("applies");
+        let first = svc.apply(plan, Review::Flag).await.expect("applies");
         assert_eq!(first.edited, 1);
         assert_eq!(
             first.refused,
@@ -1777,7 +1856,7 @@ mod tests {
             .expect("edit in the UI");
         let tweaked = find(&pool, &id).await;
 
-        let outcome = svc.apply(plan).await.expect("applies");
+        let outcome = svc.apply(plan, Review::Flag).await.expect("applies");
 
         assert_eq!(outcome.deleted, 0);
         assert_eq!(
@@ -1813,7 +1892,7 @@ mod tests {
             .expect("reconcile");
         let reconciled = find(&pool, &id).await;
 
-        let outcome = svc.apply(plan).await.expect("applies");
+        let outcome = svc.apply(plan, Review::Flag).await.expect("applies");
 
         assert_eq!(outcome.edited, 0);
         assert_eq!(
@@ -1846,7 +1925,10 @@ mod tests {
             .expect("plans")
             .expect("passes pre-flight");
 
-        let stopped = svc.apply(plan).await.expect_err("the create fails");
+        let stopped = svc
+            .apply(plan, Review::Flag)
+            .await
+            .expect_err("the create fails");
 
         let batch = stopped.batch.clone().expect("the edit opened a batch");
         assert!(
@@ -1939,7 +2021,7 @@ mod tests {
             matches!(plan.actions.as_slice(), [Action::Edit { .. }]),
             "{plan:#?}"
         );
-        let outcome = svc.apply(plan).await.expect("applies");
+        let outcome = svc.apply(plan, Review::Flag).await.expect("applies");
 
         assert_eq!(outcome.edited, 1);
         let stored = find(&pool, created.id()).await;
@@ -2148,7 +2230,7 @@ mod tests {
     ) -> Result<ApplyOutcome, Vec<String>> {
         let svc = RoundTripService::new(pool.clone());
         match svc.plan_file(&output(raws), sidecar).await.expect("plans") {
-            Ok(plan) => Ok(svc.apply(plan).await.expect("applies")),
+            Ok(plan) => Ok(svc.apply(plan, Review::Flag).await.expect("applies")),
             Err(refused) => Err(refused.problems),
         }
     }
@@ -2415,10 +2497,13 @@ mod tests {
             .await
             .expect("plans")
             .expect("passes pre-flight");
-        let first = svc.apply(plan.clone()).await.expect("applies");
+        let first = svc
+            .apply(plan.clone(), Review::Flag)
+            .await
+            .expect("applies");
         assert_eq!((first.edited, first.created), (1, 1));
 
-        let second = svc.apply(plan).await.expect("applies again");
+        let second = svc.apply(plan, Review::Flag).await.expect("applies again");
 
         assert_eq!(
             second,
