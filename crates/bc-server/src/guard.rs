@@ -5,7 +5,8 @@
 //! server through the visitor's browser. [`host`] refuses a `Host` that a
 //! rebinding attack would carry. [`rpc`] and [`upload`] then check a bearer
 //! token when the request has one, and otherwise refuse what a browser would
-//! send cross-site without a CORS preflight.
+//! send cross-site without a CORS preflight. Last, they refuse a client that
+//! says it was built from another API contract.
 //!
 //! Each refusal is a `BcError` JSON body under its own status (401, 403, 409
 //! or 415), so a client decodes it like any other error.
@@ -72,8 +73,9 @@ pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: 
 ///
 /// A request with a bearer token passes or fails on it: a wrong one is 401
 /// however same-origin the request looks. The right one stands in for the
-/// same-origin check, and the client must then have been built from this
-/// server's API contract (409).
+/// same-origin check, and the client must then send the hash of this server's
+/// API contract (409). Without a token the hash may be absent, as from a
+/// browser or `curl`, but a different one is still 409.
 ///
 /// A cross-site HTML form or `fetch` without a preflight can send only
 /// `text/plain`, `multipart/form-data` or `application/x-www-form-urlencoded`.
@@ -114,7 +116,11 @@ pub(crate) async fn upload(
 fn refusal(shared: &Shared, req: &Request) -> Option<Response> {
     let headers = req.headers();
     match bearer(headers, shared.token.as_ref()) {
-        Bearer::Absent => cross_site(req),
+        Bearer::Absent => cross_site(req).or_else(|| {
+            headers
+                .contains_key(bc_api::CONTRACT_HASH_HEADER)
+                .then(|| contract_mismatch(headers))?
+        }),
         Bearer::Valid => contract_mismatch(headers),
         Bearer::Invalid => Some(unauthorized(shared.token.is_some())),
     }
@@ -179,7 +185,7 @@ fn unauthorized(configured: bool) -> Response {
 
 /// The 409 for a client whose contract hash is missing or not this server's.
 fn contract_mismatch(headers: &HeaderMap) -> Option<Response> {
-    let problem = match header_str(headers, bc_api::CONTRACT_HASH_HEADER) {
+    let problem = match headers.get(bc_api::CONTRACT_HASH_HEADER) {
         Some(hash) if hash == bc_api::contract_hash() => return None,
         Some(_) => "the client and the server were built from different versions",
         None => "the request has no X-Contract-Hash header",

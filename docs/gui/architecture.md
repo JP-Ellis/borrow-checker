@@ -98,8 +98,8 @@ In dev mode, `stylance --watch` and `trunk serve` run concurrently (see the `dev
   must not be repeated without a look at the ledger. `lint` runs `gen:api --check` and fails on a stale file.
 - `gen:api` also writes the SHA-256 of `contract.ts` to
   `crates/bc-api/src/contract.sha256`, which `bc_api::contract_hash()` returns. A
-  bearer client sends it, and the server refuses another. After a rebase,
-  regenerate both files.
+  client with a bearer token must send it, any other client may, and the server
+  refuses one that differs. After a rebase, regenerate both files.
 - In TypeScript a field is optional only when its DTO says `#[serde(default)]`.
   Every other `Option` is `T | null` and must be written, so a forgotten field is
   a type error instead of a cleared value.
