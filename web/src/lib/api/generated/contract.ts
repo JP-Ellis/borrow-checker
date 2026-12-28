@@ -715,6 +715,72 @@ export type CatalogPath = {
   path: Array<string>,
 };
 
+/**
+ * Postings totalled by account over a window and rolled up the account tree,
+ * from the `category_report` command.
+ *
+ * Amounts are at full precision. A posting in a commodity other than the
+ * report's is excluded and counted, never converted.
+ */
+export type CategoryReport = {
+  /** First day of the window. */
+  start: IsoDate,
+  /** Exclusive end of the window. */
+  end: IsoDate,
+  /**
+   * One row per account with activity and per ancestor of one, each parent
+   * before its children.
+   */
+  rows: Array<CategoryRow>,
+  /** Sum of every counted posting. Its commodity is the report's. */
+  total: Amount,
+  /**
+   * Matched postings whose value is not, or not wholly, in `rows`, because
+   * it is in another commodity or could not be computed.
+   */
+  excluded_postings: number,
+  /**
+   * Transactions with more than one posting without an amount. Those
+   * postings are left out of `rows` and of `excluded_postings`.
+   */
+  ambiguous_transactions: number,
+};
+
+/** Arguments for the `category_report` command. */
+export type CategoryReportArgs = {
+  /** First day of the window. */
+  start: IsoDate,
+  /** Exclusive end of the window. */
+  end: IsoDate,
+  /**
+   * Accounts to report on, each with its descendants, named by ID or colon
+   * path. Empty reports on every account.
+   */
+  accounts: Array<string>,
+  /**
+   * Tags to report on, named by colon path; a posting with any of them
+   * counts. Empty applies no tag filter.
+   */
+  tags: Array<string>,
+  /**
+   * Commodity to report in, as typed. `None` takes the `display-commodity`
+   * setting.
+   */
+  commodity: string | null,
+};
+
+/** One account's figures in a category report. */
+export type CategoryRow = {
+  /** The account, named by its full path. */
+  account: AccountRef,
+  /** Depth in the account tree; a root is at zero. */
+  depth: number,
+  /** Sum of the account's own postings. */
+  own: Amount,
+  /** `own` plus the same for every descendant. */
+  rolled_up: Amount,
+};
+
 /** Legs charged to one skip cause. */
 export type CauseCount = {
   /** The cause's lower-case label, e.g. `unresolved account`. */
@@ -1344,6 +1410,15 @@ export type GetTransactionAuditArgs = {
   id: string,
 };
 
+/** How a holding entered a net-worth total. */
+export type HoldingValuation =
+  | { "kind": "native" }
+  | { "kind": "converted",
+    /** The holding's value in the report commodity. */
+    amount: Amount,
+  }
+  | { "kind": "unvalued" };
+
 /** One import batch in the history. */
 export type ImportBatchInfo = {
   /** The batch's id. */
@@ -1701,6 +1776,49 @@ export type NativePeriodRow = {
   verdict: Verdict | null,
   /** `actual ÷ paced reference`. */
   ratio: DecimalString | null,
+};
+
+/**
+ * Net worth over the active asset and liability accounts, from the
+ * `net_worth` command.
+ *
+ * `total` counts the holdings already in the report commodity and those a
+ * rate converts. Every other holding is in `unvalued`.
+ */
+export type NetWorth = {
+  /** Sum of every valued holding. Its commodity is the report's. */
+  total: Amount,
+  /**
+   * Every holding, by account name and then commodity code. An account
+   * holding nothing has one zero row in the report commodity.
+   */
+  holdings: Array<NetWorthHolding>,
+  /**
+   * Holdings a rate turned into part of `total`, summed by commodity, each
+   * in its own commodity.
+   */
+  converted: Array<Amount>,
+  /** Holdings no rate could value, summed by commodity. Not in `total`. */
+  unvalued: Array<Amount>,
+};
+
+/** Arguments for the `net_worth` command. */
+export type NetWorthArgs = {
+  /**
+   * Commodity to report in, as typed. `None` takes the `display-commodity`
+   * setting.
+   */
+  commodity: string | null,
+};
+
+/** An account's balance in one commodity, and how it entered the total. */
+export type NetWorthHolding = {
+  /** The account, named by its full path. */
+  account: AccountRef,
+  /** The balance in its own commodity. */
+  balance: Amount,
+  /** Whether, and how, `balance` reached the total. */
+  valuation: HoldingValuation,
 };
 
 /**
@@ -2436,8 +2554,8 @@ export type SetReconciliationArgs = {
 /**
  * API contract type for application settings.
  *
- * Produced by the native `get_settings` command and consumed by the
- * WASM frontend to render the settings page. This type lives in `bc-api`
+ * Produced by the `get_settings` command, for the settings page and for
+ * clients that work out a period. This type lives in `bc-api`
  * (the WASM-safe API boundary crate) because `bc-config::Settings` cannot
  * be used directly on the WASM side — it carries native-only dependencies.
  */
@@ -2805,6 +2923,14 @@ export interface Commands {
    * figures for one budget on one day.
    */
   budget_status: { args: BudgetStatusArgs; output: Array<BudgetStatusRow> };
+  /**
+   * Totals postings by account over a window, rolled up the account tree.
+   *
+   * A posting counts on its transaction's date, and a spread does not move
+   * it. Archived accounts are included. An unregistered commodity is
+   * refused.
+   */
+  category_report: { args: CategoryReportArgs; output: CategoryReport };
   /** Clears the accrual spread from a posting. */
   clear_posting_spread: { args: ClearPostingSpreadArgs; output: null };
   /** Closes an account on a date, optionally with its open descendants. */
@@ -2879,7 +3005,11 @@ export interface Commands {
   get_budget_row_transactions: { args: GetBudgetRowTransactionsArgs; output: Array<BudgetRowTransaction> };
   /** Gets native period breakdown for one budget in a display window. */
   get_native_periods: { args: GetNativePeriodsArgs; output: Array<NativePeriodRow> };
-  /** Gets the current application settings. */
+  /**
+   * Gets the settings the ledger was opened with.
+   *
+   * An edit to the config file shows here once the server restarts.
+   */
   get_settings: { args: NoArgs; output: SettingsInfo };
   /** Loads one transaction by ID. */
   get_transaction: { args: GetTransactionArgs; output: Transaction };
@@ -2920,6 +3050,13 @@ export interface Commands {
   metadata_usage: { args: NoArgs; output: Array<MetadataKeyUsage> };
   /** Lists a text metadata key's stored values containing a needle. */
   metadata_values: { args: MetadataValuesArgs; output: Array<MetaValueCount> };
+  /**
+   * Reports net worth over the active asset and liability accounts.
+   *
+   * An archived account is left out, whatever it holds. An unregistered
+   * commodity is refused.
+   */
+  net_worth: { args: NetWorthArgs; output: NetWorth };
   /** Changes the given fields of a commodity and leaves the rest. */
   patch_commodity: { args: PatchCommodityArgs; output: CommodityInfo };
   /** Previews what archiving an account would do. */

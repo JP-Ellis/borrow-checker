@@ -23,6 +23,8 @@ use bc_api::BudgetPatch;
 use bc_api::BudgetStatusRow;
 use bc_api::BudgetTargetText;
 use bc_api::BudgetTreeNode;
+use bc_api::CategoryReport;
+use bc_api::CategoryRow;
 use bc_api::ClosePreviewDto;
 use bc_api::CommitResult;
 use bc_api::CommodityInfo;
@@ -34,6 +36,7 @@ use bc_api::DeclarationKindInfo;
 use bc_api::DepreciationPolicyDto;
 use bc_api::DiscardPreview;
 use bc_api::FailureStageInfo;
+use bc_api::HoldingValuation;
 use bc_api::ImportFailure;
 use bc_api::ImportResult;
 use bc_api::LegFateInfo;
@@ -42,6 +45,8 @@ use bc_api::MetaTypeDto;
 use bc_api::MetaValueDto;
 use bc_api::MetadataKeyUsage;
 use bc_api::MetadataUsage;
+use bc_api::NetWorth;
+use bc_api::NetWorthHolding;
 use bc_api::Period;
 use bc_api::PostingAmount;
 use bc_api::PostingChanges;
@@ -119,6 +124,7 @@ pub(crate) fn render() -> String {
     transactions(&mut samples);
     registries(&mut samples);
     budget(&mut samples);
+    reports(&mut samples);
     import(&mut samples);
     replies(&mut samples);
     let names: Vec<String> = samples.names.into_iter().collect();
@@ -444,6 +450,54 @@ fn budget(samples: &mut Samples) {
             .default_intent(BudgetIntent::Limit)
             .ratio(Decimal::new(5, 1))
             .native_period_label("monthly")
+            .build(),
+    );
+}
+
+/// Report figures, with each way a holding can enter a total.
+fn reports(samples: &mut Samples) {
+    let account = AccountRef::new("account_1", "Assets :: Cash");
+    let holding = |valuation| {
+        NetWorthHolding::builder()
+            .account(account.clone())
+            .balance(amount())
+            .valuation(valuation)
+            .build()
+    };
+    samples.add(
+        &NetWorth::builder()
+            .total(amount())
+            .holdings(vec![
+                holding(HoldingValuation::Native),
+                holding(HoldingValuation::Converted { amount: amount() }),
+                holding(HoldingValuation::Unvalued),
+            ])
+            .converted(vec![amount()])
+            .unvalued(vec![amount()])
+            .build(),
+    );
+    samples.add(&commands::CategoryReportArgs {
+        start: DATE,
+        end: DATE,
+        accounts: vec!["Expenses:Groceries".to_owned()],
+        tags: vec!["trip".to_owned()],
+        commodity: None,
+    });
+    samples.add(
+        &CategoryReport::builder()
+            .start(DATE)
+            .end(DATE)
+            .rows(vec![
+                CategoryRow::builder()
+                    .account(account)
+                    .depth(0)
+                    .own(amount())
+                    .rolled_up(amount())
+                    .build(),
+            ])
+            .total(amount())
+            .excluded_postings(1)
+            .ambiguous_transactions(0)
             .build(),
     );
 }

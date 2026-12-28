@@ -6,8 +6,8 @@ use ts_rs::TS;
 
 /// API contract type for application settings.
 ///
-/// Produced by the native `get_settings` command and consumed by the
-/// WASM frontend to render the settings page. This type lives in `bc-api`
+/// Produced by the `get_settings` command, for the settings page and for
+/// clients that work out a period. This type lives in `bc-api`
 /// (the WASM-safe API boundary crate) because `bc-config::Settings` cannot
 /// be used directly on the WASM side — it carries native-only dependencies.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

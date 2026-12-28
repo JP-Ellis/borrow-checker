@@ -75,6 +75,8 @@ impl Row {
 pub struct Report {
     /// Rows in pre-order, so a caller renders the tree by indenting on `depth`.
     pub rows: Vec<Row>,
+    /// Sum of every leg in `rows`.
+    pub total: Amount,
     /// Legs matched by the query whose value is not, or not wholly, in a row.
     ///
     /// This counts legs excluded for a commodity mismatch (**excluded, never
@@ -179,9 +181,17 @@ pub async fn category_totals(
     }
 
     let rows = build_rows(accounts, &own, commodity).await?;
+    let total = rows
+        .iter()
+        .filter(|row| row.depth == 0)
+        .try_fold(Decimal::ZERO, |sum, row| {
+            sum.checked_add(row.rolled_up.value())
+        })
+        .ok_or_else(|| crate::BcError::BadData("category total overflow".into()))?;
 
     Ok(Report {
         rows,
+        total: Amount::new(total, commodity),
         excluded_postings,
         ambiguous_transactions,
     })

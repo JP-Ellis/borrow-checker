@@ -283,7 +283,7 @@ async fn resolve_tag_ids(
 /// Returns [`bc_api::BcError::Validation`] for a malformed path,
 /// [`bc_api::BcError::NotFound`] for one that names no tag, or
 /// [`bc_api::BcError::Internal`] if the lookup fails.
-async fn resolve_tag_paths(
+pub(crate) async fn resolve_tag_paths(
     state: &AppState,
     paths: &[String],
 ) -> Result<Vec<bc_models::TagId>, bc_api::BcError> {
