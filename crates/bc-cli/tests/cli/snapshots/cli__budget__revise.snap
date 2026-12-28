@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut revise)
+---
+success: true
+exit_code: 0
+----- stdout -----
+Revised budget [BUDGET_ID] from 2026-07-01
+----- stderr -----

@@ -8,6 +8,7 @@
 use core::str::FromStr as _;
 
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 
 use crate::cmd_snapshot;
 use crate::common::TestContext;
@@ -109,12 +110,136 @@ fn archive_budget() {
     cmd_snapshot!(ctx, &mut list_cmd);
 }
 
-#[test]
-fn archive_nonexistent_budget() {
+#[rstest]
+#[case::archive("archive", &[])]
+#[case::revise("revise", &["--effective", "2026-07-01"])]
+fn a_nonexistent_budget_is_not_found(#[case] subcommand: &str, #[case] extra: &[&str]) {
     let ctx = TestContext::new();
     let mut cmd = ctx.command();
-    cmd.args(["budget", "archive", "budget_00000000000000000000000000"]);
-    cmd_snapshot!(ctx, &mut cmd);
+    cmd.args(["budget", subcommand, "budget_00000000000000000000000000"])
+        .args(extra);
+    insta::assert_snapshot!("nonexistent_budget", ctx.run(&mut cmd));
+}
+
+/// The revision of the only budget in force on `date`, as `budget status`
+/// gives it.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+fn governing(ctx: &TestContext, date: &str) -> serde_json::Value {
+    let out = ctx
+        .command()
+        .args(["--json", "budget", "status", "--as-of", date])
+        .output()
+        .expect("budget status executed");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    json.pointer("/value/0/budget/governing")
+        .cloned()
+        .expect("a governing revision")
+}
+
+#[test]
+fn a_revision_changes_a_budget_from_its_date_on() {
+    let ctx = TestContext::new();
+    let acc_id = create_expense_account(&ctx);
+    let budget_id = create_budget(&ctx, &acc_id);
+
+    let mut revise = ctx.command();
+    revise.args([
+        "budget",
+        "revise",
+        &budget_id,
+        "--effective",
+        "2026-07-01",
+        "--target",
+        "150",
+        "--commodity",
+        "AUD",
+        "--period",
+        "weekly",
+    ]);
+    insta::assert_snapshot!("revise", ctx.run(&mut revise));
+    for (name, as_of) in [
+        ("status_before_the_revision", "2026-06-30"),
+        ("status_from_the_revision", "2026-07-01"),
+    ] {
+        let mut status = ctx.command();
+        status.args(["budget", "status", "--as-of", as_of]);
+        insta::assert_snapshot!(name, ctx.run(&mut status));
+    }
+    insta::assert_snapshot!("revise_the_same_date", ctx.run(&mut revise));
+}
+
+#[rstest]
+#[case::after_the_first("2026-07-01")]
+#[case::before_the_first("2025-07-01")]
+fn a_revision_keeps_what_it_does_not_name(#[case] effective: &str) {
+    let ctx = TestContext::new();
+    let acc_id = create_expense_account(&ctx);
+    let tagged = ctx
+        .command()
+        .args(["--json", "tag", "create", "household"])
+        .output()
+        .expect("tag create executed");
+    let tag_id = regex::Regex::new("tag_[0-9a-z]{26}")
+        .expect("valid regex")
+        .find(&String::from_utf8_lossy(&tagged.stdout))
+        .expect("tag id")
+        .as_str()
+        .to_owned();
+    let created = ctx
+        .command()
+        .args([
+            "--json",
+            "budget",
+            "create",
+            "--account",
+            &acc_id,
+            "--tag-filter",
+            &tag_id,
+            "--name",
+            "Food",
+            "--target",
+            "(300 / 4)",
+            "--commodity",
+            "AUD",
+            "--intent",
+            "estimate",
+            "--period",
+            "custom",
+            "--duration-days",
+            "10",
+            "--rollover",
+            "carry-forward",
+            "--effective",
+            "2026-01-01",
+        ])
+        .output()
+        .expect("budget create executed");
+    let json: serde_json::Value = serde_json::from_slice(&created.stdout).expect("valid JSON");
+    let budget_id = json
+        .pointer("/value/id")
+        .and_then(serde_json::Value::as_str)
+        .expect("budget id");
+    let base = governing(&ctx, "2026-01-01");
+
+    ctx.command()
+        .args(["budget", "revise", budget_id, "--effective", effective])
+        .args(["--name", "Groceries"])
+        .assert()
+        .success();
+
+    let revised = governing(&ctx, effective);
+    assert_eq!(revised.pointer("/name"), Some(&"Groceries".into()));
+    for field in [
+        "target",
+        "target_expr",
+        "intent",
+        "period",
+        "rollover",
+        "tag_filter",
+    ] {
+        assert_eq!(revised.get(field), base.get(field), "{field}");
+        assert!(base.get(field).is_some_and(|v| !v.is_null()), "{field}");
+    }
 }
 
 /// Revising a budget target overwrites the previous target in the governing revision.

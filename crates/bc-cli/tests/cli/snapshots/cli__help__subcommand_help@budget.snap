@@ -12,6 +12,7 @@ Usage: borrow-checker budget [OPTIONS] <COMMAND>
 Commands:
   list     List all active budgets
   create   Create a new budget anchored to an account
+  revise   Change a budget from a date on, keeping its earlier figures
   archive  Archive a budget (hides it; data is preserved)
   status   Show budget status for all active budgets
   update   Update a budget's name, target, or rollover policy

@@ -381,6 +381,15 @@ fn reports_and_budgets(s: &mut Session<'_>) {
     s.show(&["budget", "list"]);
     s.show(&["budget", "status", "--as-of", "2026-03-20"]);
     s.ok(&["budget", "update", "--id", &budget, "--name", "Groceries"]);
+    s.ok(&[
+        "budget",
+        "revise",
+        &budget,
+        "--effective",
+        "2026-04-01",
+        "--clear-target",
+    ]);
+    s.show(&["budget", "status", "--as-of", "2026-04-20"]);
     s.ok(&["budget", "archive", &budget]);
 }
 

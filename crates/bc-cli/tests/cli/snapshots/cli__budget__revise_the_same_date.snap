@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut revise)
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: a revision already exists for effective date 2026-07-01 (id: [BUDGET_REVISION_ID])
