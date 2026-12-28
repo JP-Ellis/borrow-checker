@@ -665,6 +665,7 @@ dependencies = [
  "reqwest",
  "rstest",
  "rust-embed",
+ "serde",
  "serde_json",
  "subtle",
  "tempfile",

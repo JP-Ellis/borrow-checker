@@ -55,17 +55,17 @@ browser:
   your server's address, so its requests carry that hostname and fail.
   Behind a reverse proxy, every `X-Forwarded-Host` entry must pass the
   same check.
-- **Bearer token.** An RPC request with `Authorization: Bearer <token>` must
+- **Bearer token.** An RPC request or an [upload](#statement-uploads) with `Authorization: Bearer <token>` must
   carry the server's token. Any other token gets 401, even from the same
   origin. See [Bearer token](#bearer-token).
-- **Same origin.** An RPC request without a bearer token gets 403 when its
+- **Same origin.** An RPC request or an upload without a bearer token gets 403 when its
   `Origin` matches neither its `Host` nor its `X-Forwarded-Host`. So does one
   marked `Sec-Fetch-Site: cross-site`.
 - **JSON only.** An RPC request must send `Content-Type: application/json`.
   Anything else gets 415. A browser sends that content type to another site
   only after a CORS preflight. The server answers no preflight.
 
-An RPC body may hold up to 64 MiB. A larger one gets 413.
+An RPC body or an uploaded file may hold up to 64 MiB. A larger one gets 413.
 
 To reach the server by name, list the name without a scheme or port. For a
 Tailscale MagicDNS name:
@@ -97,8 +97,8 @@ spaces, and an empty one stops the server from starting. `BC_SERVER__TOKEN`
 overrides the config file. The file holds the token as plain text, so make it
 readable only by you: `chmod 600 ~/.config/borrow-checker/config.toml`.
 
-The token replaces only the same-origin check. The `Host` allowlist and the
-JSON rule still apply.
+The token replaces only the same-origin check. The `Host` allowlist still
+applies, and so does the JSON rule for RPC requests.
 
 **The token does not lock the server.** The web UI sends none, so the server
 still answers a request without one. Anybody who can reach the port can read
@@ -123,6 +123,42 @@ behind a proxy that terminates TLS.
 `[remote] url` and `[remote] token` are the client's side: the server that the
 CLI calls and the token it sends. `BC_SERVER` and `BC_TOKEN` override them. No
 command uses them yet.
+
+## Statement uploads
+
+`PUT /uploads/{profile}/{filename}` stores the request body as a statement for
+an import profile. The next import of that profile reads it. Percent-encode
+the profile name and the file name:
+
+```sh
+curl --upload-file june.csv \
+  http://100.64.0.10:7171/uploads/Everyday%20account/june.csv \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Contract-Hash: $(cat crates/bc-api/src/contract.sha256)"
+```
+
+Uploads need `documents-root` in the `[import]` config, and write access to it:
+
+- The file goes to the directory the profile reads: `source_dir` for `csv`, the
+  directory of `source_file` for the other importers. That directory must exist
+  inside the documents root. A symlink that leads out of the root is refused, and
+  so is one with an absolute target.
+- The profile must read the name: `csv` matches it against `source_glob`, the
+  others accept only the name in `source_file`. Any other name gets 422.
+- Nothing is replaced. The same file again gets 200 with
+  `"already_present": true`. A different file under a name in use gets 409.
+- The filesystem must support hard links. On one that does not, every upload
+  fails with 500.
+
+A profile that reads one file accepts a new version only after you move the old
+one away.
+
+A reverse proxy often has a lower body limit than the server. nginx allows 1 MiB
+by default, so set `client_max_body_size 64m;` for the server's location. Caddy
+has no limit by default.
+
+A server killed during an upload can leave a `.bc-upload-*` directory beside the
+statements. No import reads it. Delete it while no upload runs.
 
 ## Run under systemd
 

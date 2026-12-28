@@ -80,10 +80,10 @@ borrow-checker/
 - `bc-core` depends on `bc-models`, and `bc-service` on `bc-core`
 - `bc-service` holds one handler per command in `bc-api`. `bc-cli` and `bc-server` are its two callers
 - `bc-cli` calls `bc-service` in-process and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
-- `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch`
+- `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch` and each uploaded statement to `AppState::store_upload`
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
-- `bc-sdk` is standalone — plugin authors only need it, not the full workspace
+- `bc-sdk` is standalone — plugin authors only need it, not the full workspace. `bc-service` uses its file name matcher on uploads.
 - `bc-api` is the typed contract of every command: what `bc-cli` calls `bc-service` with, and the serde wire format between `bc-server` and `bc-ui` (WASM). `bc-ui` holds the `fetch` client that calls it. The `export-api` binary renders the same registry to TypeScript, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
 - `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `api` feature reads currency markers from `bc-api`'s `CommodityInfo`.
 - `bc-wasm` formats amounts, parses amount fields, balances the transaction editor's legs, reads a budget form's target and period, computes period windows and runs the command palette's highlighting and suggestions in the browser, over `bc-api`, `bc-expr` and `bc-query`. `bc-ui` links it as a library. `mise run build:wasm` compiles it with `wasm-bindgen` exports for TypeScript into `web/src/lib/wasm/`, which is not committed.
@@ -853,7 +853,7 @@ Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (s
 
 ### 8.2 Web UI (`bc-ui`, `bc-server`)
 
-`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}`. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a matching contract hash; see `docs/deploy/server.md`.
+`bc-server` embeds the compiled `bc-ui` bundle and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a matching contract hash; see `docs/deploy/server.md`.
 
 Layout: **icon rail + context-sensitive content**.
 

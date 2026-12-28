@@ -1,4 +1,5 @@
-//! BorrowChecker web server: the Leptos UI and `POST /rpc/{cmd}`.
+//! BorrowChecker web server: the Leptos UI, `POST /rpc/{cmd}` and
+//! `PUT /uploads/{profile}/{filename}`.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -13,11 +14,14 @@ use axum::extract::DefaultBodyLimit;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::PathRejection;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use axum::routing::get;
 use axum::routing::post;
+use axum::routing::put;
 use bc_api::BcError;
 use bc_api::Command as _;
 use bc_api::commands;
@@ -25,7 +29,7 @@ use bc_config::Token;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
-/// Largest RPC body, which must hold a `transaction apply` file.
+/// Largest request body: a `transaction apply` file or an uploaded statement.
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 /// State shared by every request.
@@ -77,12 +81,12 @@ impl Shared {
     }
 }
 
-/// Builds the router: the RPC route plus the embedded frontend.
+/// Builds the router: the RPC and upload routes plus the embedded frontend.
 ///
 /// Every request must carry an allowed `Host` (403 otherwise). An RPC request
-/// must then carry the server's bearer token and contract hash (401, 409), or
-/// no bearer token and be same-origin (403). It must also be
-/// `application/json` (415) of at most 64 MiB (413).
+/// or an upload must then carry the server's bearer token and contract hash
+/// (401, 409), or no bearer token and be same-origin (403). Its body holds at
+/// most 64 MiB (413), and an RPC body must be `application/json` (415).
 ///
 /// # Arguments
 ///
@@ -93,14 +97,20 @@ impl Shared {
 /// The router.
 #[inline]
 pub fn router(shared: Arc<Shared>) -> Router {
+    let guarded_rpc = post(rpc).route_layer(middleware::from_fn_with_state(
+        Arc::clone(&shared),
+        guard::rpc,
+    ));
+    let guarded_upload = put(upload).route_layer(middleware::from_fn_with_state(
+        Arc::clone(&shared),
+        guard::upload,
+    ));
     Router::new()
-        .route("/rpc/{cmd}", post(rpc))
+        .route("/rpc/{cmd}", guarded_rpc)
+        .route("/uploads/{profile}/{filename}", guarded_upload)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .route_layer(middleware::from_fn_with_state(
-            Arc::clone(&shared),
-            guard::rpc,
-        ))
-        .fallback(assets::serve)
+        // Only `GET`, so an upload to a mistyped path is not answered 200.
+        .fallback(get(assets::serve))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&shared),
             guard::host,
@@ -152,19 +162,56 @@ async fn rpc(
 ) -> Response {
     let bytes = match body {
         Ok(bytes) => bytes,
-        Err(rejection) => {
-            let status = rejection.status();
-            let message = if status == StatusCode::PAYLOAD_TOO_LARGE {
-                "the request body is over 64 MiB".to_owned()
-            } else {
-                format!("cannot read the request body: {rejection}")
-            };
-            return (status, axum::Json(BcError::Validation(message))).into_response();
-        }
+        Err(rejection) => return unreadable(&rejection),
     };
     let running = shared.running.clone();
     let command = async move { run(&shared, &cmd, &bytes).await };
-    match detached(&running, command).await {
+    answer(detached(&running, command).await)
+}
+
+/// `PUT /uploads/{profile}/{filename}`, with the file as the body.
+///
+/// The body is read whole before anything is written, so a client that
+/// disconnects part-way leaves nothing behind.
+async fn upload(
+    State(shared): State<Arc<Shared>>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Path((profile, file_name)) = match path {
+        Ok(segments) => segments,
+        Err(rejection) => {
+            let error = BcError::Validation(format!("cannot read the upload path: {rejection}"));
+            return (rejection.status(), axum::Json(error)).into_response();
+        }
+    };
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        Err(rejection) => return unreadable(&rejection),
+    };
+    let running = shared.running.clone();
+    let store = async move { shared.app.store_upload(&profile, &file_name, bytes).await };
+    answer(detached(&running, store).await)
+}
+
+/// The answer to a request whose body cannot be read, or is over the limit.
+fn unreadable(rejection: &BytesRejection) -> Response {
+    let status = rejection.status();
+    let message = if status == StatusCode::PAYLOAD_TOO_LARGE {
+        "the request body is over 64 MiB".to_owned()
+    } else {
+        format!("cannot read the request body: {rejection}")
+    };
+    (status, axum::Json(BcError::Validation(message))).into_response()
+}
+
+/// The response to a finished call: its value, or its error under the status
+/// from [`status_for`].
+fn answer<T>(result: Result<T, BcError>) -> Response
+where
+    T: serde::Serialize,
+{
+    match result {
         Ok(value) => (StatusCode::OK, axum::Json(value)).into_response(),
         Err(e) => (status_for(&e), axum::Json(e)).into_response(),
     }
@@ -175,9 +222,10 @@ async fn rpc(
 /// axum drops a handler whose client disconnects, which would stop an import
 /// part-way. The task runs on, tracked in `running`. A panic ends the task
 /// alone and becomes an error reply.
-async fn detached<F>(running: &TaskTracker, command: F) -> Result<serde_json::Value, BcError>
+async fn detached<T, F>(running: &TaskTracker, command: F) -> Result<T, BcError>
 where
-    F: Future<Output = Result<serde_json::Value, BcError>> + Send + 'static,
+    T: Send + 'static,
+    F: Future<Output = Result<T, BcError>> + Send + 'static,
 {
     running.spawn(command).await.unwrap_or_else(|error| {
         tracing::error!(%error, "a command did not finish");
@@ -251,7 +299,7 @@ mod tests {
     async fn a_panicking_command_is_an_error_and_the_next_one_runs() {
         let running = TaskTracker::new();
 
-        let failed = detached(&running, async { panic!("invented") }).await;
+        let failed = detached::<(), _>(&running, async { panic!("invented") }).await;
         let next = detached(&running, async { Ok(json!(1_u32)) }).await;
 
         assert!(matches!(failed, Err(BcError::Internal(_))), "{failed:?}");

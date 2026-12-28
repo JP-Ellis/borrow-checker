@@ -65,7 +65,36 @@ async fn start_with(token: Option<&str>) -> Running {
     // the test opens the database or spawns any thread that reads the
     // environment.
     unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path().join("config")) }
-    let mut settings = bc_config::Settings::default();
+    serve(dir, bc_config::Settings::default(), token).await
+}
+
+/// Serves a fresh database with the built plugins and an empty documents root,
+/// `docs` in the tempdir.
+async fn start_with_plugins() -> Running {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let plugins =
+        std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/plugins"))
+            .expect("a path");
+    assert!(
+        plugins.join("csv.wasm").is_file(),
+        "the csv plugin is not built at {}: run `mise run build-plugins`",
+        plugins.display()
+    );
+    for (name, value) in [
+        ("XDG_CONFIG_HOME", dir.path().join("config")),
+        ("BORROW_CHECKER_PLUGIN_DIR", plugins),
+        ("BC_IMPORT__DOCUMENTS_ROOT", dir.path().join("docs")),
+    ] {
+        // SAFETY: as in `start_with`.
+        unsafe { std::env::set_var(name, value) }
+    }
+    std::fs::create_dir_all(dir.path().join("docs")).expect("mkdir docs");
+    let settings = bc_config::Settings::load().expect("settings");
+    serve(dir, settings, None).await
+}
+
+/// Opens a fresh database in `dir` and serves the router over it.
+async fn serve(dir: TempDir, mut settings: bc_config::Settings, token: Option<&str>) -> Running {
     settings.set_db_path(dir.path().join("ledger.db"));
     settings.set_backup_dir(dir.path().join("backups"));
     std::fs::create_dir_all(dir.path().join("backups")).expect("mkdir backups");
@@ -822,7 +851,7 @@ async fn a_refused_token_is_logged_without_its_value() {
 
     assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
     let logged = log.text();
-    assert!(logged.contains("refused an RPC request"), "{logged}");
+    assert!(logged.contains("refused a request"), "{logged}");
     for secret in [TOKEN, "example-refused-token"] {
         assert!(!answer.contains(secret), "{answer}");
         assert!(!logged.contains(secret), "{logged}");
@@ -866,4 +895,211 @@ async fn a_body_holds_at_most_64_mib(#[case] len: usize, #[case] expected: u16) 
     if expected != 200 {
         assert_validation_error(&body);
     }
+}
+
+// MARK: Uploads
+
+/// An invented statement.
+const JUNE: &str =
+    "Date,Description,Amount\n2026-06-01,Supermarket,-42.00\n2026-06-02,Bakery,-7.50\n";
+
+/// PUTs `body` to `/uploads/{path}`, which is already percent-encoded.
+async fn put(
+    base: &str,
+    path: &str,
+    body: impl Into<reqwest::Body>,
+    headers: &[(&str, &str)],
+) -> (u16, String) {
+    let mut req = reqwest::Client::new()
+        .put(format!("{base}/uploads/{path}"))
+        .body(body);
+    for &(name, value) in headers {
+        req = req.header(name, value);
+    }
+    let r = req.send().await.expect("send");
+    (r.status().as_u16(), r.text().await.expect("text"))
+}
+
+/// POSTs `args` to `cmd` and returns the value it replies with.
+async fn run(base: &str, cmd: &str, args: Value) -> Value {
+    let (status, body) = post(base, cmd, &args.to_string()).await;
+    assert_eq!(status, 200, "{cmd}: {body}");
+    value_of(&body)
+}
+
+/// Creates the profile `everyday \u{e9}t\u{e9}`, which reads `docs/Bank/*` as CSV into
+/// `Assets:Bank`.
+async fn bank_profile(s: &Running) {
+    std::fs::create_dir_all(s.dir.path().join("docs/Bank")).expect("mkdir");
+    run(
+        &s.base,
+        "create_account_path",
+        json!({ "path": "Assets:Bank", "tags": [] }),
+    )
+    .await;
+    run(
+        &s.base,
+        "create_import_profile",
+        json!({
+            "name": "everyday \u{e9}t\u{e9}",
+            "importer": "csv",
+            "config": {
+                "account": "Assets:Bank",
+                "commodity": "AUD",
+                "source_dir": "Bank",
+                "date_column": "Date",
+                "date_format": "%Y-%m-%d",
+                "description_column": "Description",
+                "amount_columns": { "style": "single", "column": "Amount" },
+            },
+        }),
+    )
+    .await;
+}
+
+/// The path of `june.csv` in the profile [`bank_profile`] creates.
+const JUNE_PATH: &str = "everyday%20%C3%A9t%C3%A9/june.csv";
+
+#[tokio::test]
+async fn an_uploaded_statement_imports_once() {
+    let s = start_with_plugins().await;
+    bank_profile(&s).await;
+    // What a killed server leaves behind. The profile reads every file name.
+    let leftover = s.dir.path().join("docs/Bank/.bc-upload-1-0");
+    std::fs::create_dir_all(&leftover).expect("mkdir");
+    std::fs::write(leftover.join("partial"), "not a statement").expect("write");
+
+    let mut rounds = Vec::new();
+    for _ in 0_u8..2 {
+        let (status, body) = put(&s.base, JUNE_PATH, JUNE, &[]).await;
+        assert_eq!(status, 200, "{body}");
+        let report = run(
+            &s.base,
+            "sync_profiles",
+            json!({ "profile": "everyday \u{e9}t\u{e9}", "dry_run": false }),
+        )
+        .await;
+        rounds.push((
+            value_of(&body),
+            report
+                .pointer("/profiles/0/outcome/result/new_transactions")
+                .cloned(),
+        ));
+    }
+
+    assert_eq!(
+        rounds,
+        [
+            (
+                json!({ "file_name": "june.csv", "already_present": false }),
+                Some(json!(2_i32))
+            ),
+            (
+                json!({ "file_name": "june.csv", "already_present": true }),
+                Some(json!(0_i32))
+            ),
+        ]
+    );
+
+    for (path, content, expected) in [
+        (JUNE_PATH, "other content", 409),
+        ("everyday%20%C3%A9t%C3%A9/..%2Fjune.csv", JUNE, 422),
+        ("nobody/june.csv", JUNE, 404),
+    ] {
+        let (status, body) = put(&s.base, path, content, &[]).await;
+        assert_eq!(status, expected, "{path}: {body}");
+        serde_json::from_str::<BcError>(&body).expect("a BcError body");
+    }
+}
+
+#[tokio::test]
+async fn an_upload_that_stops_part_way_leaves_nothing() {
+    let s = start_with_plugins().await;
+    bank_profile(&s).await;
+    let mut stream = tokio::net::TcpStream::connect(authority(&s.base))
+        .await
+        .expect("connect");
+    let request = format!(
+        "PUT /uploads/{JUNE_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n",
+        JUNE.len()
+    );
+    stream.write_all(request.as_bytes()).await.expect("head");
+    stream.write_all(b"Date,Descr").await.expect("part");
+    stream.shutdown().await.expect("disconnect");
+    // The server closes its side once it has dealt with the request.
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.expect("read");
+
+    let left = std::fs::read_dir(s.dir.path().join("docs/Bank")).expect("read dir");
+
+    assert_eq!(left.count(), 0);
+}
+
+/// The client announces 1 GiB and sends just over the limit, so only a server
+/// that stops reading there can answer.
+#[tokio::test]
+async fn an_upload_over_64_mib_is_413_before_the_rest_arrives() {
+    let s = start().await;
+    let mut stream = tokio::net::TcpStream::connect(authority(&s.base))
+        .await
+        .expect("connect");
+    stream
+        .write_all(
+            b"PUT /uploads/p/june.csv HTTP/1.1\r\nHost: 127.0.0.1\r\n\
+              Content-Length: 1073741824\r\n\r\n",
+        )
+        .await
+        .expect("head");
+    stream
+        .write_all(&vec![b'x'; 64 * 1024 * 1024 + 1])
+        .await
+        .expect("body");
+
+    let mut answer = [0_u8; 12];
+    stream.read_exact(&mut answer).await.expect("read");
+
+    assert_eq!(&answer, b"HTTP/1.1 413");
+}
+
+/// 422 is the answer past the guards: these servers have no documents root.
+#[rstest]
+#[case::plain(&[], 422)]
+#[case::same_origin(&[("origin", "http://127.0.0.1"), ("host", "127.0.0.1")], 422)]
+#[case::other_origin(&[("origin", "http://evil.example")], 403)]
+#[case::cross_site(&[("sec-fetch-site", "cross-site")], 403)]
+#[case::rebound_host(&[("host", "evil.example")], 403)]
+#[case::wrong_token(&[("authorization", "Bearer example-wrong")], 401)]
+#[case::no_contract(&[("authorization", "Bearer not-a-real-token-123456789")], 409)]
+#[case::token_beats_origin(
+    &[
+        ("authorization", "Bearer not-a-real-token-123456789"),
+        (bc_api::CONTRACT_HASH_HEADER, bc_api::contract_hash()),
+        ("origin", "http://evil.example"),
+    ],
+    422
+)]
+#[tokio::test]
+async fn an_upload_passes_the_same_guards_as_a_command(
+    #[case] headers: &[(&str, &str)],
+    #[case] expected: u16,
+) {
+    let s = start_with(Some(TOKEN)).await;
+    let (status, body) = put(&s.base, "p/june.csv", JUNE, headers).await;
+    assert_eq!(status, expected, "{body}");
+    serde_json::from_str::<BcError>(&body).expect("a BcError body");
+}
+
+#[tokio::test]
+async fn an_upload_path_that_is_not_utf_8_is_a_bc_error() {
+    let s = start().await;
+    let (status, body) = put(&s.base, "p/%FF.csv", JUNE, &[]).await;
+    assert_eq!(status, 400, "{body}");
+    assert_validation_error(&body);
+}
+
+#[tokio::test]
+async fn an_upload_to_a_path_with_no_route_is_405() {
+    let s = start().await;
+    let (status, _) = put(&s.base, "p/june/july", JUNE, &[]).await;
+    assert_eq!(status, 405);
 }
