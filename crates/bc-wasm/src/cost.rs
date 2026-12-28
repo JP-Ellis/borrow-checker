@@ -17,14 +17,6 @@ use crate::money::parse_marked_amount;
 /// The cost editor's text, one field per input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize, Serialize, Tsify))]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from its inputs"
-)]
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "the TypeScript name, beside `LegDraft` and `MetaDraft`"
-)]
 pub struct CostDraft {
     /// `true` for `{{ }}` (total), `false` for `{ }` (per unit).
     pub is_total: bool,

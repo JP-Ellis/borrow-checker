@@ -20,10 +20,6 @@ use tsify::Tsify;
 /// Formatting metadata resolved for a single currency code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize, Tsify))]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from a commodity"
-)]
 pub struct DisplayMeta {
     /// Canonical code (e.g. `"AUD"`).
     pub code: String,
@@ -46,23 +42,6 @@ pub fn display_sign(value: &Decimal, decimals: u8) -> Ordering {
     value
         .round_dp_with_strategy(u32::from(decimals), RoundingStrategy::MidpointAwayFromZero)
         .cmp(&Decimal::ZERO)
-}
-
-/// The ACTUAL cell in percent mode: core's paced `ratio` as an integer
-/// percentage, or an en dash when core sent none.
-#[must_use = "returns the percentage label without rendering it"]
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "ratio is bounded by budget magnitudes; the product cannot overflow"
-)]
-pub fn format_percent(ratio: Option<Decimal>) -> String {
-    ratio.map_or_else(
-        || "\u{2013}".into(),
-        |r| {
-            let pct = (r * Decimal::from(100_u32)).round().to_i64().unwrap_or(0);
-            format!("{pct}%")
-        },
-    )
 }
 
 // MARK: Ratios
@@ -302,15 +281,6 @@ mod tests {
         #[case] expected: Ordering,
     ) {
         assert_eq!(display_sign(&value, decimals), expected);
-    }
-
-    #[rstest]
-    #[case(Some(Decimal::new(9, 1)), "90%")]
-    #[case(Some(Decimal::new(1005, 3)), "100%")]
-    #[case(Some(Decimal::new(-5, 1)), "-50%")]
-    #[case(None, "\u{2013}")]
-    fn pct_reads_core_ratio(#[case] ratio: Option<Decimal>, #[case] expected: &str) {
-        assert_eq!(format_percent(ratio), expected);
     }
 
     #[rstest]

@@ -226,15 +226,6 @@ pub fn marked_text(
     Ok(money::marked_text(&amount.into_serde()?, &known))
 }
 
-/// The sign `value` shows once rounded to `decimals` places.
-#[wasm_bindgen(js_name = displaySign, unchecked_return_type = "-1 | 0 | 1")]
-pub fn display_sign(
-    #[wasm_bindgen(unchecked_param_type = "DecimalString")] value: &str,
-    decimals: u8,
-) -> Result<i8, JsError> {
-    Ok(sign(money::display_sign(&decimal(value)?, decimals)))
-}
-
 /// Compares two decimals by value, for use in a sort.
 #[wasm_bindgen(js_name = compareDecimals, unchecked_return_type = "-1 | 0 | 1")]
 pub fn compare_decimals(

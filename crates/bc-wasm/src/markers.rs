@@ -13,7 +13,6 @@ use tsify::Tsify;
 /// A marker that means two things.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[expect(clippy::exhaustive_structs, reason = "a marker and its claimants")]
 pub struct Conflict {
     /// The marker.
     pub marker: String,

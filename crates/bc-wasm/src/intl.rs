@@ -17,7 +17,6 @@ use crate::money::display_sign;
 /// How an amount is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Tsify)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum Notation {
     /// Every minor-unit digit, with `+` on a positive (`+A$43,210.00`).
     Standard,
@@ -133,30 +132,8 @@ pub fn format_as(value: &Decimal, meta: &DisplayMeta, notation: Notation) -> Str
 /// determined by the browser locale via `Intl.NumberFormat`.
 ///
 /// Fraction digits are driven from the currency's canonical `decimals` field, not the value's
-/// intrinsic scale. For compact display that abbreviates thousands, see [`format_compact`].
+/// intrinsic scale.
 #[must_use = "returns the formatted amount without displaying it"]
 pub fn format_amount(value: &Decimal, meta: &DisplayMeta) -> String {
     format_as(value, meta, Notation::Standard)
-}
-
-/// Formats `value` like [`format_amount`], abbreviated for a narrow column.
-///
-/// Keeps three significant figures, rounded, with the locale's compact
-/// suffix (`+A$685`, `+A$43.2K`, `−A$1.25M`), and never shows digits finer
-/// than the currency's minor unit.
-#[must_use = "returns the abbreviated amount without displaying it"]
-pub fn format_compact(value: &Decimal, meta: &DisplayMeta) -> String {
-    format_as(value, meta, Notation::Compact)
-}
-
-/// Formats `value` like [`format_amount`], but with no `+` on positives.
-///
-/// Used for every amount on the budget page, the dashboard flow cards and the
-/// sparkline tooltip.
-/// A target's sign is its orientation, and every other budget amount reads
-/// against a target, so a `+` would say nothing; the flow cards carry their
-/// direction in the label. Only negatives are marked, with U+2212.
-#[must_use = "returns the formatted amount with no `+` on positives"]
-pub fn format_unsigned_positive(value: &Decimal, meta: &DisplayMeta) -> String {
-    format_as(value, meta, Notation::Magnitude)
 }

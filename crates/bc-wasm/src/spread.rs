@@ -10,7 +10,6 @@ use tsify::Tsify;
 /// The days a posting is spread over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[expect(clippy::exhaustive_structs, reason = "a pair of dates")]
 pub struct Spread {
     /// The first day.
     #[cfg_attr(target_arch = "wasm32", tsify(type = "IsoDate"))]
@@ -47,7 +46,7 @@ impl Spread {
     /// The spread chip's text: `\u{21b3} 30 Sep 2026`, preceded by the first day
     /// unless the spread starts on the transaction date.
     #[must_use = "returns the label without displaying it"]
-    pub fn label(&self, tx_date: Option<Date>) -> String {
+    pub fn label(self, tx_date: Option<Date>) -> String {
         let until = human_date(self.until);
         if Some(self.from) == tx_date {
             format!("\u{21b3} {until}")

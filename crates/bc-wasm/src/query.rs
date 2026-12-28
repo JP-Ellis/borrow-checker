@@ -46,7 +46,6 @@ fn query_expr(query: &str) -> Option<Expr> {
 /// One top-level conjunct of the query, rendered as a chip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct Chip {
     /// Stable key for a rendered list.
     pub key: String,
@@ -265,7 +264,6 @@ pub fn failure(query: &str, problems: &[QueryProblem]) -> String {
     target_arch = "wasm32",
     serde(tag = "kind", content = "text", rename_all = "snake_case")
 )]
-#[expect(clippy::exhaustive_enums, reason = "the palette matches every target")]
 pub enum EditTarget {
     /// Joined onto the stored query by `and`.
     Append,
@@ -326,11 +324,6 @@ pub fn remove_conjunct(query: &str, target: &str) -> String {
 /// passes through as typed, so the server refuses it and the page says why.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "TypeScript sees the name without its module"
-)]
 pub struct QueryFacts {
     /// Whether the query has a `date` term anywhere, which takes over from the
     /// display window.
@@ -352,7 +345,6 @@ pub struct QueryFacts {
 /// The query the budget page sends, and what it sets aside.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct BudgetFacts {
     /// The query without its top-level `date` and balance-`status` conjuncts.
     pub query: String,
@@ -406,7 +398,6 @@ pub fn facts(query: &str) -> QueryFacts {
 /// arguments they fill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct SparklineBuckets {
     /// The width of one bucket.
     #[cfg_attr(target_arch = "wasm32", tsify(type = "Period"))]

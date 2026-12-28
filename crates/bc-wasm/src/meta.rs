@@ -30,14 +30,6 @@ use tsify::Tsify;
 /// the type on a create row never discards what the user already typed.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize, Serialize, Tsify))]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from its inputs"
-)]
-#[expect(
-    clippy::module_name_repetitions,
-    reason = "the TypeScript name, beside `LegDraft` and `CostDraft`"
-)]
 pub struct MetaDraft {
     /// The key this row files its value under.
     pub key: String,
@@ -58,8 +50,6 @@ pub struct MetaDraft {
 /// What a drafted row reads as.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
-#[expect(clippy::module_name_repetitions, reason = "the TypeScript name")]
 pub struct SettledMeta {
     /// The entry to save, or `null` when the row is left out: its value is
     /// blank, or the server would refuse its key.
