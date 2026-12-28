@@ -17,7 +17,16 @@ const failure = (detail: string) => Response.json({ kind: 'internal', detail }, 
 
 const PROFILES = {
   documents_root_set: true,
-  profiles: [{ name: 'everyday', importer: 'csv', installed: true, config_text: '' }],
+  profiles: [
+    {
+      id: 'profile_1',
+      name: 'everyday',
+      importer: 'csv',
+      installed: true,
+      config_text: '',
+      created_at: '2026-01-05T09:00:00Z',
+    },
+  ],
 };
 
 /** The page over `replies`, which a test can change between requests. */

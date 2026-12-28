@@ -13,6 +13,7 @@ mod account;
 mod asset;
 mod budget;
 mod commodities;
+mod import;
 mod metadata;
 mod report;
 mod transaction;
@@ -46,6 +47,10 @@ pub use budget::RemoveBudgetRevisionArgs;
 pub use budget::ResolveEffectiveDateArgs;
 pub use budget::ReviseBudgetArgs;
 pub use commodities::PatchCommodityArgs;
+pub use import::CreateImportProfileArgs;
+pub use import::DeleteImportProfileArgs;
+pub use import::GetImportProfileArgs;
+pub use import::UpdateImportProfileArgs;
 pub use metadata::DeleteMetadataKeyArgs;
 pub use metadata::RegisterMetadataKeyArgs;
 pub use report::CategoryReportArgs;
@@ -421,6 +426,27 @@ registry! {
 
     /// Lists every import profile and whether its importer is loaded.
     ListImportProfiles = "list_import_profiles", NoArgs => crate::ImportProfiles;
+
+    /// Creates an import profile.
+    ///
+    /// One whose importer is not loaded, or refuses the config, is saved with
+    /// a warning.
+    CreateImportProfile = "create_import_profile", CreateImportProfileArgs => crate::ProfileDetail;
+
+    /// Gets one import profile with its config.
+    GetImportProfile = "get_import_profile", GetImportProfileArgs => crate::ProfileDetail;
+
+    /// Changes the given fields of an import profile and leaves the rest.
+    ///
+    /// The importer checks the config on every save, a rename included, and a
+    /// refusal is a warning.
+    UpdateImportProfile = "update_import_profile", UpdateImportProfileArgs => crate::ProfileDetail;
+
+    /// Deletes an import profile.
+    ///
+    /// The batches it ran stay, without a profile name, and so do their
+    /// transactions.
+    DeleteImportProfile = "delete_import_profile", DeleteImportProfileArgs => ();
 
     /// Dry-runs an import profile and reports each row's fate.
     PreviewImport = "preview_import", PreviewImportArgs => crate::PreviewResult;

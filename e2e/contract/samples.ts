@@ -22,6 +22,7 @@ import type {
   DepreciationPolicyDto,
   DiscardPreview,
   EffectiveDate,
+  ImportProfileInfo,
   LegFateInfo,
   MetaKeyDefDto,
   MetaValueDto,
@@ -31,6 +32,7 @@ import type {
   Period,
   PostingAmount,
   PreviewResult,
+  ProfileDetail,
   RecordTransactionArgs,
   RecordValuationArgs,
   RejectedRow,
@@ -38,6 +40,7 @@ import type {
   RowFateInfo,
   SetLoanTermsArgs,
   SourceStatusInfo,
+  UpdateImportProfileArgs,
 } from '../../web/src/lib/api/generated/contract.js';
 import type { Wire } from './wire.js';
 
@@ -649,6 +652,37 @@ import type { Wire } from './wire.js';
   "excluded_postings": 1,
   "ambiguous_transactions": 0
 }) satisfies Wire<CategoryReport>;
+({
+  "id": "profile_1",
+  "name": "everyday",
+  "importer": "csv",
+  "installed": true,
+  "config_text": "{\"account\":\"Assets:Cash\",\"header\":{\"lines\":3}}",
+  "created_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<ImportProfileInfo>;
+({
+  "id": "profile_1",
+  "name": "everyday",
+  "importer": "csv",
+  "config": {
+    "account": "Assets:Cash",
+    "header": {
+      "lines": 3
+    }
+  },
+  "created_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<ProfileDetail>;
+({
+  "name": "everyday",
+  "new_name": null,
+  "importer": "ofx",
+  "config": {
+    "account": "Assets:Cash",
+    "header": {
+      "lines": 3
+    }
+  }
+}) satisfies Wire<UpdateImportProfileArgs>;
 ({
   "kind": "parsed",
   "directives": 2

@@ -1524,9 +1524,11 @@ mod tests {
             .profiles
             .update(
                 &nightly.id,
-                "nightly",
-                "echo",
-                ImportConfig::from_value(serde_json::json!({ "description": "TEA" })),
+                None,
+                None,
+                Some(&ImportConfig::from_value(
+                    serde_json::json!({ "description": "TEA" }),
+                )),
             )
             .await
             .expect("edit the profile");

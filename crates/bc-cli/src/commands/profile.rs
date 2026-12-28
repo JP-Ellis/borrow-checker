@@ -506,7 +506,12 @@ async fn edit(
     };
 
     ctx.profiles
-        .update(&profile.id, &next_name, &next_importer, next_config.clone())
+        .update(
+            &profile.id,
+            Some(&next_name),
+            Some(&next_importer),
+            Some(&next_config),
+        )
         .await?;
     // Validate on every save, a rename included: a plugin upgrade can
     // invalidate a config nobody touched.

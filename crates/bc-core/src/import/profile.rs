@@ -100,16 +100,22 @@ impl Service {
         Ok(id)
     }
 
-    /// Updates an existing import profile's mutable fields.
+    /// Changes the given fields of an import profile and leaves the rest.
     ///
-    /// The `created_at` field is immutable after creation.
+    /// Only the fields given are written, so two edits of different fields
+    /// both stand.
     ///
     /// # Arguments
     ///
     /// * `id` - The [`ProfileId`] of the profile to update.
-    /// * `name` - New human-readable name.
-    /// * `importer` - New stable importer identifier.
-    /// * `config` - New opaque JSON configuration.
+    /// * `name` - New human-readable name, or `None` to keep it.
+    /// * `importer` - New stable importer identifier, or `None` to keep it.
+    /// * `config` - Replacement for the whole configuration, or `None` to keep
+    ///   it.
+    ///
+    /// # Returns
+    ///
+    /// The profile as stored after the change.
     ///
     /// # Errors
     ///
@@ -121,41 +127,51 @@ impl Service {
     pub async fn update(
         &self,
         id: &ProfileId,
-        name: &str,
-        importer: &str,
-        config: Config,
-    ) -> BcResult<()> {
-        match self.find_by_name(name).await {
-            Ok(existing) if existing.id != *id => {
-                return Err(BcError::InvalidInput(format!(
-                    "import profile '{name}' already exists"
-                )));
+        name: Option<&str>,
+        importer: Option<&str>,
+        config: Option<&Config>,
+    ) -> BcResult<ImportProfile> {
+        if let Some(wanted) = name {
+            match self.find_by_name(wanted).await {
+                Ok(existing) if existing.id != *id => {
+                    return Err(BcError::InvalidInput(format!(
+                        "import profile '{wanted}' already exists"
+                    )));
+                }
+                Ok(_) | Err(BcError::NotFound(_)) => {}
+                Err(e) => return Err(e),
             }
-            Ok(_) | Err(BcError::NotFound(_)) => {}
-            Err(e) => return Err(e),
         }
 
-        let config_json =
-            serde_json::to_string(config.as_value()).map_err(BcError::Serialisation)?;
+        let config_json = config
+            .map(|new| serde_json::to_string(new.as_value()))
+            .transpose()
+            .map_err(BcError::Serialisation)?;
 
-        let result = sqlx::query(
+        let row: (String, String, String, String, String) = sqlx::query_as(
             "UPDATE import_profiles \
-             SET name = ?, importer = ?, config = ? \
-             WHERE id = ?",
+             SET name = COALESCE(?, name), \
+                 importer = COALESCE(?, importer), \
+                 config = COALESCE(?, config) \
+             WHERE id = ? \
+             RETURNING id, name, importer, config, created_at",
         )
         .bind(name)
         .bind(importer)
-        .bind(&config_json)
+        .bind(config_json)
         .bind(id.to_string())
-        .execute(&self.pool)
-        .await?;
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| BcError::NotFound(format!("import profile {id}")))?;
 
-        if result.rows_affected() == 0 {
-            return Err(BcError::NotFound(format!("import profile {id}")));
-        }
-
-        tracing::info!(profile_id = %id, %name, %importer, "import profile updated");
-        Ok(())
+        let updated = parse_row(&row.0, row.1, row.2, &row.3, &row.4)?;
+        tracing::info!(
+            profile_id = %id,
+            name = %updated.name,
+            importer = %updated.importer,
+            "import profile updated"
+        );
+        Ok(updated)
     }
 
     /// Finds an import profile by its ID.
@@ -331,28 +347,36 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn update_changes_mutable_fields(pool: SqlitePool) {
+    async fn update_writes_only_the_fields_given(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
-
+        let config = |account: &str| Config::from_value(serde_json::json!({ "account": account }));
         let id = svc
-            .create("Old Name", "csv", Config::default())
+            .create("bank", "csv", config("Assets:Bank"))
             .await
-            .expect("create should succeed");
+            .expect("create");
+        let mut expected = svc.find_by_id(&id).await.expect("find");
 
-        svc.update(&id, "New Name", "ofx", Config::default())
-            .await
-            .expect("update should succeed");
+        let mut updated = svc.update(&id, Some("savings"), None, None).await;
+        expected.name = "savings".to_owned();
+        assert_eq!(updated.expect("rename"), expected);
 
-        let found = svc.find_by_id(&id).await.expect("find should succeed");
-        assert_eq!(found.name, "New Name");
-        assert_eq!(found.importer, "ofx");
+        updated = svc.update(&id, None, Some("ofx"), None).await;
+        expected.importer = "ofx".to_owned();
+        assert_eq!(updated.expect("change the importer"), expected);
+
+        updated = svc
+            .update(&id, None, None, Some(&config("Assets:Savings")))
+            .await;
+        expected.config = config("Assets:Savings");
+        assert_eq!(updated.expect("replace the config"), expected);
+        assert_eq!(svc.find_by_id(&id).await.expect("find"), expected);
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn update_nonexistent_returns_not_found(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
         let fake_id = ProfileId::new();
-        let result = svc.update(&fake_id, "Name", "csv", Config::default()).await;
+        let result = svc.update(&fake_id, Some("Name"), None, None).await;
         assert!(matches!(result, Err(BcError::NotFound(_))));
     }
 
@@ -442,7 +466,7 @@ mod tests {
             .await
             .expect("create cards");
 
-        let result = svc.update(&other, "bank", "csv", Config::default()).await;
+        let result = svc.update(&other, Some("bank"), None, None).await;
         assert!(matches!(result, Err(BcError::InvalidInput(_))));
     }
 
@@ -454,7 +478,7 @@ mod tests {
             .await
             .expect("create should succeed");
 
-        svc.update(&id, "bank", "ofx", Config::default())
+        svc.update(&id, Some("bank"), Some("ofx"), None)
             .await
             .expect("renaming a profile to its own name must be allowed");
 

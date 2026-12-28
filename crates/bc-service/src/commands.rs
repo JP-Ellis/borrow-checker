@@ -17,6 +17,7 @@ pub(crate) mod commodities;
 pub(crate) mod import;
 pub(crate) mod metadata;
 pub(crate) mod plugins;
+pub(crate) mod profiles;
 pub(crate) mod query;
 pub(crate) mod record;
 pub(crate) mod reports;
