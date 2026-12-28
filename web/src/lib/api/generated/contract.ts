@@ -2891,6 +2891,14 @@ export type Spread = {
   until: IsoDate,
 };
 
+/** A statement stored where its import profile reads. */
+export type StoredUpload = {
+  /** The name the statement is stored under. */
+  file_name: string,
+  /** Whether the same file was there before, so nothing was written. */
+  already_present: boolean,
+};
+
 /** Arguments for the `sync_profiles` command. */
 export type SyncProfilesArgs = {
   /**

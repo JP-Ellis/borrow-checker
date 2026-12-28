@@ -40,7 +40,7 @@ impl Handle<bc_api::commands::ListImportProfiles> for AppState {
             .collect::<Result<Vec<_>, BcError>>()?;
         Ok(Reply::new(
             bc_api::ImportProfiles::builder()
-                .documents_root_set(self.documents_root_set)
+                .documents_root_set(self.documents_root.is_some())
                 .profiles(profiles)
                 .build(),
         ))

@@ -71,9 +71,9 @@ pub struct AppState {
     /// The plugins loaded at startup, or `None` when the registry failed to
     /// initialise.
     pub(crate) plugin_registry: Option<bc_plugins::PluginRegistry>,
-    /// Whether `import.documents-root` is set; without it no importer can
-    /// read a file.
-    pub(crate) documents_root_set: bool,
+    /// `import.documents-root`, which importers read below; without it no
+    /// importer can read a file.
+    pub(crate) documents_root: Option<PathBuf>,
     /// Asset valuation and depreciation service.
     pub(crate) assets: bc_core::AssetService,
     /// Loan terms and amortisation service.
@@ -316,7 +316,7 @@ impl AppState {
             engine,
             importers,
             plugin_registry,
-            documents_root_set: settings.documents_root().is_some(),
+            documents_root: settings.documents_root().map(Path::to_path_buf),
             auto_pre_discard: b.auto_pre_discard(),
             startup_backup_dir,
             lock,
@@ -500,7 +500,7 @@ mod tests {
         assert_send_sync(&state.plugin_registry);
         assert_send_sync(&state.engine);
         assert_send_sync(&state);
-        assert!(!state.documents_root_set, "the default leaves it unset");
+        assert_eq!(state.documents_root, None, "the default leaves it unset");
         assert!(
             state.auto_pre_discard,
             "the default snapshots before a discard"
