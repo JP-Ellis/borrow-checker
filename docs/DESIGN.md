@@ -483,6 +483,8 @@ opaque `config` blob and stamped onto the emitted leg.
 
 **ID convention:** All ID types (`ProfileId`, `AccountId`, `TransactionId`, etc.) are newtype wrappers around a typed prefixed ID from the [`mti`](https://crates.io/crates/mti) crate. This produces human-readable, type-safe IDs like `profile_01h455vb4pex5vsknk084sn02q` — the prefix makes the type visible in logs and debug output, and the Rust newtype ensures IDs are never confused with each other at compile time. All ID types are defined in `bc-models`.
 
+**Uploads.** `AppState::store_upload` puts a statement where the profile's importer says it reads (`source_location`, §5.2), so the next run of the profile picks it up. A run is never told which file to read. A name the importer would not read is refused. The write goes through a directory handle confined to the documents root, so neither `..`, an absolute path nor a symlink leads out. The bytes go to a file in a staging directory beside the target, `.bc-upload-*`, which no importer looks into. A hard link then gives the finished file its name, and fails if the name exists. The same content under the same name succeeds without a write. Other content under it is a `Conflict`, and so is a name that differs from an existing one only in case or Unicode form: the engine counts equal rows in two files as separate rows. Nothing deletes an uploaded file.
+
 Multiple profiles can reference the same importer with different configuration. All CLI/TUI/GUI import operations work on profiles, not raw importers.
 
 > **Deduplication:** Import idempotency is provided by per-**posting** source

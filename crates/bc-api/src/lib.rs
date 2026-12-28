@@ -152,6 +152,7 @@ pub use import::ProfileRun;
 pub use import::RowFateInfo;
 pub use import::SourceOutcomeInfo;
 pub use import::SourceStatusInfo;
+pub use import::StoredUpload;
 pub use import::SyncReport;
 pub use import::UncheckedReasonInfo;
 pub use import::UnresolvedItem;

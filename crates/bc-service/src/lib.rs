@@ -18,6 +18,7 @@ mod pending_restore;
 mod restore;
 mod state;
 mod typed;
+mod upload;
 
 pub use dispatch::Handle;
 pub use dispatch::dispatch;

@@ -66,6 +66,35 @@ pub struct ProfileDetail {
     pub created_at: jiff::Timestamp,
 }
 
+// MARK: Upload
+
+/// A statement stored where its import profile reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct StoredUpload {
+    /// The name the statement is stored under.
+    pub file_name: String,
+    /// Whether the same file was there before, so nothing was written.
+    pub already_present: bool,
+}
+
+impl StoredUpload {
+    /// Describes a stored statement.
+    ///
+    /// # Arguments
+    ///
+    /// * `file_name` - The name it is stored under.
+    /// * `already_present` - Whether the same file was there before.
+    #[must_use = "describes an upload without storing anything"]
+    #[inline]
+    pub fn new(file_name: impl Into<String>, already_present: bool) -> Self {
+        Self {
+            file_name: file_name.into(),
+            already_present,
+        }
+    }
+}
+
 // MARK: Preview
 
 /// What committing a profile would write, computed without writing.
