@@ -1,25 +1,24 @@
 //! Export sub-command: renders the ledger through an exporter plugin.
 //!
 //! A working export writes one file and, beside it, the sidecar that apply
-//! resolves handles through. An archive export writes every file the plugin
+//! resolves handles through. An archive export writes every file the exporter
 //! returns under one directory.
 
+use std::ffi::OsString;
 use std::io::Write as _;
-use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
-use bc_core::ExportError;
-use bc_core::ExportFile;
-use bc_core::ExportLevel;
-use bc_core::Exporter as _;
-use bc_core::roundtrip::Sidecar;
+use bc_api::ExportLevel;
+use bc_api::ExportedFile;
+use bc_api::Reply;
+use bc_api::commands;
+use jiff::civil::Date;
 
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
 use crate::period::PeriodArg;
-use crate::period::PeriodInputs;
 
 // MARK: Arguments
 
@@ -89,21 +88,29 @@ pub struct Args {
 
 // MARK: Execution
 
+/// What an export wrote, as `--json` prints it.
+#[derive(serde::Serialize)]
+struct Written {
+    /// Every file written.
+    files: Vec<String>,
+    /// How many transactions they hold.
+    transactions: u64,
+}
+
 /// Executes the `export` subcommand.
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] for an unknown or non-exporting format, a
-/// working export without `-o` or with `-o` naming a directory, a file that
-/// exists without `--force` (listing every one), an archive of several files without `-o`, a
-/// name the format cannot spell (listing every one) and an exported path that
-/// would leave the output directory. Returns [`CliError::Export`] when the
-/// exporter's plugin fails, [`CliError::Core`] for a bad query or a database
-/// failure, and [`CliError::Io`] when a file cannot be written.
+/// Returns [`CliError::Arg`] for a working export without `-o` or with `-o`
+/// naming a directory, a file that exists without `--force` (listing every
+/// one), an archive of several files without `-o`, and an exported path that
+/// would leave the output directory. Returns [`CliError::Service`] for a
+/// format no loaded exporter has, a name it cannot spell, a bad query or a
+/// failed export, and [`CliError::Io`] when a file cannot be written.
 #[inline]
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     let level = ExportLevel::from(args.level);
-    if matches!(level, ExportLevel::Working) {
+    if level == ExportLevel::Working {
         let Some(path) = args.output.as_deref() else {
             return Err(CliError::Arg(
                 "a working export needs -o <file>: the sidecar is written beside it".to_owned(),
@@ -116,120 +123,97 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             )));
         }
     }
-    let exporter = ctx
-        .plugin_registry
-        .as_ref()
-        .and_then(|plugins| plugins.exporter(&args.format))
-        .ok_or_else(|| CliError::Arg(format!("no exporter named '{}' is loaded", args.format)))?;
-
-    let (from, until) = window(&args, ctx)?;
-    let query = ctx
-        .transactions
-        .parse_query(args.query.as_deref().unwrap_or_default(), from, until)
+    let (from, until) = window(&args, ctx).await?;
+    let reply = ctx
+        .backend
+        .call::<commands::ExportLedger>(commands::ExportLedgerArgs {
+            format: args.format.clone(),
+            level,
+            from,
+            until,
+            query: args.query.clone(),
+        })
         .await?;
+    let files = reply.value.files.as_slice();
 
-    let export = ctx.round_trip.export(&query, level).await?;
-    let files = exporter
-        .export(&export.snapshot)
-        .map_err(|error| exporter_error(&args.format, error))?;
+    let Some(output) = args.output.as_deref() else {
+        let [file] = files else {
+            return Err(CliError::Arg(format!(
+                "this export is {} files; give -o <directory>",
+                files.len()
+            )));
+        };
+        if ctx.json {
+            return crate::output::emit(ctx, &reply, |_| {});
+        }
+        std::io::stdout()
+            .lock()
+            .write_all(file.contents.as_bytes())?;
+        crate::output::warn_all(&messages(&reply));
+        return Ok(());
+    };
 
-    let outcome = match (level, args.output.as_deref()) {
-        (ExportLevel::Working, Some(path)) => {
-            let [file] = files.as_slice() else {
+    let written = match level {
+        ExportLevel::Working => {
+            let [file] = files else {
                 return Err(CliError::Arg(format!(
                     "a working export must be one file, but '{}' produced {}",
                     args.format,
                     files.len()
                 )));
             };
-            let sidecar_path = export.sidecar.as_ref().map(|_| Sidecar::path_for(path));
-            let written: Vec<PathBuf> = std::iter::once(path.to_path_buf())
-                .chain(sidecar_path.clone())
-                .collect();
-            refuse_existing(&written, args.force)?;
-            // The sidecar goes first: a failure writing it leaves no export
-            // file without one.
-            if let (Some(sidecar), Some(target)) = (&export.sidecar, &sidecar_path) {
-                create_parent(path)?;
-                sidecar.write(target)?;
-            }
-            write_file(path, &file.contents)?;
-            report(
-                ctx,
-                export.snapshot.transactions.len(),
-                &path.display().to_string(),
-                &written,
-            )
+            let sidecar = reply.value.sidecar.as_deref();
+            write_working(output, file, sidecar, args.force)?
         }
-        (_, Some(dir)) => {
-            let written = write_tree(dir, &files, args.force)?;
-            report(
-                ctx,
-                export.snapshot.transactions.len(),
-                &dir.display().to_string(),
-                &written,
-            )
-        }
-        (_, None) => match files.as_slice() {
-            [file] => {
-                let mut stdout = std::io::stdout().lock();
-                stdout.write_all(file.contents.as_bytes())?;
-                Ok(())
-            }
-            _ => Err(CliError::Arg(format!(
-                "this export is {} files; give -o <directory>",
-                files.len()
-            ))),
-        },
+        ExportLevel::Archive => write_tree(output, files, args.force)?,
     };
-    outcome?;
-
-    if export.snapshot.narrowed && matches!(level, ExportLevel::Archive) {
-        crate::output::warn_all(&[
-            "the archive's balance assertions cover only the exported transactions",
-        ]);
-    }
-    Ok(())
+    let summary = Reply::with_warnings(
+        Written {
+            files: written.iter().map(|p| p.display().to_string()).collect(),
+            transactions: reply.value.transactions,
+        },
+        reply.warnings,
+    );
+    crate::output::emit(ctx, &summary, |value| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!(
+                "exported {} transaction(s) to {}",
+                value.transactions,
+                output.display()
+            );
+            for extra in written.iter().filter(|path| !path.starts_with(output)) {
+                println!("wrote {}", extra.display());
+            }
+        }
+    })
 }
 
 // MARK: Helpers
 
-/// Maps an exporter's failure to the CLI error it exits with.
-///
-/// A format the exporter does not support and a name it cannot spell are the
-/// command line's to fix, so they are [`CliError::Arg`]. A plugin failure or
-/// an unwritable output is [`CliError::Export`].
-fn exporter_error(format: &str, error: ExportError) -> CliError {
-    match error {
-        ExportError::Unspellable(names) => CliError::Arg(format!(
-            "{format} cannot express these names: {}",
-            names.join(", ")
-        )),
-        ExportError::Unsupported => CliError::Arg(format!("'{format}' does not support export")),
-        other @ (ExportError::Write(_) | ExportError::Plugin(_) | _) => CliError::Export(other),
-    }
+/// Returns the sidecar path for an export: `<export>.bc.json`.
+#[must_use = "returns the sidecar path for `export` without creating it"]
+pub(crate) fn sidecar_path(export: &Path) -> PathBuf {
+    let mut name: OsString = export.as_os_str().to_owned();
+    name.push(".bc.json");
+    PathBuf::from(name)
+}
+
+/// The text of each warning in `reply`.
+fn messages<T>(reply: &Reply<T>) -> Vec<&str> {
+    reply.warnings.iter().map(|w| w.message.as_str()).collect()
 }
 
 /// Resolves `--period`/`--date` or `--from`/`--until` into a date window.
-fn window(
-    args: &Args,
-    ctx: &AppContext,
-) -> CliResult<(Option<jiff::civil::Date>, Option<jiff::civil::Date>)> {
+async fn window(args: &Args, ctx: &AppContext) -> CliResult<(Option<Date>, Option<Date>)> {
     if let Some(period) = args.period {
         if matches!(period, PeriodArg::Custom) {
             return Err(CliError::Arg(
                 "--period custom is not supported by export; use --from and --until".to_owned(),
             ));
         }
-        let inputs = PeriodInputs {
-            fortnightly_anchor: ctx.fortnightly_anchor,
-            duration_days: None,
-            duration_weeks: None,
-            duration_months: None,
-            fy_start_month: ctx.fy_start_month,
-            fy_start_day: ctx.fy_start_day,
-        };
         let anchor = crate::commands::parse_date_or_today(args.date.as_deref())?;
+        let inputs = crate::period::ledger_inputs(&ctx.backend).await?;
         let (start, end) = crate::period::resolve(period, &inputs)?.range_containing(anchor);
         return Ok((Some(start), Some(end)));
     }
@@ -286,20 +270,50 @@ fn refuse_existing(targets: &[PathBuf], force: bool) -> CliResult<()> {
     )))
 }
 
+/// Writes a working export to `path` and its sidecar beside it.
+///
+/// The sidecar goes first: a failure writing it leaves no export file without
+/// one.
+///
+/// # Returns
+///
+/// Every path written.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] naming each target that exists, unless `force` is
+/// set, or a sidecar that cannot be written, and [`CliError::Io`] when the
+/// export file cannot be.
+fn write_working(
+    path: &Path,
+    file: &ExportedFile,
+    sidecar: Option<&str>,
+    force: bool,
+) -> CliResult<Vec<PathBuf>> {
+    let beside = sidecar.map(|text| (sidecar_path(path), text));
+    let written: Vec<PathBuf> = core::iter::once(path.to_path_buf())
+        .chain(beside.iter().map(|(target, _)| target.clone()))
+        .collect();
+    refuse_existing(&written, force)?;
+    if let Some((target, text)) = beside {
+        create_parent(&target)?;
+        std::fs::write(&target, text)
+            .map_err(|e| CliError::Arg(format!("cannot write {}: {e}", target.display())))?;
+    }
+    write_file(path, &file.contents)?;
+    Ok(written)
+}
+
 /// Writes every file under `dir`, refusing a path that leaves it and, unless
 /// `force` is set, a file that already exists.
 ///
 /// Every path is checked before the first write.
-fn write_tree(dir: &Path, files: &[ExportFile], force: bool) -> CliResult<Vec<PathBuf>> {
+fn write_tree(dir: &Path, files: &[ExportedFile], force: bool) -> CliResult<Vec<PathBuf>> {
     let targets: Vec<PathBuf> = files
         .iter()
         .map(|file| {
-            let relative = Path::new(&file.path);
-            let contained = relative
-                .components()
-                .all(|part| matches!(part, Component::Normal(_)));
-            if contained {
-                Ok(dir.join(relative))
+            if stays_inside(&file.path) {
+                Ok(dir.join(&file.path))
             } else {
                 Err(CliError::Arg(format!(
                     "the exporter returned the path '{}', which is outside the output directory",
@@ -315,63 +329,80 @@ fn write_tree(dir: &Path, files: &[ExportFile], force: bool) -> CliResult<Vec<Pa
     Ok(targets)
 }
 
-/// Reports what was written to `destination`.
+/// Whether `path`, as an exporter returned it, stays under the directory it is
+/// joined to on every platform.
 ///
-/// `paths` lists every file written. The human report names `destination`,
-/// then any file outside it, such as a working export's sidecar.
-fn report(
-    ctx: &AppContext,
-    transactions: usize,
-    destination: &str,
-    paths: &[PathBuf],
-) -> CliResult<()> {
-    if ctx.json {
-        let files: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-        crate::output::print_json(&serde_json::json!({
-            "transactions": transactions,
-            "files": files,
-        }))?;
-    } else {
-        let mut stdout = std::io::stdout().lock();
-        writeln!(
-            stdout,
-            "exported {transactions} transaction(s) to {destination}"
-        )?;
-        for extra in paths
-            .iter()
-            .filter(|p| !p.starts_with(Path::new(destination)))
-        {
-            writeln!(stdout, "wrote {}", extra.display())?;
-        }
-    }
-    Ok(())
+/// The rule reads the text, so it answers alike everywhere: names separated by
+/// single `/`s, and none that Windows gives another meaning. That rules out
+/// drive letters, backslashes, streams, device names, and names ending in a
+/// dot or a space, which Windows trims.
+fn stays_inside(path: &str) -> bool {
+    path.split('/').all(|name| {
+        !name.is_empty()
+            && !name.ends_with(['.', ' '])
+            && !name.contains(['\\', ':'])
+            && !name.contains(char::is_control)
+            && !is_device(name)
+    })
+}
+
+/// Whether Windows opens a device for `name`, whatever its extension.
+fn is_device(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end()
+        .to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix)
+            .is_some_and(|rest| matches!(rest.as_bytes(), [b'1'..=b'9']))
+    };
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_core::ExportError;
+    use bc_api::ExportedFile;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
-    use super::exporter_error;
-    use crate::error::CliError;
+    use super::write_tree;
 
     #[rstest]
-    #[case::unsupported(ExportError::Unsupported, true)]
-    #[case::unspellable(ExportError::Unspellable(vec!["Assets:Bad Name".to_owned()]), true)]
-    #[case::plugin(ExportError::Plugin("trapped".to_owned()), false)]
-    #[case::write(ExportError::Write("disk full".to_owned()), false)]
-    fn only_user_caused_export_errors_are_argument_errors(
-        #[case] error: ExportError,
-        #[case] is_arg: bool,
-    ) {
-        let mapped = exporter_error("beancount", error);
-        assert_eq!(matches!(mapped, CliError::Arg(_)), is_arg, "got {mapped:?}");
-        assert_eq!(
-            matches!(mapped, CliError::Export(_)),
-            !is_arg,
-            "got {mapped:?}"
-        );
+    #[case::file("main.bean", true)]
+    #[case::nested("ledger/2026.bean", true)]
+    #[case::dots_in_a_name("a..b.bean", true)]
+    #[case::device_as_a_prefix("console.bean", true)]
+    #[case::parent("../x", false)]
+    #[case::parent_inside("a/../../x", false)]
+    #[case::current("./x", false)]
+    #[case::absolute("/etc/x", false)]
+    #[case::empty("", false)]
+    #[case::empty_part("a//x", false)]
+    #[case::windows_parent("..\\x", false)]
+    #[case::windows_absolute("C:\\x", false)]
+    #[case::windows_drive_relative("C:x", false)]
+    #[case::windows_share("\\\\host\\share\\x", false)]
+    #[case::windows_trimmed_parent(".. /x", false)]
+    #[case::windows_device("nul.bean", false)]
+    #[case::windows_numbered_device("a/com1", false)]
+    fn an_archive_writes_only_inside_its_directory(#[case] path: &str, #[case] written: bool) {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("out");
+        let files = [
+            ExportedFile::new("first.bean", "1"),
+            ExportedFile::new(path, "2"),
+        ];
+
+        let outcome = write_tree(&dir, &files, false);
+
+        assert_eq!(outcome.is_ok(), written, "got {outcome:?}");
+        assert_eq!(dir.join("first.bean").exists(), written);
+        if written {
+            let text = std::fs::read_to_string(dir.join(path)).expect("the file");
+            assert_eq!(text, "2");
+        }
     }
 }

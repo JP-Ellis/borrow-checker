@@ -3,7 +3,7 @@ source: crates/bc-cli/tests/cli/export.rs
 expression: ctx.run(&mut unknown)
 ---
 success: false
-exit_code: 1
+exit_code: 2
 ----- stdout -----
 ----- stderr -----
-error: no exporter named 'nonesuch' is loaded
+error: not found: a loaded exporter named 'nonesuch'

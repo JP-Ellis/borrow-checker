@@ -22,6 +22,8 @@ import type {
   DepreciationPolicyDto,
   DiscardPreview,
   EffectiveDate,
+  ExportLedgerArgs,
+  ExportedLedger,
   ImportProfileInfo,
   LegFateInfo,
   MetaKeyDefDto,
@@ -655,6 +657,23 @@ import type { Wire } from './wire.js';
   "excluded_postings": 1,
   "ambiguous_transactions": 0
 }) satisfies Wire<CategoryReport>;
+({
+  "format": "beancount",
+  "level": "archive",
+  "from": "2026-01-31",
+  "until": null,
+  "query": null
+}) satisfies Wire<ExportLedgerArgs>;
+({
+  "transactions": 1,
+  "files": [
+    {
+      "path": "export.bean",
+      "contents": ""
+    }
+  ],
+  "sidecar": "{}"
+}) satisfies Wire<ExportedLedger>;
 ({
   "id": "profile_1",
   "name": "everyday",

@@ -35,6 +35,9 @@ use bc_api::CreatedAccounts;
 use bc_api::DeclarationKindInfo;
 use bc_api::DepreciationPolicyDto;
 use bc_api::DiscardPreview;
+use bc_api::ExportLevel;
+use bc_api::ExportedFile;
+use bc_api::ExportedLedger;
 use bc_api::FailureStageInfo;
 use bc_api::HoldingValuation;
 use bc_api::ImportFailure;
@@ -127,6 +130,7 @@ pub(crate) fn render() -> String {
     registries(&mut samples);
     budget(&mut samples);
     reports(&mut samples);
+    exports(&mut samples);
     import(&mut samples);
     replies(&mut samples);
     let names: Vec<String> = samples.names.into_iter().collect();
@@ -501,6 +505,24 @@ fn reports(samples: &mut Samples) {
             .total(amount())
             .excluded_postings(1)
             .ambiguous_transactions(0)
+            .build(),
+    );
+}
+
+/// An archive export and what it returns.
+fn exports(samples: &mut Samples) {
+    samples.add(&commands::ExportLedgerArgs {
+        format: "beancount".to_owned(),
+        level: ExportLevel::Archive,
+        from: Some(DATE),
+        until: None,
+        query: None,
+    });
+    samples.add(
+        &ExportedLedger::builder()
+            .transactions(1)
+            .files(vec![ExportedFile::new("export.bean", "")])
+            .sidecar("{}".to_owned())
             .build(),
     );
 }
