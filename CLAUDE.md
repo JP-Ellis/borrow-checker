@@ -133,14 +133,15 @@ the `cargo` shim re-applies it, so
 `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo …` still builds erased;
 clear it inside `mise exec` instead.
 
-**Plugin-loading tests need built plugins.** The `bc-plugins` integration tests
-and the `bc-cli` export, apply, import and sync tests load the `wasm32-wasip2`
-artifacts that `mise run build-plugins` stages in `target/plugins/`. They fail
-in a checkout that has not built them. To verify unrelated work, exclude them:
+**Plugin-loading tests need built plugins.** The `bc-plugins` integration
+tests, the `bc-cli` export, apply, import and sync tests and the `bc-server`
+upload tests load the `wasm32-wasip2` artifacts that `mise run build-plugins`
+stages in `target/plugins/`. They fail in a checkout that has not built them. To
+verify unrelated work, exclude them:
 
 ```sh
 cargo nextest run --workspace \
-  -E 'not package(bc-plugins) and not (binary_id(bc-cli::cli) and test(/^(export|apply|import|sync)::/))'
+  -E 'not package(bc-plugins) and not (binary_id(bc-cli::cli) and test(/^(export|apply|import|sync)::/)) and not (binary_id(bc-server::http) and test(/upload/))'
 ```
 
 Plugin *unit* tests run natively, where `usize` is
