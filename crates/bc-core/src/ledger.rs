@@ -14,7 +14,7 @@ const KEY: &str = "ledger-id";
 /// # Errors
 ///
 /// Returns [`BcError::Database`] if the query fails.
-pub(crate) async fn has_meta(pool: &SqlitePool) -> BcResult<bool> {
+async fn has_meta(pool: &SqlitePool) -> BcResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta')",
     )

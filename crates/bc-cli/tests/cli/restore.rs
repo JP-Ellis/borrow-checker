@@ -31,30 +31,35 @@ fn bc(ctx: &TestContext, db_arg: &str, backup_dir: &Path) -> Command {
 }
 
 #[test]
-fn restore_rejects_garbage_file() {
+fn restore_from_an_empty_file_leaves_the_ledger_untouched() {
     let ctx = TestContext::new();
-    let dir = &ctx.home_dir;
-    let db = dir.path().join("db.sqlite");
+    let db = ctx.home_dir.path().join("db.sqlite");
     let db_arg = db.to_str().expect("utf8");
-    let bk = dir.path().join("backups");
-    let junk = dir.path().join("junk.sqlite");
-    std::fs::write(&junk, b"not a database").expect("write junk");
+    let bk = ctx.home_dir.path().join("backups");
+    let empty = ctx.home_dir.path().join("empty.sqlite");
+    std::fs::write(&empty, b"").expect("write empty file");
+    create_account(&ctx, db_arg, &bk, "Untouched");
 
-    bc(&ctx, db_arg, &bk)
-        .args(["account", "list"])
-        .assert()
-        .success();
+    let refused = bc(&ctx, db_arg, &bk)
+        .args(["restore", empty.to_str().expect("utf8")])
+        .output()
+        .expect("run");
 
-    bc(&ctx, db_arg, &bk)
-        .args(["restore", junk.to_str().expect("utf8")])
-        .assert()
-        .failure();
-
-    // Live database must remain intact and queryable.
-    bc(&ctx, db_arg, &bk)
-        .args(["account", "list"])
-        .assert()
-        .success();
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1_i32), "{stderr}");
+    assert!(
+        stderr.contains("does not hold a BorrowChecker ledger"),
+        "{stderr}"
+    );
+    let output = |args: &[&str]| {
+        let out = bc(&ctx, db_arg, &bk).args(args).output().expect("run");
+        String::from_utf8(out.stdout).expect("utf8")
+    };
+    assert!(output(&["account", "list"]).contains("Untouched"));
+    let backups: serde_json::Value =
+        serde_json::from_str(&output(&["--json", "backup", "list"])).expect("json");
+    assert_eq!(backups.pointer("/value"), Some(&serde_json::json!([])));
+    assert!(!ctx.home_dir.path().join("db.sqlite.lock").exists());
 }
 
 #[test]

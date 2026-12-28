@@ -300,17 +300,19 @@ impl Service {
         self.pool.close().await;
     }
 
-    /// Atomically swaps a validated backup file in as the live database,
+    /// Atomically swaps a backup file in as the live database,
     /// keeping the live database's ledger ID and clearing stale WAL sidecars.
     ///
     /// The candidate is copied to a sibling temp file on the same filesystem,
     /// stamped with the live database's ledger ID, and then atomically renamed
     /// over `db_path`. The restored database therefore stays in this ledger's
     /// pool, whatever ID the candidate carried: a legacy backup has none and a
-    /// foreign one names another pool. A candidate without the `meta` table is
-    /// migrated in the temp copy first so the ID has somewhere to live. When
-    /// the live ID cannot be read (no file, no ID, or not a database), the
-    /// candidate keeps its own.
+    /// foreign one names another pool. When the live ID cannot be read (no
+    /// file, no ID, or not a database), the candidate keeps its own.
+    ///
+    /// The copy is checked for a ledger again, because a pending restore runs
+    /// some time after [`validate`](Self::validate) and the file can have
+    /// changed since.
     ///
     /// The database is opened in WAL mode everywhere, so a `{db_path}-wal` /
     /// `{db_path}-shm` pair left over from the database being replaced would be
@@ -328,7 +330,7 @@ impl Service {
     ///
     /// # Arguments
     ///
-    /// * `candidate` - Path to the validated standalone backup to swap in.
+    /// * `candidate` - Path to the standalone backup to swap in.
     /// * `db_path` - Path of the live database file to overwrite.
     ///
     /// # Returns
@@ -337,7 +339,8 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] if the copy, the ID stamp, a sidecar removal (other
+    /// Returns [`BcError::InvalidInput`] if `candidate` holds no ledger, or
+    /// another [`BcError`] if the copy, the ID stamp, a sidecar removal (other
     /// than the sidecar being absent) or the rename fails.
     #[inline]
     pub async fn swap_in(candidate: &Path, db_path: &Path) -> BcResult<()> {
@@ -345,9 +348,15 @@ impl Service {
         let tmp = sibling(db_path, ".restore-tmp");
         remove_with_sidecars(&tmp)?;
         std::fs::copy(candidate, &tmp)?;
-        if let Some(id) = live_id
-            && let Err(e) = stamp_ledger_id(&tmp, &id).await
-        {
+        let prepared = async {
+            require_ledger(&tmp, candidate).await?;
+            match &live_id {
+                Some(id) => stamp_ledger_id(&tmp, id).await,
+                None => Ok(()),
+            }
+        }
+        .await;
+        if let Err(e) = prepared {
             drop(remove_with_sidecars(&tmp));
             return Err(e);
         }
@@ -488,9 +497,9 @@ impl Service {
 
     /// Validates that `candidate` is a real, migratable BorrowChecker database.
     ///
-    /// Copies the file to a temporary location and opens it (which runs
-    /// migrations) so the caller's file is never mutated by validation. A
-    /// sentinel query confirms the schema is present.
+    /// Works on a temporary copy, so the caller's file is never mutated. The
+    /// copy must hold a ledger before any migration runs, because migrating an
+    /// empty file creates an empty ledger.
     ///
     /// # Arguments
     ///
@@ -498,20 +507,15 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] if the file cannot be copied, opened, migrated, or is
-    /// missing the expected schema.
+    /// Returns [`BcError::InvalidInput`] if the file holds no ledger, or
+    /// another [`BcError`] if it cannot be copied, opened or migrated.
     #[inline]
     pub async fn validate(candidate: &Path) -> BcResult<()> {
         let dir = tempfile::TempDir::new()?;
         let tmp = dir.path().join("candidate.sqlite");
         std::fs::copy(candidate, &tmp)?;
-        let pool = crate::open_db_at(&tmp).await?;
-        // Sentinel: the events table must exist in any real BorrowChecker DB.
-        sqlx::query("SELECT count(*) FROM events")
-            .fetch_one(&pool)
-            .await
-            .map_err(|e| BcError::BadData(format!("not a BorrowChecker database: {e}")))?;
-        pool.close().await;
+        require_ledger(&tmp, candidate).await?;
+        crate::open_db_at(&tmp).await?.close().await;
         Ok(())
     }
 
@@ -682,20 +686,63 @@ async fn read_file_ledger_id(path: &Path) -> Option<LedgerId> {
         .flatten()
 }
 
-/// Overwrites the ledger ID of the database file at `path`, migrating it
-/// first when it has no `meta` table.
+/// Checks that a copy of a restore candidate holds a ledger, without migrating
+/// it.
+///
+/// Every migrated ledger, however old, has the tables this looks for. The copy
+/// is left in rollback-journal mode with no sidecars.
+///
+/// # Arguments
+///
+/// * `copy` - The copy to open.
+/// * `candidate` - The file it was copied from, which the error names.
+///
+/// # Errors
+///
+/// Returns [`BcError::InvalidInput`] if the file is not a database or lacks
+/// those tables, or [`BcError::Database`] if it cannot be read.
+async fn require_ledger(copy: &Path, candidate: &Path) -> BcResult<()> {
+    let result = async {
+        let pool = open_existing(copy, SqliteJournalMode::Delete).await?;
+        let found = sqlx::query_scalar::<_, bool>(
+            "SELECT count(*) = 3 FROM sqlite_master \
+             WHERE type = 'table' AND name IN ('_sqlx_migrations', 'events', 'meta')",
+        )
+        .fetch_one(&pool)
+        .await;
+        pool.close().await;
+        Ok(found?)
+    }
+    .await;
+    let is_ledger = match result {
+        Err(BcError::Database(e)) if is_not_a_database(&e) => false,
+        other => other?,
+    };
+    if is_ledger {
+        Ok(())
+    } else {
+        Err(BcError::InvalidInput(format!(
+            "{} does not hold a BorrowChecker ledger",
+            candidate.display()
+        )))
+    }
+}
+
+/// Whether `error` is SQLite's `SQLITE_NOTADB`.
+fn is_not_a_database(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .is_some_and(|code| code == "26")
+}
+
+/// Overwrites the ledger ID of the database file at `path`.
 ///
 /// The file is left in rollback-journal mode with no sidecars; the next WAL
 /// open switches it back.
 async fn stamp_ledger_id(path: &Path, id: &LedgerId) -> BcResult<()> {
     let pool = open_existing(path, SqliteJournalMode::Delete).await?;
-    let result = async {
-        if !crate::ledger::has_meta(&pool).await? {
-            crate::db::migrate(&pool).await?;
-        }
-        crate::ledger::replace(&pool, id).await
-    }
-    .await;
+    let result = crate::ledger::replace(&pool, id).await;
     pool.close().await;
     result
 }
@@ -764,6 +811,9 @@ mod tests {
     use pretty_assertions::assert_eq;
     use pretty_assertions::assert_ne;
     use rstest::rstest;
+    use sqlx::SqlitePool;
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::SqliteConnectOptions;
 
     use super::prune_indices;
     use crate::BackupKind;
@@ -940,21 +990,80 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn validate_accepts_real_backup_rejects_garbage() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let (svc, _db) = service_in(dir.path()).await;
-        let rec = svc.backup(BackupKind::Manual, None).await.expect("backup");
-        super::Service::validate(&rec.path)
-            .await
-            .expect("valid backup ok");
+    /// What a restore candidate holds.
+    #[derive(Debug, Clone, Copy)]
+    enum Candidate {
+        /// A backup this version wrote.
+        Backup,
+        /// A ledger with only the first migration applied.
+        OlderVersion,
+        /// Zero bytes, which SQLite reads as a new database.
+        Empty,
+        /// Another program's SQLite database.
+        OtherProgram,
+        /// Bytes that are not a SQLite database.
+        NotADatabase,
+    }
 
-        let junk = dir.path().join("junk.sqlite");
-        std::fs::write(&junk, b"not a database").expect("write junk");
-        assert!(
-            super::Service::validate(&junk).await.is_err(),
-            "garbage file must be rejected"
-        );
+    /// Writes a candidate of the given kind to `path`.
+    async fn write_candidate(kind: Candidate, path: &std::path::Path) {
+        let raw = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true);
+        match kind {
+            Candidate::Backup => {
+                let source = path.with_extension("source");
+                service_at(&source, path.with_extension("backups"), None)
+                    .await
+                    .backup(BackupKind::Manual, Some(path))
+                    .await
+                    .expect("backup");
+            }
+            Candidate::OlderVersion => {
+                let first = crate::db::MIGRATOR.iter().take(1).cloned().collect();
+                let pool = SqlitePool::connect_with(raw).await.expect("create");
+                Migrator::with_migrations(first)
+                    .run(&pool)
+                    .await
+                    .expect("apply the first migration");
+                pool.close().await;
+            }
+            Candidate::OtherProgram => {
+                let pool = SqlitePool::connect_with(raw).await.expect("create");
+                sqlx::query("CREATE TABLE recipes (title TEXT)")
+                    .execute(&pool)
+                    .await
+                    .expect("create table");
+                pool.close().await;
+            }
+            Candidate::Empty => std::fs::write(path, b"").expect("write"),
+            Candidate::NotADatabase => std::fs::write(path, b"not a database").expect("write"),
+        }
+    }
+
+    #[rstest]
+    #[case::backup(Candidate::Backup, true)]
+    #[case::older_version(Candidate::OlderVersion, true)]
+    #[case::empty(Candidate::Empty, false)]
+    #[case::other_program(Candidate::OtherProgram, false)]
+    #[case::not_a_database(Candidate::NotADatabase, false)]
+    #[tokio::test]
+    async fn validate_accepts_only_a_ledger(#[case] kind: Candidate, #[case] accepted: bool) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("candidate.sqlite");
+        write_candidate(kind, &path).await;
+
+        let result = crate::BackupService::validate(&path).await;
+
+        let expected = if accepted {
+            Ok(())
+        } else {
+            Err(format!(
+                "invalid input: {} does not hold a BorrowChecker ledger",
+                path.display()
+            ))
+        };
+        assert_eq!(result.map_err(|e| e.to_string()), expected);
     }
 
     #[tokio::test]
@@ -1165,40 +1274,35 @@ mod tests {
         Stripped,
         /// The row names another ledger.
         Foreign,
-        /// The file has no schema at all, so no `meta` table.
-        Schemaless,
     }
 
     #[rstest]
     #[case::stripped(CandidateId::Stripped)]
     #[case::foreign(CandidateId::Foreign)]
-    #[case::schemaless(CandidateId::Schemaless)]
     #[tokio::test]
     async fn a_restore_keeps_the_live_ledger_id(#[case] candidate_id: CandidateId) {
         let dir = tempfile::tempdir().expect("tempdir");
         let (svc, db_path) = service_in(dir.path()).await;
         let original = svc.ledger_id();
         let candidate = dir.path().join("candidate.sqlite");
+        svc.backup(BackupKind::Manual, Some(&candidate))
+            .await
+            .expect("backup");
+        let candidate_pool = crate::open_db_at(&candidate).await.expect("open candidate");
         match candidate_id {
-            CandidateId::Stripped | CandidateId::Foreign => {
-                svc.backup(BackupKind::Manual, Some(&candidate))
+            CandidateId::Stripped => {
+                sqlx::query("DELETE FROM meta WHERE key = 'ledger-id'")
+                    .execute(&candidate_pool)
                     .await
-                    .expect("backup");
-                let pool = crate::open_db_at(&candidate).await.expect("open candidate");
-                if matches!(candidate_id, CandidateId::Stripped) {
-                    sqlx::query("DELETE FROM meta WHERE key = 'ledger-id'")
-                        .execute(&pool)
-                        .await
-                        .expect("strip");
-                } else {
-                    crate::ledger::replace(&pool, &bc_models::LedgerId::new())
-                        .await
-                        .expect("foreign");
-                }
-                pool.close().await;
+                    .expect("strip");
             }
-            CandidateId::Schemaless => std::fs::write(&candidate, b"").expect("empty file"),
+            CandidateId::Foreign => {
+                crate::ledger::replace(&candidate_pool, &bc_models::LedgerId::new())
+                    .await
+                    .expect("foreign");
+            }
         }
+        candidate_pool.close().await;
 
         let snapshot = svc.pre_restore_snapshot().await.expect("pre-restore");
         svc.close_pool().await;
