@@ -10,6 +10,8 @@ import type {
   BudgetPatch,
   BudgetStatusRow,
   BudgetTreeNode,
+  CategoryReport,
+  CategoryReportArgs,
   ClosePreviewDto,
   CommitResult,
   CommodityInfo,
@@ -24,6 +26,7 @@ import type {
   MetaKeyDefDto,
   MetaValueDto,
   MetadataKeyUsage,
+  NetWorth,
   NoArgs,
   Period,
   PostingAmount,
@@ -545,6 +548,107 @@ import type { Wire } from './wire.js';
   "children": [],
   "unvalued": []
 }) satisfies Wire<BudgetTreeNode>;
+({
+  "total": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  },
+  "holdings": [
+    {
+      "account": {
+        "id": "account_1",
+        "name": "Assets :: Cash"
+      },
+      "balance": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      },
+      "valuation": {
+        "kind": "native"
+      }
+    },
+    {
+      "account": {
+        "id": "account_1",
+        "name": "Assets :: Cash"
+      },
+      "balance": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      },
+      "valuation": {
+        "kind": "converted",
+        "amount": {
+          "value": "10.50",
+          "currency_code": "AUD"
+        }
+      }
+    },
+    {
+      "account": {
+        "id": "account_1",
+        "name": "Assets :: Cash"
+      },
+      "balance": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      },
+      "valuation": {
+        "kind": "unvalued"
+      }
+    }
+  ],
+  "converted": [
+    {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  ],
+  "unvalued": [
+    {
+      "value": "10.50",
+      "currency_code": "AUD"
+    }
+  ]
+}) satisfies Wire<NetWorth>;
+({
+  "start": "2026-01-31",
+  "end": "2026-01-31",
+  "accounts": [
+    "Expenses:Groceries"
+  ],
+  "tags": [
+    "trip"
+  ],
+  "commodity": null
+}) satisfies Wire<CategoryReportArgs>;
+({
+  "start": "2026-01-31",
+  "end": "2026-01-31",
+  "rows": [
+    {
+      "account": {
+        "id": "account_1",
+        "name": "Assets :: Cash"
+      },
+      "depth": 0,
+      "own": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      },
+      "rolled_up": {
+        "value": "10.50",
+        "currency_code": "AUD"
+      }
+    }
+  ],
+  "total": {
+    "value": "10.50",
+    "currency_code": "AUD"
+  },
+  "excluded_postings": 1,
+  "ambiguous_transactions": 0
+}) satisfies Wire<CategoryReport>;
 ({
   "kind": "parsed",
   "directives": 2

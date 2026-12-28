@@ -56,6 +56,8 @@ pub struct AppState {
     /// Backup service (snapshot + rotation), shared with [`Self::engine`] so a
     /// policy saved from Settings reaches pre-import snapshots too.
     pub(crate) backup: Arc<bc_core::BackupService>,
+    /// The settings this state was opened with, as clients see them.
+    pub(crate) settings: bc_api::SettingsInfo,
     /// Resolved database file path (used by restore).
     pub(crate) db_path: PathBuf,
     /// Import profile storage.
@@ -307,6 +309,7 @@ impl AppState {
             auto_pre_import: b.auto_pre_import(),
             transfers: bc_core::TransferService::new(pool),
             backup,
+            settings: bc_api::SettingsInfo::from(settings),
             db_path,
             profiles,
             batches,

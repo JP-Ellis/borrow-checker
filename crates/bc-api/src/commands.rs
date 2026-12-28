@@ -14,6 +14,7 @@ mod asset;
 mod budget;
 mod commodities;
 mod metadata;
+mod report;
 mod transaction;
 
 pub use account::ArchiveAccountArgs;
@@ -47,6 +48,8 @@ pub use budget::ReviseBudgetArgs;
 pub use commodities::PatchCommodityArgs;
 pub use metadata::DeleteMetadataKeyArgs;
 pub use metadata::RegisterMetadataKeyArgs;
+pub use report::CategoryReportArgs;
+pub use report::NetWorthArgs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use transaction::AmendTransactionArgs;
@@ -231,6 +234,21 @@ registry! {
     /// Gets period-bucketed cash-flow data for a sparkline chart.
     GetAccountSparkline = "get_account_sparkline", GetAccountSparklineArgs => Vec<crate::SparkPoint>;
 
+    // MARK: Reports
+
+    /// Reports net worth over the active asset and liability accounts.
+    ///
+    /// An archived account is left out, whatever it holds. An unregistered
+    /// commodity is refused.
+    NetWorth = "net_worth", NetWorthArgs => crate::NetWorth;
+
+    /// Totals postings by account over a window, rolled up the account tree.
+    ///
+    /// A posting counts on its transaction's date, and a spread does not move
+    /// it. Archived accounts are included. An unregistered commodity is
+    /// refused.
+    CategoryReport = "category_report", CategoryReportArgs => crate::CategoryReport;
+
     // MARK: Backup
 
     /// Snapshots the database to the managed backup directory.
@@ -361,7 +379,9 @@ registry! {
     /// Lists installed plugins.
     ListPlugins = "list_plugins", NoArgs => Vec<crate::PluginInfo>;
 
-    /// Gets the current application settings.
+    /// Gets the settings the ledger was opened with.
+    ///
+    /// An edit to the config file shows here once the server restarts.
     GetSettings = "get_settings", NoArgs => crate::SettingsInfo;
 
     // MARK: Tags

@@ -833,7 +833,7 @@ async fn a_refused_token_is_logged_without_its_value() {
 #[case::valid("[server]\ntoken = \"SECRET\"\n[remote]\ntoken = \"SECRET\"\n", 200)]
 #[case::malformed("[server]\ntoken = \"SECRET\n", 500)]
 #[tokio::test]
-async fn the_settings_reply_does_not_hold_the_configured_token(
+async fn the_backup_settings_reply_does_not_hold_the_configured_token(
     #[case] config: &str,
     #[case] expected: u16,
 ) {
@@ -842,7 +842,7 @@ async fn the_settings_reply_does_not_hold_the_configured_token(
     std::fs::create_dir_all(&dir).expect("mkdir");
     std::fs::write(dir.join("config.toml"), config.replace("SECRET", TOKEN)).expect("write");
 
-    let (status, body) = post(&s.base, "get_settings", "{}").await;
+    let (status, body) = post(&s.base, "get_backup_settings", "{}").await;
 
     assert_eq!(status, expected, "{body}");
     assert!(!body.contains(TOKEN), "{body}");

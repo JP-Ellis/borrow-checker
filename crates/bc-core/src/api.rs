@@ -457,12 +457,37 @@ fn figure_to_api(figure: &crate::Figure) -> bc_api::Figure {
     bc_api::Figure::try_from(amounts).expect("a core figure upholds the API figure invariant")
 }
 
-/// Renders a [`bc_models::Balances`] as API amounts in first-seen order.
-fn balances_to_amounts(balances: &bc_models::Balances) -> Vec<bc_api::Amount> {
+/// Lists a [`bc_models::Balances`] as API amounts, one per commodity in
+/// first-seen order.
+///
+/// # Arguments
+///
+/// * `balances` - The balances to list.
+///
+/// # Returns
+///
+/// The amounts, empty for empty balances.
+#[must_use = "returns the amounts and leaves `balances` as it was"]
+#[inline]
+pub fn balances_to_amounts(balances: &bc_models::Balances) -> Vec<bc_api::Amount> {
     balances
         .iter()
         .map(|(code, value)| bc_api::Amount::new(value, code))
         .collect()
+}
+
+// MARK: Reports
+
+impl From<&crate::Valuation> for bc_api::HoldingValuation {
+    fn from(valuation: &crate::Valuation) -> Self {
+        match valuation {
+            crate::Valuation::Native => Self::Native,
+            crate::Valuation::Converted(amount) => Self::Converted {
+                amount: amount.into(),
+            },
+            crate::Valuation::Unvalued => Self::Unvalued,
+        }
+    }
 }
 
 // MARK: Budget summary
