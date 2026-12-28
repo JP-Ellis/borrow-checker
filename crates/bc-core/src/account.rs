@@ -1883,61 +1883,6 @@ impl Service {
         Account::try_from(row)
     }
 
-    /// Lists all active (non-archived) accounts, ordered by name.
-    ///
-    /// Commodity and tag associations are loaded in bulk (two additional queries)
-    /// to avoid N+1 database round-trips.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BcError`] on database or data parse failure.
-    #[inline]
-    pub async fn list_active(&self) -> BcResult<Vec<Account>> {
-        let mut account_rows = sqlx::query_as::<_, AccountRow>(
-            "SELECT id, name, account_type, description, parent_id, created_at, archived_at, \
-             acquisition_date, acquisition_cost, depreciation_policy, \
-             opened_on, closed_on \
-             FROM accounts WHERE archived_at IS NULL ORDER BY name ASC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-
-        if account_rows.is_empty() {
-            return Ok(vec![]);
-        }
-
-        // Load all commodity associations for active accounts in one query.
-        let commodity_rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT ac.account_id, ac.commodity_id \
-             FROM account_commodities ac \
-             JOIN accounts a ON ac.account_id = a.id \
-             WHERE a.archived_at IS NULL \
-             ORDER BY ac.account_id, ac.position",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-
-        // Load all tag associations for active accounts in one query.
-        let tag_rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT at.account_id, at.tag_id \
-             FROM account_tags at \
-             JOIN accounts a ON at.account_id = a.id \
-             WHERE a.archived_at IS NULL",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-
-        let mut commodities_map = build_commodities_map(commodity_rows)?;
-        let mut tags_map = build_tags_map(tag_rows)?;
-
-        for row in &mut account_rows {
-            row.commodities = commodities_map.remove(&row.id).unwrap_or_default();
-            row.tag_ids = tags_map.remove(&row.id).unwrap_or_default();
-        }
-
-        account_rows.into_iter().map(Account::try_from).collect()
-    }
-
     /// Lists every account, including archived ones, ordered by name.
     ///
     /// Import path resolution needs archived accounts in the map: resolving a
@@ -3147,33 +3092,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn list_active_excludes_archived(pool: sqlx::SqlitePool) {
-        let svc = Service::new(pool.clone());
-        let _id1 = svc
-            .create()
-            .name("Active")
-            .account_type(bc_models::AccountType::Asset)
-            .call()
-            .await
-            .expect("create should succeed");
-        let id2 = svc
-            .create()
-            .name("Archived")
-            .account_type(bc_models::AccountType::Expense)
-            .call()
-            .await
-            .expect("create should succeed");
-        svc.archive(&id2, Cascade::Reject)
-            .await
-            .expect("archive should succeed");
-
-        let active = svc.list_active().await.expect("list should succeed");
-        assert_eq!(active.len(), 1);
-        let first = active.first().expect("one active account should exist");
-        assert_eq!(first.name(), "Active");
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
     async fn sibling_accounts_cannot_share_a_name(pool: SqlitePool) {
         let svc = Service::new(pool.clone());
         let parent = svc
@@ -3274,15 +3192,6 @@ mod tests {
             .await
             .expect("create gone");
         svc.archive(&gone, Cascade::Reject).await.expect("archive");
-
-        let active: Vec<AccountId> = svc
-            .list_active()
-            .await
-            .expect("list_active")
-            .into_iter()
-            .map(|a| a.id().clone())
-            .collect();
-        assert_eq!(active, vec![live.clone()], "list_active hides archived");
 
         let mut all: Vec<AccountId> = svc
             .list_all()
