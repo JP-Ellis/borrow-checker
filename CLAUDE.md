@@ -46,7 +46,13 @@ outside its tests. The backend is the local ledger, or a server under
 both, which `tests/cli/parity.rs` checks. When it needs more from the engine,
 add or extend a command. An operation that needs a file on this machine starts
 with `ctx.backend.local("…")?`, which refuses a server. One on the ledger's own
-files is a method in `bc-service/src/local.rs`.
+files is a method in `bc-service/src/local.rs`. `serve` runs `bc-server` in
+the same process, and `main.rs` dispatches it before a backend is chosen.
+
+**A CLI build needs no web bundle.** `bc-server` embeds
+`crates/bc-ui/dist-web/` in a release build and reads it from disk in a debug
+one. Without it a release `serve` refuses to start, and a debug one answers a
+page with 503. `mise run build:server` builds the bundle and then the CLI.
 
 DTO↔domain conversions live in the crate that owns the non-API side, as
 `From`/`TryFrom` (the orphan rule forbids hosting them in `bc-service`).
