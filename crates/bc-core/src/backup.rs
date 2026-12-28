@@ -294,12 +294,66 @@ impl Service {
     /// Closes the underlying connection pool.
     ///
     /// `SqlitePool` clones share the same underlying state, so closing this
-    /// service's clone closes the pool for the whole process. Callers use this
-    /// before an in-place restore swap so that no WAL connection remains that
-    /// could checkpoint stale frames onto the restored file.
+    /// service's clone closes the pool for the whole process. Every
+    /// connection has closed when this returns.
     #[inline]
     pub async fn close_pool(&self) {
         self.pool.close().await;
+    }
+
+    /// Replaces the live database with a backup, after a pre-restore snapshot
+    /// of it.
+    ///
+    /// `lock` keeps every other process off the database, so the snapshot holds
+    /// every write the swap replaces. The caller has no connection open either.
+    ///
+    /// # Arguments
+    ///
+    /// * `candidate` - Path to the backup or ledger file to restore.
+    /// * `lock` - The lock on the database to replace.
+    /// * `policy` - Names the backup directory the snapshot goes to.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] if the live database cannot be snapshotted, or
+    /// `candidate` cannot replace it. The database is unchanged in either case.
+    #[inline]
+    pub async fn restore(
+        candidate: &Path,
+        lock: &crate::SwapLock<'_>,
+        policy: &BackupPolicy,
+    ) -> BcResult<()> {
+        let db_path = lock.db_path();
+        if db_path.try_exists()? {
+            let pool = open_existing(db_path, SqliteJournalMode::Wal).await?;
+            let snapshot = Self::snapshot_before_restore(&pool, db_path, policy).await;
+            pool.close().await;
+            snapshot?;
+        }
+        Self::swap_in(candidate, db_path).await
+    }
+
+    /// Snapshots the ledger open in `pool` into its own backup pool.
+    async fn snapshot_before_restore(
+        pool: &SqlitePool,
+        db_path: &Path,
+        policy: &BackupPolicy,
+    ) -> BcResult<()> {
+        let ledger_id = crate::ledger::read(pool).await?.ok_or_else(|| {
+            BcError::InvalidInput(format!(
+                "{} has no ledger ID, so it cannot be backed up first",
+                db_path.display()
+            ))
+        })?;
+        Self::new(
+            pool.clone(),
+            db_path.to_path_buf(),
+            ledger_id,
+            policy.clone(),
+        )
+        .pre_restore_snapshot()
+        .await?;
+        Ok(())
     }
 
     /// Atomically swaps a backup file in as the live database,
@@ -326,9 +380,8 @@ impl Service {
     /// original database), never half-written, so an interrupted restore
     /// cannot corrupt the live database.
     ///
-    /// The caller MUST ensure no live connection holds the database (see
-    /// [`close_pool`](Self::close_pool)); the GUI performs the swap before any
-    /// pool is opened.
+    /// The caller MUST ensure no live connection holds the database, which
+    /// [`restore`](Self::restore) does.
     ///
     /// # Arguments
     ///
@@ -346,8 +399,7 @@ impl Service {
     /// keeps changing while it is read, or another [`BcError`] if the copy,
     /// the ID stamp, a sidecar removal (other
     /// than the sidecar being absent) or the rename fails.
-    #[inline]
-    pub async fn swap_in(candidate: &Path, db_path: &Path) -> BcResult<()> {
+    async fn swap_in(candidate: &Path, db_path: &Path) -> BcResult<()> {
         let live_id = read_file_ledger_id(db_path).await;
         let tmp = sibling(db_path, ".restore-tmp");
         let prepared = async {
@@ -423,8 +475,7 @@ impl Service {
     ///
     /// Returns [`BcError`] if the directory cannot be created, `VACUUM INTO`
     /// fails, or the rename fails.
-    #[inline]
-    pub async fn pre_restore_snapshot(&self) -> BcResult<BackupRecord> {
+    async fn pre_restore_snapshot(&self) -> BcResult<BackupRecord> {
         self.write_managed_snapshot(BackupKind::PreRestore).await
     }
 

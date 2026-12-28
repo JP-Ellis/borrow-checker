@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -13,13 +15,14 @@ use crate::Handle;
 use crate::commands::plugins::load_plugin_registry;
 use crate::pending_restore;
 
-/// How long [`acquire_lock`] waits for another process to release the lock.
+/// How long a server waits for the database lock, and a restore for running
+/// commands.
 ///
 /// A server started to replace another can overlap its exit.
-const LOCK_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// Pause between lock attempts while waiting.
-const LOCK_RETRY: Duration = Duration::from_millis(100);
+pub(crate) const LOCK_RETRY: Duration = Duration::from_millis(100);
 
 /// Services and startup snapshot shared by every command.
 ///
@@ -95,6 +98,9 @@ pub struct AppState {
     /// Held for the life of a server's state: keeps a second server off the
     /// database. `None` for a state from [`Self::open_shared`].
     pub(crate) lock: Option<bc_core::DbLock>,
+    /// A command's share of the database, which keeps a restore from replacing
+    /// it. `None` for a server, and once [`Self::close`] has run.
+    share: Mutex<Option<bc_core::OpenLock>>,
 }
 
 impl AppState {
@@ -148,8 +154,9 @@ impl AppState {
     /// Opens the database named by `settings` for one short-lived command, and
     /// builds every service.
     ///
-    /// The state holds no lock, so it works beside a running server. A pending
-    /// restore is applied first, which does need the lock for a moment.
+    /// The state shares the database with a running server and with other
+    /// commands. No restore can replace the database until [`Self::close`], or
+    /// the end of the process. A pending restore is applied first.
     ///
     /// # Arguments
     ///
@@ -161,14 +168,14 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// Returns [`bc_api::BcError::Conflict`] if a restore is pending while a
-    /// server holds the lock, or [`bc_api::BcError::Internal`] if that restore
+    /// Returns [`bc_api::BcError::Conflict`] if a restore is still running, or
+    /// pending while a server holds the lock, or [`bc_api::BcError::Internal`] if that restore
     /// fails, the database cannot be opened or migrated, or seeding fails.
     #[inline]
     pub async fn open_shared(settings: &bc_config::Settings) -> Result<Self, bc_api::BcError> {
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
-        pending_restore::settle_pending_restore(&db_path).await?;
-        Self::build(settings, db_path, None, |_| {}).await
+        let share = pending_restore::open_lock(&db_path, &backup_policy(settings)).await?;
+        Self::build(settings, db_path, Held::Share(share), |_| {}).await
     }
 
     /// Opens the state as [`Self::open`] does, letting `register` add
@@ -194,13 +201,15 @@ impl AppState {
         register: impl FnOnce(&mut bc_core::ImporterRegistry),
     ) -> Result<Self, bc_api::BcError> {
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
-        let lock = acquire_lock(&db_path).await.map_err(|e| internal(&e))?;
+        let lock = retry_while_in_use(LOCK_WAIT, || bc_core::DbLock::acquire(&db_path))
+            .await
+            .map_err(|e| internal(&e))?;
         // A failed restore leaves the database as it was, so the server still
         // starts on it.
-        if let Err(e) = pending_restore::apply(&db_path).await {
+        if let Err(e) = pending_restore::apply(&lock, &backup_policy(settings)).await {
             tracing::error!(error = %e, "starting without the pending restore");
         }
-        Self::build(settings, db_path, Some(lock), register).await
+        Self::build(settings, db_path, Held::Database(lock), register).await
     }
 
     /// Opens the pool at `db_path` and builds every service over it.
@@ -209,7 +218,7 @@ impl AppState {
     ///
     /// * `settings` - Loaded configuration.
     /// * `db_path` - Path of the database file, with no restore pending.
-    /// * `lock` - The database lock, for a state that keeps it.
+    /// * `held` - The lock the state keeps.
     /// * `register` - Adds importers to the registry the engine runs.
     ///
     /// # Returns
@@ -223,16 +232,15 @@ impl AppState {
     async fn build(
         settings: &bc_config::Settings,
         db_path: PathBuf,
-        lock: Option<bc_core::DbLock>,
+        held: Held,
         register: impl FnOnce(&mut bc_core::ImporterRegistry),
     ) -> Result<Self, bc_api::BcError> {
+        let (lock, share) = match held {
+            Held::Database(lock) => (Some(lock), None),
+            Held::Share(share) => (None, Some(share)),
+        };
         let b = settings.backup();
-        let policy = bc_core::BackupPolicy::new(
-            b.resolved_dir(),
-            b.retain_count(),
-            b.retain_days(),
-            b.auto_pre_migration(),
-        );
+        let policy = backup_policy(settings);
         let pool = bc_core::open_db_with_backup(&db_path, &policy, settings.display_commodity())
             .await
             .map_err(|e| internal(&e))?;
@@ -320,13 +328,23 @@ impl AppState {
             auto_pre_discard: b.auto_pre_discard(),
             startup_backup_dir,
             lock,
+            share: Mutex::new(share),
         })
     }
 
-    /// Closes the shared pool, checkpointing the WAL into the database file.
+    /// Closes the shared pool, checkpointing the WAL into the database file,
+    /// and then lets a restore replace it.
     #[inline]
     pub async fn close(&self) {
         self.backup.close_pool().await;
+        let share = self
+            .share
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(open) = share {
+            open.release();
+        }
     }
 
     /// Returns the open ledger's backup pool as of startup; a restore is
@@ -348,11 +366,31 @@ fn internal(e: &dyn core::fmt::Display) -> bc_api::BcError {
     bc_api::BcError::Internal(e.to_string())
 }
 
-/// Takes the database lock, retrying while another process holds it.
+/// The lock a state keeps on its database.
+enum Held {
+    /// A server's.
+    Database(bc_core::DbLock),
+    /// A command's.
+    Share(bc_core::OpenLock),
+}
+
+/// The backup directory and retention `settings` configure.
+pub(crate) fn backup_policy(settings: &bc_config::Settings) -> bc_core::BackupPolicy {
+    let b = settings.backup();
+    bc_core::BackupPolicy::new(
+        b.resolved_dir(),
+        b.retain_count(),
+        b.retain_days(),
+        b.auto_pre_migration(),
+    )
+}
+
+/// Takes a lock, retrying while another process keeps it.
 ///
 /// # Arguments
 ///
-/// * `db_path` - Path of the database file to lock.
+/// * `wait` - How long to retry for.
+/// * `acquire` - Tries once to take the lock.
 ///
 /// # Returns
 ///
@@ -361,14 +399,15 @@ fn internal(e: &dyn core::fmt::Display) -> bc_api::BcError {
 /// # Errors
 ///
 /// Returns [`bc_core::BcError::DatabaseInUse`] if the lock is still held after
-/// [`LOCK_WAIT`], or any other error from [`bc_core::DbLock::acquire`] at once.
-pub(crate) async fn acquire_lock(db_path: &Path) -> bc_core::BcResult<bc_core::DbLock> {
+/// `wait`, or any other error from `acquire` at once.
+pub(crate) async fn retry_while_in_use<T>(
+    wait: Duration,
+    acquire: impl Fn() -> bc_core::BcResult<T>,
+) -> bc_core::BcResult<T> {
     let started = Instant::now();
     loop {
-        let result = bc_core::DbLock::acquire(db_path);
-        if matches!(result, Err(bc_core::BcError::DatabaseInUse(_)))
-            && started.elapsed() < LOCK_WAIT
-        {
+        let result = acquire();
+        if matches!(result, Err(bc_core::BcError::DatabaseInUse(_))) && started.elapsed() < wait {
             tokio::time::sleep(LOCK_RETRY).await;
             continue;
         }
@@ -634,18 +673,124 @@ mod tests {
         let shared = AppState::open_shared(&settings_in(&dir))
             .await
             .expect("open");
-        // A server that came and went since leaves its own restore behind.
-        request_restore(&dir, &dir.path().join("superseded.sqlite"));
 
-        shared
-            .call::<bc_api::commands::RestoreDatabase>(bc_api::commands::RestoreDatabaseArgs {
-                path: backup.to_str().expect("utf8").to_owned(),
-            })
-            .await
-            .expect("restore");
+        restore(&shared, &backup).await.expect("restore");
 
         let reopened = AppState::open(&settings_in(&dir)).await.expect("reopen");
         assert_eq!(account_names(&reopened).await, ["InBackup"]);
+    }
+
+    /// Asks `state` to restore `backup`.
+    async fn restore(state: &AppState, backup: &Path) -> Result<(), bc_api::BcError> {
+        let path = backup.to_str().expect("utf8").to_owned();
+        state
+            .call::<bc_api::commands::RestoreDatabase>(bc_api::commands::RestoreDatabaseArgs {
+                path,
+            })
+            .await
+            .map(|reply| reply.value)
+    }
+
+    #[rstest]
+    #[case::from_a_server(true)]
+    #[case::from_a_command(false)]
+    #[tokio::test]
+    async fn a_restore_refuses_while_a_command_has_the_ledger_open(#[case] from_server: bool) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let settings = settings_in(&dir);
+        let command = AppState::open_shared(&settings).await.expect("open");
+        let restorer = if from_server {
+            AppState::open(&settings).await
+        } else {
+            AppState::open_shared(&settings).await
+        }
+        .expect("open beside the command");
+
+        let refused = restore(&restorer, &backup).await;
+        create_account(&command, "AfterRefusal").await;
+        restorer.close().await;
+        drop(restorer);
+        command.close().await;
+
+        assert!(
+            matches!(refused, Err(bc_api::BcError::Conflict(_))),
+            "{refused:?}"
+        );
+        let next = AppState::open(&settings).await.expect("no restore is left");
+        assert_eq!(
+            account_names(&next).await,
+            ["AfterBackup", "AfterRefusal", "InBackup"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pending_restore_is_cancelled_while_a_command_has_the_ledger_open() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let settings = settings_in(&dir);
+        let command = AppState::open_shared(&settings).await.expect("open");
+        request_restore(&dir, &backup);
+
+        let server = AppState::open(&settings).await.expect("open");
+        create_account(&command, "AfterRefusal").await;
+        command.close().await;
+        server.close().await;
+        drop(server);
+
+        let next = AppState::open(&settings).await.expect("reopen");
+        assert_eq!(
+            account_names(&next).await,
+            ["AfterBackup", "AfterRefusal", "InBackup"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_write_after_the_restore_request_is_in_the_pre_restore_backup() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let settings = settings_in(&dir);
+        let server = AppState::open(&settings).await.expect("open");
+        restore(&server, &backup).await.expect("restore");
+        create_account(&server, "AfterRequest").await;
+        server.close().await;
+        drop(server);
+
+        let restored = AppState::open_shared(&settings).await.expect("open");
+        assert_eq!(account_names(&restored).await, ["InBackup"]);
+        let backups = restored.backup.list().expect("list backups");
+        let replaced = backups
+            .iter()
+            .find(|b| b.kind == bc_core::BackupKind::PreRestore)
+            .expect("a pre-restore backup");
+        restore(&restored, &replaced.path).await.expect("undo");
+
+        let undone = AppState::open(&settings).await.expect("reopen");
+        assert_eq!(
+            account_names(&undone).await,
+            ["AfterBackup", "AfterRequest", "InBackup"]
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_started_together_share_the_restored_ledger() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = ledger_with_backup(&dir).await;
+        let settings = settings_in(&dir);
+        request_restore(&dir, &backup);
+
+        let (first, second) = tokio::join!(
+            AppState::open_shared(&settings),
+            AppState::open_shared(&settings)
+        );
+        let states = [first.expect("first"), second.expect("second")];
+        let [one, other] = &states;
+        create_account(one, "One").await;
+        create_account(other, "Other").await;
+
+        for state in &states {
+            assert_eq!(account_names(state).await, ["InBackup", "One", "Other"]);
+        }
     }
 
     #[tokio::test]
@@ -657,12 +802,7 @@ mod tests {
             .expect("open");
         let server = AppState::open(&settings_in(&dir)).await.expect("open");
 
-        let refused = shared
-            .call::<bc_api::commands::RestoreDatabase>(bc_api::commands::RestoreDatabaseArgs {
-                path: backup.to_str().expect("utf8").to_owned(),
-            })
-            .await
-            .err();
+        let refused = restore(&shared, &backup).await.err();
 
         assert!(
             matches!(&refused, Some(bc_api::BcError::Internal(why)) if why.contains("in use")),

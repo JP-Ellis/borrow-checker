@@ -25,8 +25,8 @@ impl AppContext {
     ///
     /// # Errors
     ///
-    /// Returns [`bc_api::BcError::Conflict`] if a restore is pending while a
-    /// server holds the database, or [`bc_api::BcError::Internal`] if that
+    /// Returns [`bc_api::BcError::Conflict`] if a restore is still running, or
+    /// pending while a server holds the database, or [`bc_api::BcError::Internal`] if that
     /// restore fails or the database cannot be opened or migrated.
     #[inline]
     pub async fn open(settings: &bc_config::Settings, json: bool) -> crate::error::CliResult<Self> {
