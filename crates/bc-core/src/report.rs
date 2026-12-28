@@ -75,16 +75,16 @@ impl Row {
 pub struct Report {
     /// Rows in pre-order, so a caller renders the tree by indenting on `depth`.
     pub rows: Vec<Row>,
-    /// Legs matched by the query but not summed into any row.
+    /// Legs matched by the query whose value is not, or not wholly, in a row.
     ///
     /// This counts legs excluded for a commodity mismatch (**excluded, never
-    /// converted** — conversion is deferred to the FX work); elided legs
-    /// whose transaction had a single-elided residual that carried no entry
-    /// for the requested commodity; and elided legs whose residual could not
-    /// be computed at all (e.g. an overflow while summing sibling legs). It
-    /// does **not** count legs belonging to a transaction with more than one
-    /// elided leg — those are counted only in [`Self::ambiguous_transactions`].
-    /// A non-zero count must be surfaced to the user.
+    /// converted** — conversion is deferred to the FX work); elided legs whose
+    /// residual has no entry for the requested commodity, or has one beside
+    /// entries in others; and elided legs whose residual could not be computed
+    /// at all (e.g. an overflow while summing sibling legs). It does **not**
+    /// count legs belonging to a transaction with more than one elided leg —
+    /// those are counted only in [`Self::ambiguous_transactions`]. A non-zero
+    /// count must be surfaced to the user.
     pub excluded_postings: usize,
     /// Transactions carrying more than one elided leg, whose residual cannot
     /// be attributed to any single leg.
@@ -152,10 +152,11 @@ pub async fn category_totals(
             } else {
                 match residual.as_ref() {
                     Ok(crate::residual::Residual::Attributable(balances)) => {
-                        let Some(value) = balances.get(commodity) else {
+                        let found = balances.get(commodity);
+                        if found.is_none() || balances.iter().any(|(code, _)| code != commodity) {
                             excluded_postings = excluded_postings.saturating_add(1);
-                            continue;
-                        };
+                        }
+                        let Some(value) = found else { continue };
                         value
                     }
                     // Already reflected once per transaction in

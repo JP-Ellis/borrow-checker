@@ -9,7 +9,7 @@ exit_code: 0
   "ambiguous_transactions": 0,
   "commodity": "USD",
   "end": "2026-04-01",
-  "excluded_postings": 19,
+  "excluded_postings": 20,
   "rows": [
     {
       "account": "Assets",
