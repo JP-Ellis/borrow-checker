@@ -1,0 +1,52 @@
+---
+source: crates/bc-cli/tests/cli/help.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Serve the ledger on this machine to browsers and other machines.
+
+It runs until Ctrl-C or SIGTERM. After a restore it exits with status 75, so that a supervisor starts it again and the restore applies.
+
+The log goes to stderr, at level info unless `-v`, `-q` or `RUST_LOG` says otherwise. There is no result to print, so `--json` changes nothing. `BC_SERVER` and `[remote] url` are ignored, and `--server` is refused.
+
+Usage: borrow-checker serve [OPTIONS]
+
+Options:
+      --bind <ADDR>
+          Address and port to listen on; port 0 picks a free one.
+
+          Overrides `[server] bind` and `BC_SERVER__BIND`. Browsers do not sign in, so listen only on an interface you trust.
+
+      --json
+          Emit machine-readable JSON instead of human-readable output
+
+          [env: BC_JSON=]
+
+      --db-path <DB_PATH>
+          Path to the SQLite database file.
+
+          Overrides `db.path` from the config file, the `BC_DB__PATH` environment variable and the platform default.
+
+      --open
+          Open the web app in the default browser once the server listens
+
+      --server <URL>
+          Run the command on the BorrowChecker server at this URL.
+
+          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`.
+
+  -v, --verbose...
+          Increase log verbosity.
+
+          Pass once for info (`-v`), twice for debug (`-vv`), three times for trace (`-vvv`). Use `RUST_LOG` for fine-grained per-crate control.
+
+  -q, --quiet...
+          Decrease log verbosity.
+
+          Pass once for error-only output (`-q`). Use `RUST_LOG` for fine-grained per-crate control.
+
+  -h, --help
+          Print help (see a summary with '-h')
+----- stderr -----

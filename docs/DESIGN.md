@@ -62,12 +62,12 @@ borrow-checker/
 │   ├── bc-sdk/                 # plugin author SDK (published to crates.io separately)
 │   ├── bc-sdk-macros/          # proc-macro support for bc-sdk
 │   ├── bc-seed/                # seeded E2E fixture and synthetic benchmark ledgers
-│   ├── bc-cli/                 # CLI binary: arguments and output over bc-service
+│   ├── bc-cli/                 # the `borrow-checker` binary: arguments and output over bc-service
 │   ├── bc-api/                 # serde wire contract, and its TypeScript export
 │   ├── bc-service/             # every command's body, for the CLI and the web server
 │   ├── bc-ui/                  # Leptos frontend (WASM)
 │   ├── bc-wasm/                # money and period logic for the browser
-│   └── bc-server/              # web server: bc-ui and the RPC commands over HTTP
+│   └── bc-server/              # web server library: bc-ui and the RPC commands over HTTP
 ├── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
 └── web/                        # generated TypeScript types and client for the RPC commands, and the built bc-wasm
 ```
@@ -79,7 +79,7 @@ borrow-checker/
 - `bc-models` has no internal dependencies — it is the shared vocabulary for the whole workspace
 - `bc-core` depends on `bc-models`, and `bc-service` on `bc-core`
 - `bc-service` holds one handler per command in `bc-api`. `bc-cli` and `bc-server` are its two callers
-- `bc-cli` calls `bc-service` in-process, or a `bc-server` over HTTP, and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
+- `bc-cli` calls `bc-service` in-process, or a `bc-server` over HTTP, runs `bc-server` for `serve`, and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
 - `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch` and each uploaded statement to `AppState::store_upload`
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
@@ -826,7 +826,9 @@ The CLI parses arguments and prints results. Each subcommand calls the commands 
 
 `--server <url>`, else `BC_SERVER`, else `[remote] url` selects the server, and an empty value selects the local ledger. Remote mode opens no local ledger. Stdout and the exit code match local mode. Errors about the connection exit 1. The client sends each request once: it never retries, follows no redirect and uses no proxy, because a repeated request could record a transaction twice. `Command::WRITES` marks the commands that change stored data. Before the first one the CLI names the server on stderr, and when a connection is lost during one it says that the change may have been made. The server's settings decide periods and the display commodity, while a date left out means today on the client. An external subcommand gets `BC_SERVER` and `BC_TOKEN` in place of `BC_DB__PATH`. A token from the config file goes only to the server beside it (see §4.7). When it is not sent, the CLI says so, and `BC_TOKEN` is empty for the subcommand. See `docs/deploy/server.md`.
 
-Every built-in subcommand on the local ledger, except `completions`, opens it first, which applies a pending restore and then any pending migration. A command shares the database with a server and with other commands. `backup rekey` refuses while a server runs, and `restore` refuses while a server or another command has the database open (see §4.6).
+`serve` runs `bc-server` in the CLI's process, on the local ledger only. It ignores `BC_SERVER` and `[remote] url`, refuses `--server`, and holds the database lock until it stops. It exits with status 75 after a restore, for its supervisor to start it again. `--open` opens the page in a browser once the server listens. It prints no result, so `--json` changes nothing, and its log goes to stderr at level `info`. A release build without the web bundle refuses to serve.
+
+Every other built-in subcommand on the local ledger, except `completions`, opens it first, which applies a pending restore and then any pending migration. A command shares the database with a server and with other commands. `backup rekey` refuses while a server runs, and `restore` refuses while a server or another command has the database open (see §4.6).
 
 Commands:
 
@@ -846,6 +848,7 @@ borrow-checker export --format beancount [--level working|archive] [--period <pe
 borrow-checker report [net-worth|summary|categories]
 borrow-checker budget [list|create|archive|status|update]
 borrow-checker plugin [install|list|remove]
+borrow-checker serve [--bind <addr>] [--open]
 borrow-checker completions <bash|elvish|fish|powershell|zsh>
 ```
 
@@ -867,7 +870,7 @@ of use.
 
 `csv` and `json` native export are post-v1 additions (see §5.1 format compatibility table) and will extend the `--format` option when implemented.
 
-All commands support `--json` for structured output. `account`, `asset`, `tag`, `meta`, `commodity`, `merge`, `unmerge`, `suggest-transfers`, `plugin`, `backup`, `restore`, `budget`, `report`, `profile`, `import`, `sync`, `export` and `transaction` print the reply the web client gets, `{"value": …, "warnings": […]}`, where `value` is `null` for a command that returns nothing. With `-o`, `export` puts the paths it wrote in `value.files`. Warnings go to stderr with or without `--json`. An `import run` or `sync` report instead holds each profile's own warnings, on stdout. An error goes to stderr and sets the exit code: 2 for an unknown ID or name, 3 for an account already in the requested state, 4 for one not in the state the operation needs, 5 for input files to fix, 1 for anything else. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
+All commands but `serve` and `completions` support `--json` for structured output. `account`, `asset`, `tag`, `meta`, `commodity`, `merge`, `unmerge`, `suggest-transfers`, `plugin`, `backup`, `restore`, `budget`, `report`, `profile`, `import`, `sync`, `export` and `transaction` print the reply the web client gets, `{"value": …, "warnings": […]}`, where `value` is `null` for a command that returns nothing. With `-o`, `export` puts the paths it wrote in `value.files`. Warnings go to stderr with or without `--json`. An `import run` or `sync` report instead holds each profile's own warnings, on stdout. An error goes to stderr and sets the exit code: 2 for an unknown ID or name, 3 for an account already in the requested state, 4 for one not in the state the operation needs, 5 for input files to fix, 1 for anything else. Shell completions are generated on demand via `borrow-checker completions <bash|elvish|fish|powershell|zsh>`.
 
 Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (see §4.6) are CLI commands over the `bc-service` commands the web UI uses. `restore` takes a file name from `backup list`, or a path: a name without a directory always means a pooled backup, so a file in the current directory is `./name`. `backup --output`, `backup rekey`, `restore <path>`, `plugin install` and `plugin remove` work on local files only, refuse a server and have no web equivalent.
 

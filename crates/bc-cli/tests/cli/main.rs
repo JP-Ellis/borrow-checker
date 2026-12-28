@@ -24,6 +24,7 @@ mod profile;
 mod remote;
 mod report;
 mod restore;
+mod serve;
 mod sync;
 mod tag;
 mod transaction;

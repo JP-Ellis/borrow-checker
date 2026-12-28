@@ -32,13 +32,21 @@ use crate::remote::RemoteClient;
 )]
 #[tokio::main]
 async fn main() {
-    if let Err(e) = run(Cli::parse_with_externals()).await {
-        eprintln!("error: {e}");
-        std::process::exit(exit_code(&e));
+    match run(Cli::parse_with_externals()).await {
+        Ok(0_i32) => {}
+        Ok(status) => std::process::exit(status),
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(exit_code(&e));
+        }
     }
 }
 
 /// Runs the parsed command.
+///
+/// # Returns
+///
+/// The process exit status.
 ///
 /// # Errors
 ///
@@ -48,16 +56,21 @@ async fn main() {
     clippy::wildcard_enum_match_arm,
     reason = "every other command works on a ledger"
 )]
-async fn run(cli: Cli) -> CliResult<()> {
+async fn run(cli: Cli) -> CliResult<i32> {
     let Cli { global, command } = cli;
     match command {
         Commands::Completions(args) => {
-            if global.server.as_deref().is_some_and(|s| !s.is_empty()) {
-                return Err(CliError::Arg(
-                    "`completions` runs on this machine and takes no --server".to_owned(),
-                ));
+            refuse_server(&global, "completions")?;
+            commands::completions::execute(args)?;
+        }
+        Commands::Serve(args) => {
+            refuse_server(&global, "serve")?;
+            let mut settings = load_settings()?;
+            let _otel_guard = logging::setup_serve_tracing(global.verbose, global.quiet);
+            if let Some(db_path) = global.db_path {
+                settings.set_db_path(db_path);
             }
-            commands::completions::execute(args)
+            return commands::serve::execute(args, &settings).await;
         }
         Commands::External(words) => {
             let mut args = words.into_iter();
@@ -65,8 +78,23 @@ async fn run(cli: Cli) -> CliResult<()> {
             let remote = choose_remote(&global, &load_settings()?)?;
             external::run(&bin, args, global.db_path.as_deref(), remote.as_ref())
         }
-        ledger_command => run_on_ledger(ledger_command, global).await,
+        ledger_command => run_on_ledger(ledger_command, global).await?,
     }
+    Ok(0_i32)
+}
+
+/// Refuses an explicit `--server` for `command`, which runs on this machine.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if `--server` names a server.
+fn refuse_server(global: &GlobalArgs, command: &str) -> CliResult<()> {
+    if global.server.as_deref().is_some_and(|s| !s.is_empty()) {
+        return Err(CliError::Arg(format!(
+            "`{command}` runs on this machine and takes no --server"
+        )));
+    }
+    Ok(())
 }
 
 /// Runs a command that needs a ledger, on this machine or on a server.
@@ -106,7 +134,7 @@ async fn run_on_ledger(command: Commands, global: GlobalArgs) -> CliResult<()> {
         Commands::Merge(args) => commands::transfer::merge(args, &ctx).await,
         Commands::Unmerge(args) => commands::transfer::unmerge(args, &ctx).await,
         Commands::SuggestTransfers(args) => commands::transfer::suggest(args, &ctx).await,
-        Commands::Completions(_) | Commands::External(_) => {
+        Commands::Completions(_) | Commands::External(_) | Commands::Serve(_) => {
             unreachable!("handled before a ledger is chosen")
         }
     }

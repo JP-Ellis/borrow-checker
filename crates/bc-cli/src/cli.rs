@@ -19,6 +19,7 @@ use crate::commands::plugin;
 use crate::commands::profile;
 use crate::commands::report;
 use crate::commands::restore;
+use crate::commands::serve;
 use crate::commands::sync;
 use crate::commands::tag;
 use crate::commands::transaction;
@@ -133,6 +134,16 @@ pub enum Commands {
     Report(report::Args),
     /// Restore the database from a backup file.
     Restore(restore::Args),
+    /// Serve the ledger on this machine to browsers and other machines.
+    ///
+    /// It runs until Ctrl-C or SIGTERM. After a restore it exits with status 75,
+    /// so that a supervisor starts it again and the restore applies.
+    ///
+    /// The log goes to stderr, at level info unless `-v`, `-q` or `RUST_LOG`
+    /// says otherwise. There is no result to print, so `--json` changes
+    /// nothing. `BC_SERVER` and `[remote] url` are ignored, and `--server` is
+    /// refused.
+    Serve(serve::Args),
     /// Manage budgets.
     Budget(budget::Args),
     /// Manage tags.
@@ -153,7 +164,7 @@ pub enum Commands {
     Unmerge(transfer::UnmergeArgs),
     /// Suggest candidate transfer pairs to merge.
     SuggestTransfers(transfer::SuggestArgs),
-    /// Runs `borrow-checker-<name>`, e.g. `borrow-checker server`.
+    /// Runs the `borrow-checker-<name>` found beside the CLI or on `PATH`.
     #[command(external_subcommand)]
     External(Vec<OsString>),
 }
