@@ -3,6 +3,11 @@ import CardIndex from '../../CardIndex.svelte';
 
 const CARDS = [
   {
+    title: 'Full account view',
+    path: '/__test/page/accounts/full',
+    description: 'Sidebar, account bar, dashboard and register together.',
+  },
+  {
     title: 'AccountBar',
     path: '/__test/page/accounts/sticky-bar',
     description: 'Account path and balance: plain, filtered, stale and without figures.',
