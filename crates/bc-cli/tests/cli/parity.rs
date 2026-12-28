@@ -148,10 +148,16 @@ impl<'a> Session<'a> {
     }
 
     /// Masks what differs between two runs of one session.
+    #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
     fn mask(&self, text: String) -> String {
         let mut masked = self.ledger.filter(text);
         for handle in &self.handles {
-            masked = masked.replace(handle, "[HANDLE]");
+            // A handle can spell part of a word, such as `act`, so match it only
+            // in an export and as the second column of an apply.
+            masked = Regex::new(&format!(r#"(?m)(bc: "|^\w+ +){handle}\b"#))
+                .expect("valid regex")
+                .replace_all(&masked, "${1}[HANDLE]")
+                .into_owned();
         }
         for (pattern, label) in &self.masks {
             masked = pattern.replace_all(&masked, *label).into_owned();
