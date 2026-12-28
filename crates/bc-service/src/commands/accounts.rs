@@ -24,7 +24,8 @@ use crate::currencies::Currencies;
 ///
 /// * `state` - Shared application state.
 /// * `id` - The selected account.
-/// * `include_descendants` - When set, the account plus its active subtree.
+/// * `include_descendants` - When set, the account plus its whole subtree, archived
+///   accounts included.
 ///
 /// # Errors
 ///
@@ -1257,7 +1258,7 @@ impl Handle<bc_api::commands::ReverseTransaction> for AppState {
 ///
 /// * `account_id` - The account to query.
 /// * `commodity`  - Optional commodity code override. Defaults to the account's first commodity.
-/// * `include_descendants` - Fold the account's active subtree into the stats.
+/// * `include_descendants` - Fold the account's subtree into the stats.
 /// * `date_from`  - The inclusive start of the date window, or `None` for no start.
 /// * `date_until` - The exclusive end of the date window, or `None` for no end.
 /// * `filter`     - Active global filter, or `None` for the unfiltered fast path. When
@@ -1675,7 +1676,7 @@ impl Handle<bc_api::commands::GetTransactionAudit> for AppState {
 ///
 /// * `account_id` - The account to query.
 /// * `commodity`  - Optional commodity code. Defaults to the account's first commodity.
-/// * `include_descendants` - Fold the account's active subtree into the buckets.
+/// * `include_descendants` - Fold the account's subtree into the buckets.
 /// * `count`      - Optional bucket count (default 6).
 /// * `period`     - Optional bucket period (default Monthly).
 /// * `as_of`      - Optional reference date; the most recent bucket contains this
@@ -2764,6 +2765,109 @@ mod tests {
             .create(tx)
             .await
             .expect("seed transaction");
+    }
+
+    /// The sidebar, the dashboard, its chart and the register agree on a parent
+    /// whose archived child holds money.
+    #[tokio::test]
+    async fn every_view_of_a_parent_counts_its_archived_sub_account() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = open_state(&dir).await;
+        let assets = account(&state, "Assets", bc_models::AccountType::Asset, None).await;
+        let bank = account(&state, "Bank", bc_models::AccountType::Asset, Some(&assets)).await;
+        let old = account(&state, "Old", bc_models::AccountType::Asset, Some(&assets)).await;
+        let opening = account(&state, "Opening", bc_models::AccountType::Equity, None).await;
+        transfer(
+            &state,
+            &opening,
+            &bank,
+            jiff::civil::date(2026, 1, 1),
+            dec!(100),
+        )
+        .await;
+        transfer(
+            &state,
+            &opening,
+            &old,
+            jiff::civil::date(2026, 1, 2),
+            dec!(50),
+        )
+        .await;
+        state
+            .accounts
+            .archive(&old, bc_core::Cascade::Reject)
+            .await
+            .expect("archive");
+        let aud = |value| bc_api::Amount::new(value, "AUD");
+
+        let nodes: Vec<bc_api::AccountNode> = run(&state, commands::ListAccounts::NAME, json!({}))
+            .await
+            .expect("list");
+        let parent = nodes
+            .iter()
+            .find(|node| node.id == assets.to_string())
+            .expect("assets");
+        assert_eq!(parent.rollup, vec![aud(dec!(150))]);
+
+        let figures: bc_api::AccountStats = run(
+            &state,
+            commands::GetAccountStats::NAME,
+            json!({
+                "account_id": assets.to_string(),
+                "commodity": "AUD",
+                "include_descendants": true,
+                "date_from": "2026-01-01",
+                "date_until": "2026-02-01",
+                "filter": null,
+            }),
+        )
+        .await
+        .expect("stats");
+        assert_eq!(
+            (&figures.closing_balance, &figures.inflow, figures.tx_count),
+            (&aud(dec!(150)), &aud(dec!(150)), 2)
+        );
+
+        let chart: Vec<bc_api::SparkPoint> = run(
+            &state,
+            commands::GetAccountSparkline::NAME,
+            json!({
+                "account_id": assets.to_string(),
+                "commodity": "AUD",
+                "include_descendants": true,
+                "count": 1_u32,
+                "period": null,
+                "as_of": "2026-01-31",
+                "filter": null,
+            }),
+        )
+        .await
+        .expect("chart");
+        assert_eq!(
+            chart.iter().map(|point| &point.inflow).collect::<Vec<_>>(),
+            vec![&aud(dec!(150))]
+        );
+
+        let page: bc_api::RegisterPage = run(
+            &state,
+            commands::RegisterPage::NAME,
+            json!({ "request": {
+                "filter": { "query": "", "date_from": null, "date_until": null },
+                "account_id": assets.to_string(),
+                "include_descendants": true,
+                "cursor": null,
+                "limit": 10_u32,
+            }}),
+        )
+        .await
+        .expect("register");
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|row| row.balance_after.clone())
+                .collect::<Vec<_>>(),
+            vec![Some(aud(dec!(150))), Some(aud(dec!(100)))]
+        );
     }
 
     /// A bank with one open child, `Assets` > `Bank` > `Checking`.
