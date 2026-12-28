@@ -22,6 +22,7 @@ use crate::export::command;
 use crate::export::run_ok;
 use crate::export::seed;
 use crate::export::seed_tx;
+use crate::import;
 
 // MARK: Helpers
 
@@ -363,6 +364,115 @@ fn a_mixed_apply_is_taken_back_by_its_batch() {
 
     run_ok(ctx.command(), &["import", "discard", &apply_batch(&ctx)]);
     assert_eq!(plain(&ctx, &["transaction", "list"]), before);
+}
+
+/// Imports one supermarket purchase of 50.00 AUD into `Assets:Everyday`,
+/// which has two sub-accounts.
+fn seed_imported(ctx: &TestContext) {
+    import::statement(
+        ctx,
+        "Everyday",
+        "2026-01.csv",
+        &["2026-01-05,Supermarket,-50.00"],
+    );
+    import::profile(ctx, "everyday", "Everyday");
+    import::accounts(
+        ctx,
+        &[
+            "Assets:Everyday",
+            "Assets:Everyday:Holiday",
+            "Assets:Everyday:Bills",
+            "Expenses:Food",
+        ],
+    );
+    run_ok(import::command(ctx), &IMPORT);
+}
+
+/// The import [`seed_imported`] runs.
+const IMPORT: [&str; 4] = ["import", "run", "--profile", "everyday"];
+
+/// Replaces the statement leg of the [`seed_imported`] purchase with `legs`.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn replace_statement_leg(file: &Path, legs: &str) {
+    edit_file(file, |text| {
+        regex::Regex::new(r"(?m)^  Assets:Everyday .*\n")
+            .expect("valid regex")
+            .replace(&text, legs)
+            .into_owned()
+    });
+}
+
+/// The account, amount and ID of each posting of the only transaction.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn legs(ctx: &TestContext) -> Vec<(String, String, String)> {
+    let list = json(ctx, &["transaction", "list"]);
+    let rows = list
+        .pointer("/value")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions");
+    assert_eq!(rows.len(), 1, "{list}");
+    list.pointer("/value/0/transaction/postings")
+        .and_then(serde_json::Value::as_array)
+        .expect("postings")
+        .iter()
+        .map(|leg| {
+            let text = |pointer: &str| {
+                leg.pointer(pointer)
+                    .and_then(serde_json::Value::as_str)
+                    .expect("a posting field")
+                    .to_owned()
+            };
+            (
+                text("/account/name"),
+                text("/amount/Stored/value"),
+                text("/id"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_statement_leg_split_over_sub_accounts_survives_a_re_import_and_a_discard() {
+    let ctx = TestContext::new();
+    seed_imported(&ctx);
+    let stored = || {
+        json(&ctx, &["transaction", "list"])
+            .pointer("/value/0/transaction")
+            .cloned()
+    };
+    let before = stored();
+    let original = legs(&ctx);
+    let file = export_working(&ctx);
+    replace_statement_leg(
+        &file,
+        "  Assets:Everyday:Holiday  -30.00 AUD\n  Assets:Everyday:Bills  -20.00 AUD\n",
+    );
+
+    let output = apply(&ctx, &file, &[]);
+    assert!(output.contains("applied: 1 edited"), "{output}");
+    let split = legs(&ctx);
+    assert_eq!(
+        split
+            .iter()
+            .map(|(account, amount, _)| (account.as_str(), amount.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("Assets :: Everyday :: Holiday", "-30.00"),
+            ("Assets :: Everyday :: Bills", "-20.00"),
+            ("Expenses :: Food", "50.00"),
+        ]
+    );
+    let id = |legs: &[(String, String, String)]| legs.first().map(|leg| leg.2.clone());
+    assert_eq!(id(&split), id(&original), "the first part keeps the ID");
+
+    let batch = apply_batch(&ctx);
+    run_ok(import::command(&ctx), &IMPORT);
+    assert_eq!(legs(&ctx), split, "a re-import adds nothing");
+
+    run_ok(ctx.command(), &["import", "discard", &batch]);
+    assert_eq!(stored(), before);
+    run_ok(import::command(&ctx), &IMPORT);
+    assert_eq!(legs(&ctx), original, "the original leg keeps its reference");
 }
 
 /// Each way a file is refused whole.

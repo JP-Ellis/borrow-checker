@@ -20,6 +20,7 @@ use bc_models::PostingId;
 use bc_models::Reconciliation;
 use bc_models::Transaction;
 use bc_models::TransactionId;
+use rust_decimal::Decimal;
 
 use super::Sidecar;
 use super::resolve::Resolver;
@@ -152,7 +153,10 @@ fn unwritable(tx: &Transaction) -> Option<String> {
 /// Otherwise each file transaction gets one action, in file order. One
 /// without a handle is created. One with a handle is matched leg by leg
 /// against its snapshot, gets back every field the file does not spell, and
-/// is classified, first rule winning:
+/// is classified, first rule winning. A statement leg must match an equal
+/// leg, or legs on its own account and that account's descendants that sum to
+/// it; the first of those keeps its `PostingId`. Otherwise the transaction is
+/// refused.
 ///
 /// 1. a delete marker deletes when the stored transaction is unchanged since
 ///    export, and is refused otherwise;
@@ -438,13 +442,16 @@ where
     /// The first pass pairs legs equal in account and amount, in order, then
     /// hands each protected snapshot leg it left unpaired the file leg of an
     /// equal unprotected one, so dropping one of two identical lines keeps
-    /// the statement leg. The second pass pairs what is left by position. An
-    /// unpaired file leg keeps its fresh `PostingId`.
+    /// the statement leg. A protected leg still unpaired takes the first of
+    /// the legs that divide it, by [`divides`], and the rest of those
+    /// are new. The last pass pairs what is left by position. An unpaired
+    /// file leg keeps its fresh `PostingId`.
     ///
     /// # Errors
     ///
-    /// Returns the refusal when a protected snapshot leg finds no equal
-    /// file leg in the first pass.
+    /// Returns the refusal when a protected snapshot leg finds neither an
+    /// equal file leg nor legs that divide it, or when two could be divided
+    /// into the same file leg.
     fn match_legs(&self, file: &[Posting], snapshot: &[Posting]) -> Result<Vec<Posting>, String> {
         let mut taken = vec![false; snapshot.len()];
         let mut pairs: Vec<Option<usize>> = file
@@ -463,15 +470,48 @@ where
             .collect();
         self.prefer_protected(snapshot, &mut pairs, &mut taken);
 
-        if let Some((old, _)) = snapshot
+        let lost: Vec<Lost<'_>> = snapshot
             .iter()
+            .enumerate()
             .zip(&taken)
-            .find(|&(old, &used)| !used && self.protected.contains(old.id()))
-        {
-            return Err(format!(
-                "statement leg changed or removed: {}",
-                self.describe(old)
-            ));
+            .filter(|&((_, old), &used)| !used && self.protected.contains(old.id()))
+            .map(|((index, old), _)| Lost {
+                index,
+                old,
+                legs: file
+                    .iter()
+                    .enumerate()
+                    .zip(&pairs)
+                    .filter(|&((_, leg), pair)| {
+                        pair.is_none()
+                            && self.resolver.is_within(leg.account_id(), old.account_id())
+                    })
+                    .map(|(leg, _)| leg)
+                    .collect(),
+            })
+            .collect();
+        let mut parts: HashSet<usize> = HashSet::new();
+        for &(k, leg) in lost.iter().flat_map(|leg| &leg.legs) {
+            if !parts.insert(k) {
+                return Err(format!(
+                    "ambiguous: {} could replace more than one statement leg",
+                    self.describe(leg)
+                ));
+            }
+        }
+        for Lost { index, old, legs } in lost {
+            let Some(&(first, _)) = legs.first().filter(|_| divides(old, &legs)) else {
+                return Err(format!(
+                    "statement leg changed or removed: {}",
+                    self.describe(old)
+                ));
+            };
+            if let Some(pair) = pairs.get_mut(first) {
+                *pair = Some(index);
+            }
+            if let Some(slot) = taken.get_mut(index) {
+                *slot = true;
+            }
         }
 
         let mut free = taken
@@ -479,8 +519,10 @@ where
             .enumerate()
             .filter(|&(_, &used)| !used)
             .map(|(j, _)| j);
-        for pair in pairs.iter_mut().filter(|pair| pair.is_none()) {
-            *pair = free.next();
+        for (k, pair) in pairs.iter_mut().enumerate() {
+            if pair.is_none() && !parts.contains(&k) {
+                *pair = free.next();
+            }
         }
         Ok(file
             .iter()
@@ -632,6 +674,42 @@ where
             None => format!("{account} (elided)"),
         }
     }
+}
+
+/// A statement leg with no equal file leg.
+struct Lost<'a> {
+    /// Its index in the snapshot.
+    index: usize,
+    /// The leg itself.
+    old: &'a Posting,
+    /// The unpaired file legs that could stand for it, each with its index in
+    /// the file.
+    legs: Vec<(usize, &'a Posting)>,
+}
+
+/// Whether the file's `legs`, all on the account of the statement leg `old`
+/// or on its descendants, stand for `old`.
+///
+/// They do when each states an amount in `old`'s commodity and the amounts
+/// sum to `old`'s exactly, so the statement account's balance with its
+/// descendants does not move. A leg with a price or a cost may move whole but
+/// not be divided: a total price or cost has no one division.
+fn divides(old: &Posting, legs: &[(usize, &Posting)]) -> bool {
+    let Some(whole) = old.amount() else {
+        return false;
+    };
+    let annotated = |leg: &Posting| leg.price().is_some() || leg.cost().is_some();
+    if legs.len() > 1 && (annotated(old) || legs.iter().any(|&(_, leg)| annotated(leg))) {
+        return false;
+    }
+    legs.iter()
+        .try_fold(Decimal::ZERO, |sum, &(_, leg)| {
+            let amount = leg
+                .amount()
+                .filter(|amount| amount.commodity() == whole.commodity())?;
+            sum.checked_add(amount.value())
+        })
+        .is_some_and(|sum| sum == whole.value())
 }
 
 /// `file` carrying the identity of the snapshot leg `old` it was paired with.
@@ -798,6 +876,7 @@ mod tests {
     use bc_models::MetaValue;
     use bc_models::Metadata;
     use bc_models::Posting;
+    use bc_models::Quote;
     use bc_models::Reconciliation;
     use bc_models::Tag;
     use bc_models::TagId;
@@ -828,6 +907,7 @@ mod tests {
         bank: AccountId,
         food: AccountId,
         fees: AccountId,
+        holiday: AccountId,
         equity: AccountId,
         trip: TagId,
         paths: HashMap<AccountId, String>,
@@ -850,9 +930,13 @@ mod tests {
         let bank = AccountId::new();
         let food = AccountId::new();
         let fees = AccountId::new();
+        let holiday = AccountId::new();
         let equity = AccountId::new();
         let accounts = HashMap::from([
             ("Assets:Bank".to_owned(), bank.clone()),
+            ("Assets:Bank:Holiday".to_owned(), holiday.clone()),
+            ("Assets:Bank:Bills".to_owned(), AccountId::new()),
+            ("Assets:Bankrupt".to_owned(), AccountId::new()),
             ("Expenses:Food".to_owned(), food.clone()),
             ("Expenses:Fees".to_owned(), fees.clone()),
             ("Equity".to_owned(), equity.clone()),
@@ -875,6 +959,7 @@ mod tests {
             bank,
             food,
             fees,
+            holiday,
             equity,
             tag_paths: HashMap::from([(trip.clone(), "trip".to_owned())]),
             trip,
@@ -1401,6 +1486,163 @@ mod tests {
         edit_of(applied);
     }
 
+    /// A price of one US dollar a unit.
+    fn usd_price() -> Quote {
+        Quote::PerUnit(Amount::new(dec!(1.00), CommodityCode::new("USD")))
+    }
+
+    fn priced(mut raw: RawPosting) -> RawPosting {
+        raw.price = Some(usd_price());
+        raw
+    }
+
+    fn costed(mut raw: RawPosting) -> RawPosting {
+        raw.cost = Some(Cost::builder().basis(usd_price()).build());
+        raw
+    }
+
+    /// The 50 statement leg becomes `legs`, and the food leg changes too.
+    #[rstest]
+    #[case::moved(vec![raw_leg("Assets:Bank:Holiday", dec!(-50.00))])]
+    #[case::moved_with_a_price(vec![priced(raw_leg("Assets:Bank:Holiday", dec!(-50.00)))])]
+    #[case::moved_with_a_cost(vec![costed(raw_leg("Assets:Bank:Holiday", dec!(-50.00)))])]
+    #[case::split_over_sub_accounts(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-30.00)),
+        raw_leg("Assets:Bank:Bills", dec!(-20)),
+    ])]
+    #[case::part_stays(vec![
+        raw_leg("Assets:Bank", dec!(-30.00)),
+        raw_leg("Assets:Bank:Holiday", dec!(-20.00)),
+    ])]
+    #[case::opposite_signs(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-70.00)),
+        raw_leg("Assets:Bank:Bills", dec!(20.00)),
+    ])]
+    fn a_statement_leg_divides_over_its_sub_accounts(#[case] legs: Vec<RawPosting>) {
+        let l = ledger();
+        let tx = purchase(&l);
+        let [bank, food] = <[PostingId; 2]>::try_from(ids(&tx)).expect("two legs");
+        let count = legs.len();
+        let mut raw = raw_from(&tx, Some("a1b"), &l);
+        raw.postings = legs;
+        raw.postings.push(raw_leg("Expenses:Fees", dec!(50.00)));
+
+        let plan = run(&l, vec![raw], &[("a1b", &tx)], &[&tx], &[&bank]).expect("plans");
+
+        let (_, edited) = edit_of(only(&plan));
+        let kept = ids(edited);
+        assert_eq!(kept.len(), count.saturating_add(1));
+        assert_eq!(kept.first(), Some(&bank), "the first part keeps the ID");
+        assert_eq!(kept.last(), Some(&food), "no part takes the food leg's ID");
+        assert_eq!(
+            kept.iter().filter(|id| **id == food).count(),
+            1,
+            "each other part is new"
+        );
+    }
+
+    #[rstest]
+    #[case::wrong_total(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-30.00)),
+        raw_leg("Assets:Bank:Bills", dec!(-19.99)),
+    ])]
+    #[case::outside_the_account(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-30.00)),
+        raw_leg("Expenses:Fees", dec!(-20.00)),
+    ])]
+    #[case::sibling_with_the_same_prefix(vec![raw_leg("Assets:Bankrupt", dec!(-50.00))])]
+    #[case::elided_part(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-50.00)),
+        RawPosting::builder().account("Assets:Bank:Bills").build(),
+    ])]
+    #[case::other_commodity(vec![RawPosting::builder()
+        .account("Assets:Bank:Holiday")
+        .amount(Amount::new(dec!(-50.00), CommodityCode::new("USD")))
+        .build()])]
+    #[case::split_with_a_price(vec![
+        priced(raw_leg("Assets:Bank:Holiday", dec!(-30.00))),
+        raw_leg("Assets:Bank:Bills", dec!(-20.00)),
+    ])]
+    #[case::split_with_a_cost(vec![
+        raw_leg("Assets:Bank:Holiday", dec!(-30.00)),
+        costed(raw_leg("Assets:Bank:Bills", dec!(-20.00))),
+    ])]
+    fn any_other_division_of_a_statement_leg_is_refused(#[case] legs: Vec<RawPosting>) {
+        let l = ledger();
+        let tx = purchase(&l);
+        let bank = ids(&tx).first().cloned().expect("bank leg");
+        let mut raw = raw_from(&tx, Some("a1b"), &l);
+        raw.postings.splice(0..1, legs);
+
+        let plan = run(&l, vec![raw], &[("a1b", &tx)], &[&tx], &[&bank]).expect("plans");
+
+        assert_eq!(
+            refusal_of(only(&plan)),
+            "statement leg changed or removed: Assets:Bank -50.00 AUD"
+        );
+    }
+
+    /// The leg is priced as stored; the file drops the price from both parts.
+    #[test]
+    fn a_priced_statement_leg_does_not_split() {
+        let l = ledger();
+        let bank = Posting::builder()
+            .id(PostingId::new())
+            .account_id(l.bank.clone())
+            .amount(aud(dec!(-50.00)))
+            .price(usd_price())
+            .build();
+        let tx = stored(vec![bank.clone()], Metadata::default());
+        let mut raw = raw_from(&tx, Some("a1b"), &l);
+        raw.postings = vec![
+            raw_leg("Assets:Bank:Holiday", dec!(-30.00)),
+            raw_leg("Assets:Bank:Bills", dec!(-20.00)),
+        ];
+
+        let plan = run(&l, vec![raw], &[("a1b", &tx)], &[&tx], &[bank.id()]).expect("plans");
+
+        assert_eq!(
+            refusal_of(only(&plan)),
+            "statement leg changed or removed: Assets:Bank -50.00 AUD"
+        );
+    }
+
+    /// Two statement legs, one on the account of the other or above it, both
+    /// moved to a sub-account of both.
+    #[rstest]
+    #[case::same_account(false)]
+    #[case::nested_accounts(true)]
+    fn a_move_two_statement_legs_could_claim_is_refused(#[case] nested: bool) {
+        let l = ledger();
+        let second = if nested { &l.holiday } else { &l.bank };
+        let tx = stored(
+            vec![leg(&l.bank, dec!(-50.00)), leg(second, dec!(-20.00))],
+            Metadata::default(),
+        );
+        let [first_id, second_id] = <[PostingId; 2]>::try_from(ids(&tx)).expect("two legs");
+        let mut raw = raw_from(&tx, Some("a1b"), &l);
+        let target = if nested {
+            "Assets:Bank:Holiday"
+        } else {
+            "Assets:Bank:Bills"
+        };
+        raw.postings = vec![raw_leg(target, dec!(-50.00)), raw_leg(target, dec!(-20.01))];
+
+        let plan = run(
+            &l,
+            vec![raw],
+            &[("a1b", &tx)],
+            &[&tx],
+            &[&first_id, &second_id],
+        )
+        .expect("plans");
+
+        assert_eq!(
+            refusal_of(only(&plan)),
+            format!("ambiguous: {target} -50.00 AUD could replace more than one statement leg")
+        );
+    }
+
     /// Of two identical bank lines, one a statement leg, the file drops
     /// one: the statement leg keeps its line whichever order the snapshot
     /// holds them in.
@@ -1812,7 +2054,7 @@ mod tests {
             .id(PostingId::new())
             .account_id(l.food.clone())
             .amount(aud(dec!(50.00)))
-            .price(bc_models::Quote::PerUnit(aud(dec!(1.0))))
+            .price(Quote::PerUnit(aud(dec!(1.0))))
             .tag_ids(vec![l.trip.clone()])
             .spread_from(date(2026, 3, 1))
             .spread_until(date(2026, 3, 31))
@@ -1845,7 +2087,7 @@ mod tests {
     fn flattened_line_breaks_are_unchanged_and_keep_the_stored_spelling() {
         let l = ledger();
         let lot = Cost::builder()
-            .basis(bc_models::Quote::PerUnit(aud(dec!(5.00))))
+            .basis(Quote::PerUnit(aud(dec!(5.00))))
             .label("lot\r\none")
             .build();
         let costed = Posting::builder()

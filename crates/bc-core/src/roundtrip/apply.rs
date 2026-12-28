@@ -977,16 +977,9 @@ fn renamed_problem<'t>(
     let mut names: Vec<String> = renamed
         .iter()
         .filter(|&id| {
-            let Some(root) = resolver.account_path(id) else {
-                return accounts.contains(id);
-            };
-            accounts.iter().any(|&account| {
-                account == id
-                    || resolver.account_path(account).is_some_and(|path| {
-                        path.strip_prefix(root)
-                            .is_some_and(|rest| rest.starts_with(':'))
-                    })
-            })
+            accounts
+                .iter()
+                .any(|account| resolver.is_within(account, id))
         })
         .map(|id| {
             resolver

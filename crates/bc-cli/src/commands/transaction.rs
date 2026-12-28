@@ -76,6 +76,10 @@ pub enum Command {
     /// review. A file naming an unknown account, tag, commodity or metadata
     /// key is refused whole and exits 5. `import discard` takes the batch
     /// back.
+    ///
+    /// A statement leg may move to a sub-account of its account, or be split
+    /// over several, when the amounts still sum to it. Any other change to it
+    /// refuses the transaction.
     Apply(apply::Args),
 }
 
