@@ -56,6 +56,12 @@ const SAMPLE = [
   }),
   account('Amex Platinum', 'Liability', { balance: amount('-2440.00') }),
   account('Old Saver', 'Asset', { closed_on: '2026-06-30' }),
+  account('Savings Pool', 'Asset', { rollup: [amount('150.00')], rollup_archived: ['AUD'] }),
+  account('Joint Household Account', 'Asset', {
+    closed_on: '2026-06-30',
+    rollup: [amount('1250.00'), amount('5.00', 'USD')],
+    rollup_archived: ['AUD'],
+  }),
 ];
 
 /** Each own balance matches its roll-up, so both panels read the same. */

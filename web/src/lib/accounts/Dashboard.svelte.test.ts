@@ -30,6 +30,7 @@ afterEach(() => vi.unstubAllGlobals());
 const BANK = assetNode('Bank', {
   balance: amount('1', 'USD'),
   rollup: [amount('1'), amount('1', 'USD')],
+  has_sub_accounts: true,
 });
 const SAVINGS = assetNode('Savings', { parent_id: 'bank', rollup: [amount('1')] });
 
@@ -87,7 +88,6 @@ async function dashboard(search = '') {
       get node() {
         return shown.node;
       },
-      nodes: [BANK, SAVINGS],
       include,
       get stats() {
         return figures;
@@ -191,6 +191,25 @@ test('the sub-accounts box asks for the account alone and saves its state', asyn
   expect(new IncludeDescendants().on).toBe(false);
   await box.click();
   expect(new IncludeDescendants().on).toBe(true);
+});
+
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])('with archived money in the figures %s and in the chart %s', async (figures, bucket) => {
+  const { screen, root, replies, writes } = await dashboard();
+  replies.get_account_stats = success({ ...statsOf('10'), includes_archived: figures });
+  replies.get_account_sparkline = success([
+    { label: 'jan', inflow: amount('5'), outflow: amount('2'), includes_archived: bucket },
+    { label: 'feb', inflow: amount('0'), outflow: amount('0'), includes_archived: false },
+  ]);
+  writes.bump();
+  await expect.element(root).toHaveAttribute('aria-busy', 'false');
+
+  const shown = (text: string | RegExp) => screen.getByText(text).elements().length === 1;
+  await expect.poll(() => shown('// includes archived accounts')).toBe(figures);
+  await expect.poll(() => shown(/^Cash Flow .*, includes archived\)$/)).toBe(bucket);
 });
 
 test('a refused filter replaces the figures and the chart', async () => {

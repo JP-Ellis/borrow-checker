@@ -9,6 +9,7 @@ import { amountTone, displayMetaFor } from '#lib/display-meta.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { formatAmount, type Notation } from '#lib/wasm.ts';
 import AccountHeader from './AccountHeader.svelte';
+import ArchivedNote from './ArchivedNote.svelte';
 
 interface Loading {
   /** Why the current request failed. */
@@ -19,8 +20,6 @@ interface Loading {
 
 interface Props {
   node: AccountNode;
-  /** Whether there are sub-accounts to include. */
-  hasChildren: boolean;
   include: { on: boolean };
   /** The dates the figures cover, such as `June 2026`. */
   range: string;
@@ -30,7 +29,7 @@ interface Props {
   detail: ComponentProps<typeof AccountHeader>['detail'];
 }
 
-const { node, hasChildren, include, range, stats, chart, detail }: Props = $props();
+const { node, include, range, stats, chart, detail }: Props = $props();
 
 const currencies = useCurrencies();
 const internal = $derived(
@@ -46,7 +45,7 @@ function text(amount: Amount | undefined, notation: Notation = 'standard'): stri
 </script>
 
 <section aria-label="account dashboard" aria-busy={stats.busy || chart.busy}>
-  {#if hasChildren}
+  {#if node.has_sub_accounts}
     <label>
       <input type="checkbox" bind:checked={include.on}>
       include sub-accounts
@@ -81,6 +80,9 @@ function text(amount: Amount | undefined, notation: Notation = 'standard'): stri
           : 'net_good'}
         >net {text(stats.value?.net)}</span
       >
+      {#if stats.value?.includes_archived}
+        <ArchivedNote />
+      {/if}
     </div>
 
     <div class="cards">
@@ -169,7 +171,8 @@ label {
 
 .balance_sub {
   display: flex;
-  gap: var(--bc-space-4);
+  flex-wrap: wrap;
+  gap: var(--bc-space-1) var(--bc-space-4);
   font-family: var(--bc-font-mono);
   font-size: var(--bc-text-caption);
   margin-top: var(--bc-space-1);

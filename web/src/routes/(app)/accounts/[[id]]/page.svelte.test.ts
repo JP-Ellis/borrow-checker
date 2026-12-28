@@ -11,7 +11,7 @@ import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { provideTransactionLink, TransactionLink } from '#lib/stores/transaction-link.ts';
-import { statsOf } from '#lib/testing/accounts.ts';
+import { assetNode, detailOf, statsOf } from '#lib/testing/accounts.ts';
 import Harness from '#lib/testing/Harness.svelte';
 import { payee, registerRow } from '#lib/testing/register.ts';
 import { SETTINGS } from '#lib/testing/settings.ts';
@@ -47,7 +47,7 @@ function asset(name: string, parent_id: string | null, own: string, total: strin
 
 const NODES = [
   asset('Assets', null, '0', '30'),
-  asset('Bank', 'assets', '10', '30'),
+  { ...asset('Bank', 'assets', '10', '30'), rollup_archived: ['AUD'] },
   asset('Savings', 'bank', '20', '20'),
 ];
 
@@ -59,10 +59,23 @@ async function accountsPage(id?: string) {
   let next = () => Response.json({ value: NODES, warnings: [] });
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('list_accounts')) return next();
+    if (url.endsWith('get_account_detail') && (init.body as string).includes('"old"')) {
+      const value = detailOf(assetNode('Old'), { path: 'Assets :: Old', archived: true });
+      return Response.json({ value, warnings: [] });
+    }
     if (!(init.body as string).includes('"account_id":"savings"')) return new Promise(() => {});
     if (url.endsWith('register_page')) {
       const rows = [registerRow({ id: 't', metadata: payee('Coles') })];
-      return Response.json({ value: { rows, total: 1, next_cursor: null }, warnings: [] });
+      return Response.json({
+        value: {
+          rows,
+          total: 1,
+          next_cursor: null,
+          account_ids: ['savings'],
+          includes_archived: false,
+        },
+        warnings: [],
+      });
     }
     // The dashboard's own test answers its other requests.
     if (!url.endsWith('get_account_stats')) return new Promise(() => {});
@@ -128,7 +141,7 @@ test('a change of account clears the figures and rows of the last one at once', 
 });
 
 test.each([
-  ['1', 'Bank+A$30'],
+  ['1', 'Bankincludes archived+A$30'],
   ['0', 'Bank+A$10'],
 ])('with sub-accounts stored as %s a row reads %s', async (stored, text) => {
   localStorage.setItem('bc.accounts.rollup', stored);
@@ -136,9 +149,19 @@ test.each([
   await expect.element(screen.getByRole('link', { name: /^Bank/ })).toHaveTextContent(text);
 });
 
+test('the page of an archived account says so and leads to its settings', async () => {
+  const { screen } = await accountsPage('old');
+  await expect.element(screen.getByText(/^\/\/ Assets :: Old is archived/)).toBeVisible();
+  await expect
+    .element(screen.getByRole('link', { name: 'open in settings' }))
+    .toHaveAttribute('href', '/settings?section=accounts&focus=old');
+});
+
 test('a write elsewhere reloads the balances', async () => {
   const { screen, writes, reply } = await accountsPage();
-  await expect.element(screen.getByRole('link', { name: /^Bank/ })).toHaveTextContent('Bank+A$30');
+  await expect
+    .element(screen.getByRole('link', { name: /^Bank/ }))
+    .toHaveTextContent('Bankincludes archived+A$30');
 
   reply({ value: [asset('Assets', null, '7', '7')], warnings: [] });
   writes.bump();

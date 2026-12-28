@@ -13,6 +13,7 @@ import { type SaveWarning, warningsText } from '#lib/transactions/save-text.ts';
 import TransactionRow from '#lib/transactions/TransactionRow.svelte';
 import { latestWindow } from '#lib/url-state.ts';
 import { periodWindow, queryFacts, windowLabel } from '#lib/wasm.ts';
+import ArchivedNote from './ArchivedNote.svelte';
 import { balanceAxes, balanceOf, modeLabel } from './balance-mode.ts';
 import { BalanceColumn } from './preferences.svelte.ts';
 import type { RegisterPages } from './register-pages.svelte.ts';
@@ -20,15 +21,13 @@ import { windowYear } from './register-query.ts';
 import { captureAnchors, restoreAnchor, revealRow, scrollUpTo } from './register-scroll.ts';
 
 interface Props {
-  register: Omit<RegisterPages, 'scope' | 'refetch'>;
+  register: Omit<RegisterPages, 'refetch'>;
   /** What to say about `register.error`. */
   failure: string | undefined;
   /** The account, which a new transaction starts in. */
   node: AccountRef;
   /** Every account. */
   nodes: readonly AccountNode[];
-  /** The accounts whose postings make up the rows' amounts. */
-  focalAccounts: ReadonlySet<string>;
   /** Moves the window to the latest matching transaction. */
   latest: { run: () => void; busy: boolean };
   /** The element that scrolls the rows. */
@@ -40,7 +39,7 @@ interface Props {
  * and the balance column. Mount one per account. It opens the transaction the
  * URL names once its rows settle.
  */
-const { register, failure, node, nodes, focalAccounts, latest, scroller }: Props = $props();
+const { register, failure, node, nodes, latest, scroller }: Props = $props();
 
 const filter = useFilter();
 const toasts = useToasts();
@@ -48,6 +47,7 @@ const link = useTransactionLink();
 const balances = new BalanceColumn();
 
 const rows = $derived(register.rows);
+const focalAccounts = $derived(new Set(register.accounts));
 const settled = $derived(!register.busy && register.current);
 const facts = $derived(queryFacts(filter.filter.query ?? ''));
 const year = $derived(windowYear(filter.window));
@@ -285,6 +285,10 @@ function step(by: 1 | -1) {
     </button>
   </div>
 
+  {#if register.includesArchived}
+    <div class="archived"><ArchivedNote /></div>
+  {/if}
+
   <div class="col_headers">
     <span class="col_date">date</span>
     <span>payee</span>
@@ -387,6 +391,12 @@ function step(by: 1 | -1) {
 
 .bracket { color: var(--bc-ink-dim); }
 .count   { color: var(--bc-number, var(--bc-warn)); }
+
+.archived {
+  padding: var(--bc-space-2) var(--bc-space-7);
+  border-bottom: 1px solid var(--bc-border);
+  background: var(--bc-surface);
+}
 
 .col_headers {
   display: grid;

@@ -36,19 +36,20 @@ function toggle(id: string) {
 }
 
 function figure(node: AccountNode) {
-  const { amount, extra } = rowFigure(node, includeDescendants);
-  if (amount === null) return { text: '—', negative: false, extra };
+  const { amount, extra, archived } = rowFigure(node, includeDescendants);
+  if (amount === null) return { text: '—', negative: false, extra, archived };
   const meta = displayMetaFor(amount.currency_code, currencies.list);
   return {
     text: formatAmount(amount, meta, 'compact'),
     negative: amountTone(amount.value) === 'negative',
     extra,
+    archived,
   };
 }
 </script>
 
 {#snippet row(node: AccountNode)}
-  {const { text, negative, extra } = $derived(figure(node))}
+  {const { text, negative, extra, archived } = $derived(figure(node))}
   {const active = $derived(node.id === selectedId)}
   <a
     href={filter.href(`/accounts/${node.id}`)}
@@ -57,7 +58,9 @@ function figure(node: AccountNode) {
     onclick={() => drawer.hidePopover()}
     ><span class="row_label"
       ><span class="row_name">{node.name}</span>{#if node.closed_on !== null}
-        <span class="row_closed_on">closed {node.closed_on}</span>
+        <span class="row_note">closed {node.closed_on}</span>
+      {/if}{#if archived}
+        <span class="row_note">includes archived</span>
       {/if}</span
     ><span class={negative ? 'bal_neg' : 'bal'}
       >{text}{#if extra > 0}
@@ -254,7 +257,7 @@ function figure(node: AccountNode) {
   white-space: nowrap;
 }
 
-.row_closed_on {
+.row_note {
   font-size: var(--bc-text-eyebrow);
   color: var(--bc-ink-mute);
 }

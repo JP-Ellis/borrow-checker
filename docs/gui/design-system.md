@@ -43,6 +43,8 @@ These patterns are the design target. Each entry marks whether it is implemented
 
 **Account row** — institution logo (24px circle), account name (sans, label weight), masked number (mono, mute), balance (Num component, right-aligned). Separator: 1px `--bc-border`.
 
+**Archived note** — says that a figure counts money in archived sub-accounts, which the sidebar does not list. The server decides per commodity. A sidebar row reads `includes archived` on a second line under the name, in the style of its close date, so it needs no hover. The dashboard shows `// includes archived accounts` beside the net, and the register shows it above the column headers. The chart puts `includes archived` in its title, because it covers other dates than the figures. Over a date window, a sub-account counts when it held a balance at the start or moved money within it. One that emptied earlier causes no note. The register also counts movement in any commodity, because it lists those transactions.
+
 **Transaction row** — date (mono, mute, ISO format), description (sans), category tag (TagToken), amount (Num) with a second line under the amount for the price annotation and the split/unbalanced pills. Expandable inline for split transactions.
 
 **Envelope row** — envelope name (sans), allocated/spent bar (full-width, 7px, `--bc-surface-alt` track, 0–125 % of target with a mark at 100 %; stacked segments in the verdict colour, solid for claimed spend, hatched for unallocated and unbudgeted), remaining amount (Num, right-aligned). Tree indent via `--bc-space-4` per level.

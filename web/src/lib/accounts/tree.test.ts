@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AccountNode, AccountType } from '#lib/api/generated/contract.ts';
-import { accountTree, ancestorsOf, descendantsOf, flatten } from './tree.ts';
+import { accountTree, ancestorsOf, flatten } from './tree.ts';
 
 function node(name: string, account_type: AccountType, parent_id: string | null): AccountNode {
   return {
@@ -52,12 +52,4 @@ test.each([
   ['once each in a cycle', CYCLE, 'a', ['b']],
 ])('ancestors: %s', (_, nodes, id, expected) => {
   expect(ancestorsOf(nodes, id)).toEqual(expected);
-});
-
-test.each([
-  ['at every depth', NODES, 'assets', ['bank', 'savings', 'cheque']],
-  ['none for a leaf', NODES, 'savings', []],
-  ['once each in a cycle', CYCLE, 'a', ['b']],
-])('descendants: %s', (_, nodes, id, expected) => {
-  expect(descendantsOf(nodes, id)).toEqual(expected);
 });

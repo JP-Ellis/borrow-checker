@@ -147,7 +147,7 @@ test('rows of the previous scope are not current, and a retry asks for the new o
   const { requests, it, change, ids } = register();
   await requests[0]?.resolve(['a'], { total: 2, more: true });
   change({ query: 'account:' });
-  expect(it).toMatchObject({ current: false, busy: true, scope: { filter: { query: '' } } });
+  expect(it).toMatchObject({ current: false, busy: true, accounts: ['bank'] });
 
   await requests[1]?.reject();
   expect(ids()).toEqual(['a']);
