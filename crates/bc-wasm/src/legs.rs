@@ -22,10 +22,6 @@ use crate::money::parse_marked_amount;
 
 /// One leg of a draft, as the editor holds it.
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from its row"
-)]
 pub struct Leg<'a> {
     /// The amount box's text; blank leaves the amount to be inferred.
     pub amount: &'a str,
@@ -45,10 +41,6 @@ pub struct Leg<'a> {
 #[cfg_attr(
     target_arch = "wasm32",
     serde(tag = "state", rename_all = "snake_case")
-)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "each user interface matches every state"
 )]
 pub enum SettledLeg {
     /// The amount box is blank, so the leg takes what balances the others.
@@ -85,26 +77,10 @@ pub enum SettledLeg {
     },
 }
 
-impl SettledLeg {
-    /// The units typed, or `None` when there are none or they do not read.
-    #[must_use = "returns the leg's units and changes nothing"]
-    pub fn units(&self) -> Option<&Amount> {
-        match self {
-            Self::Elided { .. } => None,
-            Self::Stated { amount, .. } => Some(amount),
-            Self::Invalid { units, .. } => units.as_ref(),
-        }
-    }
-}
-
 /// A text field of a leg.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
 #[cfg_attr(target_arch = "wasm32", serde(rename_all = "snake_case"))]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "each user interface matches every field"
-)]
 pub enum LegField {
     /// The amount box, which also holds the price.
     Amount,
@@ -118,10 +94,6 @@ pub enum LegField {
 #[cfg_attr(
     target_arch = "wasm32",
     serde(tag = "state", rename_all = "snake_case")
-)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "each user interface matches every state"
 )]
 pub enum BalanceState {
     /// The stated legs net to zero. An elided leg, if there is one, takes
@@ -152,7 +124,6 @@ pub enum BalanceState {
 /// A draft's legs as they read, and their balance.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct Settled {
     /// One entry per leg, in the order given.
     pub legs: Vec<SettledLeg>,
@@ -517,7 +488,10 @@ mod tests {
     #[case::bare_with_no_break_space("1\u{a0}234.50")]
     fn a_pasted_thousands_separator_keeps_the_value(#[case] text: &str) {
         let settled = settle_leg(&leg(text, "AUD"), &registry());
-        assert_eq!(settled.units(), Some(&aud(123_450)));
+        assert!(
+            matches!(&settled, SettledLeg::Stated { amount, .. } if *amount == aud(123_450)),
+            "{settled:?}"
+        );
     }
 
     #[rstest]

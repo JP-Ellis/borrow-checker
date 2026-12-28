@@ -2,7 +2,6 @@
 //! each parameter field, and the period they describe.
 
 use bc_api::Period;
-use bc_api::SettingsInfo;
 use jiff::civil::Date;
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
@@ -23,10 +22,6 @@ const NUMBER_MESSAGE: &str = "Enter a whole number.";
     derive(Deserialize, Tsify),
     serde(rename_all = "camelCase")
 )]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from its settings"
-)]
 pub struct PeriodDefaults {
     /// Financial year start month (1–12).
     pub fy_start_month: u8,
@@ -37,30 +32,6 @@ pub struct PeriodDefaults {
     pub fortnightly_anchor: Option<Date>,
 }
 
-impl PeriodDefaults {
-    /// Mirrors `bc_config::Settings::default()`: 1 July, no anchor.
-    pub const FALLBACK: Self = Self {
-        fy_start_month: 7,
-        fy_start_day: 1,
-        fortnightly_anchor: None,
-    };
-
-    /// Reads the defaults from the settings the backend reports.
-    ///
-    /// An anchor that does not parse as `YYYY-MM-DD` reads as unconfigured.
-    #[must_use = "constructs `PeriodDefaults` without storing it anywhere"]
-    pub fn from_settings(info: &SettingsInfo) -> Self {
-        Self {
-            fy_start_month: info.financial_year_start_month,
-            fy_start_day: info.financial_year_start_day,
-            fortnightly_anchor: info
-                .fortnightly_anchor
-                .as_deref()
-                .and_then(|text| text.parse::<Date>().ok()),
-        }
-    }
-}
-
 /// The period kinds the editor's dropdown offers, one per [`Period`] variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
@@ -68,7 +39,6 @@ impl PeriodDefaults {
     derive(Deserialize, Serialize, Tsify),
     serde(rename_all = "snake_case")
 )]
-#[expect(clippy::exhaustive_enums, reason = "the dropdown lists every kind")]
 pub enum PeriodKind {
     /// [`Period::Daily`].
     Daily,
@@ -91,57 +61,6 @@ pub enum PeriodKind {
 }
 
 impl PeriodKind {
-    /// Every kind, in dropdown order.
-    pub const ALL: [Self; 9] = [
-        Self::Daily,
-        Self::Weekly,
-        Self::Fortnightly,
-        Self::Monthly,
-        Self::Quarterly,
-        Self::CalendarYear,
-        Self::FinancialYear,
-        Self::FinancialQuarter,
-        Self::Custom,
-    ];
-
-    /// The dropdown option value, matching the serde tag of the variant.
-    #[must_use = "returns the dropdown option value for this kind"]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Daily => "daily",
-            Self::Weekly => "weekly",
-            Self::Fortnightly => "fortnightly",
-            Self::Monthly => "monthly",
-            Self::Quarterly => "quarterly",
-            Self::CalendarYear => "calendar_year",
-            Self::FinancialYear => "financial_year",
-            Self::FinancialQuarter => "financial_quarter",
-            Self::Custom => "custom",
-        }
-    }
-
-    /// The kind whose [`key`](Self::key) is `key`, if any.
-    #[must_use = "returns the kind matching `key`, or `None` if there is none"]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.key() == key)
-    }
-
-    /// The dropdown option text.
-    #[must_use = "returns the dropdown option label for this kind"]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::Daily => "daily",
-            Self::Weekly => "weekly",
-            Self::Fortnightly => "fortnightly",
-            Self::Monthly => "monthly",
-            Self::Quarterly => "quarterly",
-            Self::CalendarYear => "calendar year",
-            Self::FinancialYear => "financial year",
-            Self::FinancialQuarter => "financial quarter",
-            Self::Custom => "custom",
-        }
-    }
-
     /// The kind of `period`; `None` for a variant this build does not know.
     #[must_use = "returns the kind of `period`, or `None` for an unknown variant"]
     pub const fn of(period: &Period) -> Option<Self> {
@@ -164,10 +83,6 @@ impl PeriodKind {
 /// field, including fields the selected kind does not show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize, Serialize, Tsify))]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "each user interface builds one from its inputs"
-)]
 pub struct PeriodDraft {
     /// The selected kind.
     pub kind: PeriodKind,
@@ -369,7 +284,11 @@ mod tests {
     use crate::period_draft::PeriodDraft;
     use crate::period_draft::PeriodKind;
 
-    const FALLBACK: PeriodDefaults = PeriodDefaults::FALLBACK;
+    const FALLBACK: PeriodDefaults = PeriodDefaults {
+        fy_start_month: 7,
+        fy_start_day: 1,
+        fortnightly_anchor: None,
+    };
 
     fn draft_of(period: &Period) -> PeriodDraft {
         PeriodDraft::from_period(period, FALLBACK).expect("every known variant has a draft")
@@ -556,43 +475,5 @@ mod tests {
             ..draft_of(&Period::Monthly)
         };
         assert_eq!(draft.to_period(), Err("Choose an anchor date.".to_owned()));
-    }
-
-    #[test]
-    fn kind_keys_round_trip() {
-        for kind in PeriodKind::ALL {
-            assert_eq!(PeriodKind::from_key(kind.key()), Some(kind));
-        }
-        assert_eq!(PeriodKind::from_key("biweekly"), None);
-    }
-
-    #[rstest]
-    #[case(PeriodKind::Daily, "daily")]
-    #[case(PeriodKind::Weekly, "weekly")]
-    #[case(PeriodKind::Fortnightly, "fortnightly")]
-    #[case(PeriodKind::Monthly, "monthly")]
-    #[case(PeriodKind::Quarterly, "quarterly")]
-    #[case(PeriodKind::CalendarYear, "calendar year")]
-    #[case(PeriodKind::FinancialYear, "financial year")]
-    #[case(PeriodKind::FinancialQuarter, "financial quarter")]
-    #[case(PeriodKind::Custom, "custom")]
-    fn kind_text_names_the_kind(#[case] kind: PeriodKind, #[case] text: &str) {
-        assert_eq!(kind.text(), text);
-    }
-
-    #[test]
-    fn kind_of_matches_the_variant() {
-        for kind in PeriodKind::ALL {
-            let draft = PeriodDraft {
-                kind,
-                anchor: "2026-03-02".to_owned(),
-                start_month: "7".to_owned(),
-                start_day: "1".to_owned(),
-                days: "10".to_owned(),
-                ..draft_of(&Period::Monthly)
-            };
-            let period = draft.to_period().expect("filled draft builds");
-            assert_eq!(PeriodKind::of(&period), Some(kind));
-        }
     }
 }

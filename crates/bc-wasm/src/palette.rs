@@ -49,7 +49,6 @@ const CATALOG_LOADING_HINT: &str =
 
 /// Whether the catalog that terms resolve against is the ledger's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Load {
     /// A snapshot exists.
     Ready,
@@ -80,7 +79,6 @@ impl Load {
 /// A run of the input drawn in one style.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct Segment {
     /// The text.
     pub text: String,
@@ -102,7 +100,6 @@ pub struct Segment {
 /// One line of the hint area.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(target_arch = "wasm32", derive(Serialize, Tsify))]
-#[non_exhaustive]
 pub struct HintLine {
     /// The diagnostic's severity; unset for plain guidance.
     #[cfg_attr(target_arch = "wasm32", serde(serialize_with = "serialize_severity"))]
@@ -127,7 +124,6 @@ impl HintLine {
 
 /// What Enter would commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Ready {
     /// Nothing: the input is blank.
     Blank,
@@ -139,7 +135,6 @@ pub enum Ready {
 
 /// Everything the palette shows for one text and cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Analysis {
     /// The input, split into styled runs.
     pub segments: Vec<Segment>,
@@ -186,7 +181,6 @@ const SUGGESTION_LIMIT: usize = 50;
 
 /// The server's reply to a text-value fetch.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct ValueReply {
     /// The key fetched.
     pub key: String,
@@ -194,35 +188,6 @@ pub struct ValueReply {
     pub needle: String,
     /// The values, in the server's order.
     pub values: Vec<StoredValue>,
-}
-
-impl ValueReply {
-    /// Creates a reply.
-    ///
-    /// # Arguments
-    ///
-    /// * `query` - The key and needle fetched.
-    /// * `values` - The values, in the server's order.
-    #[must_use = "constructs a `ValueReply` without applying it"]
-    pub fn new(query: TextQuery, values: Vec<StoredValue>) -> Self {
-        Self {
-            key: query.key,
-            needle: query.needle,
-            values,
-        }
-    }
-}
-
-/// Whether `reply` answers what the caret asks for now. A reply for an older
-/// needle or another key is dropped on arrival.
-///
-/// # Arguments
-///
-/// * `lookup` - What the caret asks for, from [`Analysis::lookup`].
-/// * `reply` - The reply that arrived.
-#[must_use = "returns whether the reply is current, without applying it"]
-pub fn reply_applies(lookup: Option<&TextQuery>, reply: &ValueReply) -> bool {
-    lookup.is_some_and(|query| query.key == reply.key && query.needle == reply.needle)
 }
 
 /// Analyses `text` with the cursor at byte `cursor`.
@@ -586,7 +551,6 @@ fn needs_space(before: &str, suggestion: &Suggestion) -> bool {
 
 /// What Enter does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_enums, reason = "the palette handles every outcome")]
 pub enum Enter {
     /// Commit this query; `None` for blank input.
     Commit(Option<Expr>),
@@ -1361,7 +1325,11 @@ mod tests {
         let query = analyse("@payee:", 7, &with_payee(), Load::Ready, TODAY, None)
             .lookup
             .expect("the caret is in a text key's value");
-        let stored = ValueReply::new(query, values);
+        let stored = ValueReply {
+            key: query.key,
+            needle: query.needle,
+            values,
+        };
         let inserts = offered("@payee:|", Some(&stored));
         assert_eq!(inserts.len(), SUGGESTION_LIMIT);
         assert_eq!(inserts.first().map(String::as_str), Some("="));
@@ -1420,20 +1388,5 @@ mod tests {
             Some(&stored),
         );
         assert_eq!(committed(outcome).as_deref(), Some("@payee:caf"));
-    }
-
-    #[rstest]
-    #[case("payee", "cof", true)]
-    #[case("payee", "co", false)]
-    #[case("memo", "cof", false)]
-    fn only_a_reply_for_the_current_key_and_needle_applies(
-        #[case] key: &str,
-        #[case] needle: &str,
-        #[case] applies: bool,
-    ) {
-        let (text, at) = caret("@payee:cof|");
-        let lookup = analyse(&text, at, &with_payee(), Load::Ready, TODAY, None).lookup;
-        assert_eq!(reply_applies(lookup.as_ref(), &reply(key, needle)), applies);
-        assert!(!reply_applies(None, &reply("payee", "cof")));
     }
 }
