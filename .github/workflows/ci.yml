@@ -21,7 +21,6 @@ env:
   RUST_BACKTRACE: "1"
   FORCE_COLOR: "1"
   NEXTEST_PROFILE: ci
-  MISE_CARGO_BINSTALL_ONLY: "true"
   MISE_ENV: ci
   # Debuginfo is roughly a third of the target directory, which is both compile
   # time (PDB writing dominates the Windows link) and cache size against the
