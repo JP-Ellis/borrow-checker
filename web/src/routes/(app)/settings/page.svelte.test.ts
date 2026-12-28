@@ -450,6 +450,21 @@ describe('accounts', () => {
     expect(sent('reopen_account')).toEqual([{ id: 'jar' }]);
   });
 
+  test('the archive panel opens in view when the table is scrolled to its button', async () => {
+    const { screen } = await settingsPage('accounts', ledger([JAR]).replies);
+    await row(screen, 'Jar').getByRole('button', { name: 'archive…' }).click();
+
+    const panel = screen.getByRole('region', { name: 'archive account' });
+    await expect.element(panel).toBeVisible();
+    const table = screen.getByRole('table').element().parentElement as HTMLElement;
+    table.scrollLeft = table.scrollWidth;
+    expect(table.scrollLeft).toBeGreaterThan(0);
+    const { left, right } = table.getBoundingClientRect();
+    const shown = panel.element().getBoundingClientRect();
+    expect(shown.left).toBeGreaterThanOrEqual(left);
+    expect(shown.right).toBeLessThanOrEqual(right);
+  });
+
   test('a link to an account focuses its row once and is then spent', async () => {
     const { screen, onentered } = await settingsPage('accounts', ledger([BOAT, JAR]).replies, {
       draft: null,
