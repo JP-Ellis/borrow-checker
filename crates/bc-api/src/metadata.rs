@@ -58,30 +58,9 @@ pub enum MetaKeyProblem {
 
 /// Lowercases `key`, without judging whether the result is usable.
 ///
-/// This is the normalisation half of [`validate_meta_key`], split out because a
-/// frontend wants it on every keystroke: the backend lowercases silently, so an
-/// input that does not show the user what will actually be stored lies to them.
-/// Folding is ASCII-only, matching the backend — Unicode folding would map
-/// codepoints outside the charset onto it, and `U+212A` KELVIN SIGN would reach
-/// the registry as a colliding `k`.
-///
-/// # Arguments
-///
-/// * `key` - The raw key, in any case.
-///
-/// # Returns
-///
-/// The key with every ASCII letter lowercased.
-///
-/// # Example
-///
-/// ```
-/// # use bc_api::normalise_meta_key;
-/// assert_eq!(normalise_meta_key("Payee"), "payee");
-/// ```
-#[must_use = "returns a lowercased copy of `key` and leaves the input unchanged"]
-#[inline]
-pub fn normalise_meta_key(key: &str) -> String {
+/// Only ASCII letters fold. Unicode folding would turn `U+212A` KELVIN SIGN into
+/// a `k`, and so accept a key outside the charset.
+fn normalise_meta_key(key: &str) -> String {
     key.to_ascii_lowercase()
 }
 
@@ -89,7 +68,7 @@ pub fn normalise_meta_key(key: &str) -> String {
 ///
 /// Mirrors `bc_models::MetaKey::new`, which this crate cannot call: the domain
 /// crate is unreachable from the default build, and that build is the one the
-/// WASM frontend compiles. The rule is duplicated rather than shared, and the
+/// `bc-wasm` links. The rule is duplicated rather than shared, and the
 /// `models`-gated test `mirror_agrees_with_the_domain_validator` fails the
 /// moment the two disagree.
 ///
@@ -298,8 +277,7 @@ impl MetaEntryDto {
     ///
     /// Mirrors `bc_models::MetaEntry::mismatch`, and exists because
     /// [`MetaEntryDto`] is `#[non_exhaustive]`: no other crate can build a
-    /// flagged entry by struct literal, which the frontend's editor tests and QA
-    /// fixtures both need.
+    /// flagged entry by struct literal.
     ///
     /// # Arguments
     ///

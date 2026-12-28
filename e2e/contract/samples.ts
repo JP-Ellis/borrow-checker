@@ -543,11 +543,10 @@ import type { Wire } from './wire.js';
   "target_expr": null,
   "intent": null,
   "default_intent": "limit",
-  "claimed": "0",
+  "claimed": "0.5",
   "unallocated": "0",
   "unbudgeted": "0",
   "verdict": null,
-  "ratio": "0.5",
   "worst_descendant": null,
   "mixed": false,
   "double_counted": false,
@@ -555,7 +554,6 @@ import type { Wire } from './wire.js';
   "sign_flip": false,
   "native_period_label": "monthly",
   "has_mixed_period": false,
-  "rollover": null,
   "children": [],
   "unvalued": []
 }) satisfies Wire<BudgetTreeNode>;

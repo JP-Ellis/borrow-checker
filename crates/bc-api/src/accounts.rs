@@ -1,4 +1,4 @@
-//! Account and transaction types shared between the native backend and the WASM frontend.
+//! Account and transaction types of the API contract.
 
 use bc_period::Period;
 use jiff::civil::Date;
@@ -627,27 +627,6 @@ impl PostingAmount {
             Self::Ambiguous => &[],
         }
     }
-
-    /// Returns the single amount to display, stored or derived.
-    ///
-    /// A multi-commodity residual has no single display amount and yields
-    /// `None`, as does [`Self::Ambiguous`].
-    ///
-    /// # Returns
-    ///
-    /// The [`Amount`] to render, or `None`.
-    #[must_use = "returns the single amount to display, if there is one"]
-    #[inline]
-    pub fn display_amount(&self) -> Option<&Amount> {
-        match *self {
-            Self::Stored(ref amount) => Some(amount),
-            Self::Derived(ref amounts) => match amounts.as_slice() {
-                [single] => Some(single),
-                _ => None,
-            },
-            Self::Ambiguous => None,
-        }
-    }
 }
 
 /// One leg of a double-entry transaction.
@@ -782,16 +761,6 @@ impl AuditEntry {
             kind: kind.into(),
             message: message.into(),
         }
-    }
-
-    /// Returns the event time as a `"HH:MM"` label in the system time zone.
-    #[must_use = "returns the event time formatted as `HH:MM` in the system zone"]
-    #[inline]
-    pub fn time_label(&self) -> String {
-        self.time
-            .to_zoned_datetime(jiff::tz::TimeZone::system())
-            .strftime("%H:%M")
-            .to_string()
     }
 }
 
@@ -1467,18 +1436,15 @@ pub struct AccountStats {
     /// Count of distinct in-window transactions involving the account
     /// (commodity-agnostic; matches the register's row count).
     pub tx_count: u32,
-    /// Real (unfiltered) running balance at the window start; `Some` only when a
-    /// filter was active, for a muted reference alongside the filtered figure.
-    pub real_opening: Option<Amount>,
     /// Real (unfiltered) running balance at the window end; `Some` only when a
-    /// filter was active.
+    /// filter was active, for a muted reference alongside the filtered figure.
     pub real_closing: Option<Amount>,
     /// Earliest posting date over the scope, unwindowed; `None` for an
     /// account with no postings. Spans the all-time sparkline.
     #[ts(as = "Option<crate::typescript::IsoDate>")]
     pub first_activity: Option<Date>,
     /// Whether an archived sub-account shapes any amount here, the real
-    /// balances included: it held a balance in the commodity at the window
+    /// balance included: it held a balance in the commodity at the window
     /// start, or moved some within the window. `false` without sub-accounts.
     pub includes_archived: bool,
 }
@@ -1514,7 +1480,6 @@ impl AccountStats {
             opening_balance,
             closing_balance,
             tx_count,
-            real_opening: None,
             real_closing: None,
             first_activity: None,
             includes_archived: false,
@@ -1533,20 +1498,18 @@ impl AccountStats {
         self
     }
 
-    /// Attaches the real (unfiltered) opening and closing balances.
+    /// Attaches the real (unfiltered) closing balance.
     ///
     /// # Arguments
     ///
-    /// * `opening` - Real running balance at the window start.
     /// * `closing` - Real running balance at the window end.
     ///
     /// # Returns
     ///
-    /// `self` with `real_opening`/`real_closing` populated.
-    #[must_use = "returns the stats with real balances set; the original is consumed"]
+    /// `self` with `real_closing` populated.
+    #[must_use = "returns the stats with `real_closing` set; the original is consumed"]
     #[inline]
-    pub fn with_real_balances(mut self, opening: Amount, closing: Amount) -> Self {
-        self.real_opening = Some(opening);
+    pub fn with_real_closing(mut self, closing: Amount) -> Self {
         self.real_closing = Some(closing);
         self
     }
@@ -2089,7 +2052,7 @@ mod tests {
     }
 
     #[test]
-    fn account_stats_real_balances_default_none_and_set() {
+    fn account_stats_real_closing_defaults_to_none() {
         let z = Amount::new(rust_decimal::Decimal::ZERO, "AUD");
         let stats = AccountStats::new(
             z.clone(),
@@ -2101,12 +2064,10 @@ mod tests {
             0,
         );
         assert_eq!(stats.internal, z);
-        assert_eq!(stats.real_opening, None);
         assert_eq!(stats.real_closing, None);
 
         let real = Amount::new(rust_decimal::Decimal::new(4210, 0), "AUD");
-        let stats_with_real = stats.with_real_balances(real.clone(), real.clone());
-        assert_eq!(stats_with_real.real_opening, Some(real.clone()));
+        let stats_with_real = stats.with_real_closing(real.clone());
         assert_eq!(stats_with_real.real_closing, Some(real));
     }
 

@@ -916,63 +916,6 @@ impl Handle<bc_api::commands::AmendBudget> for AppState {
     }
 }
 
-// MARK: Posting spread
-
-/// Sets the accrual spread date range on a posting.
-///
-/// # Arguments
-///
-/// * `posting_id` - The posting to update.
-/// * `spread_from` - The first day of the accrual window (inclusive).
-/// * `spread_until` - The last day of the accrual window (inclusive).
-///
-/// # Errors
-///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID, a window that ends
-/// before it starts or a posting of a reversal, or
-/// [`bc_api::BcError::NotFound`] if no posting has the ID.
-impl Handle<bc_api::commands::SetPostingSpread> for AppState {
-    async fn handle(
-        &self,
-        args: bc_api::commands::SetPostingSpreadArgs,
-    ) -> Result<Reply<()>, bc_api::BcError> {
-        let bc_api::commands::SetPostingSpreadArgs {
-            posting_id,
-            spread_from,
-            spread_until,
-        } = args;
-        let pid = parse_id::<bc_models::PostingId>(&posting_id, "posting")?;
-
-        self.transactions
-            .set_posting_spread(&pid, spread_from, spread_until)
-            .await?;
-        Ok(Reply::new(()))
-    }
-}
-
-/// Clears the accrual spread from a posting.
-///
-/// # Arguments
-///
-/// * `posting_id` - The posting to update.
-///
-/// # Errors
-///
-/// Returns [`bc_api::BcError::Validation`] for a malformed ID or a posting of a
-/// reversal, or [`bc_api::BcError::NotFound`] if no posting has the ID.
-impl Handle<bc_api::commands::ClearPostingSpread> for AppState {
-    async fn handle(
-        &self,
-        args: bc_api::commands::ClearPostingSpreadArgs,
-    ) -> Result<Reply<()>, bc_api::BcError> {
-        let bc_api::commands::ClearPostingSpreadArgs { posting_id } = args;
-        let pid = parse_id::<bc_models::PostingId>(&posting_id, "posting")?;
-
-        self.transactions.clear_posting_spread(&pid).await?;
-        Ok(Reply::new(()))
-    }
-}
-
 /// Sorts `txns` by date, newest first, breaking same-date ties by id
 /// (newest first, as ids are time-ordered) so the order is stable across
 /// calls.

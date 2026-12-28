@@ -8,7 +8,7 @@ use crate::Settings;
 use crate::config_file_paths;
 
 /// Converts application [`Settings`] into the API [`bc_api::SettingsInfo`]
-/// snapshot consumed by the WASM frontend.
+/// snapshot that a client reads.
 ///
 /// `config_file_path` is resolved internally by scanning
 /// [`config_file_paths`] for the first path that exists, falling back to the

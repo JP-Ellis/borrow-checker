@@ -909,43 +909,6 @@ fn ordered_amounts(
     out
 }
 
-/// List transactions for the given account within a date window.
-///
-/// # Arguments
-///
-/// * `account_id` - The account ID to filter by.
-/// * `date_from` - The inclusive start of the date window.
-/// * `date_until` - The exclusive end of the date window.
-///
-/// # Errors
-///
-/// Returns [`bc_api::BcError`] if the service call fails or the ID is invalid.
-impl Handle<bc_api::commands::ListTransactions> for AppState {
-    async fn handle(
-        &self,
-        args: bc_api::commands::ListTransactionsArgs,
-    ) -> Result<Reply<Vec<bc_api::Transaction>>, bc_api::BcError> {
-        let bc_api::commands::ListTransactionsArgs {
-            account_id,
-            date_from,
-            date_until,
-        } = args;
-        let id = account_id
-            .parse::<bc_models::AccountId>()
-            .map_err(|e| bc_api::BcError::Validation(format!("invalid account_id: {e}")))?;
-
-        let ctx = DisplayContext::load(self).await?;
-        let to_api = ctx.transaction_converter();
-
-        let txs = self
-            .transactions
-            .list_for_account_in_range(&id, date_from, date_until)
-            .await?;
-
-        Ok(Reply::new(txs.map(|tx| to_api(&tx)).collect()))
-    }
-}
-
 /// Loads one transaction by ID, in the register's display form.
 ///
 /// # Errors
@@ -1354,10 +1317,7 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
                 bc_api::Amount::from(&filtered.closing),
                 filtered.tx_count,
             )
-            .with_real_balances(
-                bc_api::Amount::from(&real.opening),
-                bc_api::Amount::from(&real.closing),
-            )
+            .with_real_closing(bc_api::Amount::from(&real.closing))
             .with_first_activity(first_activity)
             .with_includes_archived(
                 include_descendants && (filtered.includes_archived || real.includes_archived),

@@ -464,7 +464,7 @@ fn budget(samples: &mut Samples) {
             .label("Groceries")
             .actual(amount())
             .default_intent(BudgetIntent::Limit)
-            .ratio(Decimal::new(5, 1))
+            .claimed(Decimal::new(5, 1))
             .native_period_label("monthly")
             .build(),
     );

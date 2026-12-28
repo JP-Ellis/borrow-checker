@@ -196,9 +196,6 @@ registry! {
 
     // MARK: Transactions
 
-    /// Lists transactions for a specific account.
-    read ListTransactions = "list_transactions", ListTransactionsArgs => Vec<crate::Transaction>;
-
     /// Creates a new transaction.
     write CreateTransaction = "create_transaction", CreateTransactionArgs => crate::CreatedTransaction;
 
@@ -367,12 +364,6 @@ registry! {
     /// takes effect later.
     write CreateBudget = "create_budget", CreateBudgetArgs => crate::BudgetInfo;
 
-    /// Sets an accrual spread on a posting.
-    write SetPostingSpread = "set_posting_spread", SetPostingSpreadArgs => ();
-
-    /// Clears the accrual spread from a posting.
-    write ClearPostingSpread = "clear_posting_spread", ClearPostingSpreadArgs => ();
-
     // MARK: Commodities
 
     /// Lists registered commodities/currencies.
@@ -385,13 +376,6 @@ registry! {
 
     /// Creates a new commodity/currency.
     write CreateCurrency = "create_currency", CreateCurrencyArgs => crate::CommodityInfo;
-
-    /// Updates an existing commodity/currency from the web form.
-    ///
-    /// The form does not show `name`, `exchange`, `description`, `active_from`
-    /// or `active_until`, so this ignores them and keeps the stored values.
-    /// `patch_commodity` changes them.
-    write UpdateCurrency = "update_currency", UpdateCurrencyArgs => ();
 
     /// Changes the given fields of a commodity and leaves the rest.
     write PatchCommodity = "patch_commodity", PatchCommodityArgs => crate::CommodityInfo;
@@ -534,19 +518,6 @@ impl From<serde::de::IgnoredAny> for NoArgs {
     fn from(_: serde::de::IgnoredAny) -> Self {
         Self {}
     }
-}
-
-/// Arguments for the `list_transactions` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ListTransactionsArgs {
-    /// Account whose transactions to list.
-    pub account_id: String,
-    /// Inclusive start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub date_from: jiff::civil::Date,
-    /// Exclusive end.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub date_until: jiff::civil::Date,
 }
 
 /// Arguments for the `create_transaction` command.
@@ -701,37 +672,10 @@ pub struct UpdateBackupSettingsArgs {
     pub settings: crate::BackupSettings,
 }
 
-/// Arguments for the `set_posting_spread` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct SetPostingSpreadArgs {
-    /// Posting ID.
-    pub posting_id: String,
-    /// Inclusive spread start.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub spread_from: jiff::civil::Date,
-    /// Inclusive spread end, the last day of the spread.
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub spread_until: jiff::civil::Date,
-}
-
-/// Arguments for the `clear_posting_spread` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct ClearPostingSpreadArgs {
-    /// Posting ID.
-    pub posting_id: String,
-}
-
 /// Arguments for the `create_currency` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct CreateCurrencyArgs {
     /// The commodity to create.
-    pub info: crate::CommodityInfo,
-}
-
-/// Arguments for the `update_currency` command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-pub struct UpdateCurrencyArgs {
-    /// The commodity's new state.
     pub info: crate::CommodityInfo,
 }
 

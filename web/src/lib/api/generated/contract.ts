@@ -155,13 +155,8 @@ export type AccountStats = {
    */
   tx_count: number,
   /**
-   * Real (unfiltered) running balance at the window start; `Some` only when a
-   * filter was active, for a muted reference alongside the filtered figure.
-   */
-  real_opening: Amount | null,
-  /**
    * Real (unfiltered) running balance at the window end; `Some` only when a
-   * filter was active.
+   * filter was active, for a muted reference alongside the filtered figure.
    */
   real_closing: Amount | null,
   /**
@@ -171,7 +166,7 @@ export type AccountStats = {
   first_activity: IsoDate | null,
   /**
    * Whether an archived sub-account shapes any amount here, the real
-   * balances included: it held a balance in the commodity at the window
+   * balance included: it held a balance in the commodity at the window
    * start, or moved some within the window. `false` without sub-accounts.
    */
   includes_archived: boolean,
@@ -729,11 +724,6 @@ export type BudgetTreeNode = {
   unbudgeted: DecimalString,
   /** Traffic light against the paced target; `None` is neutral. */
   verdict: Verdict | null,
-  /**
-   * `actual ÷ paced reference`, as the verdict uses it; `None` without a
-   * usable reference.
-   */
-  ratio: DecimalString | null,
   /** Worst verdict among every row beneath this one. */
   worst_descendant: Verdict | null,
   /**
@@ -741,7 +731,7 @@ export type BudgetTreeNode = {
    * intent, target sign or commodity, the actuals span commodities, or
    * the window's periods of a budget at or beneath the row target two or
    * more commodities. In the last case the row has no actual, target,
-   * verdict, ratio or bar segments.
+   * verdict or bar segments.
    */
   mixed: boolean,
   /** A posting beneath counts in two of this row's children. */
@@ -754,8 +744,6 @@ export type BudgetTreeNode = {
   native_period_label: string,
   /** `true` when the budget's native period differs from the display window. */
   has_mixed_period: boolean,
-  /** Rollover policy. `None` for rows without a governing revision. */
-  rollover: RolloverPolicy | null,
   /** Rows nested under this one. */
   children: Array<BudgetTreeNode>,
   /**
@@ -866,12 +854,6 @@ export type CauseCount = {
   cause: string,
   /** Legs charged to it. */
   postings: number,
-};
-
-/** Arguments for the `clear_posting_spread` command. */
-export type ClearPostingSpreadArgs = {
-  /** Posting ID. */
-  posting_id: string,
 };
 
 /** Arguments for the `close_account` command. */
@@ -1828,16 +1810,6 @@ export type ListRejectedSourcesArgs = {
   account?: string | null,
 };
 
-/** Arguments for the `list_transactions` command. */
-export type ListTransactionsArgs = {
-  /** Account whose transactions to list. */
-  account_id: string,
-  /** Inclusive start. */
-  date_from: IsoDate,
-  /** Exclusive end. */
-  date_until: IsoDate,
-};
-
 /** Arguments for the `merge_transactions` command. */
 export type MergeTransactionsArgs = {
   /** Transaction that keeps both legs. */
@@ -1958,8 +1930,6 @@ export type NativePeriodRow = {
   label: string,
   /** Start of this native period (inclusive). */
   period_start: IsoDate,
-  /** End of this native period (exclusive). */
-  period_end: IsoDate,
   /** Effective target for the overlap of this native period with the display window. */
   effective_target: Amount | null,
   /**
@@ -1975,8 +1945,6 @@ export type NativePeriodRow = {
   unvalued: Array<Amount>,
   /** Core's verdict for this sub-period, paced to today. */
   verdict: Verdict | null,
-  /** `actual ÷ paced reference`. */
-  ratio: DecimalString | null,
 };
 
 /**
@@ -2797,16 +2765,6 @@ export type SetLoanTermsArgs = {
   offset_accounts: Array<string>,
 };
 
-/** Arguments for the `set_posting_spread` command. */
-export type SetPostingSpreadArgs = {
-  /** Posting ID. */
-  posting_id: string,
-  /** Inclusive spread start. */
-  spread_from: IsoDate,
-  /** Inclusive spread end, the last day of the spread. */
-  spread_until: IsoDate,
-};
-
 /** Arguments for the `set_reconciliation` command. */
 export type SetReconciliationArgs = {
   /** Transaction ID. */
@@ -3094,12 +3052,6 @@ export type UpdateBackupSettingsArgs = {
   settings: BackupSettings,
 };
 
-/** Arguments for the `update_currency` command. */
-export type UpdateCurrencyArgs = {
-  /** The commodity's new state. */
-  info: CommodityInfo,
-};
-
 /**
  * Arguments for the `update_import_profile` command.
  *
@@ -3264,8 +3216,6 @@ export interface Commands {
    * refused.
    */
   category_report: { args: CategoryReportArgs; output: CategoryReport };
-  /** Clears the accrual spread from a posting. */
-  clear_posting_spread: { args: ClearPostingSpreadArgs; output: null };
   /** Closes an account on a date, optionally with its open descendants. */
   close_account: { args: CloseAccountArgs; output: null };
   /**
@@ -3403,8 +3353,6 @@ export interface Commands {
   list_rejected_sources: { args: ListRejectedSourcesArgs; output: Array<RejectedRow> };
   /** Lists all tags as id/path pairs. */
   list_tags: { args: NoArgs; output: Array<TagInfo> };
-  /** Lists transactions for a specific account. */
-  list_transactions: { args: ListTransactionsArgs; output: Array<Transaction> };
   /** Merges two single-posting transactions into one. */
   merge_transactions: { args: MergeTransactionsArgs; output: null };
   /** Counts the entries stored under every registered metadata key. */
@@ -3484,8 +3432,6 @@ export interface Commands {
   search_transactions: { args: SearchTransactionsArgs; output: Array<FilteredTransaction> };
   /** Sets the loan terms of an asset account, replacing any earlier ones. */
   set_loan_terms: { args: SetLoanTermsArgs; output: null };
-  /** Sets an accrual spread on a posting. */
-  set_posting_spread: { args: SetPostingSpreadArgs; output: null };
   /** Sets a transaction's reconciliation state. */
   set_reconciliation: { args: SetReconciliationArgs; output: null };
   /** Proposes candidate transfer pairs for review. */
@@ -3508,14 +3454,6 @@ export interface Commands {
   update_account: { args: UpdateAccountArgs; output: AccountDetail };
   /** Persists updated backup settings. */
   update_backup_settings: { args: UpdateBackupSettingsArgs; output: null };
-  /**
-   * Updates an existing commodity/currency from the web form.
-   *
-   * The form does not show `name`, `exchange`, `description`, `active_from`
-   * or `active_until`, so this ignores them and keeps the stored values.
-   * `patch_commodity` changes them.
-   */
-  update_currency: { args: UpdateCurrencyArgs; output: null };
   /**
    * Changes the given fields of an import profile and leaves the rest.
    *

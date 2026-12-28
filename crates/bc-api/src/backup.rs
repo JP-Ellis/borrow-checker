@@ -1,4 +1,4 @@
-//! Backup API types shared between the native backend and the WASM frontend.
+//! Backup types of the API contract.
 
 use serde::Deserialize;
 use serde::Serialize;
