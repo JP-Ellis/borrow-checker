@@ -152,7 +152,7 @@ pub enum Commands {
     Meta(meta::Args),
     /// Manage commodities.
     Commodity(commodity::Args),
-    /// Manage plugins (requires Milestone 6).
+    /// Manage plugins.
     Plugin(plugin::Args),
     /// Manage import profiles.
     Profile(profile::Args),
