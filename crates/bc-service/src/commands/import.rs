@@ -95,6 +95,37 @@ impl Handle<bc_api::commands::CommitImport> for AppState {
     }
 }
 
+/// Runs one profile, or every one in name order.
+///
+/// A profile's own failure is part of the report, beside the batch of each
+/// profile that did write. The engine raises an error only before its first
+/// write, so an `Err` means the ledger is unchanged. Each run's warnings sit
+/// in its [`bc_api::ProfileOutcome::Committed`], which names the profile they
+/// concern.
+///
+/// # Errors
+///
+/// Returns [`BcError::NotFound`] if no profile has the given name, or
+/// [`BcError::Internal`] if the profiles cannot be read or the snapshot
+/// fails.
+impl Handle<bc_api::commands::SyncProfiles> for AppState {
+    async fn handle(
+        &self,
+        args: bc_api::commands::SyncProfilesArgs,
+    ) -> Result<Reply<bc_api::SyncReport>, BcError> {
+        let bc_api::commands::SyncProfilesArgs { profile, dry_run } = args;
+        let selection =
+            profile.map_or(bc_core::ImportSelection::All, bc_core::ImportSelection::One);
+        let mode = if dry_run {
+            bc_core::ImportMode::DryRun
+        } else {
+            bc_core::ImportMode::Commit { expect: None }
+        };
+        let report = self.engine.sync(selection, mode).await?;
+        Ok(Reply::new(bc_api::SyncReport::from(&report)))
+    }
+}
+
 /// Dry-runs `profile`.
 ///
 /// # Arguments
@@ -582,6 +613,7 @@ mod tests {
         commands::CommitImport::NAME,
         json!({ "profile": "nope", "fingerprint": "00000000000000ff" })
     )]
+    #[case::sync(commands::SyncProfiles::NAME, json!({ "profile": "nope", "dry_run": false }))]
     #[tokio::test]
     async fn an_unknown_profile_is_not_found(#[case] cmd: &str, #[case] args: Value) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -811,6 +843,154 @@ mod tests {
         (state, batch)
     }
 
+    /// Runs every profile, in name order.
+    async fn sweep(state: &AppState, dry_run: bool) -> bc_api::SyncReport {
+        call(
+            state,
+            commands::SyncProfiles::NAME,
+            json!({ "dry_run": dry_run }),
+        )
+        .await
+    }
+
+    /// A state whose profiles, in name order, write a purchase, fail to parse
+    /// and write another purchase.
+    async fn three_profiles(dir: &TempDir) -> AppState {
+        let state = open_state(dir).await;
+        account(&state, "Checking", AccountType::Asset).await;
+        account(&state, "Groceries", AccountType::Expense).await;
+        for (name, importer, description) in [
+            ("a-shop", "shop", "Supermarket"),
+            ("b-broken", "broken", ""),
+            ("c-shop", "shop", "Corner store"),
+        ] {
+            profile(
+                &state,
+                name,
+                importer,
+                shop_config(description, "Groceries"),
+            )
+            .await;
+        }
+        state
+    }
+
+    #[tokio::test]
+    async fn a_sweep_reports_the_batches_around_a_failed_profile() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = three_profiles(&dir).await;
+
+        let report = sweep(&state, false).await;
+
+        let snapshot = report.snapshot.expect("auto-pre-import is on by default");
+        assert_eq!(backups(&state, "pre-import"), 1, "one snapshot per call");
+        let mut written = Vec::new();
+        let mut failed = Vec::new();
+        for run in report.profiles {
+            match run.outcome {
+                bc_api::ProfileOutcome::Committed { result, .. } => {
+                    assert_eq!(result.snapshot.as_ref(), Some(&snapshot));
+                    written.push((run.profile, result.batch_id));
+                }
+                bc_api::ProfileOutcome::Failed { failure } => {
+                    failed.push((run.profile, failure.stage, failure.batch_id));
+                }
+                other @ (bc_api::ProfileOutcome::Planned { .. } | _) => {
+                    panic!("a sweep that writes returned {other:?}")
+                }
+            }
+        }
+        let mut stored: Vec<(String, String)> = batches(&state)
+            .await
+            .into_iter()
+            .map(|batch| (batch.profile.expect("a profile ran it"), batch.id))
+            .collect();
+        stored.sort();
+        assert_eq!(written, stored);
+        assert_eq!(
+            failed,
+            vec![(
+                "b-broken".to_owned(),
+                bc_api::FailureStageInfo::Importer,
+                None
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_stops_after_writing_names_its_batch_and_its_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = three_profiles(&dir).await;
+        let pool = bc_core::open_db_at(&dir.path().join("ledger.db"))
+            .await
+            .expect("second connection");
+        sqlx::query(
+            "CREATE TRIGGER stop_close BEFORE UPDATE OF finished_at ON import_batches \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        .execute(&pool)
+        .await
+        .expect("trigger");
+
+        let report = sweep(&state, false).await;
+
+        let first = report.profiles.into_iter().next().expect("three profiles");
+        let bc_api::ProfileOutcome::Failed { failure } = first.outcome else {
+            panic!("expected a failure, got {first:?}");
+        };
+        assert!(
+            matches!(failure.error, Some(BcError::Internal(_))),
+            "{failure:?}"
+        );
+        let open: Vec<Option<String>> = batches(&state)
+            .await
+            .into_iter()
+            .filter(|batch| batch.profile.as_deref() == Some("a-shop"))
+            .map(|batch| Some(batch.id))
+            .collect();
+        assert_eq!(open, vec![failure.batch_id]);
+    }
+
+    #[tokio::test]
+    async fn a_dry_sweep_lists_what_blocks_each_profile_and_writes_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = three_profiles(&dir).await;
+        profile(&state, "d-dining", "shop", shop_config("Diner", "Dining")).await;
+
+        let report = sweep(&state, true).await;
+
+        assert_eq!(report.snapshot, None);
+        let blockers: Vec<(String, Vec<bc_api::ImportBlocker>)> = report
+            .profiles
+            .into_iter()
+            .filter_map(|run| {
+                if let bc_api::ProfileOutcome::Planned { blockers, .. } = run.outcome {
+                    Some((run.profile, blockers))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            blockers,
+            vec![
+                ("a-shop".to_owned(), Vec::new()),
+                ("c-shop".to_owned(), Vec::new()),
+                (
+                    "d-dining".to_owned(),
+                    vec![
+                        bc_api::ImportBlocker::builder()
+                            .kind(bc_api::ImportBlockerKind::UnresolvedAccount)
+                            .items(vec!["Dining".to_owned()])
+                            .build()
+                    ]
+                ),
+            ]
+        );
+        assert_eq!(batches(&state).await, Vec::new());
+        assert_eq!(backups(&state, "pre-import"), 0);
+    }
+
     /// Arms the discard of `batch`.
     async fn preview_discard(state: &AppState, batch: &str) -> bc_api::DiscardPreview {
         call(
@@ -842,6 +1022,9 @@ mod tests {
                     .new_transactions(1)
                     .attached_postings(0)
                     .skipped_postings(0)
+                    .unresolved_account_postings(0)
+                    .unresolved_commodity_postings(0)
+                    .other_skipped_postings(0)
                     .build()
             )
         );

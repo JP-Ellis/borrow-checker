@@ -1,6 +1,6 @@
 ---
 source: crates/bc-api/src/import.rs
-expression: round_trip(&dto)
+expression: "round_trip(&CommitResult::Imported(import_result()))"
 ---
 {
   "attached_postings": 3,
@@ -59,6 +59,7 @@ expression: round_trip(&dto)
   ],
   "kind": "imported",
   "new_transactions": 42,
+  "other_skipped_postings": 1,
   "skipped_postings": 7,
   "skipped_rejected": 1,
   "skips_by_cause": [
@@ -84,8 +85,10 @@ expression: round_trip(&dto)
       }
     }
   ],
+  "unresolved_account_postings": 4,
   "unresolved_accounts": [
     "Expenses:Dining"
   ],
-  "unresolved_commodities": []
+  "unresolved_commodities": [],
+  "unresolved_commodity_postings": 2
 }

@@ -4,6 +4,10 @@ expression: round_trip(&dto)
 ---
 {
   "batch_id": "import_batch_1",
+  "error": {
+    "detail": "database error: disk full",
+    "kind": "internal"
+  },
   "kind": "failed",
   "message": "database error: disk full",
   "stage": {

@@ -22,6 +22,9 @@ run.state = {
     attached_postings: 1,
     already_imported: 1,
     skipped_postings: 3,
+    unresolved_account_postings: 1,
+    unresolved_commodity_postings: 1,
+    other_skipped_postings: 1,
     skipped_rejected: 2,
     sources: [
       {
@@ -36,7 +39,14 @@ run.state = {
       { cause: 'unregistered commodity', postings: 1 },
       { cause: 'ambiguous residual', postings: 1 },
     ],
-    warnings: ['A posting on 2026-01-05 but the account opened on 2026-01-10'],
+    warnings: [
+      {
+        kind: 'posting_before_account_opened',
+        account_id: null,
+        message: 'A posting on 2026-01-05 but the account opened on 2026-01-10',
+        amounts: [],
+      },
+    ],
     balance_checks: [
       {
         account: CHECKING,

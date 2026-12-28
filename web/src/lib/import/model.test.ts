@@ -118,6 +118,7 @@ const FAILED: PreviewResult = {
   kind: 'failed',
   stage: { kind: 'importer' },
   message: 'no column named Amount',
+  error: null,
   batch_id: null,
 };
 
@@ -135,7 +136,9 @@ test.each([
   ['engine', 'Import failed at the engine stage: boom'],
   ['source_changed', 'Import failed at the source-changed stage: boom'],
 ] as const)('a failure at %s names its stage', (kind, expected) => {
-  expect(failureText({ stage: { kind }, message: 'boom', batch_id: null })).toBe(expected);
+  expect(failureText({ stage: { kind }, message: 'boom', error: null, batch_id: null })).toBe(
+    expected,
+  );
 });
 
 const WARNINGS: Warning[] = [
@@ -152,6 +155,7 @@ const failedAt = (batch_id: string | null): CommitResult => ({
   kind: 'failed',
   stage: { kind: 'engine' },
   message: 'disk full',
+  error: { kind: 'internal', detail: 'disk full' },
   batch_id,
 });
 

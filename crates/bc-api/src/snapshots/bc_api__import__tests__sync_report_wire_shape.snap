@@ -1,0 +1,447 @@
+---
+source: crates/bc-api/src/import.rs
+expression: round_trip(&dto)
+---
+{
+  "profiles": [
+    {
+      "importer": "csv",
+      "outcome": {
+        "blockers": [
+          {
+            "items": [
+              "Expenses:Dining"
+            ],
+            "kind": "unresolved_account"
+          }
+        ],
+        "preview": {
+          "account_totals": [
+            {
+              "account": "Checking",
+              "amounts": [
+                {
+                  "currency_code": "AUD",
+                  "value": "-42.00"
+                }
+              ]
+            },
+            {
+              "account": "Savings",
+              "amounts": []
+            }
+          ],
+          "already_imported": 1,
+          "attached_postings": 1,
+          "balance_checks": [
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "agreed"
+              },
+              "to": "2026-01-31"
+            },
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "differs"
+              },
+              "to": "2026-01-31"
+            },
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "unchecked",
+                "reason": "missing_account"
+              },
+              "to": "2026-01-31"
+            }
+          ],
+          "declared": [
+            {
+              "account": "Expenses:Snacks",
+              "date": "2026-01-01",
+              "kind": {
+                "kind": "open"
+              }
+            },
+            {
+              "account": "Assets:Bank:Savings",
+              "date": "2026-01-31",
+              "kind": {
+                "kind": "close"
+              }
+            }
+          ],
+          "fingerprint": "00000000000000ff",
+          "new_transactions": 1,
+          "other_diagnostics": [
+            {
+              "cause": "ignored declaration",
+              "detail": "duplicate open for Checking",
+              "location": "statement.csv"
+            }
+          ],
+          "other_skipped_postings": 0,
+          "profile": "groceries",
+          "rows": [
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [
+                {
+                  "cause": "unresolved account",
+                  "detail": "Expenses:Dining",
+                  "location": "statement.csv row 2"
+                }
+              ],
+              "drift": null,
+              "fate": {
+                "kind": "create"
+              },
+              "legs": [
+                {
+                  "account": "Checking",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "-42.00"
+                  },
+                  "fate": {
+                    "kind": "new"
+                  },
+                  "tombstone": null
+                },
+                {
+                  "account": "Expenses:Dining",
+                  "amount": null,
+                  "fate": {
+                    "cause": "unresolved account",
+                    "kind": "skipped"
+                  },
+                  "tombstone": null
+                }
+              ],
+              "location": "statement.csv row 2"
+            },
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [],
+              "drift": null,
+              "fate": {
+                "kind": "attach",
+                "owner": "transaction_1"
+              },
+              "legs": [
+                {
+                  "account": "Groceries",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "5.00"
+                  },
+                  "fate": {
+                    "kind": "new"
+                  },
+                  "tombstone": null
+                }
+              ],
+              "location": "statement.csv row 3"
+            },
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [],
+              "drift": null,
+              "fate": {
+                "kind": "already_imported",
+                "owner": "transaction_2"
+              },
+              "legs": [
+                {
+                  "account": "Checking",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "-5.00"
+                  },
+                  "fate": {
+                    "kind": "stored"
+                  },
+                  "tombstone": null
+                },
+                {
+                  "account": "Groceries",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "5.00"
+                  },
+                  "fate": {
+                    "kind": "rejected"
+                  },
+                  "tombstone": "source_ref_1"
+                }
+              ],
+              "location": "statement.csv row 4"
+            },
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [],
+              "drift": null,
+              "fate": {
+                "kind": "conflict",
+                "owners": [
+                  "transaction_3",
+                  "transaction_4"
+                ]
+              },
+              "legs": [
+                {
+                  "account": "Checking",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "-7.00"
+                  },
+                  "fate": {
+                    "cause": "multi-owner conflict",
+                    "kind": "skipped"
+                  },
+                  "tombstone": null
+                }
+              ],
+              "location": "statement.csv row 5"
+            },
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [],
+              "drift": null,
+              "fate": {
+                "cause": "unregistered commodity",
+                "kind": "skipped"
+              },
+              "legs": [
+                {
+                  "account": "Checking",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "-1.00"
+                  },
+                  "fate": {
+                    "cause": "unregistered commodity",
+                    "kind": "skipped"
+                  },
+                  "tombstone": null
+                }
+              ],
+              "location": "statement.csv row 6"
+            },
+            {
+              "date": "2026-01-03",
+              "description": "Supermarket",
+              "diagnostics": [],
+              "drift": null,
+              "fate": {
+                "deleted": "transaction_5",
+                "kind": "rejected"
+              },
+              "legs": [
+                {
+                  "account": "Checking",
+                  "amount": {
+                    "currency_code": "AUD",
+                    "value": "-3.00"
+                  },
+                  "fate": {
+                    "kind": "rejected"
+                  },
+                  "tombstone": null
+                }
+              ],
+              "location": "statement.csv row 7"
+            }
+          ],
+          "skipped_postings": 2,
+          "skipped_rejected": 2,
+          "skips_by_cause": [
+            {
+              "cause": "unresolved account",
+              "postings": 1
+            }
+          ],
+          "sources": [
+            {
+              "source": "statements/2025-06.csv",
+              "status": {
+                "directives": 3,
+                "kind": "parsed"
+              }
+            },
+            {
+              "source": "statements/2025-07.csv",
+              "status": {
+                "kind": "failed",
+                "reason": "bad value for field 'Date'"
+              }
+            }
+          ],
+          "unresolved_account_postings": 1,
+          "unresolved_accounts": [
+            {
+              "name": "Expenses:Dining",
+              "postings": 1
+            }
+          ],
+          "unresolved_commodities": [
+            {
+              "name": "XYZ",
+              "postings": 1
+            }
+          ],
+          "unresolved_commodity_postings": 1,
+          "warnings": [
+            {
+              "account_id": "account_1",
+              "amounts": [],
+              "kind": "posting_into_archived_account",
+              "message": "Checking is archived"
+            }
+          ],
+          "would_create_accounts": [
+            "Expenses:Snacks"
+          ],
+          "would_create_tags": [
+            "shop"
+          ]
+        },
+        "status": "planned"
+      },
+      "profile": "groceries"
+    },
+    {
+      "importer": "csv",
+      "outcome": {
+        "result": {
+          "attached_postings": 3,
+          "balance_checks": [
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "agreed"
+              },
+              "to": "2026-01-31"
+            },
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "differs"
+              },
+              "to": "2026-01-31"
+            },
+            {
+              "account": "Assets:Bank",
+              "commodity": "AUD",
+              "from": "2026-01-03",
+              "status": {
+                "kind": "unchecked",
+                "reason": "missing_account"
+              },
+              "to": "2026-01-31"
+            }
+          ],
+          "batch_id": "import_batch_1",
+          "created_accounts": [
+            "Expenses:Snacks"
+          ],
+          "created_tags": [
+            "shop"
+          ],
+          "declared": [
+            {
+              "account": "Expenses:Snacks",
+              "date": "2026-01-01",
+              "kind": {
+                "kind": "open"
+              }
+            },
+            {
+              "account": "Assets:Bank:Savings",
+              "date": "2026-01-31",
+              "kind": {
+                "kind": "close"
+              }
+            }
+          ],
+          "new_transactions": 42,
+          "other_skipped_postings": 1,
+          "skipped_postings": 7,
+          "skipped_rejected": 1,
+          "skips_by_cause": [
+            {
+              "cause": "unresolved account",
+              "postings": 7
+            }
+          ],
+          "snapshot": "/backups/ledger/20260103-090000.pre-import.sqlite",
+          "sources": [
+            {
+              "source": "statements/2025-06.csv",
+              "status": {
+                "directives": 3,
+                "kind": "parsed"
+              }
+            },
+            {
+              "source": "statements/2025-07.csv",
+              "status": {
+                "kind": "failed",
+                "reason": "bad value for field 'Date'"
+              }
+            }
+          ],
+          "unresolved_account_postings": 4,
+          "unresolved_accounts": [
+            "Expenses:Dining"
+          ],
+          "unresolved_commodities": [],
+          "unresolved_commodity_postings": 2
+        },
+        "status": "committed",
+        "warnings": [
+          {
+            "account_id": "account_1",
+            "amounts": [],
+            "kind": "posting_into_archived_account",
+            "message": "Checking is archived"
+          }
+        ]
+      },
+      "profile": "savings"
+    },
+    {
+      "importer": "csv",
+      "outcome": {
+        "failure": {
+          "batch_id": null,
+          "error": null,
+          "message": "no importer named 'ofx'",
+          "stage": {
+            "kind": "unknown_importer"
+          }
+        },
+        "status": "failed"
+      },
+      "profile": "travel"
+    }
+  ],
+  "snapshot": "/backups/ledger/20260103-090000.pre-import.sqlite"
+}

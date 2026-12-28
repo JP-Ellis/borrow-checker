@@ -10,6 +10,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::Amount;
+use crate::BcError;
+use crate::Warning;
 
 // MARK: Profiles
 
@@ -87,6 +89,13 @@ pub struct ImportPreview {
     pub already_imported: u64,
     /// Legs it would skip, whatever the cause.
     pub skipped_postings: u64,
+    /// Legs it would skip because their account path names no account.
+    pub unresolved_account_postings: u64,
+    /// Legs it would skip because their commodity code names no registered
+    /// commodity.
+    pub unresolved_commodity_postings: u64,
+    /// Legs it would skip for any other cause.
+    pub other_skipped_postings: u64,
     /// Legs it would skip because the user deleted them; not part of
     /// `skipped_postings`.
     pub skipped_rejected: u64,
@@ -101,7 +110,7 @@ pub struct ImportPreview {
     /// conflicts and postings into archived accounts. A lower bound; the
     /// commit may raise more, such as a date outside an account's life or a
     /// commodity outside its list.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Warning>,
     /// Account paths the source's declarations would create, sorted.
     pub would_create_accounts: Vec<String>,
     /// Each account open and close the source's declarations would apply, in
@@ -419,6 +428,9 @@ pub struct ImportFailure {
     pub stage: FailureStageInfo,
     /// The underlying error's message.
     pub message: String,
+    /// The error itself, when the ledger raised it. Unset when the importer
+    /// is missing, could not read its files, or read a changed source.
+    pub error: Option<BcError>,
     /// The batch a commit opened before it stopped, holding every row
     /// written so far; discarding it undoes them.
     pub batch_id: Option<String>,
@@ -472,6 +484,13 @@ pub struct ImportResult {
     pub attached_postings: u64,
     /// Legs skipped, whatever the cause.
     pub skipped_postings: u64,
+    /// Legs skipped because their account path named no account.
+    pub unresolved_account_postings: u64,
+    /// Legs skipped because their commodity code named no registered
+    /// commodity.
+    pub unresolved_commodity_postings: u64,
+    /// Legs skipped for any other cause.
+    pub other_skipped_postings: u64,
     /// Legs skipped because the user deleted them; not part of
     /// `skipped_postings`.
     pub skipped_rejected: u64,
@@ -493,6 +512,85 @@ pub struct ImportResult {
     pub balance_checks: Vec<BalanceCheckInfo>,
     /// The pre-import snapshot's path, when the policy took one.
     pub snapshot: Option<String>,
+}
+
+// MARK: Sweeps
+
+/// What `sync_profiles` did.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct SyncReport {
+    /// The pre-import snapshot's path, when the call took one. One snapshot
+    /// covers every profile.
+    pub snapshot: Option<String>,
+    /// One entry per profile, in the order they ran.
+    pub profiles: Vec<ProfileRun>,
+}
+
+/// One profile's share of a [`SyncReport`].
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ProfileRun {
+    /// The profile's name.
+    pub profile: String,
+    /// The importer the profile names.
+    pub importer: String,
+    /// How the run ended.
+    pub outcome: ProfileOutcome,
+}
+
+/// How one profile's run ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProfileOutcome {
+    /// A dry run's plan.
+    Planned {
+        /// What a commit would write.
+        preview: ImportPreview,
+        /// What stops the plan from being clean. Empty when a commit would
+        /// write every row the source holds.
+        blockers: Vec<ImportBlocker>,
+    },
+    /// The rows were written.
+    Committed {
+        /// What the run wrote.
+        result: ImportResult,
+        /// Advisory warnings about the rows it wrote.
+        warnings: Vec<Warning>,
+    },
+    /// The run stopped. A `batch_id` names rows it had already written.
+    Failed {
+        /// Why it stopped.
+        failure: ImportFailure,
+    },
+}
+
+/// One kind of problem a dry run found, which the user can fix before
+/// importing.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct ImportBlocker {
+    /// The kind of problem.
+    pub kind: ImportBlockerKind,
+    /// One line per problem: `<source>: <reason>`, an account path, a
+    /// commodity code, or `<cause> ×<legs>`.
+    pub items: Vec<String>,
+}
+
+/// The kind of problem an [`ImportBlocker`] lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ImportBlockerKind {
+    /// Sources the importer could not read or parse.
+    UnreadableFiles,
+    /// Account paths that name no account.
+    UnresolvedAccount,
+    /// Commodity codes that name no registered commodity.
+    UnresolvedCommodity,
+    /// Legs skipped for any other cause.
+    OtherSkips,
 }
 
 // MARK: Batches
@@ -520,6 +618,13 @@ pub struct BatchCounts {
     pub attached_postings: u64,
     /// Legs skipped, whatever the cause.
     pub skipped_postings: u64,
+    /// Legs skipped because their account path named no account.
+    pub unresolved_account_postings: u64,
+    /// Legs skipped because their commodity code named no registered
+    /// commodity.
+    pub unresolved_commodity_postings: u64,
+    /// Legs skipped for any other cause.
+    pub other_skipped_postings: u64,
 }
 
 /// One import batch in the history.
@@ -652,6 +757,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::WarningKind;
 
     /// Serialises `dto`, checks it decodes back unchanged, and returns the JSON.
     fn round_trip<T>(dto: &T) -> serde_json::Value
@@ -832,6 +938,9 @@ mod tests {
             attached_postings: 1,
             already_imported: 1,
             skipped_postings: 2,
+            unresolved_account_postings: 1,
+            unresolved_commodity_postings: 1,
+            other_skipped_postings: 0,
             skipped_rejected: 2,
             unresolved_accounts: vec![UnresolvedItem {
                 name: "Expenses:Dining".to_owned(),
@@ -845,7 +954,11 @@ mod tests {
                 cause: "unresolved account".to_owned(),
                 postings: 1,
             }],
-            warnings: vec!["Checking is archived".to_owned()],
+            warnings: vec![Warning::new(
+                WarningKind::PostingIntoArchivedAccount,
+                Some("account_1".to_owned()),
+                "Checking is archived",
+            )],
             would_create_accounts: vec!["Expenses:Snacks".to_owned()],
             declared: declared(),
             would_create_tags: vec!["shop".to_owned()],
@@ -919,19 +1032,23 @@ mod tests {
         let dto = PreviewResult::Failed(ImportFailure {
             stage: FailureStageInfo::Importer,
             message: "parse error: unreadable statement".to_owned(),
+            error: None,
             batch_id: None,
         });
         insta::assert_json_snapshot!(round_trip(&dto));
     }
 
-    #[test]
-    fn commit_imported_wire_shape() {
-        let dto = CommitResult::Imported(ImportResult {
+    /// A run that wrote rows, skipped legs and took a snapshot.
+    fn import_result() -> ImportResult {
+        ImportResult {
             batch_id: "import_batch_1".to_owned(),
             sources: sources(),
             new_transactions: 42,
             attached_postings: 3,
             skipped_postings: 7,
+            unresolved_account_postings: 4,
+            unresolved_commodity_postings: 2,
+            other_skipped_postings: 1,
             skipped_rejected: 1,
             skips_by_cause: vec![CauseCount {
                 cause: "unresolved account".to_owned(),
@@ -944,7 +1061,58 @@ mod tests {
             declared: declared(),
             balance_checks: balance_checks(),
             snapshot: Some("/backups/ledger/20260103-090000.pre-import.sqlite".to_owned()),
-        });
+        }
+    }
+
+    #[test]
+    fn commit_imported_wire_shape() {
+        insta::assert_json_snapshot!(round_trip(&CommitResult::Imported(import_result())));
+    }
+
+    #[test]
+    fn sync_report_wire_shape() {
+        let run = |profile: &str, outcome| ProfileRun {
+            profile: profile.to_owned(),
+            importer: "csv".to_owned(),
+            outcome,
+        };
+        let dto = SyncReport {
+            snapshot: Some("/backups/ledger/20260103-090000.pre-import.sqlite".to_owned()),
+            profiles: vec![
+                run(
+                    "groceries",
+                    ProfileOutcome::Planned {
+                        preview: preview(),
+                        blockers: vec![ImportBlocker {
+                            kind: ImportBlockerKind::UnresolvedAccount,
+                            items: vec!["Expenses:Dining".to_owned()],
+                        }],
+                    },
+                ),
+                run(
+                    "savings",
+                    ProfileOutcome::Committed {
+                        result: import_result(),
+                        warnings: vec![Warning::new(
+                            WarningKind::PostingIntoArchivedAccount,
+                            Some("account_1".to_owned()),
+                            "Checking is archived",
+                        )],
+                    },
+                ),
+                run(
+                    "travel",
+                    ProfileOutcome::Failed {
+                        failure: ImportFailure {
+                            stage: FailureStageInfo::UnknownImporter,
+                            message: "no importer named 'ofx'".to_owned(),
+                            error: None,
+                            batch_id: None,
+                        },
+                    },
+                ),
+            ],
+        };
         insta::assert_json_snapshot!(round_trip(&dto));
     }
 
@@ -958,6 +1126,7 @@ mod tests {
         let dto = CommitResult::Failed(ImportFailure {
             stage: FailureStageInfo::Engine,
             message: "database error: disk full".to_owned(),
+            error: Some(BcError::Internal("database error: disk full".to_owned())),
             batch_id: Some("import_batch_1".to_owned()),
         });
         insta::assert_json_snapshot!(round_trip(&dto));
@@ -969,6 +1138,9 @@ mod tests {
             new_transactions: 42,
             attached_postings: 3,
             skipped_postings: 7,
+            unresolved_account_postings: 4,
+            unresolved_commodity_postings: 2,
+            other_skipped_postings: 1,
         };
         let dto = vec![
             ImportBatchInfo {

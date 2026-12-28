@@ -76,6 +76,7 @@ expression: "round_trip(&PreviewResult::Ready(preview()))"
       "location": "statement.csv"
     }
   ],
+  "other_skipped_postings": 0,
   "profile": "groceries",
   "rows": [
     {
@@ -277,6 +278,7 @@ expression: "round_trip(&PreviewResult::Ready(preview()))"
       }
     }
   ],
+  "unresolved_account_postings": 1,
   "unresolved_accounts": [
     {
       "name": "Expenses:Dining",
@@ -289,8 +291,14 @@ expression: "round_trip(&PreviewResult::Ready(preview()))"
       "postings": 1
     }
   ],
+  "unresolved_commodity_postings": 1,
   "warnings": [
-    "Checking is archived"
+    {
+      "account_id": "account_1",
+      "amounts": [],
+      "kind": "posting_into_archived_account",
+      "message": "Checking is archived"
+    }
   ],
   "would_create_accounts": [
     "Expenses:Snacks"
