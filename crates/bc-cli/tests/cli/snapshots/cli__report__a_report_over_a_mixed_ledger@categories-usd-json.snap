@@ -1,0 +1,47 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "ambiguous_transactions": 0,
+  "commodity": "USD",
+  "end": "2026-04-01",
+  "excluded_postings": 19,
+  "rows": [
+    {
+      "account": "Assets",
+      "depth": 0,
+      "own": "0",
+      "rolled_up": "-100.00"
+    },
+    {
+      "account": "Assets:Bank",
+      "depth": 1,
+      "own": "0",
+      "rolled_up": "-100.00"
+    },
+    {
+      "account": "Assets:Bank:Everyday",
+      "depth": 2,
+      "own": "-100.00",
+      "rolled_up": "-100.00"
+    },
+    {
+      "account": "Expenses",
+      "depth": 0,
+      "own": "0",
+      "rolled_up": "100.00"
+    },
+    {
+      "account": "Expenses:Travel",
+      "depth": 1,
+      "own": "100.00",
+      "rolled_up": "100.00"
+    }
+  ],
+  "start": "2026-03-01"
+}
+----- stderr -----

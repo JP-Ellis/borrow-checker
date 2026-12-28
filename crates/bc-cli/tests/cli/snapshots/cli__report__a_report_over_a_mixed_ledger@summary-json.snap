@@ -1,0 +1,392 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+[
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-31",
+    "description": "Last day of the month",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "3.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-20",
+    "description": "Same day as the trip",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "12.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [
+          "[TAG_ID]"
+        ],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "8.00",
+          "commodity": "EUR"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "-12.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "-8.00",
+          "commodity": "EUR"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-20",
+    "description": "Trip in two currencies",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "100.00",
+          "commodity": "USD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "30.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [
+      "[TAG_ID]"
+    ],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-12",
+    "description": "Yearly premium",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "1200.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": "2026-01-01",
+        "spread_until": "2026-12-31"
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-10",
+    "description": "Refund",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "-5.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-05",
+    "description": "Savings",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "50.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-03",
+    "description": "Salary in coin",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "0.5",
+          "commodity": "BTC"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-02",
+    "description": "Salary",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "3000.00",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  },
+  {
+    "id": "[TRANSACTION_ID]",
+    "date": "2026-03-01",
+    "description": "First day of the month",
+    "postings": [
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": {
+          "value": "20.005",
+          "commodity": "AUD"
+        },
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      },
+      {
+        "id": "[POSTING_ID]",
+        "account_id": "[ACCOUNT_ID]",
+        "amount": null,
+        "price": null,
+        "cost": null,
+        "metadata": [],
+        "tag_ids": [],
+        "spread_from": null,
+        "spread_until": null
+      }
+    ],
+    "reconciliation": "reconciled",
+    "tag_ids": [],
+    "metadata": [],
+    "created_at": "[TIMESTAMP]",
+    "reverses": null
+  }
+]
+----- stderr -----

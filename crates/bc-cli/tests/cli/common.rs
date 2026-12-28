@@ -94,6 +94,10 @@ impl TestContext {
                 "[BUDGET_ID]".to_owned(),
             ),
             (
+                Regex::new("tag_[0-9a-z]{26}").expect("valid regex"),
+                "[TAG_ID]".to_owned(),
+            ),
+            (
                 Regex::new("commodity_[0-9a-z]{26}").expect("valid regex"),
                 "[COMMODITY_ID]".to_owned(),
             ),

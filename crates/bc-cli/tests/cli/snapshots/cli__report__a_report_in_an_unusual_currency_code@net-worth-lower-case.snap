@@ -1,0 +1,31 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+ ACCOUNT     | BALANCE | CCY | IN aud
+======================================
+ Assets      | 0       | aud | 0
+-------------+---------+-----+--------
+ Bank        | 0       | aud | 0
+-------------+---------+-----+--------
+ Card        | -38.005 | AUD | -
+-------------+---------+-----+--------
+ Card        | -8.00   | EUR | -
+-------------+---------+-----+--------
+ Everyday    | 1720.00 | AUD | -
+-------------+---------+-----+--------
+ Everyday    | -100.00 | USD | -
+-------------+---------+-----+--------
+ Liabilities | 0       | aud | 0
+-------------+---------+-----+--------
+ Unused      | 0       | aud | 0
+-------------+---------+-----+--------
+ Wallet      | 0.5     | BTC | -
+
+Net Worth: 0 aud
+
+note: not valued in aud and left out of the total: 1681.995 AUD, -8.00 EUR, -100.00 USD, 0.5 BTC
+----- stderr -----

@@ -1,0 +1,29 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "ambiguous_transactions": 0,
+  "commodity": "AUD",
+  "end": "2026-04-01",
+  "excluded_postings": 0,
+  "rows": [
+    {
+      "account": "Assets",
+      "depth": 0,
+      "own": "0",
+      "rolled_up": "50.00"
+    },
+    {
+      "account": "Assets:OldSavings",
+      "depth": 1,
+      "own": "50.00",
+      "rolled_up": "50.00"
+    }
+  ],
+  "start": "2026-03-01"
+}
+----- stderr -----

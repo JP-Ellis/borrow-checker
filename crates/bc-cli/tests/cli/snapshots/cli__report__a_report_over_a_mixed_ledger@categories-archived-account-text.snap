@@ -1,0 +1,13 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Report: 2026-03-01 – 2026-04-01 (AUD)
+
+ACCOUNT               AMOUNT
+Assets                 50.00
+  OldSavings           50.00
+----- stderr -----
