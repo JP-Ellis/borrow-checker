@@ -120,8 +120,8 @@ jobs:
         timeout-minutes: 10
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
-          # rustfmt and leptosfmt compile nothing, so the cache held only a
-          # registry copy while consuming part of the repository's 10 GB.
+          # rustfmt compiles nothing, so the cache held only a registry copy
+          # while consuming part of the repository's 10 GB.
           cache: false
       - run: rustup toolchain add nightly --component rustfmt --no-self-update
       - run: mise run format

@@ -9,14 +9,13 @@
 | ----------- | --------------- | -------------------------------------------------------------------- |
 | `bc-period` | native + WASM | Leaf crate holding `Period` and its boundary maths. No domain dependencies. |
 | `bc-api` | native + WASM | Shared serde types and command contract. No transport code, zero native-only deps. Defines `Reply`, `Warning` and `BcError`. |
-| `bc-ui` | `wasm32-*` only | Leptos 0.8 CSR frontend, which nothing serves, and the HTTP client in `client.rs`. Depends only on `bc-api`, `bc-query` and `bc-wasm`. |
 | `bc-query` | native + WASM | Transaction query language: parser, printer, resolver, completion context. Never depends on `bc-models`. |
-| `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the budget forms' target and period, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A library for `bc-ui`, and a `wasm-bindgen` module for TypeScript. |
+| `bc-wasm` | native + WASM | Money formatting, amount parsing, the transaction editor's arithmetic, the budget forms' target and period, the currency marker rule, period windows, the pages' use of the transaction query and the command palette's behaviour for the browser. A `wasm-bindgen` module for TypeScript. |
 | `bc-service` | native | Command bodies and `dispatch`. |
 | `bc-server` | native | axum host; serves `POST /rpc/{cmd}` over `bc_service::dispatch` and the embedded `web/` app. |
-| `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-ui`. |
+| `bc-models` | native | Shared data models (SQLite rows, account types). Used by `bc-service`; not available to `bc-wasm`. |
 
-`bc-ui` targets `wasm32-unknown-unknown` (the browser), so any crate with
+`bc-wasm` targets `wasm32-unknown-unknown` (the browser), so any crate with
 native-only dependencies — including `bc-core` and `bc-models` — will fail to compile into it.
 `bc-api` is the WASM-safe data layer that carries types between the browser and the server.
 
@@ -27,8 +26,8 @@ The `wasm32-wasip2` target used elsewhere in the workspace is for the plugin sys
 
 1. `bc-api` compiles to `wasm32-unknown-unknown`. The `wasm-purity` CI job (to be added)
    will enforce this.
-1. `bc-ui` never imports `bc-core`, `bc-models`, or any native-only crate. Enforced by the
-   WASM compilation target; these crates must not appear in `bc-ui`'s `Cargo.toml` outside
+1. `bc-wasm` never imports `bc-core`, `bc-models`, or any native-only crate. Enforced by the
+   WASM compilation target; these crates must not appear in `bc-wasm`'s `Cargo.toml` outside
    native-only dev-dependencies.
 1. `bc-service` holds all command logic, and is where `bc-core` meets
    `bc-api`. `bc-cli` calls it and imports `bc-core` in tests only. `bc-core`,
@@ -75,7 +74,7 @@ in Node.
 **WASM-only check:**
 
 ```sh
-cargo clippy -p bc-ui -p bc-wasm --target wasm32-unknown-unknown
+cargo clippy -p bc-wasm --target wasm32-unknown-unknown
 ```
 
 ### CSS Build Pipeline
@@ -118,7 +117,6 @@ Vite compiles the global styles from `web/src/styles/`, which
   serde's `from` or `into` states its TypeScript type itself. Both also get a
   sample in `crates/bc-api/src/bin/export-api/samples.rs`, which `e2e/contract`
   type-checks against the generated types.
-- A command `bc-ui` calls also needs a wrapper in `crates/bc-ui/src/client.rs`
 - In-process callers use `AppState::call::<C>(args)`
 - `bc-server` routes `POST /rpc/{cmd}` to `bc_service::dispatch`, and `PUT /uploads/{profile}/{filename}` to `AppState::store_upload`
 - `contract.ts` also has `upload(profile, file)`, which fails as `call` does, and
@@ -217,10 +215,10 @@ before it merges, and merges nothing when the pair changed or is gone.
 
 ## URL State
 
-`FilterStore` (`crates/bc-ui/src/filter_ctx.rs`) derives the global filter and the
+`FilterStore` (`web/src/lib/stores/filter.svelte.ts`) derives the global filter and the
 accounts display window from the URL query string, and every write is a router
-navigation. The pure codec is `crates/bc-ui/src/url_state.rs`. The shell
-(`crates/bc-ui/src/shell.rs`) mirrors each location to `localStorage`
+navigation. The pure codec is `web/src/lib/url-state.ts`. The shell
+(`web/src/lib/shell/Shell.svelte`) mirrors each location to `localStorage`
 (`bc.last_location`) and replays it when a tab's first load lands at bare `/`;
 a `sessionStorage` mark (`bc.tab_seen`) keeps a reload from replaying.
 
@@ -229,32 +227,31 @@ The URL carries only the period kind. Its parameters (the fortnightly anchor and
 A `tx` parameter on `/accounts/:id` names a transaction to open. The register
 moves the window to cover its date (the month holding it when the window is all time) and
 expands its row. Every other URL write drops `tx`, so it opens once. Warnings
-from a "View" toast travel beside it in `PendingWarnings`
-(`crates/bc-ui/src/pending_warnings.rs`), never in the URL.
+from a "View" toast travel beside it in `TransactionLink`
+(`web/src/lib/stores/transaction-link.ts`), never in the URL.
 
 ## Wire Shapes
 
 A success body is `{"value": …, "warnings": [{"kind", "account_id", "message", "amounts"}]}`
 for every command. `kind` is a `WarningKind`, so a client branches on it without
 reading `message`. `amounts` holds the money `message` states, for a client that
-formats it in the user's locale; only `unbalanced` fills it. In `client.rs`, a
-wrapper for a command that raises warnings returns them; the others return the
-bare value.
+formats it in the user's locale; only `unbalanced` fills it. `call` in
+`contract.ts` resolves to the whole body.
 
 A failure body is a `BcError`: `{"kind": "not_found", "detail": …}`. The status
 is 404 for `not_found`, 409 for `conflict` and the account-state kinds
 (`already_archived`, `already_closed`, `not_archived`, `not_closed`), 422 for
 `validation`, `query` and `preflight`, and 500 for `internal`. A 401 comes from
-a sign-in proxy, and `client.rs` turns it into `BcError::SignedOut` whatever its
+a sign-in proxy, and `contract.ts` turns it into `signed_out` whatever its
 body holds.
 
 ## Error Propagation
 
 ```
-bc-core error  →  bc-service handler  maps to  BcError  →  bc-ui ErrorBanner
+bc-core error  →  bc-service handler  maps to  BcError  →  web app ErrorBanner
 ```
 
 `bc-service` maps every `bc-core` error to a `BcError` variant before returning.
 The conversion in `crates/bc-core/src/api.rs` names every core variant, so a new
 one does not compile until it has a kind.
-`bc-ui` displays the `BcError::to_string()` in an inline error banner — never panics.
+The web app shows the error's message in an inline banner.

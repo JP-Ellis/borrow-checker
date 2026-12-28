@@ -692,7 +692,7 @@ pub(crate) fn ids_json(ids: &[AccountId]) -> BcResult<String> {
 /// bucket generally starts *before* `as_of - count * period` and the last one
 /// ends *after* `as_of`.
 ///
-/// The WASM side mirrors these snapping rules: `bc-ui` re-implements them in its
+/// The WASM side mirrors these snapping rules: `bc-wasm` re-implements them in its
 /// `coverage_count` helper because `bc-core` is native-only and absent from the
 /// WASM bundle. Any change to the snapping here must be mirrored there, or the
 /// sparkline's coverage estimate silently drifts from the buckets it labels.
@@ -2694,9 +2694,9 @@ mod tests {
 
     /// Anchors the WASM-side mirror of this crate's calendar snapping.
     ///
-    /// `bc-ui`'s `coverage_count` re-implements [`super::bucket_ranges`]'s
+    /// `bc-wasm`'s `coverage_count` re-implements [`super::bucket_ranges`]'s
     /// snapping rules because `bc-core` is absent from the WASM bundle. These
-    /// cases pin the `(period, count, as_of)` triples that `bc-ui`'s own tests
+    /// cases pin the `(period, count, as_of)` triples that `bc-wasm`'s own tests
     /// assume, so a change to the snapping here fails on this side too.
     #[rstest]
     #[case::daily(

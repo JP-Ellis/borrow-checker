@@ -234,9 +234,6 @@ Temporary Items
 ## Project-specific overrides
 ################################################################################
 
-# Stylance-generated SCSS bundle (rebuilt by build.rs on each cargo build)
-/crates/bc-ui/style/bundle.scss
-
 # `bc-wasm` built for the web app by `mise run build:wasm`
 /web/src/lib/wasm/
 

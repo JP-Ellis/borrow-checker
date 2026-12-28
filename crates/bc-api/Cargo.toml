@@ -2,7 +2,7 @@
 
 [package]
 name = "bc-api"
-description = "BorrowChecker API types — shared between bc-service (native) and bc-ui (WASM)"
+description = "BorrowChecker API types — shared between bc-service (native) and bc-wasm (WASM)"
 
 version.workspace = true
 edition.workspace = true

@@ -13,7 +13,6 @@ Tasks run through `mise` (`mise tasks` lists them): `test`, `lint`, `format`,
 in front of the dev database (`--reseed` replaces it). The app's own tasks are
 `//web:build` (`--qa` adds the `/__test` pages), `//web:lint`, `//web:format`
 and `//web:test`. The root `lint`, `format` and `test` include the last three.
-Nothing serves `bc-ui`.
 
 `//web:test` needs `aubx playwright install chromium` once per Playwright
 version, run from `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
@@ -24,9 +23,8 @@ A component's QA page is a file in `web/src/routes/__test/pages/`, shown at the
 same path under `/__test`, and a card on the index page above it, which the QA
 specs crawl.
 
-**Check `bc-ui` and `bc-wasm` on `--target wasm32-unknown-unknown`.** Many
-`web-sys` and `js-sys` APIs are absent on native, so a native pass proves
-nothing.
+**Check `bc-wasm` on `--target wasm32-unknown-unknown`.** `intl.rs` and
+`bindings.rs` compile only there, so a native pass does not cover them.
 
 **Build `--release` before a bulk CLI run.** Every `borrow-checker` invocation
 opens the database, applies the backup policy and checks migrations; under the
@@ -35,9 +33,9 @@ debug profile that cost dominates a loop over a hundred accounts.
 ## `bc-api` and the `models` feature
 
 `bc-api` is the contract of every command, and the serde wire format between
-`bc-server` and `bc-ui` (WASM). Its `registry!` table lists every command once.
+`bc-server` and its clients. Its `registry!` table lists every command once.
 Each command's body is a `Handle` impl in `bc-service`. The browser's HTTP
-client is in `bc-ui`, and the CLI's is `bc-cli/src/remote.rs`. `bc-server`
+client is generated, and the CLI's is `bc-cli/src/remote.rs`. `bc-server`
 forwards `POST /rpc/{cmd}` to `bc_service::dispatch`. An entry starts with
 `write` when the command changes stored data, and with `read` otherwise.
 
@@ -85,7 +83,7 @@ at `bc-api`.
 amount parsing, the transaction editor's arithmetic, a budget form's target,
 intent and period, the currency marker rule, period windows, what the pages do
 with the transaction query and the command palette's highlighting, suggestions
-and keys. `bc-ui` links it as a Rust library. `mise run build:wasm` builds it
+and keys. `mise run build:wasm` builds it
 for the Svelte app into `web/src/lib/wasm/`, which is gitignored. `dev:web`,
 `//web:build`, `//web:lint` and `//web:test` run it first, and it does nothing
 when its sources are unchanged.
@@ -138,13 +136,6 @@ counts, transaction rates and leg ratios reconstruct a profile of real
 financial behaviour.
 
 ## Gotchas
-
-**Debug `bc-ui` builds erase view types.** `mise.toml` sets
-`CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--cfg erase_components"`, which
-takes a debug build from about 20 minutes to under a minute. `lint` checks both
-builds. In an interactive shell the `cargo` shim re-applies it, so
-`CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS= cargo …` still builds erased;
-clear it inside `mise exec` instead.
 
 **Plugin-loading tests need built plugins.** The `bc-plugins` integration
 tests, the `bc-cli` export, apply, import, sync, parity and remote tests and the
