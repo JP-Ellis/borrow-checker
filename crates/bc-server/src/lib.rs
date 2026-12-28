@@ -24,13 +24,14 @@ use axum::routing::post;
 use axum::routing::put;
 use bc_api::BcError;
 use bc_api::Command as _;
+use bc_api::MAX_BODY_MIB;
 use bc_api::commands;
 use bc_config::Token;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 /// Largest request body: a `transaction apply` file or an uploaded statement.
-const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = MAX_BODY_MIB * 1024 * 1024;
 
 /// State shared by every request.
 #[non_exhaustive]
@@ -198,7 +199,7 @@ async fn upload(
 fn unreadable(rejection: &BytesRejection) -> Response {
     let status = rejection.status();
     let message = if status == StatusCode::PAYLOAD_TOO_LARGE {
-        "the request body is over 64 MiB".to_owned()
+        format!("the request body is over {MAX_BODY_MIB} MiB")
     } else {
         format!("cannot read the request body: {rejection}")
     };

@@ -68,6 +68,9 @@ pub struct ProfileDetail {
 
 // MARK: Upload
 
+/// Most an uploaded statement, or any other request body, may hold, in MiB.
+pub const MAX_BODY_MIB: usize = 64;
+
 /// A statement stored where its import profile reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]

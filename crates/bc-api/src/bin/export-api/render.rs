@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use bc_api::BcError;
 use bc_api::Command;
+use bc_api::MAX_BODY_MIB;
 use bc_api::QueryProblem;
 use bc_api::Reply;
 use bc_api::StoredUpload;
@@ -134,6 +135,9 @@ pub(crate) fn contract() -> String {
         "{HEADER}\n// MARK: Types\n\n{type_text}\n\
          // MARK: Commands\n\n\
          /** Every command's argument and output type, by name. */\n{interface}\n\
+         // MARK: Limits\n\n\
+         /** Most an uploaded statement, or any other request body, may hold, in MiB. */\n\
+         export const MAX_BODY_MIB = {MAX_BODY_MIB};\n\n\
          // MARK: Errors\n\n{errors}\n\
          {CLIENT}"
     )

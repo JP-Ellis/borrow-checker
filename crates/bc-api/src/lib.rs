@@ -143,6 +143,7 @@ pub use import::ImportProfileInfo;
 pub use import::ImportProfiles;
 pub use import::ImportResult;
 pub use import::LegFateInfo;
+pub use import::MAX_BODY_MIB;
 pub use import::PreviewLeg;
 pub use import::PreviewResult;
 pub use import::PreviewRow;

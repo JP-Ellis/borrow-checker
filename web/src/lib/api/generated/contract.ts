@@ -3525,6 +3525,11 @@ export interface Commands {
   update_import_profile: { args: UpdateImportProfileArgs; output: ProfileDetail };
 }
 
+// MARK: Limits
+
+/** Most an uploaded statement, or any other request body, may hold, in MiB. */
+export const MAX_BODY_MIB = 64;
+
 // MARK: Errors
 
 /** What each kind's `detail` holds, and its message with `{}` for that text. */
