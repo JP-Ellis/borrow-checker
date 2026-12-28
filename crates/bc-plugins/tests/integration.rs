@@ -12,6 +12,8 @@ mod tests {
     use bc_core::ImportOutput;
     use bc_core::ImporterRegistry;
     use bc_core::RawTransaction;
+    use bc_core::SourceName;
+    use bc_core::StatementLocation;
     use bc_plugins::PluginRegistry;
     use pretty_assertions::assert_eq;
 
@@ -202,6 +204,48 @@ mod tests {
             .expect("OFX plugin not found in registry");
 
         assert_eq!(importer.name(), "ofx");
+    }
+
+    /// Asked without a documents root, because the answer needs no file.
+    #[test]
+    fn each_plugin_says_where_its_statements_live() {
+        let registry = load_registry();
+        let glob = |pattern: &str| SourceName::Glob(pattern.to_owned());
+        let exact = |name: &str| SourceName::Exact(name.to_owned());
+        let cases = [
+            (
+                "csv",
+                serde_json::json!({
+                    "account": "Assets:Test",
+                    "source_dir": "Bank/Checking",
+                    "source_glob": "2025-*.csv",
+                }),
+                StatementLocation::new("Bank/Checking", glob("2025-*.csv")),
+            ),
+            (
+                "ofx",
+                serde_json::json!({ "account": "Assets:Test", "source_file": "Bank/june.ofx" }),
+                StatementLocation::new("Bank", exact("june.ofx")),
+            ),
+            (
+                "ledger",
+                serde_json::json!({ "source_file": "main.ledger" }),
+                StatementLocation::new(".", exact("main.ledger")),
+            ),
+            (
+                "beancount",
+                serde_json::json!({ "source_file": "books/old/../main.bean" }),
+                StatementLocation::new("books", exact("main.bean")),
+            ),
+        ];
+
+        for (name, config, expected) in cases {
+            let importer = registry.create_for_name(name).expect("plugin is built");
+            let location = importer
+                .source_location(&ImportConfig::from_value(config))
+                .expect(name);
+            assert_eq!(location, expected, "{name}");
+        }
     }
 
     #[test]

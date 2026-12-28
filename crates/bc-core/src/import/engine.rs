@@ -678,6 +678,13 @@ mod tests {
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
         }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<crate::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
+        }
     }
 
     /// Fails every import, standing in for an unreadable export.
@@ -697,6 +704,13 @@ mod tests {
 
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
+        }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<crate::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
         }
     }
 
@@ -723,6 +737,13 @@ mod tests {
 
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
+        }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<crate::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
         }
     }
 
@@ -778,6 +799,13 @@ mod tests {
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
         }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<crate::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
+        }
     }
 
     /// The source outcomes [`PartialImporter`] reports.
@@ -811,6 +839,13 @@ mod tests {
 
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
+        }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<crate::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
         }
     }
 

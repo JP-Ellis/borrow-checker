@@ -616,6 +616,71 @@ impl SourceOutcome {
     }
 }
 
+/// Which file names an importer reads from its directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SourceName {
+    /// The one file of this name.
+    Exact(String),
+    /// Every file whose name [`crate::glob::matches`] this pattern.
+    Glob(String),
+}
+
+/// Where an import profile's statements live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StatementLocation {
+    /// The directory, relative to the documents root. `.` is the root.
+    pub directory: String,
+    /// The file names the importer reads there.
+    pub accepts: SourceName,
+}
+
+impl StatementLocation {
+    /// The location of an importer that reads the one file at `path`.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The profile's `source_file`, relative to the documents root.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ImportError::BadValue`] if `path` names no file, such as an
+    /// empty path or one that ends in `/` or `..`.
+    #[inline]
+    pub fn of_file(path: &str) -> Result<Self, ImportError> {
+        let (directory, name) = path.rsplit_once('/').map_or((".", path), |(dir, name)| {
+            (if dir.is_empty() { "/" } else { dir }, name)
+        });
+        if matches!(name, "" | "." | "..") {
+            return Err(ImportError::BadValue {
+                field: "source_file".to_owned(),
+                detail: format!("{path:?} names no file"),
+            });
+        }
+        Ok(Self {
+            directory: directory.to_owned(),
+            accepts: SourceName::Exact(name.to_owned()),
+        })
+    }
+
+    /// The location of an importer that reads every matching file in a
+    /// directory.
+    ///
+    /// # Arguments
+    ///
+    /// * `directory` - The directory, relative to the documents root.
+    /// * `pattern` - The pattern, as [`crate::glob::matches`] reads it.
+    #[inline]
+    #[must_use = "constructs a location without reading the directory"]
+    pub fn of_glob(directory: impl Into<String>, pattern: impl Into<String>) -> Self {
+        Self {
+            directory: directory.into(),
+            accepts: SourceName::Glob(pattern.into()),
+        }
+    }
+}
+
 /// What a successful [`crate::Importer::import`] returns: the directives, and
 /// how each source it touched fared.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -794,9 +859,25 @@ use crate::__bindings::borrow_checker::sdk::types::RawPosting as WitRawPosting;
 use crate::__bindings::borrow_checker::sdk::types::RawTransaction as WitRawTransaction;
 use crate::__bindings::borrow_checker::sdk::types::Reconciliation as WitReconciliation;
 use crate::__bindings::borrow_checker::sdk::types::SourceLocation as WitSourceLocation;
+use crate::__bindings::borrow_checker::sdk::types::SourceName as WitSourceName;
 use crate::__bindings::borrow_checker::sdk::types::SourceOutcome as WitSourceOutcome;
 use crate::__bindings::borrow_checker::sdk::types::SourceStatus as WitSourceStatus;
+use crate::__bindings::borrow_checker::sdk::types::StatementLocation as WitStatementLocation;
 use crate::__bindings::exports::borrow_checker::sdk::importer::ImportError as WitImportError;
+
+#[doc(hidden)]
+impl From<StatementLocation> for WitStatementLocation {
+    #[inline]
+    fn from(l: StatementLocation) -> Self {
+        Self {
+            directory: l.directory,
+            accepts: match l.accepts {
+                SourceName::Exact(name) => WitSourceName::Exact(name),
+                SourceName::Glob(pattern) => WitSourceName::Glob(pattern),
+            },
+        }
+    }
+}
 
 #[doc(hidden)]
 impl From<Date> for WitDate {
@@ -1043,6 +1124,7 @@ impl From<ImportError> for WitImportError {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
     use serde::Deserialize;
@@ -1056,6 +1138,28 @@ mod tests {
     use crate::__bindings::borrow_checker::sdk::types::RawTransaction as WitRawTransaction;
     use crate::__bindings::borrow_checker::sdk::types::Reconciliation as WitReconciliation;
     use crate::__bindings::borrow_checker::sdk::types::SourceStatus as WitSourceStatus;
+
+    #[rstest]
+    #[case::nested("Bank/2025/june.ofx", Some(("Bank/2025", "june.ofx")))]
+    #[case::at_the_root("june.ofx", Some((".", "june.ofx")))]
+    #[case::absolute("/june.ofx", Some(("/", "june.ofx")))]
+    #[case::climbing("../june.ofx", Some(("..", "june.ofx")))]
+    #[case::empty("", None)]
+    #[case::directory("Bank/", None)]
+    #[case::parent("Bank/..", None)]
+    fn a_file_path_splits_into_directory_and_name(
+        #[case] path: &str,
+        #[case] expected: Option<(&str, &str)>,
+    ) {
+        let found = StatementLocation::of_file(path).ok();
+        assert_eq!(
+            found,
+            expected.map(|(directory, name)| StatementLocation {
+                directory: directory.to_owned(),
+                accepts: SourceName::Exact(name.to_owned()),
+            })
+        );
+    }
 
     #[test]
     fn amount_carries_a_decimal_and_a_commodity() {

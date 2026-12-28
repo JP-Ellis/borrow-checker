@@ -426,6 +426,13 @@ mod tests {
         fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
             Ok(())
         }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<bc_core::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
+        }
     }
 
     /// Builds an [`EmptyImporter`].

@@ -278,6 +278,13 @@ mod tests {
                 detail: "is not stated".to_owned(),
             })
         }
+
+        fn source_location(
+            &self,
+            _config: &ImportConfig,
+        ) -> Result<bc_core::StatementLocation, ImportError> {
+            Err(ImportError::MissingField("source_file".to_owned()))
+        }
     }
 
     /// Opens a fresh state in `dir` with the `checking` importer loaded.

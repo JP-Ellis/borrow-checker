@@ -10,6 +10,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Ident;
 use syn::ItemImpl;
+use syn::Type;
 use syn::parse_macro_input;
 use syn::parse2;
 
@@ -26,7 +27,7 @@ use syn::parse2;
 /// # Example
 ///
 /// ```rust,ignore
-/// use bc_sdk::{ImportConfig, ImportError, ImportOutput, Importer};
+/// use bc_sdk::{ImportConfig, ImportError, ImportOutput, Importer, StatementLocation};
 ///
 /// #[derive(Default)]
 /// struct CsvImporter;
@@ -36,6 +37,10 @@ use syn::parse2;
 ///     fn name(&self) -> &str { "csv" }
 ///     fn import(&self, config: ImportConfig) -> Result<ImportOutput, ImportError> {
 ///         Ok(ImportOutput::default())
+///     }
+///     fn validate(&self, config: ImportConfig) -> Result<(), ImportError> { Ok(()) }
+///     fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError> {
+///         Ok(StatementLocation::of_glob("statements", "*.csv"))
 ///     }
 /// }
 /// ```
@@ -81,24 +86,9 @@ fn parse_attr(attr: TokenStream2) -> syn::Result<ExporterGlue> {
     }
 }
 
-/// Generates the token stream for WIT export glue from an `impl Importer` block.
-///
-/// # Errors
-///
-/// Returns a [`syn::Error`] if the input is not a trait impl block.
-fn generate_importer_export(item_impl: &ItemImpl, glue: ExporterGlue) -> syn::Result<TokenStream2> {
-    let self_ty = &item_impl.self_ty;
-
-    if item_impl.trait_.is_none() {
-        return Err(syn::Error::new_spanned(
-            item_impl,
-            "#[importer] must be applied to `impl Importer for YourType`",
-        ));
-    }
-
-    let export_struct = quote! { __BcImporterExport };
-
-    let export_body = match glue {
+/// Generates the exporter's `export` function for `self_ty`.
+fn exporter_body(self_ty: &Type, glue: ExporterGlue) -> TokenStream2 {
+    match glue {
         ExporterGlue::Unsupported => quote! {
             fn export(
                 _snapshot: ::bc_sdk::__bindings::exports::borrow_checker::sdk::exporter::ExportSnapshot,
@@ -132,7 +122,27 @@ fn generate_importer_export(item_impl: &ItemImpl, glue: ExporterGlue) -> syn::Re
                 .map_err(::core::convert::Into::into)
             }
         },
-    };
+    }
+}
+
+/// Generates the token stream for WIT export glue from an `impl Importer` block.
+///
+/// # Errors
+///
+/// Returns a [`syn::Error`] if the input is not a trait impl block.
+fn generate_importer_export(item_impl: &ItemImpl, glue: ExporterGlue) -> syn::Result<TokenStream2> {
+    let self_ty = &item_impl.self_ty;
+
+    if item_impl.trait_.is_none() {
+        return Err(syn::Error::new_spanned(
+            item_impl,
+            "#[importer] must be applied to `impl Importer for YourType`",
+        ));
+    }
+
+    let export_struct = quote! { __BcImporterExport };
+
+    let export_body = exporter_body(self_ty, glue);
 
     let expanded = quote! {
         #item_impl
@@ -179,6 +189,21 @@ fn generate_importer_export(item_impl: &ItemImpl, glue: ExporterGlue) -> syn::Re
                     &<#self_ty as ::std::default::Default>::default(),
                     config,
                 )
+                .map_err(::core::convert::Into::into)
+            }
+
+            fn source_location(
+                config: ::std::string::String,
+            ) -> ::std::result::Result<
+                ::bc_sdk::__bindings::exports::borrow_checker::sdk::importer::StatementLocation,
+                ::bc_sdk::__bindings::exports::borrow_checker::sdk::importer::ImportError,
+            > {
+                let config = ::bc_sdk::ImportConfig::from_json_string(config);
+                <#self_ty as ::bc_sdk::Importer>::source_location(
+                    &<#self_ty as ::std::default::Default>::default(),
+                    config,
+                )
+                .map(::core::convert::Into::into)
                 .map_err(::core::convert::Into::into)
             }
         }
@@ -259,7 +284,13 @@ mod tests {
         let generated = generate_importer_export(&item, ExporterGlue::Unsupported)
             .expect("trait impl should generate")
             .to_string();
-        for export in ["fn sdk_abi", "fn name", "fn parse", "fn validate"] {
+        for export in [
+            "fn sdk_abi",
+            "fn name",
+            "fn parse",
+            "fn validate",
+            "fn source_location",
+        ] {
             assert!(
                 generated.contains(export),
                 "generated Guest impl is missing {export}, so the component \

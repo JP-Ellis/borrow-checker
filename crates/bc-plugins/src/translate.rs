@@ -275,6 +275,19 @@ impl From<wt::SourceLocation> for bc_core::SourceLocation {
     }
 }
 
+impl From<wt::StatementLocation> for bc_core::StatementLocation {
+    #[inline]
+    fn from(l: wt::StatementLocation) -> Self {
+        Self::new(
+            l.directory,
+            match l.accepts {
+                wt::SourceName::Exact(name) => bc_core::SourceName::Exact(name),
+                wt::SourceName::Glob(pattern) => bc_core::SourceName::Glob(pattern),
+            },
+        )
+    }
+}
+
 impl TryFrom<wt::RawTransaction> for bc_core::RawTransaction {
     type Error = bc_core::ImportError;
 

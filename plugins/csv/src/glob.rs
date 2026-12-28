@@ -1,8 +1,9 @@
-//! Filename globbing for source-file selection (single `*` wildcard).
+//! Picks a profile's statement files out of its directory.
 
 use std::path::PathBuf;
 
 use bc_sdk::ImportError;
+use bc_sdk::glob::matches;
 
 /// Returns the paths in `dir` whose file name matches `pattern`, sorted
 /// lexicographically for deterministic transaction order.
@@ -31,7 +32,7 @@ pub fn matching_files(dir: &str, pattern: &str) -> Result<Vec<PathBuf>, ImportEr
         if entry
             .file_name()
             .to_str()
-            .is_some_and(|name| glob_match(pattern, name))
+            .is_some_and(|name| matches(pattern, name))
         {
             matched.push(entry.path());
         }
@@ -40,46 +41,12 @@ pub fn matching_files(dir: &str, pattern: &str) -> Result<Vec<PathBuf>, ImportEr
     Ok(matched)
 }
 
-/// Matches `name` against `pattern`, supporting a single `*` wildcard.
-///
-/// With no `*`, the match is exact. With one `*`, the text before it must be a
-/// prefix and the text after it a suffix of `name`. Extra `*` beyond the first
-/// are treated as literal (split occurs on the first `*` only).
-#[must_use = "returns whether `name` matches the pattern and changes nothing"]
-pub fn glob_match(pattern: &str, name: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == name,
-        Some((prefix, suffix)) => {
-            name.len() >= prefix.len().saturating_add(suffix.len())
-                && name.starts_with(prefix)
-                && name.ends_with(suffix)
-        }
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::io::Write as _;
 
     use pretty_assertions::assert_eq;
-
-    use super::glob_match;
-
-    #[test]
-    fn wildcard_matches_by_prefix_and_suffix() {
-        assert!(glob_match("*.csv", "2025-06.csv"));
-        assert!(glob_match("2025-*.csv", "2025-06.csv"));
-        assert!(glob_match("*", "anything.txt"));
-        assert!(glob_match("exact.csv", "exact.csv"));
-    }
-
-    #[test]
-    fn wildcard_rejects_non_matches() {
-        assert_eq!(glob_match("*.csv", "notes.txt"), false);
-        assert_eq!(glob_match("2025-*.csv", "2024-06.csv"), false);
-        assert_eq!(glob_match("exact.csv", "other.csv"), false);
-    }
 
     #[test]
     fn matching_files_filters_and_sorts() {

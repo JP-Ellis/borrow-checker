@@ -226,6 +226,23 @@ interface types {
         sources: list<source-outcome>,
     }
 
+    /// Which file names an importer reads from its directory.
+    variant source-name {
+        /// The one file of this name.
+        exact(string),
+        /// Every file whose name matches this pattern. The first `*` stands
+        /// for any text, and every other character for itself.
+        glob(string),
+    }
+
+    /// Where an import profile's statements live.
+    record statement-location {
+        /// The directory, relative to the documents root. `.` is the root.
+        directory: string,
+        /// The file names the importer reads there.
+        accepts: source-name,
+    }
+
     /// Opaque JSON blob passed through from the ImportProfile config field.
     type import-config = string;
 
@@ -240,7 +257,7 @@ interface types {
 
 /// The importer interface that every importer plugin must export.
 interface importer {
-    use types.{import-output, import-config, import-error};
+    use types.{import-output, import-config, import-error, statement-location};
 
     /// Returns the SDK ABI version this plugin was compiled against.
     sdk-abi: func() -> u32;
@@ -267,6 +284,13 @@ interface importer {
     /// own — when an import profile is saved, for instance — so configuration
     /// errors can surface at authoring time. It must not perform I/O.
     validate: func(config: import-config) -> result<_, import-error>;
+
+    /// Say where `config` makes `parse` look for statements.
+    ///
+    /// The host stores an uploaded statement there, and refuses a file name
+    /// that `accepts` leaves out. It must not perform I/O. An importer that
+    /// reads no file answers with an `import-error`.
+    source-location: func(config: import-config) -> result<statement-location, import-error>;
 }
 
 /// The exporter interface: render a snapshot of the ledger as files.
