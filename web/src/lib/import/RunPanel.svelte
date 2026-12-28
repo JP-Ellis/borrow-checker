@@ -4,6 +4,7 @@ import Failure from './Failure.svelte';
 import Outcome from './Outcome.svelte';
 import Preview from './Preview.svelte';
 import type { ImportRun } from './run.svelte.ts';
+import UploadReport from './UploadReport.svelte';
 
 /** The open profile's run, in whatever state it is. */
 const { run }: { run: ImportRun } = $props();
@@ -11,6 +12,9 @@ const { run }: { run: ImportRun } = $props();
 const current = $derived(run.state);
 </script>
 
+{#if run.uploads.length > 0}
+  <UploadReport files={run.uploads} />
+{/if}
 {#if current.kind === 'previewing'}
   <p role="status" aria-live="polite">Parsing the source…</p>
 {:else if 'preview' in current}

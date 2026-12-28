@@ -56,6 +56,8 @@ export function autoStartTarget(wanted: string | null, listing: ImportProfiles):
 /** Where the open profile's run stands. */
 export type RunState =
   | { kind: 'idle' }
+  /** Statement files are on their way to the server. */
+  | { kind: 'uploading' }
   /** `preview_import` is in flight. */
   | { kind: 'previewing' }
   /** `changed`: a commit found the source changed and returned this preview. */
@@ -71,14 +73,14 @@ export type RunState =
   /** The call itself failed. */
   | { kind: 'error'; message: string };
 
-/** Whether a call is in flight, which disables every Preview, Commit and re-import button. */
+/** Whether a call is in flight, which disables every Upload, Preview, Commit and re-import button. */
 export function isBusy(state: RunState): boolean {
   return state.kind === 'previewing' || isWriting(state);
 }
 
 /** Whether a call that writes is in flight. Nothing may replace the state until it answers. */
 export function isWriting(state: RunState): boolean {
-  return state.kind === 'committing' || state.kind === 'releasing';
+  return ['uploading', 'committing', 'releasing'].includes(state.kind);
 }
 
 /**

@@ -1,10 +1,10 @@
 <script lang="ts">
 import type { RunState } from '#lib/import/model.ts';
 import RunPanel from '#lib/import/RunPanel.svelte';
-import { ImportRun } from '#lib/import/run.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { aud, importResult, leg, preview, row } from '#lib/testing/import.ts';
+import { importRun } from '#lib/testing/import-run.ts';
 import Specimen from '../../../Specimen.svelte';
 
 provideCurrencies({ list: [], refresh: () => {} });
@@ -61,7 +61,7 @@ const STATES: [caption: string, state: RunState][] = [
 ];
 
 const runs = STATES.map(([caption, state]) => {
-  const run = new ImportRun({ written: () => {}, releaseFailed: () => {} });
+  const run = importRun();
   run.state = state;
   return { caption, run };
 });

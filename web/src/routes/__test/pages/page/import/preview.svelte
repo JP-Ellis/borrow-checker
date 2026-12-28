@@ -1,9 +1,9 @@
 <script lang="ts">
 import RunPanel from '#lib/import/RunPanel.svelte';
-import { ImportRun } from '#lib/import/run.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { aud, leg, preview, row } from '#lib/testing/import.ts';
+import { importRun } from '#lib/testing/import-run.ts';
 
 provideCurrencies({ list: [], refresh: () => {} });
 provideToasts(new ToastStore());
@@ -12,7 +12,7 @@ const CHECKING = 'Assets:Mock Bank:Checking';
 const paid = leg({ account: CHECKING, amount: aud('-42.50') });
 const spent = leg({ amount: aud('42.50') });
 
-const run = new ImportRun({ written: () => {}, releaseFailed: () => {} });
+const run = importRun();
 run.filter = new Set(['create', 'attach', 'already_imported', 'conflict', 'skipped', 'rejected']);
 run.state = {
   kind: 'previewed',
