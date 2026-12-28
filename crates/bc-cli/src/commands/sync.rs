@@ -9,6 +9,7 @@ use core::fmt::Write as _;
 use bc_api::ProfileOutcome;
 use bc_api::commands;
 
+use crate::backend::SERVER_PATH;
 use crate::commands::import::balance_lines;
 use crate::commands::import::batch_left_open;
 use crate::commands::import::failed_sources;
@@ -71,6 +72,9 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             print!("{}", render(report, dry_run));
         }
     })?;
+    if reply.value.snapshot.is_some() {
+        ctx.backend.note_if_remote(SERVER_PATH);
+    }
     exit_error(&reply.value, single).map_or(Ok(()), Err)
 }
 

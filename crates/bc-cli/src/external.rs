@@ -12,6 +12,10 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
+use bc_config::Token;
+
+use crate::remote::Remote;
+
 /// Finds `borrow-checker-<name>`: beside the running CLI first, then on `PATH`.
 ///
 /// # Arguments
@@ -100,31 +104,58 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// Replaces this process with the external subcommand, or exits with an error.
-///
-/// A global `--db-path` given before the subcommand reaches the child as
-/// `BC_DB__PATH`, which every BorrowChecker binary reads.
+/// Finds the binary of the external subcommand `name`, or exits with clap's
+/// usage error.
 ///
 /// # Arguments
 ///
-/// * `args` - The subcommand name followed by its arguments.
-/// * `db_path` - The global `--db-path`, if given.
-#[expect(clippy::print_stderr, clippy::exit, reason = "CLI entry point")]
-pub(crate) fn run(args: Vec<OsString>, db_path: Option<&Path>) -> ! {
-    let mut iter = args.into_iter();
-    let name = iter.next().unwrap_or_default();
-    let exe_dir = exe_dir();
-    let Some(bin) = resolve(
-        &name,
-        exe_dir.as_deref(),
+/// * `name` - The subcommand name.
+///
+/// # Returns
+///
+/// The binary's path.
+pub(crate) fn find(name: &OsStr) -> PathBuf {
+    resolve(
+        name,
+        exe_dir().as_deref(),
         std::env::var_os("PATH").as_deref(),
-    ) else {
-        crate::cli::external_subcommand_error(&name.to_string_lossy());
-    };
-    let mut cmd = std::process::Command::new(&bin);
-    cmd.args(iter);
-    if let Some(db) = db_path {
-        cmd.env("BC_DB__PATH", db);
+    )
+    .unwrap_or_else(|| crate::cli::external_subcommand_error(&name.to_string_lossy()))
+}
+
+/// Replaces this process with an external subcommand, or exits with an error.
+///
+/// The child reads where the ledger is from the variables that every
+/// BorrowChecker binary reads. For a server they are `BC_SERVER` and
+/// `BC_TOKEN`, and `BC_DB__PATH` is removed. `BC_TOKEN` is empty when no token
+/// goes to that server, which overrides the one in the config file. For the local ledger `BC_SERVER`
+/// is empty, which overrides a configured server.
+///
+/// # Arguments
+///
+/// * `bin` - The binary, from [`find`].
+/// * `args` - Its arguments.
+/// * `db_path` - The global `--db-path`, if given.
+/// * `remote` - The server the CLI would use, or `None` for the local ledger.
+#[expect(clippy::print_stderr, clippy::exit, reason = "CLI entry point")]
+pub(crate) fn run(
+    bin: &Path,
+    args: impl Iterator<Item = OsString>,
+    db_path: Option<&Path>,
+    remote: Option<&Remote>,
+) -> ! {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(args);
+    if let Some(server) = remote {
+        server.note_withheld_token();
+        cmd.env_remove("BC_DB__PATH")
+            .env("BC_SERVER", server.url.as_str())
+            .env("BC_TOKEN", server.token.as_ref().map_or("", Token::expose));
+    } else {
+        cmd.env("BC_SERVER", "");
+        if let Some(db) = db_path {
+            cmd.env("BC_DB__PATH", db);
+        }
     }
     #[cfg(unix)]
     {

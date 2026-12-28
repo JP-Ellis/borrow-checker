@@ -1,7 +1,7 @@
 //! BorrowChecker CLI entry point.
 //!
-//! Parses arguments, opens the database, and dispatches to the appropriate
-//! command module.
+//! Parses arguments, chooses the local ledger or a server, and dispatches to
+//! the appropriate command module.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -14,10 +14,17 @@ mod external;
 mod logging;
 mod output;
 mod period;
+mod remote;
 
+use crate::cli::Cli;
 use crate::cli::Commands;
+use crate::cli::GlobalArgs;
 use crate::context::AppContext;
+use crate::error::CliError;
+use crate::error::CliResult;
 use crate::error::exit_code;
+use crate::remote::Remote;
+use crate::remote::RemoteClient;
 
 #[expect(
     clippy::print_stderr,
@@ -25,48 +32,62 @@ use crate::error::exit_code;
 )]
 #[tokio::main]
 async fn main() {
-    let cli = crate::cli::Cli::parse_with_externals();
-
-    if matches!(cli.command, Commands::External(_)) {
-        let Commands::External(args) = cli.command else {
-            unreachable!("just matched Commands::External")
-        };
-        external::run(args, cli.global.db_path.as_deref());
+    if let Err(e) = run(Cli::parse_with_externals()).await {
+        eprintln!("error: {e}");
+        std::process::exit(exit_code(&e));
     }
+}
 
-    // A config that fails to load could name a different database; running
-    // on defaults would silently open the wrong one.
-    let mut settings = match bc_config::Settings::load() {
-        Ok(settings) => settings,
-        Err(e) => {
-            #[expect(
-                clippy::print_stderr,
-                reason = "CLI binary: tracing is not initialised before config loads"
-            )]
-            {
-                eprintln!("error: could not load config: {e}");
+/// Runs the parsed command.
+///
+/// # Errors
+///
+/// Returns [`CliError`] if the config does not load, the server's address is
+/// refused, the ledger does not open or the command fails.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other command works on a ledger"
+)]
+async fn run(cli: Cli) -> CliResult<()> {
+    let Cli { global, command } = cli;
+    match command {
+        Commands::Completions(args) => {
+            if global.server.as_deref().is_some_and(|s| !s.is_empty()) {
+                return Err(CliError::Arg(
+                    "`completions` runs on this machine and takes no --server".to_owned(),
+                ));
             }
-            std::process::exit(1_i32);
+            commands::completions::execute(args)
         }
-    };
-
-    let _otel_guard =
-        logging::setup_tracing(cli.global.verbose, cli.global.quiet, settings.cli().log());
-
-    if let Some(db_path) = cli.global.db_path.clone() {
-        settings.set_db_path(db_path);
+        Commands::External(words) => {
+            let mut args = words.into_iter();
+            let bin = external::find(&args.next().unwrap_or_default());
+            let remote = choose_remote(&global, &load_settings()?)?;
+            external::run(&bin, args, global.db_path.as_deref(), remote.as_ref())
+        }
+        ledger_command => run_on_ledger(ledger_command, global).await,
     }
+}
 
-    let json = cli.global.json || settings.cli().json();
-    let ctx = match AppContext::open(&settings, json).await {
-        Ok(ctx) => ctx,
-        Err(e) => {
-            eprintln!("error: {e}");
-            std::process::exit(exit_code(&e));
+/// Runs a command that needs a ledger, on this machine or on a server.
+///
+/// # Errors
+///
+/// As for [`run`].
+async fn run_on_ledger(command: Commands, global: GlobalArgs) -> CliResult<()> {
+    let mut settings = load_settings()?;
+    let _otel_guard = logging::setup_tracing(global.verbose, global.quiet, settings.cli().log());
+    let json = global.json || settings.cli().json();
+    let ctx = if let Some(remote) = choose_remote(&global, &settings)? {
+        AppContext::remote(RemoteClient::new(remote)?, json)
+    } else {
+        if let Some(db_path) = global.db_path {
+            settings.set_db_path(db_path);
         }
+        AppContext::open(&settings, json).await?
     };
 
-    let result: crate::error::CliResult<()> = match cli.command {
+    match command {
         Commands::Account(args) => commands::account::execute(args, &ctx).await,
         Commands::Asset(args) => commands::asset::execute(args, &ctx).await,
         Commands::Backup(args) => commands::backup::execute(args, &ctx).await,
@@ -82,15 +103,41 @@ async fn main() {
         Commands::Commodity(args) => commands::commodity::execute(args, &ctx).await,
         Commands::Plugin(args) => commands::plugin::execute(args, &ctx).await,
         Commands::Profile(args) => commands::profile::execute(args, &ctx).await,
-        Commands::Completions(args) => commands::completions::execute(args),
         Commands::Merge(args) => commands::transfer::merge(args, &ctx).await,
         Commands::Unmerge(args) => commands::transfer::unmerge(args, &ctx).await,
         Commands::SuggestTransfers(args) => commands::transfer::suggest(args, &ctx).await,
-        Commands::External(_) => unreachable!("handled before the database opens"),
-    };
+        Commands::Completions(_) | Commands::External(_) => {
+            unreachable!("handled before a ledger is chosen")
+        }
+    }
+}
 
-    if let Err(e) = result {
-        eprintln!("error: {e}");
-        std::process::exit(exit_code(&e));
+/// Loads the settings.
+///
+/// A config that fails to load could name a different ledger. Running on
+/// defaults would open the wrong one.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] with the reason.
+fn load_settings() -> CliResult<bc_config::Settings> {
+    bc_config::Settings::load().map_err(|e| CliError::Arg(format!("could not load config: {e}")))
+}
+
+/// Chooses the server to run on, or `None` for the local ledger.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] for an address that [`Remote::select`] refuses,
+/// or when `--db-path` names a local ledger while a server is selected.
+fn choose_remote(global: &GlobalArgs, settings: &bc_config::Settings) -> CliResult<Option<Remote>> {
+    let selected = Remote::select(global.server.as_deref(), settings)?;
+    match (&selected, &global.db_path) {
+        (Some(remote), Some(_)) => Err(CliError::Arg(format!(
+            "--db-path names a ledger on this machine, but commands run on {}. To use the local \
+             ledger, add --server \"\"",
+            remote.url
+        ))),
+        _ => Ok(selected),
     }
 }

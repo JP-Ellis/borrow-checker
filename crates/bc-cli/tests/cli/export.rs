@@ -28,7 +28,7 @@ use crate::config::write_user_config;
 ///
 /// Panics, naming the fix, when a plugin has not been built.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn stage_plugins(ctx: &TestContext, names: &[&str]) -> PathBuf {
+pub(crate) fn stage_plugins(ctx: &TestContext, names: &[&str]) -> PathBuf {
     let built = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")

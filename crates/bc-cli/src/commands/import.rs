@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use bc_api::commands;
 
+use crate::backend::SERVER_PATH;
 use crate::commands::sync::exit_error;
 use crate::context::AppContext;
 use crate::error::CliError;
@@ -192,12 +193,16 @@ async fn execute_discard(args: DiscardArgs, ctx: &AppContext) -> CliResult<()> {
 
     let error = match ctx.backend.call::<commands::DiscardBatch>(batch()).await {
         Ok(reply) => {
-            return emit(ctx, &reply, |discard| {
+            emit(ctx, &reply, |discard| {
                 #[expect(clippy::print_stdout, reason = "CLI output")]
                 {
                     print!("{}", render_discard(discard, &title));
                 }
-            });
+            })?;
+            if reply.value.snapshot.is_some() {
+                ctx.backend.note_if_remote(SERVER_PATH);
+            }
+            return Ok(());
         }
         Err(error) => error,
     };

@@ -46,21 +46,26 @@ Options:
           - calendar-year:     Full calendar year (1 January – 31 December)
           - custom:            Arbitrary duration; requires at least one `--duration-*` component
 
+      --server <URL>
+          Run the command on the BorrowChecker server at this URL.
+
+          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`.
+
+      --date <YYYY-MM-DD>
+          A date within the `--period` (YYYY-MM-DD). Defaults to today
+
   -v, --verbose...
           Increase log verbosity.
 
           Pass once for info (`-v`), twice for debug (`-vv`), three times for trace (`-vvv`). Use `RUST_LOG` for fine-grained per-crate control.
 
-      --date <YYYY-MM-DD>
-          A date within the `--period` (YYYY-MM-DD). Defaults to today
+      --from <YYYY-MM-DD>
+          Export transactions on or after this date (YYYY-MM-DD)
 
   -q, --quiet...
           Decrease log verbosity.
 
           Pass once for error-only output (`-q`). Use `RUST_LOG` for fine-grained per-crate control.
-
-      --from <YYYY-MM-DD>
-          Export transactions on or after this date (YYYY-MM-DD)
 
       --until <YYYY-MM-DD>
           Export transactions before this date (YYYY-MM-DD)

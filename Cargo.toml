@@ -46,6 +46,7 @@ members = [
   bc-query = { path = "crates/bc-query" }
   bc-sdk = { path = "crates/bc-sdk" }
   bc-sdk-macros = { path = "crates/bc-sdk-macros" }
+  bc-server = { path = "crates/bc-server" }
   bc-service = { path = "crates/bc-service" }
   bc-wasm = { path = "crates/bc-wasm" }
 
@@ -118,6 +119,7 @@ members = [
   # `#[ts(…)]` attribute; the feature silences the build output about them.
   ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
   unicode-normalization = "0.1"
+  url = "2.5"
   wasmtime = {
     version = "52",
     default-features = false,

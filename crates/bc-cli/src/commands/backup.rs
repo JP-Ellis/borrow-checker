@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use bc_api::BackupInfo;
 use bc_api::commands;
 
+use crate::backend::SERVER_PATH;
 use crate::context::AppContext;
 use crate::error::CliResult;
 use crate::output::emit;
@@ -72,7 +73,9 @@ async fn snapshot(ctx: &AppContext, output: Option<&std::path::Path>) -> CliResu
     };
     emit(ctx, &reply, |backup| {
         print_backups("Path", core::iter::once((&backup.path, backup)));
-    })
+    })?;
+    ctx.backend.note_if_remote(SERVER_PATH);
+    Ok(())
 }
 
 /// Lists this ledger's backups by file name, which `backup delete` takes.

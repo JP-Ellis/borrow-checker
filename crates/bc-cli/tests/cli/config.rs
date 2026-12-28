@@ -15,6 +15,17 @@ pub(crate) fn write_user_config(ctx: &TestContext, text: &str) {
     std::fs::write(dir.join("config.toml"), text).expect("write config");
 }
 
+/// The config of a machine whose home holds its ledger, backups and documents.
+pub(crate) fn ledger_config(ctx: &TestContext) -> String {
+    let home = ctx.home_dir.path();
+    format!(
+        "[db]\npath = '{}'\n[backup]\ndir = '{}'\n[import]\ndocuments-root = '{}'\n",
+        ctx.db_path.display(),
+        home.join("backups").display(),
+        home.join("docs").display()
+    )
+}
+
 #[test]
 fn both_spellings_stop_the_cli() {
     let ctx = TestContext::new();

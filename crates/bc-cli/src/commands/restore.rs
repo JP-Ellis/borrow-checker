@@ -48,7 +48,10 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
         {
             println!("Restored database from {}", args.path.display());
         }
-    })
+    })?;
+    ctx.backend
+        .note_if_remote("the server is stopping, and applies the restore when it starts again");
+    Ok(())
 }
 
 /// Returns the name `path` consists of, or `None` if it names a directory too.
@@ -68,9 +71,13 @@ async fn path_in_pool(ctx: &AppContext, name: &str) -> CliResult<String> {
         .await?;
     let found = backups.value.into_iter().find(|b| b.file_name == name);
     let backup = found.ok_or_else(|| {
+        let local_file = if ctx.backend.is_remote() {
+            String::new()
+        } else {
+            format!("; to restore a file in this directory, write ./{name}")
+        };
         BcError::NotFound(format!(
-            "backup {name}. `backup list` shows this ledger's backups; to restore a file in \
-             this directory, write ./{name}"
+            "backup {name}. `backup list` shows this ledger's backups{local_file}"
         ))
     })?;
     Ok(backup.path)
