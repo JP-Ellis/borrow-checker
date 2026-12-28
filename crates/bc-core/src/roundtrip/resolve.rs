@@ -166,6 +166,18 @@ impl Resolver {
         self.paths.get(id).map(String::as_str)
     }
 
+    /// Whether `account` is `root` or one of its descendants.
+    ///
+    /// Two accounts the ledger does not hold are related only when equal.
+    pub(super) fn is_within(&self, account: &AccountId, root: &AccountId) -> bool {
+        account == root
+            || self
+                .account_path(root)
+                .zip(self.account_path(account))
+                .and_then(|(root_path, path)| path.strip_prefix(root_path))
+                .is_some_and(|rest| rest.starts_with(':'))
+    }
+
     /// Binds `raw` to the ledger as a new transaction.
     ///
     /// The result carries fresh transaction and posting IDs, `Flagged`

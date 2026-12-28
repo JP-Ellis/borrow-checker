@@ -41,6 +41,7 @@ fn subcommand_help(#[case] subcommand: &str) {
 #[rstest]
 #[case("add")]
 #[case("edit")]
+#[case("apply")]
 fn transaction_help(#[case] subcommand: &str) {
     let ctx = TestContext::new();
     set_snapshot_suffix!("{subcommand}");
