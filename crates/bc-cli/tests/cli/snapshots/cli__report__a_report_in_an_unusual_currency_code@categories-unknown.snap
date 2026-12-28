@@ -6,4 +6,4 @@ success: false
 exit_code: 2
 ----- stdout -----
 ----- stderr -----
-error: not found: registered commodity 'XYZ'
+error: not found: currency 'XYZ'; create it first, in the currency settings or with `borrow-checker commodity create`
