@@ -181,6 +181,22 @@ test('a write changes the figures of a row together, and keeps the row itself', 
   expect(element.isConnected).toBe(true);
 });
 
+test('a row marks a status other than reconciled, and legs that do not balance', async () => {
+  const { register, answer } = await accountView();
+  await answer({
+    rows: [
+      registerRow({ id: 'plain' }),
+      registerRow({ id: 'flagged', reconciliation: 'Flagged' }),
+      registerRow({ id: 'open', reconciliation: 'Unreconciled', balanced: false }),
+    ],
+  });
+  await expect.element(register).toMatchTextContent('register[3]');
+  const marks = [...register.element().querySelectorAll('[data-tx-id]')].map((row) =>
+    row.textContent?.match(/⚑|○|⚠ unbalanced/g),
+  );
+  expect(marks).toEqual([null, ['⚑'], ['○', '⚠ unbalanced']]);
+});
+
 test('a refused filter is reported over the rows of the last one', async () => {
   const { screen, location, toasts, register, answer } = await accountView();
   await answer({ rows: ROWS });

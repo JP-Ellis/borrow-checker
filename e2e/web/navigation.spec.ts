@@ -48,3 +48,16 @@ test('the app runs on default settings when its own do not load, and says so', a
   // The default financial year starts on 1 July.
   await expect(page).toHaveURL(/\/accounts\?period=financial_year&start=2025-07-01$/);
 });
+
+test('the default settings are the ones the server starts with', async ({ page }) => {
+  const shown = page.locator('dt:text-is("Start"), dt:text-is("Fortnightly anchor"), dt:text-is("Currency")')
+    .locator('xpath=following-sibling::dd');
+  await page.goto('/settings');
+  await expect(shown).toHaveCount(3);
+  const served = await shown.allTextContents();
+
+  await page.route('**/rpc/get_settings', (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText('Could not load settings; using defaults');
+  await expect(shown).toHaveText(served);
+});
