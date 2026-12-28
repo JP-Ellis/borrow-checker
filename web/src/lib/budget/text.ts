@@ -2,6 +2,7 @@
 import type {
   Amount,
   BudgetIntent,
+  BudgetRevisionView,
   BudgetSummary,
   BudgetTreeNode,
   CommodityInfo,
@@ -100,6 +101,20 @@ export const ROLLOVER_LABELS: Record<RolloverPolicy, string> = {
   carry_forward: 'Carry forward',
   cap_at_target: 'Cap at target',
 };
+
+/** What removing `revisions[index]` does to the dates it covers. `revisions` runs oldest first. */
+export function removalEffect(
+  revisions: readonly Pick<BudgetRevisionView, 'effective_from' | 'reign_end'>[],
+  index: number,
+): string {
+  const until = revisions[index]?.reign_end ?? null;
+  const before = revisions[index - 1];
+  if (before === undefined) {
+    return `The budget then starts on ${until} and counts nothing before that.`;
+  }
+  const end = until === null ? 'with no end date' : `until ${until}`;
+  return `The revision from ${before.effective_from} then continues ${end}.`;
+}
 
 /** The parts of the row above that a row's own label depends on. */
 export type ParentRow = Pick<BudgetTreeNode, 'account_id' | 'label' | 'target'>;

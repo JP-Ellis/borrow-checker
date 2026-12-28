@@ -49,11 +49,14 @@ const TIMELINE = [
 const REVISIONS: readonly [
   caption: string,
   props: Partial<ComponentProps<typeof BudgetRevisions>>,
+  /** The date of the revision whose × is pressed. */
+  press?: string,
 ][] = [
   ['revisions loading', { revisions: LOADING }],
   ['revisions failed', { revisions: { value: undefined, error: FAILED, busy: false } }],
   ['one revision, which stays', { revisions: loaded([budgetRevision()]) }],
   ['past, tracking and partial, an expression, a sign flip', {}],
+  ['the question before a removal', {}, '2026-04-01'],
   [
     'a removal the server refused',
     {
@@ -62,8 +65,17 @@ const REVISIONS: readonly [
         "Couldn't remove the revision from 2026-04-01: database is locked",
       ),
     },
+    '2026-04-01',
   ],
 ];
+
+/** Presses the × of the revision from `date`. */
+function removes(date: string | undefined) {
+  return (element: HTMLElement) => {
+    const label = `remove the revision from ${date}`;
+    element.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click();
+  };
+}
 
 // MARK: Transactions
 
@@ -123,9 +135,9 @@ const TRANSACTIONS: readonly [
 </script>
 
 <div class="showcase">
-  {#each REVISIONS as [caption, props] (caption)}
+  {#each REVISIONS as [caption, props, press] (caption)}
     <Specimen {caption}>
-      <div class="narrow">
+      <div class="narrow" {@attach removes(press)}>
         <BudgetRevisions
           budget={budgetNode('Groceries')}
           revisions={loaded(TIMELINE)}

@@ -1,6 +1,13 @@
 import { expect, test } from 'vitest';
 import { amount } from '#lib/testing/accounts.ts';
-import { tagChip, unbudgetedByRoot, unvaluedLabel, verdictCounts, verdictLine } from './text.ts';
+import {
+  removalEffect,
+  tagChip,
+  unbudgetedByRoot,
+  unvaluedLabel,
+  verdictCounts,
+  verdictLine,
+} from './text.ts';
 
 test('unvalued spend is listed with its currency codes', () => {
   expect(unvaluedLabel([])).toBeNull();
@@ -32,6 +39,19 @@ test.each<[red: number, warn: number, green: number, line: string, verdicts: str
   const counts = { red, warn, green };
   expect(verdictLine(counts)).toBe(line);
   expect(verdictCounts(counts).map(({ verdict }) => verdict)).toEqual(verdicts);
+});
+
+test.each([
+  [0, 'The budget then starts on 2026-03-01 and counts nothing before that.'],
+  [1, 'The revision from 2026-01-01 then continues until 2026-05-01.'],
+  [2, 'The revision from 2026-03-01 then continues with no end date.'],
+])('removing revision %i of three: %s', (index, effect) => {
+  const revisions = [
+    { effective_from: '2026-01-01', reign_end: '2026-03-01' },
+    { effective_from: '2026-03-01', reign_end: '2026-05-01' },
+    { effective_from: '2026-05-01', reign_end: null },
+  ];
+  expect(removalEffect(revisions, index)).toBe(effect);
 });
 
 test.each<

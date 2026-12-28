@@ -1,6 +1,6 @@
 import type { Component } from 'svelte';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { BudgetRevisionView, Warning } from '#lib/api/generated/contract.ts';
 import { FALLBACK_PERIOD_DEFAULTS } from '#lib/period.ts';
@@ -260,19 +260,47 @@ test('a press on the open revision keeps what was typed', async () => {
 
 // MARK: Remove and archive
 
+test.each(['{Enter}', '{Escape}'])('%s on the open question keeps the revision', async (key) => {
+  const { screen, sent } = await openDetail();
+  const remove = screen.getByRole('button', { name: 'remove the revision from 2026-05-01' });
+  await remove.click();
+  await expect
+    .element(screen.getByRole('group', { name: /^Remove the revision from 2026-05-01\?/ }))
+    .toBeVisible();
+  await expect.element(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await userEvent.keyboard(key);
+  await expect.element(screen.getByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  await expect.element(remove).toHaveFocus();
+  expect(sent('remove_budget_revision')).toEqual([]);
+});
+
+test('a second press while a removal runs sends nothing', async () => {
+  const { screen, sent } = await openDetail();
+  await screen
+    .getByRole('button', { name: /^remove/ })
+    .first()
+    .click();
+  await screen.getByRole('button', { name: 'Yes, remove' }).dblClick();
+  await expect.element(screen.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+  expect(sent('remove_budget_revision')).toHaveLength(1);
+});
+
 test('a revision that will not go says why, and one that goes closes its form', async () => {
   const { screen, form, replies, sent } = await amending({ remove_budget_revision: REFUSED });
-  const remove = screen.getByRole('button', { name: 'remove the revision from 2026-01-01' });
-  await remove.click();
+  await screen.getByRole('button', { name: 'remove the revision from 2026-01-01' }).click();
+  const yes = screen.getByRole('button', { name: 'Yes, remove' });
+  await yes.click();
   await expect
     .element(screen.getByRole('alert'))
     .toMatchTextContent("Couldn't remove the revision from 2026-01-01: no such day");
   await expect.element(form).toBeVisible();
+  await expect.element(yes).toHaveFocus();
 
   replies.remove_budget_revision = null;
   replies.list_budget_revisions = [NEW];
-  await remove.click();
+  await yes.click();
   await expect.element(form).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('region', { name: 'revisions' })).toHaveFocus();
   expect(sent('remove_budget_revision').at(-1)).toEqual({
     budget_id: 'groceries',
     revision_id: 'old',

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { tick } from 'svelte';
 import {
   type BudgetRevisionView,
   type BudgetTreeNode,
@@ -12,6 +13,7 @@ import RevisionCard from './RevisionCard.svelte';
 import RevisionForm from './RevisionForm.svelte';
 import type { Loaded } from './requests.svelte.ts';
 import { addSeed, isStale } from './revision-draft.ts';
+import { removalEffect } from './text.ts';
 import type { BudgetWrite, WritePlace } from './write.svelte.ts';
 
 interface Props {
@@ -36,6 +38,11 @@ let editor = $state.raw<Editor | null>(null);
 const editing = $derived(editor?.revision?.id);
 let confirming = $state(false);
 
+const id = $props.id();
+let list = $state<HTMLElement>();
+/** The revision whose removal waits for an answer, and the button that asked. */
+let removing = $state.raw<{ id: string; opener: HTMLElement } | null>(null);
+
 function amend(revision: BudgetRevisionView) {
   // A press on the one that is open must keep what was typed.
   if (busy || editing === revision.id) return;
@@ -48,16 +55,26 @@ function add() {
   editor = { revision: null, seed: addSeed(revisions.value ?? [], today()) };
 }
 
-function remove({ id, effective_from }: BudgetRevisionView) {
+function keep() {
+  if (write.running === 'remove') return;
+  removing?.opener.focus();
+  removing = null;
+}
+
+async function remove({ id, effective_from }: BudgetRevisionView, button: HTMLElement) {
   const args = { budget_id: budget.id, revision_id: id };
-  void write.run(
+  await write.run(
     'remove',
     `remove the revision from ${effective_from}`,
     () => call('remove_budget_revision', args),
     () => {
+      removing = null;
       if (editing === id) editor = null;
     },
   );
+  await tick();
+  // The button lost the focus when the write disabled it.
+  if (document.activeElement === document.body) (removing === null ? list : button)?.focus();
 }
 
 function archive() {
@@ -83,17 +100,53 @@ function archive() {
     />
   {/if}
   {#if revisions.value !== undefined}
-    <div class="list" aria-busy={revisions.busy}>
-      {#each revisions.value as revision (revision.id)}
+    {const removable = $derived(revisions.value.length > 1)}
+    <section
+      bind:this={list}
+      class="list"
+      aria-label="revisions"
+      aria-busy={revisions.busy}
+      tabindex="-1"
+    >
+      {#each revisions.value as revision, i (revision.id)}
         <RevisionCard
           {revision}
           selected={editing === revision.id}
           onselect={() => amend(revision)}
-          onremove={revisions.value.length > 1 ? () => remove(revision) : undefined}
+          onremove={removable ? (opener) => (removing = { id: revision.id, opener }) : undefined}
           disabled={busy}
         />
+        {#if removable && removing?.id === revision.id}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <fieldset
+            class="confirm"
+            aria-labelledby={`${id}-question`}
+            onkeydown={(event) => event.key === 'Escape' && keep()}
+          >
+            <span id={`${id}-question`}>
+              Remove the revision from {revision.effective_from}?
+              {removalEffect(revisions.value, i)}
+            </span>
+            <button
+              type="button"
+              class="yes"
+              disabled={busy}
+              onclick={(event) => remove(revision, event.currentTarget)}
+            >
+              {write.running === 'remove' ? 'Removing…' : 'Yes, remove'}
+            </button>
+            <button
+              type="button"
+              disabled={write.running === 'remove'}
+              onclick={keep}
+              {@attach (cancel) => cancel.focus()}
+            >
+              Cancel
+            </button>
+          </fieldset>
+        {/if}
       {/each}
-    </div>
+    </section>
   {:else if !revisions.error}
     <div class="notice">Loading revisions…</div>
   {/if}
@@ -140,7 +193,7 @@ function archive() {
     {#if confirming}
       <div class="confirm">
         <span>Archive this budget?</span>
-        <button type="button" class="archive" disabled={busy} onclick={archive}>
+        <button type="button" class="yes" disabled={busy} onclick={archive}>
           {write.running === 'archive' ? 'Archiving…' : 'Yes, archive'}
         </button>
         <button
@@ -162,6 +215,7 @@ function archive() {
 
 <style lang="scss">
 @use 'tokens/breakpoints' as bp;
+@use 'mixins/focus';
 @use 'form';
 
 .column {
@@ -185,6 +239,8 @@ function archive() {
   flex-direction: column;
   gap: var(--bc-space-1);
   margin-bottom: var(--bc-space-2);
+
+  &:focus-visible { @include focus.focus-ring(1px); }
 }
 
 .notice {
@@ -234,6 +290,9 @@ button {
 }
 
 .confirm {
+  margin: 0;
+  border: 0;
+  padding: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -242,8 +301,8 @@ button {
   font-size: var(--bc-text-caption);
 }
 
-.archive,
-.archive:hover:not(:disabled) {
+.yes,
+.yes:hover:not(:disabled) {
   border-color: var(--bc-bad);
   background: var(--bc-bad);
   color: var(--bc-bg);

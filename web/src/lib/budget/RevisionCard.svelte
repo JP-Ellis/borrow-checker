@@ -9,8 +9,11 @@ interface Props {
   /** Whether the form below amends it. */
   selected: boolean;
   onselect: () => void;
-  /** Leave it out for a revision that cannot go: a budget keeps at least one. */
-  onremove?: (() => void) | undefined;
+  /**
+   * Takes the button pressed. Leave it out for a revision that cannot go: a
+   * budget keeps at least one.
+   */
+  onremove?: ((button: HTMLButtonElement) => void) | undefined;
   /** Whether a write is running. */
   disabled?: boolean;
 }
@@ -59,7 +62,7 @@ const summary = $derived(
         {disabled}
         onclick={(event) => {
           event.stopPropagation();
-          onremove();
+          onremove(event.currentTarget);
         }}
       >
         ×
