@@ -39,6 +39,7 @@ export const SVELTE_WEB: readonly string[] = [
   'import-mocked.spec.ts',
   'import-release.spec.ts',
   'import-settings.spec.ts',
+  'import-upload.spec.ts',
   'load-failure.spec.ts',
   'navigation.spec.ts',
   'new-transaction-overlay.spec.ts',

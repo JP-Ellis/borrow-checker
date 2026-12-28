@@ -45,12 +45,13 @@ Each Playwright version needs `aubx playwright install chromium` once.
   `borrow-checker-server` on the copy and points `baseURL` at it. Writes never
   reach another test, so assert exact counts, edit any seeded row and pick
   plain names.
-- **A spec serves both UIs unchanged.** The Leptos run collects every spec.
-  The Svelte run collects those in `svelte-specs.ts`, and the change that ports
-  a page adds its specs there. For the Svelte run, `web/support/front.ts` serves
-  `web/build` and forwards `/rpc/` to the test's own server. To change page
-  without a load, use `routeTo` from `web/support/nav.ts`, which works with
-  either router.
+- **A spec serves both UIs unchanged.** The Leptos run collects every spec
+  except `import-upload.spec.ts`, whose control only the Svelte app has. The
+  Svelte run collects those in `svelte-specs.ts`, and the change that ports a
+  page adds its specs there. For the Svelte run, `web/support/front.ts` serves
+  `web/build` and forwards `/rpc/` and `/uploads/` to the test's own server. To
+  change page without a load, use `routeTo` from `web/support/nav.ts`, which
+  works with either router.
 - **Set state up per test, with `beforeEach`.** A `beforeAll` hook gets a server
   of its own, which is gone before the first test starts.
 - **`app` reaches behind the UI.** `app.cli(…)` runs `borrow-checker` on the
