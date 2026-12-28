@@ -19,6 +19,7 @@ export const SVELTE_WEB: readonly string[] = [
   'accounts-register-save-scroll.spec.ts',
   'accounts-register-state.spec.ts',
   'accounts-register.spec.ts',
+  'accounts-settings-links.spec.ts',
   'accounts-sidebar-tree.spec.ts',
   'accounts-sidebar.spec.ts',
   'accounts-transaction-display.spec.ts',
@@ -48,6 +49,7 @@ export const SVELTE_WEB: readonly string[] = [
   'palette-filter-builder.spec.ts',
   'palette-status-filter.spec.ts',
   'palette-values.spec.ts',
+  'picker-manage-accounts.spec.ts',
   'query-fields.spec.ts',
   'query-legs.spec.ts',
   'register-dto.spec.ts',
@@ -55,6 +57,7 @@ export const SVELTE_WEB: readonly string[] = [
   'register-link.spec.ts',
   'register-refresh.spec.ts',
   'restore.spec.ts',
+  'settings-accounts.spec.ts',
   'settings-currencies.spec.ts',
   'sparkline-global-filter.spec.ts',
   'stale-chunk.spec.ts',
@@ -67,6 +70,7 @@ export const SVELTE_WEB: readonly string[] = [
 
 /** Files in `qa/`. */
 export const SVELTE_QA: readonly string[] = [
+  'asset-details.spec.ts',
   'budget-native-totals.spec.ts',
   'contrast.spec.ts',
   'discover.spec.ts',

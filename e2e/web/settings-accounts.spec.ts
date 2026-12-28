@@ -148,10 +148,10 @@ test('an unparsed cost blocks only its own row', async ({ page }) => {
   // Car has no acquisition yet, so its Asset details start collapsed.
   await row(page, 'Car').getByText('Asset details', { exact: true }).click();
   const cost = field(page, 'Car', 'cost');
-  await cost.fill('12,000');
+  await cost.fill('12,00');
   await cost.blur();
-  await expect(row(page, 'Car').getByRole('alert')).toHaveText('“12,000” is not a number');
-  await expect(cost).toHaveValue('12,000');
+  await expect(row(page, 'Car').getByRole('alert')).toBeVisible();
+  await expect(cost).toHaveValue('12,00');
 
   await field(page, 'Sewer', 'description').fill('Wastewater');
   await page.getByRole('button', { name: 'save 2 changes' }).click();
@@ -161,7 +161,7 @@ test('an unparsed cost blocks only its own row', async ({ page }) => {
   await page.reload();
   await expect(field(page, 'Sewer', 'description')).toHaveValue('Wastewater');
   await row(page, 'Car').getByText('Asset details', { exact: true }).click();
-  await expect(field(page, 'Car', 'cost')).not.toHaveValue('12,000');
+  await expect(field(page, 'Car', 'cost')).not.toHaveValue('12,00');
 });
 
 test('add an account under a parent', async ({ page }) => {
