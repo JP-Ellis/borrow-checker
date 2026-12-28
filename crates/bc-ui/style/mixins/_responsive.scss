@@ -1,5 +1,0 @@
-@mixin respond-above($bp) {
-  @media (min-width: $bp) {
-    @content;
-  }
-}

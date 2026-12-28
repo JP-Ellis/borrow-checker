@@ -18,7 +18,7 @@ Nothing serves `bc-ui`.
 `//web:test` needs `aubx playwright install chromium` once per Playwright
 version, run from `web/`. Vitest runs `*.svelte.test.ts` in Chromium and every other `*.test.ts`
 in Node, both with `bc-wasm` loaded. App code imports it from `#lib/wasm.ts`.
-The global SCSS is compiled from `crates/bc-ui/style/`.
+The global SCSS is compiled from `web/src/styles/`.
 
 A component's QA page is a file in `web/src/routes/__test/pages/`, shown at the
 same path under `/__test`, and a card on the index page above it, which the QA
