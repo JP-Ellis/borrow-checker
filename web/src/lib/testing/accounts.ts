@@ -63,7 +63,6 @@ export function statsOf(closing: string): AccountStats {
     opening_balance: amount('0'),
     closing_balance: amount(closing),
     tx_count: 4,
-    real_opening: null,
     real_closing: null,
     first_activity: '2026-01-05',
     includes_archived: false,

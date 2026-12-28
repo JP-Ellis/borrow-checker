@@ -1,4 +1,4 @@
-//! Currency metadata shared between the native backend and WASM frontend.
+//! Commodity types of the API contract.
 //!
 //! Currency/commodity metadata ([`CommodityInfo`]) is served by
 //! `bc-server` rather than hardcoded here.

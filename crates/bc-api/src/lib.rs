@@ -1,16 +1,19 @@
-//! Shared API types for the BorrowChecker web UI.
+//! The API contract: the arguments and output of every command, as serde types.
 //!
-//! This crate is the only channel between the native backend (`bc-server`)
-//! and the WASM frontend (`bc-wasm`). It must compile to both
-//! `wasm32-unknown-unknown` and native targets — zero native-only dependencies.
+//! `bc-service` runs the commands. The CLI calls them with these types, in its
+//! own process or over HTTP. The browser calls them through the TypeScript that
+//! `mise run gen:api` generates from this crate, and `bc-wasm` reads the same
+//! types. The crate therefore compiles for `wasm32-unknown-unknown` as well as
+//! natively.
 //!
 //! # Type conventions
 //!
-//! - Monetary amounts use [`Amount`] — a currency-aware minor-unit value
-//! - IDs use `String` — newtype IDs serialise to their string representation
-//! - All public enums carry `#[non_exhaustive]` for forward compatibility
-//! - All types implement `Send + Sync`, `Serialize`, `Deserialize`, `Clone`,
-//!   `Debug`
+//! - A monetary amount is an [`Amount`]: a decimal value and a currency code
+//! - An ID is a `String`, the text of its newtype in `bc-models`
+//! - A public enum carries `#[non_exhaustive]`, or an `#[expect]` that says why
+//!   it does not
+//! - Every type implements `Send + Sync`, `Serialize`, `Deserialize`, `Clone`
+//!   and `Debug`
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -167,7 +170,6 @@ pub use metadata::MetadataKeyUsage;
 pub use metadata::MetadataUsage;
 pub use metadata::RegisteredKey;
 pub use metadata::RetypeCounts;
-pub use metadata::normalise_meta_key;
 pub use metadata::validate_meta_key;
 pub use money::Amount;
 pub use money::AmountError;

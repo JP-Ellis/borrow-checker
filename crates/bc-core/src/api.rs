@@ -441,7 +441,6 @@ fn budget_tree_node_recursive(item: &BudgetTreeItem) -> bc_api::BudgetTreeNode {
         .unallocated(item.unallocated)
         .unbudgeted(item.unbudgeted)
         .maybe_verdict(item.verdict.map(Into::into))
-        .maybe_ratio(item.ratio)
         .maybe_worst_descendant(item.worst_descendant.map(Into::into))
         .mixed(item.mixed)
         .double_counted(item.double_counted)
@@ -449,7 +448,6 @@ fn budget_tree_node_recursive(item: &BudgetTreeItem) -> bc_api::BudgetTreeNode {
         .sign_flip(item.sign_flip)
         .native_period_label(native_period_label)
         .has_mixed_period(item.has_mixed_period)
-        .maybe_rollover(gov.map(|r| r.rollover().into()))
         .children(
             item.children
                 .iter()
@@ -579,12 +577,10 @@ impl NativePeriodRowExt for bc_api::NativePeriodRow {
         bc_api::NativePeriodRow::new(
             label,
             status.overlap.native_start,
-            status.overlap.native_end,
             status.effective_target.and_then(in_commodity),
             in_commodity(status.actuals),
             balances_to_amounts(&status.unvalued),
             status.verdict.map(bc_api::Verdict::from),
-            status.ratio,
         )
     }
 }
@@ -2378,7 +2374,6 @@ mod tests {
         budget_row.target = Some(Amount::new(dec!(100), "AUD"));
         budget_row.intent = Some(bc_models::BudgetIntent::Estimate);
         budget_row.verdict = Some(bc_models::Verdict::Warn);
-        budget_row.ratio = Some(dec!(0.75));
         budget_row.double_counted = true;
         budget_row.over_allocated = true;
         budget_row.sign_flip = true;
@@ -2408,7 +2403,6 @@ mod tests {
         assert_eq!(node.unbudgeted, dec!(20));
         assert!(node.mixed);
         assert_eq!(node.native_period_label, "period");
-        assert_eq!(node.rollover, None);
 
         let child = node.children.first().expect("budget child");
         assert_eq!(child.id, "budget_1");
@@ -2425,7 +2419,6 @@ mod tests {
         assert_eq!(child.target, Some(bc_api::Amount::new(dec!(100), "AUD")));
         assert_eq!(child.intent, Some(bc_api::BudgetIntent::Estimate));
         assert_eq!(child.verdict, Some(bc_api::Verdict::Warn));
-        assert_eq!(child.ratio, Some(dec!(0.75)));
         assert!(child.double_counted);
         assert!(child.over_allocated);
         assert!(child.sign_flip);
@@ -2451,7 +2444,6 @@ mod tests {
         let node = bc_api::BudgetTreeNode::from(&row);
 
         assert_eq!(node.native_period_label, "weekly");
-        assert_eq!(node.rollover, Some(bc_api::RolloverPolicy::CarryForward));
         assert_eq!(node.target_expr.as_deref(), Some("(400.00 / 4)"));
     }
 

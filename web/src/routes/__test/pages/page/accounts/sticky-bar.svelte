@@ -17,7 +17,6 @@ const STATS: AccountStats = {
   opening_balance: aud('3453.42'),
   closing_balance: aud('4218.42'),
   tx_count: 12,
-  real_opening: null,
   real_closing: null,
   first_activity: null,
   includes_archived: false,

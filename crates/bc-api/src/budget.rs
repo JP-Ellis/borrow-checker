@@ -1,4 +1,4 @@
-//! Budget types shared between the native backend and the WASM frontend.
+//! Budget types of the API contract.
 
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -513,17 +513,13 @@ pub struct BudgetTreeNode {
     pub unbudgeted: Decimal,
     /// Traffic light against the paced target; `None` is neutral.
     pub verdict: Option<Verdict>,
-    /// `actual ÷ paced reference`, as the verdict uses it; `None` without a
-    /// usable reference.
-    #[ts(as = "Option<crate::typescript::DecimalString>")]
-    pub ratio: Option<Decimal>,
     /// Worst verdict among every row beneath this one.
     pub worst_descendant: Option<Verdict>,
     /// The aggregate rule did not apply: the budgets beneath differ in
     /// intent, target sign or commodity, the actuals span commodities, or
     /// the window's periods of a budget at or beneath the row target two or
     /// more commodities. In the last case the row has no actual, target,
-    /// verdict, ratio or bar segments.
+    /// verdict or bar segments.
     #[builder(default)]
     pub mixed: bool,
     /// A posting beneath counts in two of this row's children.
@@ -540,8 +536,6 @@ pub struct BudgetTreeNode {
     /// `true` when the budget's native period differs from the display window.
     #[builder(default)]
     pub has_mixed_period: bool,
-    /// Rollover policy. `None` for rows without a governing revision.
-    pub rollover: Option<RolloverPolicy>,
     /// Rows nested under this one.
     #[builder(default)]
     pub children: Vec<BudgetTreeNode>,
@@ -645,9 +639,6 @@ pub struct NativePeriodRow {
     /// Start of this native period (inclusive).
     #[ts(as = "crate::typescript::IsoDate")]
     pub period_start: jiff::civil::Date,
-    /// End of this native period (exclusive).
-    #[ts(as = "crate::typescript::IsoDate")]
-    pub period_end: jiff::civil::Date,
     /// Effective target for the overlap of this native period with the display window.
     pub effective_target: Option<Amount>,
     /// Actual spend within this native period, in the period's own
@@ -659,35 +650,27 @@ pub struct NativePeriodRow {
     pub unvalued: Vec<Amount>,
     /// Core's verdict for this sub-period, paced to today.
     pub verdict: Option<Verdict>,
-    /// `actual ÷ paced reference`.
-    #[ts(as = "Option<crate::typescript::DecimalString>")]
-    pub ratio: Option<Decimal>,
 }
 
 impl NativePeriodRow {
     /// Creates a new [`NativePeriodRow`].
     #[must_use = "constructs a `NativePeriodRow` from the given figures; computes nothing"]
     #[inline]
-    #[expect(clippy::too_many_arguments, reason = "a flat DTO constructor")]
     pub fn new(
         label: impl Into<String>,
         period_start: jiff::civil::Date,
-        period_end: jiff::civil::Date,
         effective_target: Option<Amount>,
         spent: Option<Amount>,
         unvalued: Vec<Amount>,
         verdict: Option<Verdict>,
-        ratio: Option<Decimal>,
     ) -> Self {
         Self {
             label: label.into(),
             period_start,
-            period_end,
             effective_target,
             spent,
             unvalued,
             verdict,
-            ratio,
         }
     }
 }
@@ -846,9 +829,7 @@ mod tests {
             .default_intent(BudgetIntent::Limit)
             .claimed(dec!(75.00))
             .verdict(Verdict::Good)
-            .ratio(dec!(0.75))
             .native_period_label("monthly")
-            .rollover(RolloverPolicy::CarryForward)
             .build();
         let unbudgeted = BudgetTreeNode::builder()
             .id("unbud:acct-1")
@@ -881,10 +862,6 @@ mod tests {
         let json = serde_json::to_string(&node).expect("ser");
         let back: BudgetTreeNode = serde_json::from_str(&json).expect("de");
         assert_eq!(back, node);
-        assert_eq!(
-            back.children.first().and_then(|c| c.ratio),
-            Some(dec!(0.75))
-        );
         assert_eq!(
             back.children.get(1).map(|c| c.kind),
             Some(RowKind::Unbudgeted)
@@ -919,12 +896,10 @@ mod tests {
         let row = NativePeriodRow::new(
             "w24 · 9–15 Jun",
             jiff::civil::Date::constant(2026, 6, 9),
-            jiff::civil::Date::constant(2026, 6, 16),
             Some(Amount::new(Decimal::new(15_000, 2), "AUD")),
             Some(Amount::new(Decimal::new(8_200, 2), "AUD")),
             vec![],
             Some(Verdict::Good),
-            Some(Decimal::new(55, 2)),
         );
         let json = serde_json::to_string(&row).expect("ser");
         let back: NativePeriodRow = serde_json::from_str(&json).expect("de");

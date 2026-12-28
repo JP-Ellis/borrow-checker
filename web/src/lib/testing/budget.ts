@@ -36,7 +36,6 @@ export function budgetNode(label: string, patch: Partial<BudgetTreeNode> = {}): 
     unallocated: ZERO,
     unbudgeted: ZERO,
     verdict: null,
-    ratio: null,
     worst_descendant: null,
     mixed: false,
     double_counted: false,
@@ -44,7 +43,6 @@ export function budgetNode(label: string, patch: Partial<BudgetTreeNode> = {}): 
     sign_flip: false,
     native_period_label: 'monthly',
     has_mixed_period: false,
-    rollover: 'reset_to_zero',
     children: [],
     unvalued: [],
     ...patch,
@@ -72,7 +70,7 @@ export function accountNode(
   children: BudgetTreeNode[],
   patch: Partial<BudgetTreeNode> = {},
 ): BudgetTreeNode {
-  return budgetNode(label, { kind: 'account', intent: null, rollover: null, children, ...patch });
+  return budgetNode(label, { kind: 'account', intent: null, children, ...patch });
 }
 
 /** The leftover row under the budget or account `parent`. */
@@ -86,7 +84,6 @@ export function leftoverNode(
     kind,
     account_id: parent,
     intent: kind === 'unallocated' ? 'limit' : null,
-    rollover: null,
     ...patch,
   });
 }
@@ -103,17 +100,15 @@ export function budgetOverviewOf(
   return { summary: budgetSummary(), nodes, elapsed_fraction: decimal('1'), ...patch };
 }
 
-/** An untargeted period named after its first day. Nothing reads its last. */
+/** An untargeted period named after its first day. */
 export function nativePeriod(start: string, patch: Partial<NativePeriodRow> = {}): NativePeriodRow {
   return {
     label: start,
     period_start: start,
-    period_end: start,
     effective_target: null,
     spent: null,
     unvalued: [],
     verdict: null,
-    ratio: null,
     ...patch,
   };
 }

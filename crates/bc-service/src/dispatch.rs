@@ -1184,20 +1184,6 @@ mod tests {
         json!({ "budget_id": unknown("budget"), "revision_id": unknown("budget_rev") }),
         "not_found"
     )]
-    #[case::set_spread(
-        commands::SetPostingSpread::NAME,
-        json!({
-            "posting_id": unknown("posting"),
-            "spread_from": "2026-01-01",
-            "spread_until": "2026-01-31",
-        }),
-        "not_found"
-    )]
-    #[case::clear_spread(
-        commands::ClearPostingSpread::NAME,
-        json!({ "posting_id": unknown("posting") }),
-        "not_found"
-    )]
     #[case::patch_commodity(
         commands::PatchCommodity::NAME,
         json!({ "id": unknown("commodity"), "patch": {} }),

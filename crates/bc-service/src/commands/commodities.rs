@@ -63,71 +63,6 @@ impl Handle<bc_api::commands::CreateCurrency> for AppState {
     }
 }
 
-/// Takes from `stored` the five fields the web form does not show.
-///
-/// # Arguments
-///
-/// * `incoming` - The commodity as the form sent it.
-/// * `stored` - The persisted commodity with the same ID.
-///
-/// # Returns
-///
-/// `incoming` with the stored `name`, `exchange`, `description`, `active_from`
-/// and `active_until`.
-fn keep_unshown_fields(
-    incoming: &bc_models::Commodity,
-    stored: &bc_models::Commodity,
-) -> bc_models::Commodity {
-    bc_models::Commodity::builder()
-        .id(incoming.id().clone())
-        .code(incoming.code().to_owned())
-        .maybe_name(stored.name())
-        .maybe_exchange(stored.exchange())
-        .maybe_description(stored.description())
-        .aliases(incoming.aliases().to_vec())
-        .decimals(incoming.decimals())
-        .is_iso(incoming.is_iso())
-        .symbol_after(incoming.symbol_after())
-        .maybe_symbol(incoming.symbol())
-        .maybe_active_from(stored.active_from())
-        .maybe_active_until(stored.active_until())
-        .build()
-}
-
-/// Updates an existing commodity/currency (its code is immutable).
-///
-/// The web form does not show `name`, `exchange`, `description`, `active_from`
-/// or `active_until`. This ignores whatever arrives in them and keeps the
-/// stored values.
-///
-/// # Errors
-///
-/// Returns [`bc_api::BcError::Validation`] if the id or a marker is invalid,
-/// or if the id does not match any stored commodity, or
-/// [`bc_api::BcError::Internal`] if the database write fails.
-impl Handle<bc_api::commands::UpdateCurrency> for AppState {
-    async fn handle(
-        &self,
-        args: bc_api::commands::UpdateCurrencyArgs,
-    ) -> Result<Reply<()>, bc_api::BcError> {
-        let bc_api::commands::UpdateCurrencyArgs { info } = args;
-        let incoming = bc_models::Commodity::try_from(info)?;
-        let all = self.commodities.list_all().await?;
-        let stored = all
-            .iter()
-            .find(|c| c.id() == incoming.id())
-            .ok_or_else(|| {
-                bc_api::BcError::Validation(format!(
-                    "no commodity with id '{}' to update",
-                    incoming.id()
-                ))
-            })?;
-        let merged = keep_unshown_fields(&incoming, stored);
-        self.commodities.update(&merged).await?;
-        Ok(Reply::new(()))
-    }
-}
-
 /// Applies alias additions and removals to a stored alias list.
 ///
 /// Removing an absent alias, or adding one that is present or named twice, is
@@ -303,7 +238,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_patch_and_a_form_save_keep_the_fields_they_do_not_name() {
+    async fn a_patch_keeps_the_fields_it_does_not_name() {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = open_state(&dir).await;
         let created = full_commodity(&state).await;
@@ -324,19 +259,6 @@ mod tests {
         expected.exchange = Some("NYSE".to_owned());
         expected.aliases.push("acme-au".to_owned());
         assert_eq!(patched, expected);
-        assert_eq!(stored(&state, &created.id).await, expected);
-
-        let form = CommodityInfo::new(&created.id, "ACME", None, vec![], 2, true, false);
-        state
-            .call::<commands::UpdateCurrency>(commands::UpdateCurrencyArgs { info: form })
-            .await
-            .expect("form save");
-
-        expected.symbol = None;
-        expected.aliases = vec![];
-        expected.decimals = 2;
-        expected.is_iso = true;
-        expected.symbol_after = false;
         assert_eq!(stored(&state, &created.id).await, expected);
     }
 

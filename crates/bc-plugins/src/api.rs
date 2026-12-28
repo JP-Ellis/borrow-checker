@@ -9,7 +9,7 @@ use bc_core::Importer as _;
 use crate::plugin_importer::PluginImporter;
 
 /// Converts a loaded [`PluginImporter`] into the API [`bc_api::PluginInfo`]
-/// snapshot consumed by the WASM frontend.
+/// snapshot that a client reads.
 ///
 /// `file_name` is extracted from the plugin's source path here (on the
 /// native side) so that WASM-side path manipulation is not needed.
