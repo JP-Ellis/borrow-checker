@@ -6360,7 +6360,8 @@ mod tests {
             .batches
             .discard(&second.batch_id, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
 
         assert_eq!(discarded.freed_tombstones, 1);
         assert_eq!(
@@ -6551,7 +6552,8 @@ mod tests {
             .batches
             .discard(&bad.batch_id, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
         assert_eq!(outcome.removed_postings, 4);
         assert_eq!(outcome.removed_transactions, 2);
 
@@ -6748,7 +6750,8 @@ mod tests {
             .batches
             .discard(&batch2.batch_id, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
         assert_eq!(
             outcome.removed_postings, 3,
             "COFFEE's Food leg and both of RENT's legs were batch 2's own"
@@ -7350,7 +7353,8 @@ mod tests {
             .batches
             .discard(&first.batch_id, None)
             .await
-            .expect("discard");
+            .expect("discard")
+            .outcome;
         assert_eq!(discarded.removed_tags, 2, "household and household:food");
 
         let second = run(&svcs, &[raw]).await;

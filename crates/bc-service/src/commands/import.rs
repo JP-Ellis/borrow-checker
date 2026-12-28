@@ -256,17 +256,8 @@ impl Handle<bc_api::commands::DiscardBatch> for AppState {
         let id = parse_batch(&batch)?;
         self.batches.ensure_discardable(&id).await?;
         let snapshot = pre_discard_snapshot(self).await?;
-        self.batches.discard(&id, snapshot.as_deref()).await?;
-        self.batches
-            .discards()
-            .await?
-            .iter()
-            .find(|record| record.outcome.batch_id == id)
-            .map(bc_api::DiscardInfo::from)
-            .ok_or_else(|| {
-                BcError::Internal(format!("batch {id} was discarded but left no record"))
-            })
-            .map(Reply::new)
+        let record = self.batches.discard(&id, snapshot.as_deref()).await?;
+        Ok(Reply::new(bc_api::DiscardInfo::from(&record)))
     }
 }
 
@@ -996,6 +987,37 @@ mod tests {
         );
         assert_eq!(info.snapshot, None);
         assert_eq!(backups(&state, "pre-discard"), 0);
+    }
+
+    /// The discard has committed by the time its reply is built, so an older
+    /// record that no longer decodes must not turn the reply into an error.
+    #[tokio::test]
+    async fn a_discard_answers_beside_an_unreadable_record() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (state, first) = committed(&dir).await;
+        let _first: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": first }),
+        )
+        .await;
+        let pool = bc_core::open_db_at(&dir.path().join("ledger.db"))
+            .await
+            .expect("second connection");
+        sqlx::query("UPDATE events SET payload = '{}' WHERE kind = 'ImportBatchDiscarded'")
+            .execute(&pool)
+            .await
+            .expect("spoil the record");
+        let second = run(&state, "groceries").await;
+
+        let info: bc_api::DiscardInfo = call(
+            &state,
+            commands::DiscardBatch::NAME,
+            json!({ "batch": second }),
+        )
+        .await;
+
+        assert_eq!(info.counts.removed_transactions, 1);
     }
 
     #[rstest]

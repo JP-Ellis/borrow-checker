@@ -2475,6 +2475,7 @@ mod tests {
             .discard(batch, None)
             .await
             .expect("discards")
+            .outcome
     }
 
     /// A `transaction_sources` row: id, transaction, deleted transaction,
