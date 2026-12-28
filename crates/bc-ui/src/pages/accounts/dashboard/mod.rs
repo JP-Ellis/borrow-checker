@@ -258,6 +258,11 @@ pub fn AccountDashboard(
                 <span class=move || {
                     if balance_line.with(|b| b.3) { style::net_bad } else { style::net_good }
                 }>"net " {move || balance_line.with(|b| b.2.clone())}</span>
+                <Show when=move || {
+                    stats.with(|s| s.as_ref().is_some_and(|s| s.includes_archived))
+                }>
+                    <span class=style::balance_meta>"// includes archived accounts"</span>
+                </Show>
             </div>
 
             <div class=style::stat_row>
@@ -340,7 +345,13 @@ pub fn AccountDashboard(
                     }
                     None => vec![],
                 };
-                let marker = if filter_is_active.get() { ", filtered" } else { "" };
+                let filtered = if filter_is_active.get() { ", filtered" } else { "" };
+                let archived = if points.iter().any(|p| p.includes_archived) {
+                    ", includes archived"
+                } else {
+                    ""
+                };
+                let marker = format!("{filtered}{archived}");
                 let title = if n == 0 {
                     format!("Cash Flow (Empty Range{marker})")
                 } else {

@@ -44,7 +44,8 @@ fn sample_accounts() -> Vec<AccountNode> {
         .with_rollup(vec![
             Amount::new(Decimal::new(6_842_842, 2), "AUD"),
             Amount::new(Decimal::new(120_000, 2), "USD"),
-        ]),
+        ])
+        .with_rollup_archived(vec!["AUD".to_owned()]),
         AccountNode::new(
             "amex-platinum",
             "Amex Platinum",

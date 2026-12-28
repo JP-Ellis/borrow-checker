@@ -47,6 +47,10 @@ pub struct LoadedRegister {
     pub failed: bool,
     /// Bumped by every reset.
     pub generation: u32,
+    /// The accounts whose postings make up the rows' amounts.
+    pub account_ids: Vec<String>,
+    /// Archived sub-accounts shape some matching row, loaded or not.
+    pub includes_archived: bool,
 }
 
 impl LoadedRegister {
@@ -88,6 +92,8 @@ impl LoadedRegister {
         self.rows = page.rows;
         self.total = page.total;
         self.next_cursor = page.next_cursor;
+        self.account_ids = page.account_ids;
+        self.includes_archived = page.includes_archived;
         self.loading = false;
         true
     }
@@ -100,6 +106,8 @@ impl LoadedRegister {
         self.rows.extend(page.rows);
         self.total = page.total;
         self.next_cursor = page.next_cursor;
+        self.account_ids = page.account_ids;
+        self.includes_archived = page.includes_archived;
         self.loading = false;
         true
     }
@@ -120,6 +128,8 @@ impl LoadedRegister {
         self.rows.clear();
         self.total = 0;
         self.next_cursor = None;
+        self.account_ids.clear();
+        self.includes_archived = false;
         self.loading = false;
         self.failed = false;
     }

@@ -24,6 +24,15 @@
 .bracket { color: var(--bc-ink-dim); }
 .count   { color: var(--bc-number, var(--bc-warn)); }
 
+.archived {
+  padding: var(--bc-space-2) var(--bc-space-7);
+  border-bottom: 1px solid var(--bc-border);
+  background: var(--bc-surface);
+  font-family: var(--bc-font-mono);
+  font-size: var(--bc-text-caption);
+  color: var(--bc-comment);
+}
+
 .col_headers {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px 20px;
