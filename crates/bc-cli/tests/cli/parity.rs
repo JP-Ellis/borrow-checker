@@ -107,7 +107,7 @@ impl<'a> Session<'a> {
             "plugins"
         } else if has(&["export", "apply"]) {
             "beancount"
-        } else if has(&["run", "sync", "profile"]) {
+        } else if has(&["run", "sync", "profile", "upload"]) {
             "csv"
         } else {
             "none"
@@ -442,6 +442,29 @@ fn imports(s: &mut Session<'_>) {
     s.ok(&["import", "rejected", "release", &imported]);
 }
 
+/// `import upload` and the run that reads a stored file.
+///
+/// The files are on the client. The names of the profile and of one file hold
+/// characters that a URL reserves.
+fn uploads(s: &mut Session<'_>) {
+    create_profile(s);
+    let awkward = "a/b 50%?#\u{e9}";
+    let april = "April 50% #1 \u{e9}.csv";
+    s.write(april, "Date,Description,Amount\n2026-04-02,Florist,-9.00\n");
+    s.write("notes.txt", "not a statement");
+    s.ok(&["profile", "edit", "daily", "--name", awkward]);
+
+    let upload = ["import", "upload", "--profile", awkward];
+    s.ok(&[&["--json"], &upload[..], &[april]].concat());
+    let mixed = [&upload[..], &["notes.txt", "missing.csv", april]].concat();
+    s.exits(5, &mixed);
+    s.exits(5, &[&["--json"], mixed.as_slice()].concat());
+    s.exits(2, &["import", "upload", "--profile", "nosuch", april]);
+
+    s.ok(&["import", "run", "--profile", awkward]);
+    s.show(&["transaction", "list"]);
+}
+
 /// `export` and `transaction apply`, whose files stay on the client.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn export_and_apply(s: &mut Session<'_>) {
@@ -516,6 +539,7 @@ fn machine(plugins: &[&str]) -> TestContext {
 #[case::reports_and_budgets(reports_and_budgets, &[])]
 #[case::profiles(profiles, &["beancount", "csv"])]
 #[case::imports(imports, &["csv"])]
+#[case::uploads(uploads, &["csv"])]
 #[case::export_and_apply(export_and_apply, &["beancount"])]
 #[case::backups(backups, &[])]
 fn a_session_through_a_server_prints_and_exits_as_on_a_local_ledger(

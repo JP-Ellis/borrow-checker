@@ -368,6 +368,61 @@ fn each_failure_says_what_to_do_and_whether_a_change_may_have_been_made(
     assert_eq!(stderr.contains(UNCERTAIN), uncertain, "{stderr}");
 }
 
+#[rstest]
+#[case::lost(&[], &["unknown", "not sent"], 1, 1_i32, "Run the same command again")]
+#[case::refused_token(
+    &[("401 Unauthorized", r#"{"kind":"validation","detail":"x"}"#)],
+    &["refused", "not sent"],
+    1,
+    1_i32,
+    "refused the token in BC_TOKEN"
+)]
+#[case::too_large(
+    &[
+        ("413 Payload Too Large", "<html>"),
+        ("200 OK", r#"{"value":{"file_name":"b.csv","already_present":false},"warnings":[]}"#),
+    ],
+    &["refused", "stored"],
+    2,
+    5_i32,
+    "Split the statement"
+)]
+fn an_upload_stops_only_at_a_failure_that_every_file_would_meet(
+    #[case] answers: &[(&str, &str)],
+    #[case] outcomes: &[&str],
+    #[case] sent: usize,
+    #[case] exit: i32,
+    #[case] advice: &str,
+) {
+    let ctx = TestContext::new();
+    let home = ctx.home_dir.path();
+    for name in ["a.csv", "b.csv"] {
+        std::fs::write(home.join(name), "invented").expect("write");
+    }
+    let (address, requests) = scripted(
+        answers
+            .iter()
+            .map(|(status, body)| response(status, "", body))
+            .collect(),
+    );
+
+    let (code, stdout, stderr) = run(client(&ctx)
+        .current_dir(home)
+        .env("BC_TOKEN", TOKEN)
+        .args(["--server", &format!("http://{address}")])
+        .args(["import", "upload", "--profile", "p", "a.csv", "b.csv"]));
+
+    assert_eq!(code, Some(exit), "{stderr}");
+    let shown: Vec<&str> = stdout
+        .lines()
+        .filter_map(|line| Some(line.split_once("  ")?.0))
+        .collect();
+    assert_eq!(shown, outcomes, "{stdout}");
+    assert!(stdout.contains(advice), "{stdout}");
+    assert!(!stderr.contains(UNCERTAIN), "{stderr}");
+    assert_eq!(requests.try_iter().count(), sent);
+}
+
 #[test]
 fn a_server_that_cannot_be_reached_leaves_no_doubt_about_a_write() {
     let ctx = TestContext::new();

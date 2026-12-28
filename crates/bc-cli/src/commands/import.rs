@@ -1,5 +1,7 @@
 //! Import sub-command.
 
+mod upload;
+
 use std::collections::BTreeMap;
 
 use bc_api::commands;
@@ -29,6 +31,12 @@ pub enum Command {
     /// A run that cannot read or parse one of the profile's source files
     /// imports the files that parsed, names the one that did not, and exits 5.
     Run(RunArgs),
+    /// Store statement files where an import profile reads them.
+    ///
+    /// The next `import run` or `sync` of the profile imports them. A file that
+    /// is already there is accepted, and a different file is never replaced. If
+    /// a file is refused, the others are still stored and the command exits 5.
+    Upload(upload::Args),
     /// List import runs, newest first.
     List,
     /// Discard an import run, undoing what it created.
@@ -69,6 +77,7 @@ pub struct RunArgs {
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     match args.command {
         Command::Run(run) => execute_run(run, ctx).await,
+        Command::Upload(upload) => upload::execute(upload, ctx).await,
         Command::List => execute_list(ctx).await,
         Command::Discard(discard) => execute_discard(discard, ctx).await,
         Command::Rejected(rejected) => execute_rejected(rejected, ctx).await,

@@ -11,6 +11,7 @@ Usage: borrow-checker import [OPTIONS] <COMMAND>
 
 Commands:
   run       Run an import using a named profile
+  upload    Store statement files where an import profile reads them
   list      List import runs, newest first
   discard   Discard an import run, undoing what it created
   rejected  List statement rows you deleted, which re-imports skip

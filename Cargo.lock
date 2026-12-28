@@ -384,6 +384,7 @@ dependencies = [
  "insta",
  "jiff",
  "owo-colors",
+ "percent-encoding",
  "pretty_assertions",
  "regex",
  "reqwest",

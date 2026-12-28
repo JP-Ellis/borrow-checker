@@ -25,7 +25,7 @@ pub enum CliError {
     Arg(String),
 
     /// An import committed what parsed, but some of its source files did not
-    /// read or parse.
+    /// read or parse. Or an upload stored some files and refused others.
     #[error("{0}")]
     FilesFailed(String),
 
@@ -60,8 +60,9 @@ fn service_message(error: &bc_api::BcError) -> String {
 /// | 1 | Anything else. |
 ///
 /// From an import, 5 means the import committed but some source files did not
-/// read or parse. From `transaction apply`, it means the whole file was
-/// refused and nothing was written.
+/// read or parse. From `import upload`, it means at least one file was refused
+/// and the others are stored. From `transaction apply`, it means the whole file
+/// was refused and nothing was written.
 ///
 /// # Arguments
 ///

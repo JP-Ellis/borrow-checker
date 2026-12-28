@@ -178,14 +178,27 @@ server's own machine, with these differences:
 The CLI sends each request once and follows no redirect. It connects directly
 and ignores proxy variables such as `HTTPS_PROXY`. When the connection is lost
 during a change, the error says that the change may have been made. Check the
-ledger before you run the command again. The server finishes a command whose
-client has gone.
+ledger before you run the command again. An interrupted `import upload` needs no
+check. The server finishes a command whose client has gone.
 
 ## Statement uploads
 
-`PUT /uploads/{profile}/{filename}` stores the request body as a statement for
-an import profile. The next import of that profile reads it. Percent-encode
-the profile name and the file name:
+`borrow-checker import upload` stores statements for an import profile. The next
+import of that profile reads them:
+
+```sh
+export BC_SERVER=http://100.64.0.10:7171 BC_TOKEN=example-only-generate-your-own
+borrow-checker import upload --profile 'Everyday account' june.csv july.csv
+borrow-checker import run --profile 'Everyday account'
+```
+
+It prints what became of each file. A refused file does not stop the others, and
+the command then exits 5. It stops when the connection or the token fails, and
+lists the files it did not send. Running the same command again is safe.
+
+A client other than the CLI sends the file as the body of
+`PUT /uploads/{profile}/{filename}`. Percent-encode the profile name and the
+file name:
 
 ```sh
 curl --upload-file june.csv \

@@ -1,0 +1,34 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "ctx.run(upload(&[\"other/june.csv\", \"new/june.csv\"]).arg(\"--json\"))"
+---
+success: false
+exit_code: 5
+----- stdout -----
+{
+  "value": {
+    "files": [
+      {
+        "path": "other/june.csv",
+        "outcome": {
+          "status": "refused",
+          "error": {
+            "kind": "conflict",
+            "detail": "a different file named 'june.csv' is already there"
+          }
+        }
+      },
+      {
+        "path": "new/june.csv",
+        "outcome": {
+          "status": "stored",
+          "file_name": "june.csv",
+          "already_present": true
+        }
+      }
+    ]
+  },
+  "warnings": []
+}
+----- stderr -----
+error: 1 of 2 files not stored
