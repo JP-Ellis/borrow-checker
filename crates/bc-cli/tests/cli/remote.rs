@@ -27,6 +27,7 @@ use rstest::rstest;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
+use crate::common;
 use crate::common::TestContext;
 use crate::config::ledger_config;
 use crate::config::write_user_config;
@@ -78,11 +79,14 @@ impl Server {
             tokio::runtime::Runtime::new()
                 .expect("runtime")
                 .block_on(async move {
+                    let accepting = Accepting(Arc::new(
+                        tokio::net::TcpListener::from_std(listener).expect("listener"),
+                    ));
                     while !*stopped.borrow() {
                         serve(
                             &settings,
                             allowed.clone(),
-                            &listener,
+                            accepting.clone(),
                             stopped.clone(),
                             &ready,
                         )
@@ -105,7 +109,10 @@ impl Server {
 }
 
 impl Drop for Server {
+    #[expect(clippy::print_stderr, reason = "shown when the test fails")]
     fn drop(&mut self) {
+        // A test that times out shows whether its server was stopping.
+        eprintln!("stopping the server");
         self.stop.send_replace(true);
         if let Some(thread) = self.thread.take() {
             // A panic on that thread has already failed the test's requests.
@@ -114,12 +121,31 @@ impl Drop for Server {
     }
 }
 
+/// The one listening socket, which stays open across a restart so that a client
+/// waits for the server to come back.
+#[derive(Clone)]
+struct Accepting(Arc<tokio::net::TcpListener>);
+
+impl axum::serve::Listener for Accepting {
+    type Io = tokio::net::TcpStream;
+    type Addr = SocketAddr;
+
+    #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        self.0.accept().await.expect("accept")
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.0.local_addr()
+    }
+}
+
 /// Serves until `stopped` turns `true` or a restore asks for a restart.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 async fn serve(
     settings: &bc_config::Settings,
     token: Option<bc_config::Token>,
-    listener: &TcpListener,
+    accepting: Accepting,
     mut stopped: watch::Receiver<bool>,
     ready: &mpsc::Sender<TaskTracker>,
 ) {
@@ -127,19 +153,15 @@ async fn serve(
     let (shared, mut restart) = bc_server::Shared::new(app, Vec::new(), token);
     // Nobody listens after the first start.
     drop(ready.send(shared.running.clone()));
-    let accepting = listener.try_clone().expect("clone the listener");
-    axum::serve(
-        tokio::net::TcpListener::from_std(accepting).expect("listener"),
-        bc_server::router(Arc::clone(&shared)),
-    )
-    .with_graceful_shutdown(async move {
-        tokio::select! {
-            _ = stopped.wait_for(|&stop| stop) => {}
-            _ = restart.wait_for(|&again| again) => {}
-        }
-    })
-    .await
-    .expect("serve");
+    axum::serve(accepting, bc_server::router(Arc::clone(&shared)))
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = stopped.wait_for(|&stop| stop) => {}
+                _ = restart.wait_for(|&again| again) => {}
+            }
+        })
+        .await
+        .expect("serve");
     shared.running.close();
     shared.running.wait().await;
     shared.app.close().await;
@@ -525,8 +547,7 @@ fn an_import_finishes_after_its_client_has_gone() {
     write_user_config(&ctx, &ledger_config(&ctx));
     let server = Server::start(&ctx, None);
 
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("borrow-checker"))
-        .env_clear()
+    let mut child = common::cli()
         .env("HOME", ctx.home_dir.path().join("docs"))
         .args(["--server", server.url(), "sync", "--all"])
         .spawn()
