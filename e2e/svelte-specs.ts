@@ -59,6 +59,7 @@ export const SVELTE_WEB: readonly string[] = [
   'restore.spec.ts',
   'settings-accounts.spec.ts',
   'settings-currencies.spec.ts',
+  'settings-transfers.spec.ts',
   'sparkline-global-filter.spec.ts',
   'stale-chunk.spec.ts',
   'tag-rename.spec.ts',
