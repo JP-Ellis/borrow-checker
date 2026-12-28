@@ -16,8 +16,8 @@ impl AppContext {
     /// Opens the ledger named by [`bc_config::Settings::db_path`], creating it
     /// if it does not exist.
     ///
-    /// A plugin registry that fails to initialise is logged, and the CLI runs
-    /// without plugins.
+    /// Plugins load when a command first needs one. One that does not load is
+    /// logged, and the command runs without it.
     ///
     /// # Arguments
     ///

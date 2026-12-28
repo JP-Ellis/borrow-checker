@@ -18,6 +18,8 @@ use crate::common::TestContext;
 use crate::config::ledger_config;
 use crate::config::write_user_config;
 use crate::export::run_ok;
+use crate::plugin::BROKEN;
+use crate::plugin::stage_broken;
 use crate::remote::files_under;
 
 /// An address where nothing listens.
@@ -44,6 +46,7 @@ impl Serving {
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("BC_SERVER", NOWHERE)
+            .env("BORROW_CHECKER_PLUGIN_DIR", home.join("plugins"))
             .args(["serve", "--bind", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -124,6 +127,17 @@ fn a_log_that_is_not_a_terminal_has_no_colour_codes() {
         .filter(|line| line.contains('\u{1b}'))
         .collect();
     assert!(coloured.is_empty(), "{coloured:?}");
+}
+
+#[test]
+fn a_server_loads_its_plugins_before_it_listens() {
+    let machine = TestContext::new();
+    stage_broken(&machine);
+
+    let serving = Serving::start(&machine);
+
+    let log = serving.opening.join("\n");
+    assert!(log.contains(BROKEN), "{log}");
 }
 
 #[test]

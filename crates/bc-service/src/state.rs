@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -12,7 +13,8 @@ use bc_api::Command;
 use bc_api::Reply;
 
 use crate::Handle;
-use crate::commands::plugins::load_plugin_registry;
+use crate::commands::plugins::LazyPlugins;
+use crate::commands::plugins::lazy_plugins;
 use crate::pending_restore;
 
 /// How long a server waits for the database lock, and a restore for running
@@ -70,10 +72,10 @@ pub struct AppState {
     /// Runs import profiles; preview and commit both go through it.
     pub(crate) engine: bc_core::ImportEngine,
     /// Importers by name: every loaded plugin, plus any the opener registered.
-    pub(crate) importers: Arc<bc_core::ImporterRegistry>,
-    /// The plugins loaded at startup, or `None` when the registry failed to
-    /// initialise.
-    pub(crate) plugin_registry: Option<bc_plugins::PluginRegistry>,
+    pub(crate) importers: Arc<bc_core::LazyImporterRegistry>,
+    /// The plugins. A server loads them before it listens, and a command when
+    /// it first needs one.
+    pub(crate) plugin_registry: Arc<LazyPlugins>,
     /// `import.documents-root`, which importers read below; without it no
     /// importer can read a file.
     pub(crate) documents_root: Option<PathBuf>,
@@ -131,7 +133,8 @@ impl AppState {
     ///
     /// Takes the database lock first, waiting briefly for a departing process
     /// to release it, applies a pending restore, snapshots before pending
-    /// migrations if the policy asks, then seeds default commodities.
+    /// migrations if the policy asks, then seeds default commodities. Loads the
+    /// plugins last, so that no request waits for them.
     ///
     /// # Arguments
     ///
@@ -156,7 +159,8 @@ impl AppState {
     ///
     /// The state shares the database with a running server and with other
     /// commands. No restore can replace the database until [`Self::close`], or
-    /// the end of the process. A pending restore is applied first.
+    /// the end of the process. A pending restore is applied first. Plugins load
+    /// only when the command needs one.
     ///
     /// # Arguments
     ///
@@ -198,7 +202,7 @@ impl AppState {
     /// As [`Self::open`].
     pub(crate) async fn open_with_importers(
         settings: &bc_config::Settings,
-        register: impl FnOnce(&mut bc_core::ImporterRegistry),
+        register: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
     ) -> Result<Self, bc_api::BcError> {
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let lock = retry_while_in_use(LOCK_WAIT, || bc_core::DbLock::acquire(&db_path))
@@ -209,7 +213,9 @@ impl AppState {
         if let Err(e) = pending_restore::apply(&lock, &backup_policy(settings)).await {
             tracing::error!(error = %e, "starting without the pending restore");
         }
-        Self::build(settings, db_path, Held::Database(lock), register).await
+        let state = Self::build(settings, db_path, Held::Database(lock), register).await?;
+        LazyLock::force(&state.importers);
+        Ok(state)
     }
 
     /// Opens the pool at `db_path` and builds every service over it.
@@ -233,7 +239,7 @@ impl AppState {
         settings: &bc_config::Settings,
         db_path: PathBuf,
         held: Held,
-        register: impl FnOnce(&mut bc_core::ImporterRegistry),
+        register: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
     ) -> Result<Self, bc_api::BcError> {
         let (lock, share) = match held {
             Held::Database(lock) => (Some(lock), None),
@@ -265,13 +271,16 @@ impl AppState {
                 "could not create the backup pool directory"
             );
         }
-        let plugin_registry = load_plugin_registry(settings);
-        let mut registry = plugin_registry.as_ref().map_or_else(
-            bc_core::ImporterRegistry::new,
-            bc_plugins::PluginRegistry::build_importer_registry,
-        );
-        register(&mut registry);
-        let importers = Arc::new(registry);
+        let plugin_registry = Arc::new(lazy_plugins(settings));
+        let plugins = Arc::clone(&plugin_registry);
+        let importers = Arc::new(bc_core::LazyImporterRegistry::new(Box::new(move || {
+            let mut registry = (**plugins).as_ref().map_or_else(
+                bc_core::ImporterRegistry::new,
+                bc_plugins::PluginRegistry::build_importer_registry,
+            );
+            register(&mut registry);
+            registry
+        })));
 
         let fx = bc_core::noop_fx();
         let commodities = bc_core::CommodityService::new(pool.clone());
@@ -523,8 +532,7 @@ mod tests {
         let names: Vec<&str> = state.importers.names().collect();
         assert_eq!(names, vec!["empty"]);
         assert!(
-            state
-                .plugin_registry
+            (**state.plugin_registry)
                 .as_ref()
                 .is_some_and(bc_plugins::PluginRegistry::is_empty),
             "no plugin directory is configured, so the registry loads empty"

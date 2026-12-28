@@ -20,6 +20,7 @@ mod external;
 mod import;
 mod meta;
 mod parity;
+mod plugin;
 mod profile;
 mod remote;
 mod report;

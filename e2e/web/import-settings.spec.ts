@@ -35,7 +35,7 @@ test('a link to a missing snapshot says retention or a delete removed it', async
 
 test.describe('against the real server and csv plugin', () => {
   test.use({ plugins: true });
-  // Every CLI call compiles the plugins again.
+  // The server and each CLI call that uses a plugin compile them again.
   test.describe.configure({ timeout: 120_000 });
 
   test('a discard links to its snapshot in Settings → Backup', async ({ app, page }) => {
