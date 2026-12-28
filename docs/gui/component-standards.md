@@ -12,7 +12,7 @@ crates/bc-ui/src/
   shell/            — TopBar, CommandPalette
   components/       — Primitive design-system atoms (Num, TagToken, StatusPill)
   pages/            — One directory per route
-crates/bc-ui/style/ — global SCSS: tokens, base, mixins, shell, utilities
+web/src/styles/ — global SCSS: tokens, base, mixins, shell, utilities
 ```
 
 Each module has one clear responsibility. Domain logic belongs in `pages/` or
@@ -116,7 +116,7 @@ a breakpoint or copy the focus-ring style.
 
 ### Design token reference
 
-Always reference `var(--bc-*)` custom properties for colours, spacing, radii, and typography. Never hard-code colour values or pixel sizes that exist in the token system. Token definitions live in `crates/bc-ui/style/tokens/`.
+Always reference `var(--bc-*)` custom properties for colours, spacing, radii, and typography. Never hard-code colour values or pixel sizes that exist in the token system. Token definitions live in `web/src/styles/tokens/`.
 
 ## Clippy in WASM Context
 

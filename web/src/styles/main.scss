@@ -7,8 +7,8 @@
 @use 'tokens/typography';
 @use 'tokens/layout';
 @use 'tokens/motion';
-/* Note: _breakpoints.scss is SCSS-only (no output); imported directly by
-   component modules via @use, not here. */
+/* `tokens/breakpoints` has no CSS output. Each stylesheet that needs it uses
+   it directly. */
 
 /* 3. Base layer */
 @use 'base/reset';
@@ -21,6 +21,3 @@
 
 /* 5. Utilities layer */
 @use 'utilities/sr-only';
-
-/* Stylance component modules are compiled separately into style/bundle.scss
-   and linked independently in index.html. */

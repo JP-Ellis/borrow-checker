@@ -80,7 +80,7 @@ cargo clippy -p bc-ui -p bc-wasm --target wasm32-unknown-unknown
 
 ### CSS Build Pipeline
 
-Vite compiles the global styles from `crates/bc-ui/style/`, which
+Vite compiles the global styles from `web/src/styles/`, which
 `web/src/app.scss` uses, and each component's `<style lang="scss">`.
 
 ## Command Conventions

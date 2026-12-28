@@ -1,5 +1,5 @@
 /**
- * APCA contrast floors for the colour tokens in `style/tokens/_colors.scss`.
+ * APCA contrast floors for the colour tokens in `web/src/styles/tokens/_colors.scss`.
  *
  * Each pair is rendered as a probe element on the QA index, read back as
  * computed colour, converted to sRGB through a 1×1 canvas (Chromium reports

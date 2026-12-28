@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => ({
   ],
   define: { __QA__: JSON.stringify(mode !== 'production') },
   css: {
-    preprocessorOptions: { scss: { loadPaths: ['../crates/bc-ui/style'] } },
+    preprocessorOptions: { scss: { loadPaths: ['src/styles'] } },
   },
   server: {
     strictPort: true,

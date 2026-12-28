@@ -1,5 +1,5 @@
-@use "../tokens/breakpoints" as bp;
-@use "../mixins/focus";
+@use '../tokens/breakpoints' as bp;
+@use '../mixins/focus';
 
 @layer shell {
   .top-bar {
@@ -63,8 +63,9 @@
     color: var(--bc-ink-soft);
     text-decoration: none;
     border-bottom: 2px solid transparent;
-    transition: background var(--bc-duration-fast) var(--bc-ease-out),
-                color var(--bc-duration-fast) var(--bc-ease-out);
+    transition:
+      background var(--bc-duration-fast) var(--bc-ease-out),
+      color var(--bc-duration-fast) var(--bc-ease-out);
 
     &:hover {
       background: var(--bc-surface-accent);
@@ -111,7 +112,9 @@
     white-space: nowrap;
     cursor: pointer;
 
-    &:focus-visible { @include focus.focus-ring(2px); }
+    &:focus-visible {
+      @include focus.focus-ring(2px);
+    }
   }
 
   .top-bar__search-prompt {
@@ -196,7 +199,9 @@
     border: 1px solid var(--bc-border-strong);
     border-radius: var(--bc-radius-control);
 
-    &:popover-open { display: flex; }
+    &:popover-open {
+      display: flex;
+    }
   }
 
   #bc-filter-more {
@@ -271,10 +276,14 @@
   }
 
   @media (min-width: #{bp.$bp-md}) {
-    #bc-nav-more { display: none; }
+    #bc-nav-more {
+      display: none;
+    }
   }
 
   @media (min-width: #{bp.$bp-lg}) {
-    #bc-filter-more { display: none; }
+    #bc-filter-more {
+      display: none;
+    }
   }
 }

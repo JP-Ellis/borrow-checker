@@ -30,7 +30,7 @@ port, and `--address 0.0.0.0` serves the LAN. `--reseed` replaces the database.
 
 A change to a Rust crate, `bc-wasm` included, needs the task restarted.
 
-Global styles are in `crates/bc-ui/style/`. A component's styles are in its own
+Global styles are in `web/src/styles/`. A component's styles are in its own
 `<style lang="scss">`.
 
 To test dark mode during development, add `data-theme="dark"` to the `<html>`
