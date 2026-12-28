@@ -8,7 +8,7 @@ exit_code: 0
 {
   "value": {
     "total": {
-      "value": "1681.995",
+      "value": "1731.995",
       "currency_code": "AUD"
     },
     "holdings": [
@@ -17,6 +17,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Assets"
         },
+        "archived": false,
         "balance": {
           "value": "0",
           "currency_code": "AUD"
@@ -30,6 +31,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Assets :: Bank"
         },
+        "archived": false,
         "balance": {
           "value": "0",
           "currency_code": "AUD"
@@ -43,6 +45,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Liabilities :: Card"
         },
+        "archived": false,
         "balance": {
           "value": "-38.005",
           "currency_code": "AUD"
@@ -56,6 +59,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Liabilities :: Card"
         },
+        "archived": false,
         "balance": {
           "value": "-8.00",
           "currency_code": "EUR"
@@ -69,6 +73,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Assets :: Bank :: Everyday"
         },
+        "archived": false,
         "balance": {
           "value": "1720.00",
           "currency_code": "AUD"
@@ -82,6 +87,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Assets :: Bank :: Everyday"
         },
+        "archived": false,
         "balance": {
           "value": "-100.00",
           "currency_code": "USD"
@@ -95,6 +101,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Liabilities"
         },
+        "archived": false,
         "balance": {
           "value": "0",
           "currency_code": "AUD"
@@ -106,8 +113,23 @@ exit_code: 0
       {
         "account": {
           "id": "[ACCOUNT_ID]",
+          "name": "Assets :: OldSavings"
+        },
+        "archived": true,
+        "balance": {
+          "value": "50.00",
+          "currency_code": "AUD"
+        },
+        "valuation": {
+          "kind": "native"
+        }
+      },
+      {
+        "account": {
+          "id": "[ACCOUNT_ID]",
           "name": "Assets :: Unused"
         },
+        "archived": false,
         "balance": {
           "value": "0",
           "currency_code": "AUD"
@@ -121,6 +143,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Assets :: Wallet"
         },
+        "archived": false,
         "balance": {
           "value": "0.5",
           "currency_code": "BTC"

@@ -241,10 +241,10 @@ registry! {
 
     // MARK: Reports
 
-    /// Reports net worth over the active asset and liability accounts.
+    /// Reports net worth over the asset and liability accounts.
     ///
-    /// An archived account is left out, whatever it holds. An unregistered
-    /// commodity is refused.
+    /// Archived accounts are included, and one is listed only while it holds
+    /// something. An unregistered commodity is refused.
     NetWorth = "net_worth", NetWorthArgs => crate::NetWorth;
 
     /// Totals postings by account over a window, rolled up the account tree.

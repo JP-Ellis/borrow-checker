@@ -401,14 +401,13 @@ impl AccountTotals {
         false
     }
 
-    /// Active asset and liability accounts' own totals, for net worth.
+    /// Asset and liability accounts' own totals, archived included, for net worth.
     ///
     /// Accounts whose totals are all zero are omitted.
     pub(crate) fn holdings(&self) -> impl Iterator<Item = (&str, &Balances)> {
         self.own.iter().filter_map(|(id, own)| {
             let row = self.accounts.get(id)?;
-            (row.active && row.holding && !own.balances.is_empty())
-                .then_some((id.as_str(), &own.balances))
+            (row.holding && !own.balances.is_empty()).then_some((id.as_str(), &own.balances))
         })
     }
 
@@ -510,6 +509,8 @@ pub struct NetWorthRow {
     pub account_id: AccountId,
     /// The account's display name.
     pub name: String,
+    /// Whether the account is archived.
+    pub archived: bool,
     /// The balance in its own commodity.
     pub balance: Amount,
     /// Whether, and how, `balance` reached the total.
@@ -527,7 +528,8 @@ pub struct NetWorth {
     /// Sum of every valued holding, in the report commodity.
     pub total: Amount,
     /// Every holding, ordered by account name then commodity. An account with
-    /// no holdings at all gets one zero row in the report commodity.
+    /// no holdings at all gets one zero row in the report commodity, or no row
+    /// if it is archived.
     pub rows: Vec<NetWorthRow>,
     /// Native amounts a rate turned into part of `total`, summed by commodity.
     pub converted: bc_models::Balances,
@@ -612,10 +614,17 @@ impl NetWorthRow {
     /// Creates a row; see the field docs for what each part means.
     #[must_use = "constructs a `NetWorthRow` without adding it to a report"]
     #[inline]
-    pub fn new(account_id: AccountId, name: String, balance: Amount, valuation: Valuation) -> Self {
+    pub fn new(
+        account_id: AccountId,
+        name: String,
+        archived: bool,
+        balance: Amount,
+        valuation: Valuation,
+    ) -> Self {
         Self {
             account_id,
             name,
+            archived,
             balance,
             valuation,
         }
@@ -788,7 +797,9 @@ impl Engine {
         Ok(ledger)
     }
 
-    /// Computes net worth in `commodity` across all active asset and liability accounts.
+    /// Computes net worth in `commodity` across all asset and liability accounts.
+    ///
+    /// Archived accounts count too, and one is listed only while it holds something.
     ///
     /// Each account contributes its posting balance in every commodity it holds.
     /// An asset valuation contributes through the gap it posted when recorded, so
@@ -811,7 +822,7 @@ impl Engine {
         use bc_models::AccountType;
 
         let accounts = crate::account::Service::new(self.pool.clone())
-            .list_active()
+            .list_all()
             .await?;
         let mut holdings = self.holdings_by_account().await?;
 
@@ -823,7 +834,7 @@ impl Engine {
             bc_models::Balances::new(),
         );
 
-        // `list_active` orders by name, so rows come out by name then commodity.
+        // `list_all` orders by name, so rows come out by name then commodity.
         for account in &accounts {
             if !matches!(
                 account.account_type(),
@@ -835,12 +846,13 @@ impl Engine {
             let balances = holdings
                 .remove(&account.id().to_string())
                 .unwrap_or_default();
+            let archived = !account.is_active();
 
-            // `Balances` never holds a zero, so an account with nothing in it
-            // would otherwise vanish from the rows; give it one zero row so a
-            // caller can tell "empty" from "not an asset or liability".
+            // `Balances` never holds a zero, so an active account with nothing
+            // in it would otherwise vanish from the rows; give it one zero row
+            // so a caller can tell "empty" from "not an asset or liability".
             let mut sorted: Vec<(&str, Decimal)> = balances.iter().collect();
-            if sorted.is_empty() {
+            if sorted.is_empty() && !archived {
                 sorted.push((commodity, Decimal::ZERO));
             }
             sorted.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -872,6 +884,7 @@ impl Engine {
                 report.rows.push(NetWorthRow::new(
                     account.id().clone(),
                     account.name().to_owned(),
+                    archived,
                     balance,
                     valuation,
                 ));
@@ -881,7 +894,7 @@ impl Engine {
         Ok(report)
     }
 
-    /// Each active asset or liability account's own totals, concrete legs and
+    /// Each asset or liability account's own totals, concrete legs and
     /// elided-leg residuals together, keyed by account id string.
     ///
     /// Accounts with nothing but zero balances are absent from the map.
@@ -4593,6 +4606,75 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(Amount::new(dec!(0.25), "BTC"), Valuation::Unvalued)]
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn net_worth_lists_an_archived_account_only_for_what_it_holds(pool: sqlx::SqlitePool) {
+        let active = make_account(&pool, "Active", AccountType::Asset).await;
+        let emptied = make_account(&pool, "Emptied", AccountType::Asset).await;
+        let loan = make_account(&pool, "Loan", AccountType::Liability).await;
+        let travel = make_account(&pool, "Travel", AccountType::Asset).await;
+        let unused = make_account(&pool, "Unused", AccountType::Asset).await;
+        let income = make_account(&pool, "Income", AccountType::Income).await;
+        for (tx, account, amount, commodity) in [
+            ("tx_active", &active, "100.00", "AUD"),
+            ("tx_emptied_in", &emptied, "20.00", "AUD"),
+            ("tx_emptied_out", &emptied, "-20.00", "AUD"),
+            ("tx_loan", &loan, "-30.00", "AUD"),
+            ("tx_travel_in", &travel, "40.00", "AUD"),
+            ("tx_travel_out", &travel, "-40.00", "AUD"),
+            ("tx_travel_usd", &travel, "5.00", "USD"),
+        ] {
+            insert_tx(&pool, tx, "2026-01-01").await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_a"),
+                tx,
+                &account.to_string(),
+                Some(amount),
+                Some(commodity),
+                0,
+            )
+            .await;
+            insert_posting(
+                &pool,
+                &format!("{tx}_i"),
+                tx,
+                &income.to_string(),
+                None,
+                None,
+                1,
+            )
+            .await;
+        }
+        let accounts = crate::account::Service::new(pool.clone());
+        for account in [&emptied, &loan, &travel, &unused] {
+            accounts
+                .archive(account, Cascade::Reject)
+                .await
+                .expect("archive");
+        }
+
+        let report = Engine::new(pool)
+            .net_worth("AUD", &crate::fx::NoopFxRateService)
+            .await
+            .expect("net worth");
+
+        let rows: Vec<(&str, bool, Amount)> = report
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row.archived, row.balance.clone()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Active", false, Amount::new(dec!(100.00), "AUD")),
+                ("Loan", true, Amount::new(dec!(-30.00), "AUD")),
+                ("Travel", true, Amount::new(dec!(5.00), "USD")),
+            ]
+        );
+        assert_eq!(report.total, Amount::new(dec!(70.00), "AUD"));
+        assert_eq!(report.unvalued.get("USD"), Some(dec!(5.00)));
     }
 
     #[sqlx::test(migrations = "./migrations")]

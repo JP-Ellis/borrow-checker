@@ -17,6 +17,7 @@ exit_code: 0
           "id": "[ACCOUNT_ID]",
           "name": "Checking"
         },
+        "archived": false,
         "balance": {
           "value": "0.5",
           "currency_code": "BTC"

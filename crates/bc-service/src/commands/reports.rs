@@ -45,7 +45,7 @@ impl AppState {
     }
 }
 
-/// Reports net worth over the active asset and liability accounts.
+/// Reports net worth over the asset and liability accounts, archived included.
 ///
 /// # Errors
 ///
@@ -69,6 +69,7 @@ impl Handle<bc_api::commands::NetWorth> for AppState {
             .map(|row| {
                 bc_api::NetWorthHolding::builder()
                     .account(refs.get(&row.account_id))
+                    .archived(row.archived)
                     .balance(bc_api::Amount::from(&row.balance))
                     .valuation(bc_api::HoldingValuation::from(&row.valuation))
                     .build()

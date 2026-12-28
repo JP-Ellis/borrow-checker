@@ -459,9 +459,10 @@ fn budget(samples: &mut Samples) {
 /// Report figures, with each way a holding can enter a total.
 fn reports(samples: &mut Samples) {
     let account = AccountRef::new("account_1", "Assets :: Cash");
-    let holding = |valuation| {
+    let holding = |archived, valuation| {
         NetWorthHolding::builder()
             .account(account.clone())
+            .archived(archived)
             .balance(amount())
             .valuation(valuation)
             .build()
@@ -470,9 +471,9 @@ fn reports(samples: &mut Samples) {
         &NetWorth::builder()
             .total(amount())
             .holdings(vec![
-                holding(HoldingValuation::Native),
-                holding(HoldingValuation::Converted { amount: amount() }),
-                holding(HoldingValuation::Unvalued),
+                holding(false, HoldingValuation::Native),
+                holding(true, HoldingValuation::Converted { amount: amount() }),
+                holding(false, HoldingValuation::Unvalued),
             ])
             .converted(vec![amount()])
             .unvalued(vec![amount()])
