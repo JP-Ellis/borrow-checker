@@ -13,6 +13,7 @@
     reason = "integration test file — tests/ directory is implicitly cfg(test)"
 )]
 
+use bc_sdk::__bindings::borrow_checker::sdk::types::SourceName as WireSourceName;
 use bc_sdk::__bindings::borrow_checker::sdk::types::SourceStatus as WireSourceStatus;
 use bc_sdk::__bindings::exports::borrow_checker::sdk::exporter::ExportError as WireExportError;
 use bc_sdk::__bindings::exports::borrow_checker::sdk::exporter::ExportLevel as WireExportLevel;
@@ -25,6 +26,7 @@ use bc_sdk::ImportError;
 use bc_sdk::ImportOutput;
 use bc_sdk::Importer;
 use bc_sdk::SourceOutcome;
+use bc_sdk::StatementLocation;
 use pretty_assertions::assert_eq;
 use pretty_assertions::assert_str_eq;
 
@@ -57,6 +59,10 @@ impl Importer for NullImporter {
 
     fn validate(&self, _config: ImportConfig) -> Result<(), ImportError> {
         Err(ImportError::InvalidConfig(VALIDATE_SENTINEL.to_owned()))
+    }
+
+    fn source_location(&self, _config: ImportConfig) -> Result<StatementLocation, ImportError> {
+        Ok(StatementLocation::of_glob("statements", "*.csv"))
     }
 }
 
@@ -108,6 +114,19 @@ fn generated_glue_delegates_validate_to_the_trait() {
             panic!("expected InvalidConfig from the trait impl, got {err:?}")
         }
     }
+}
+
+#[test]
+fn generated_glue_delegates_source_location_to_the_trait() {
+    let location = <__BcImporterExport as Guest>::source_location(String::from("{}"))
+        .expect("NullImporter::source_location succeeds");
+
+    assert_str_eq!(location.directory, "statements");
+    assert!(
+        matches!(&location.accepts, WireSourceName::Glob(pattern) if pattern == "*.csv"),
+        "got {:?}",
+        location.accepts
+    );
 }
 
 /// A plugin that does not opt in still exports an exporter, and it refuses.

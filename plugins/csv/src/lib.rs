@@ -40,6 +40,7 @@ use bc_sdk::RawPosting;
 use bc_sdk::RawTransaction;
 use bc_sdk::SourceLocation;
 use bc_sdk::SourceOutcome;
+use bc_sdk::StatementLocation;
 use rust_decimal::Decimal;
 
 use crate::config::AmountColumns;
@@ -123,6 +124,13 @@ impl bc_sdk::Importer for CsvImporter {
         // emitting from both would report each stray key twice.
         cfg.warn_profile_advisories();
         cfg.validate()
+    }
+
+    /// Returns `source_dir`, and `source_glob` as the names read from it.
+    #[inline]
+    fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError> {
+        let cfg: Config = config.as_typed()?;
+        Ok(StatementLocation::of_glob(cfg.source_dir, cfg.source_glob))
     }
 }
 

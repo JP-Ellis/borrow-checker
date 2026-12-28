@@ -8,7 +8,7 @@
 //! # Quick Start
 //!
 //! ```rust,ignore
-//! use bc_sdk::{ImportConfig, ImportError, ImportOutput, Importer};
+//! use bc_sdk::{ImportConfig, ImportError, ImportOutput, Importer, StatementLocation};
 //!
 //! struct MyImporter;
 //!
@@ -21,6 +21,10 @@
 //!     }
 //!
 //!     fn validate(&self, config: ImportConfig) -> Result<(), ImportError> { Ok(()) }
+//!
+//!     fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError> {
+//!         StatementLocation::of_file("statements/june.txt")
+//!     }
 //! }
 //! ```
 
@@ -64,6 +68,7 @@ pub mod log;
 
 pub mod alias;
 pub mod export;
+pub mod glob;
 pub mod types;
 
 pub use alias::CommodityAlias;
@@ -99,8 +104,10 @@ pub use types::RawPosting;
 pub use types::RawTransaction;
 pub use types::Reconciliation;
 pub use types::SourceLocation;
+pub use types::SourceName;
 pub use types::SourceOutcome;
 pub use types::SourceStatus;
+pub use types::StatementLocation;
 
 /// The trait that every importer plugin must implement.
 ///
@@ -166,4 +173,25 @@ pub trait Importer: Default {
     ///
     /// Returns [`ImportError`] describing why the configuration is incoherent.
     fn validate(&self, config: ImportConfig) -> Result<(), ImportError>;
+
+    /// Say where `config` makes [`Importer::import`] look for statements.
+    ///
+    /// The host stores an uploaded statement there, and refuses a file name
+    /// the importer would not read.
+    ///
+    /// Implementations must not perform I/O.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Opaque JSON configuration from the import profile.
+    ///
+    /// # Returns
+    ///
+    /// The directory and the file names read from it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ImportError`] if the configuration names no file, or the
+    /// importer reads none.
+    fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError>;
 }

@@ -303,6 +303,39 @@ impl PluginImporter {
             .map_err(|e| bc_core::ImportError::Parse(format!("plugin call failed: {e}")))?
             .map_err(bc_core::ImportError::from)
     }
+
+    /// Asks the guest where a config's statements live, on the calling thread.
+    ///
+    /// Like validation, it reads no files and needs no documents root.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - The profile configuration handed to the plugin.
+    ///
+    /// # Returns
+    ///
+    /// The location as the plugin stated it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bc_core::ImportError`] when the config cannot be serialised,
+    /// instantiation fails, or the guest finds no location in the config.
+    fn source_location_on_this_thread(
+        &self,
+        config: &bc_core::ImportConfig,
+    ) -> Result<bc_core::StatementLocation, bc_core::ImportError> {
+        let config_json = serde_json::to_string(config.as_value())
+            .map_err(|e| bc_core::ImportError::Parse(format!("config serialisation: {e}")))?;
+        let (bindings, mut store) = self.instantiate().map_err(|e| {
+            bc_core::ImportError::Parse(format!("plugin instantiation failed: {e}"))
+        })?;
+        bindings
+            .borrow_checker_sdk_importer()
+            .call_source_location(&mut store, &config_json)
+            .map_err(|e| bc_core::ImportError::Parse(format!("plugin call failed: {e}")))?
+            .map(bc_core::StatementLocation::from)
+            .map_err(bc_core::ImportError::from)
+    }
 }
 
 /// Runs `f` on a scoped thread that carries no async runtime context.
@@ -353,6 +386,14 @@ impl bc_core::Importer for PluginImporter {
     #[inline]
     fn validate(&self, config: &bc_core::ImportConfig) -> Result<(), bc_core::ImportError> {
         off_async_runtime(|| self.validate_on_this_thread(config))
+    }
+
+    #[inline]
+    fn source_location(
+        &self,
+        config: &bc_core::ImportConfig,
+    ) -> Result<bc_core::StatementLocation, bc_core::ImportError> {
+        off_async_runtime(|| self.source_location_on_this_thread(config))
     }
 }
 

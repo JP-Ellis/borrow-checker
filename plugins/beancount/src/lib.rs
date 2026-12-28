@@ -33,6 +33,7 @@ use bc_sdk::RawTransaction;
 use bc_sdk::Reconciliation;
 use bc_sdk::SourceLocation;
 use bc_sdk::SourceOutcome;
+use bc_sdk::StatementLocation;
 
 use crate::ast::Directive;
 use crate::ast::PostingAmount;
@@ -123,6 +124,13 @@ impl bc_sdk::Importer for BeancountImporter {
         } else {
             Err(ImportError::InvalidConfig(problems.join("; ")))
         }
+    }
+
+    /// Returns the directory of `source_file`, and its name as the only one read.
+    #[inline]
+    fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError> {
+        let cfg: Config = config.as_typed()?;
+        source::location(&cfg.source_file)
     }
 }
 

@@ -316,6 +316,14 @@ impl bc_core::Importer for PluginImporterRef {
     fn validate(&self, config: &bc_core::ImportConfig) -> Result<(), bc_core::ImportError> {
         self.0.validate(config)
     }
+
+    #[inline]
+    fn source_location(
+        &self,
+        config: &bc_core::ImportConfig,
+    ) -> Result<bc_core::StatementLocation, bc_core::ImportError> {
+        self.0.source_location(config)
+    }
 }
 
 /// Builds a wasmtime [`Linker`] with WASI and the bc-sdk logger host import wired up.

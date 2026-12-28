@@ -32,7 +32,7 @@ type CreateFn = Arc<dyn Fn() -> Box<dyn Importer> + Send + Sync>;
 /// # Example
 ///
 /// ```rust
-/// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImportOutput};
+/// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImportOutput, StatementLocation};
 ///
 /// struct MyImporter;
 ///
@@ -43,6 +43,9 @@ type CreateFn = Arc<dyn Fn() -> Box<dyn Importer> + Send + Sync>;
 ///     }
 ///     fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
 ///         Ok(())
+///     }
+///     fn source_location(&self, _config: &ImportConfig) -> Result<StatementLocation, ImportError> {
+///         Err(ImportError::MissingField("source_file".to_owned()))
 ///     }
 /// }
 ///
@@ -87,7 +90,7 @@ impl core::fmt::Debug for Factory {
 /// # Example
 ///
 /// ```rust
-/// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImporterRegistry, ImportOutput};
+/// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImporterRegistry, ImportOutput, StatementLocation};
 ///
 /// struct MyImporter;
 ///
@@ -98,6 +101,9 @@ impl core::fmt::Debug for Factory {
 ///     }
 ///     fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
 ///         Ok(())
+///     }
+///     fn source_location(&self, _config: &ImportConfig) -> Result<StatementLocation, ImportError> {
+///         Err(ImportError::MissingField("source_file".to_owned()))
 ///     }
 /// }
 ///
@@ -151,13 +157,14 @@ impl Registry {
     /// # Example
     ///
     /// ```rust
-    /// use bc_core::{Importer, ImporterFactory, ImporterRegistry, ImportConfig, ImportError, ImportOutput};
+    /// use bc_core::{Importer, ImporterFactory, ImporterRegistry, ImportConfig, ImportError, ImportOutput, StatementLocation};
     ///
     /// struct Stub;
     /// impl Importer for Stub {
     ///     fn name(&self) -> &str { "stub" }
     ///     fn import(&self, _: &ImportConfig) -> Result<ImportOutput, ImportError> { Ok(ImportOutput::default()) }
     ///     fn validate(&self, _: &ImportConfig) -> Result<(), ImportError> { Ok(()) }
+    ///     fn source_location(&self, _: &ImportConfig) -> Result<StatementLocation, ImportError> { Err(ImportError::MissingField("source_file".to_owned())) }
     /// }
     ///
     /// fn make_stub() -> Box<dyn Importer> { Box::new(Stub) }
@@ -203,13 +210,14 @@ impl Registry {
     /// # Example
     ///
     /// ```rust
-    /// use bc_core::{Importer, ImporterFactory, ImporterRegistry, ImportConfig, ImportError, ImportOutput};
+    /// use bc_core::{Importer, ImporterFactory, ImporterRegistry, ImportConfig, ImportError, ImportOutput, StatementLocation};
     ///
     /// struct Stub;
     /// impl Importer for Stub {
     ///     fn name(&self) -> &str { "stub" }
     ///     fn import(&self, _: &ImportConfig) -> Result<ImportOutput, ImportError> { Ok(ImportOutput::default()) }
     ///     fn validate(&self, _: &ImportConfig) -> Result<(), ImportError> { Ok(()) }
+    ///     fn source_location(&self, _: &ImportConfig) -> Result<StatementLocation, ImportError> { Err(ImportError::MissingField("source_file".to_owned())) }
     /// }
     ///
     /// fn make_stub() -> Box<dyn Importer> { Box::new(Stub) }
@@ -242,7 +250,7 @@ impl Factory {
     /// # Example
     ///
     /// ```rust
-    /// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImportOutput};
+    /// use bc_core::{ImportConfig, ImportError, Importer, ImporterFactory, ImportOutput, StatementLocation};
     ///
     /// struct NullImporter;
     /// impl Importer for NullImporter {
@@ -252,6 +260,9 @@ impl Factory {
     ///     }
     ///     fn validate(&self, _config: &ImportConfig) -> Result<(), ImportError> {
     ///         Ok(())
+    ///     }
+    ///     fn source_location(&self, _config: &ImportConfig) -> Result<StatementLocation, ImportError> {
+    ///         Err(ImportError::MissingField("source_file".to_owned()))
     ///     }
     /// }
     ///
@@ -321,6 +332,13 @@ mod tests {
 
         fn validate(&self, _config: &super::super::Config) -> Result<(), super::super::Error> {
             Ok(())
+        }
+
+        fn source_location(
+            &self,
+            _config: &super::super::Config,
+        ) -> Result<super::super::StatementLocation, super::super::Error> {
+            Err(super::super::Error::MissingField("source_file".to_owned()))
         }
     }
 
@@ -396,6 +414,13 @@ mod tests {
 
             fn validate(&self, _config: &super::super::Config) -> Result<(), super::super::Error> {
                 Ok(())
+            }
+
+            fn source_location(
+                &self,
+                _config: &super::super::Config,
+            ) -> Result<super::super::StatementLocation, super::super::Error> {
+                Err(super::super::Error::MissingField("source_file".to_owned()))
             }
         }
         fn create_sized() -> Box<dyn super::Importer> {

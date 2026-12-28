@@ -337,6 +337,45 @@ impl SourceOutcome {
     }
 }
 
+/// Which file names an importer reads from its directory.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceName {
+    /// The one file of this name.
+    Exact(String),
+    /// Every file whose name matches this pattern, by the rules of
+    /// `bc_sdk::glob`.
+    Glob(String),
+}
+
+/// Where an import profile's statements live.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatementLocation {
+    /// The directory, relative to the documents root, as the importer stated
+    /// it. Nothing has checked that it lies inside the root.
+    pub directory: String,
+    /// The file names the importer reads there.
+    pub accepts: SourceName,
+}
+
+impl StatementLocation {
+    /// Pairs a directory with the file names read from it.
+    ///
+    /// # Arguments
+    ///
+    /// * `directory` - The directory, relative to the documents root.
+    /// * `accepts` - The file names the importer reads there.
+    #[must_use = "constructs a location without checking the directory"]
+    #[inline]
+    pub fn new(directory: impl Into<String>, accepts: SourceName) -> Self {
+        Self {
+            directory: directory.into(),
+            accepts,
+        }
+    }
+}
+
 /// What a successful [`Importer::import`] yields: the directives, and how each
 /// source fared.
 ///
@@ -615,6 +654,13 @@ pub enum Error {
 ///     fn validate(&self, config: &bc_core::ImportConfig) -> Result<(), bc_core::ImportError> {
 ///         Ok(())
 ///     }
+///
+///     fn source_location(
+///         &self,
+///         config: &bc_core::ImportConfig,
+///     ) -> Result<bc_core::StatementLocation, bc_core::ImportError> {
+///         todo!()
+///     }
 /// }
 /// ```
 pub trait Importer: Send + Sync + 'static {
@@ -671,6 +717,26 @@ pub trait Importer: Send + Sync + 'static {
     ///
     /// Returns [`Error`] describing why the configuration is incoherent.
     fn validate(&self, config: &Config) -> Result<(), Error>;
+
+    /// Says where a configuration makes [`Importer::import`] look for
+    /// statements.
+    ///
+    /// An uploaded statement is stored there. Like [`Importer::validate`], it
+    /// has no default body and must not perform I/O.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Format-specific configuration.
+    ///
+    /// # Returns
+    ///
+    /// The directory and the file names read from it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the configuration names no file, or the importer
+    /// reads none.
+    fn source_location(&self, config: &Config) -> Result<StatementLocation, Error>;
 }
 
 #[cfg(test)]

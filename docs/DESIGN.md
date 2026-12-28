@@ -443,10 +443,13 @@ pub trait Importer {
     fn detect(&self, bytes: &[u8]) -> bool;  // format / profile-aware sniffing
     fn import(&self, config: &ImportConfig) -> Result<ImportOutput, ImportError>;
     fn validate(&self, config: &ImportConfig) -> Result<(), ImportError>;
+    fn source_location(&self, config: &ImportConfig) -> Result<StatementLocation, ImportError>;
 }
 ```
 
 `validate` checks a config for internal coherence without touching the filesystem, so an incoherent profile can be rejected without running an import. It runs before every `import`, and may also be called on its own. It has **no default body**: an importer with no rules yet returns `Ok(())` explicitly, so that a delegating wrapper which forgets to forward it fails to compile instead of silently accepting everything.
+
+`source_location` names the directory a profile's statements live in, relative to the documents root, and the file names read there: one exact name, or a pattern with a single `*`. The CSV importer answers from `source_dir` and `source_glob`, the others from `source_file`. It reads no files. An upload is stored where it points (see §5.3). The host and the CSV importer match a pattern with the same function, `bc_sdk::glob::matches`.
 
 The importer is a **pure parsing concern** — it converts bytes to an ordered list of `Directive` values: a transaction (`RawTransaction`), an `open` or a `close`, in source order, each with its own optional `SourceLocation`. Accounts live **on the postings**: each `RawTransaction` carries one or more `RawPosting` legs, and every leg names its own account **path** (e.g. `Assets:Bank:Checking`). Multi-account formats (Ledger, Beancount) name each leg's account directly; row-oriented formats (CSV, OFX) take every leg's account path from the importer's own config blob rather than from the file — one leg per row by default, though a CSV profile may configure further legs (a fee, the other side of a trade) that the same row also feeds. A leg's `amount` is optional — `None` marks an elided residual that balances the transaction. The optional `SourceLocation { display, uri }` each directive carries lets an importer name where a row or declaration came from (a file path and row number, an API response, …) for diagnostics; `display` is free-form and `uri` is an optional machine-addressable form.
 

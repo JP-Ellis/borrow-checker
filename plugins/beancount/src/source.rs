@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use bc_sdk::ImportError;
+use bc_sdk::StatementLocation;
 
 use crate::ast::Directive;
 use crate::parser::parse;
@@ -110,6 +111,24 @@ pub(crate) fn load(root: &str) -> Result<Loaded, ImportError> {
     }
 
     Ok(loaded)
+}
+
+/// Where the root file that [`load`] reads for `root` lives.
+///
+/// # Arguments
+///
+/// * `root` - The profile's `source_file`, relative to the documents root.
+///
+/// # Errors
+///
+/// Returns [`ImportError::BadValue`] if `root` names no file.
+pub(crate) fn location(root: &str) -> Result<StatementLocation, ImportError> {
+    // `Path` separators are the plugin's own, so join the parts with `/`.
+    let path: Vec<_> = normalise(Path::new(root))
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    StatementLocation::of_file(&path.join("/"))
 }
 
 /// Reads one file, appends its directives, and recurses into its includes.

@@ -18,6 +18,7 @@ use bc_sdk::MetaEntry;
 use bc_sdk::RawPosting;
 use bc_sdk::RawTransaction;
 use bc_sdk::SourceLocation;
+use bc_sdk::StatementLocation;
 
 use crate::config::Config;
 use crate::parser::parse;
@@ -129,6 +130,13 @@ impl bc_sdk::Importer for OfxImporter {
     #[inline]
     fn validate(&self, _config: ImportConfig) -> Result<(), ImportError> {
         Ok(())
+    }
+
+    /// Returns the directory of `source_file`, and its name as the only one read.
+    #[inline]
+    fn source_location(&self, config: ImportConfig) -> Result<StatementLocation, ImportError> {
+        let cfg: Config = config.as_typed()?;
+        StatementLocation::of_file(&cfg.source_file)
     }
 }
 
