@@ -1,0 +1,37 @@
+---
+source: crates/bc-cli/tests/cli/apply.rs
+expression: "apply(&ctx, &file, &[\"--json\", \"--dry-run\"])"
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "value": {
+    "batch_id": null,
+    "lines": [
+      {
+        "action": "skip",
+        "handle": "[HANDLE]",
+        "date": "2026-04-02",
+        "description": "Bakery",
+        "reason": "unchanged"
+      },
+      {
+        "action": "edit",
+        "handle": "[HANDLE]",
+        "date": "2026-03-01",
+        "description": "Supermarket",
+        "reason": null
+      }
+    ],
+    "totals": {
+      "edited": 1,
+      "created": 0,
+      "deleted": 0,
+      "skipped": 1,
+      "refused": 0
+    }
+  },
+  "warnings": []
+}
+----- stderr -----

@@ -5,6 +5,7 @@ expression: "apply(&ctx, &file, &[])"
 success: false
 exit_code: 5
 ----- stdout -----
-unknown commodity `XYZ`
+slice.bean:6: posting 1 (Assets:Checking): currency 'XYZ' does not exist; create it first, in the currency settings or with `borrow-checker commodity create`
+slice.bean:6: posting 2 (Expenses:Groceries): currency 'XYZ' does not exist; create it first, in the currency settings or with `borrow-checker commodity create`
 ----- stderr -----
-error: 1 problem refused the file; nothing was written
+error: 2 problems refused the file; nothing was written

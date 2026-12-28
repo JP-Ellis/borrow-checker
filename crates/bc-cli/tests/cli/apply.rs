@@ -408,3 +408,81 @@ fn an_unusable_sidecar_is_refused(#[context] test: Context, #[case] edit: fn(&st
     let name = format!("sidecar@{}", test.description.unwrap_or_default());
     insta::assert_snapshot!(name, ctx.run(&mut cmd));
 }
+
+/// Each directive that could name another file. `{dir}` is the export's
+/// directory, whose parent holds the file it names.
+#[rstest]
+#[case::absolute_include(
+    "include \"{dir}/../secret.bean\"",
+    Some("at slice.bean:1 cannot read")
+)]
+#[case::relative_include("include \"../secret.bean\"", Some("at slice.bean:1 cannot read"))]
+#[case::sibling_include("include \"beside.bean\"", Some("at slice.bean:1 cannot read"))]
+#[case::own_include("include \"bc-apply-upload.bean\"", Some("include cycle: slice.bean"))]
+#[case::plugin("plugin \"{dir}/../secret.bean\"", None)]
+#[case::option("option \"documents\" \"{dir}/..\"", None)]
+fn a_directive_reads_no_other_file(#[case] directive: &str, #[case] problem: Option<&str>) {
+    let ctx = TestContext::new();
+    seed(&ctx);
+    let exported = export_working(&ctx);
+    let dir = ctx.home_dir.path().join("uploads");
+    std::fs::create_dir_all(&dir).expect("create dir");
+    let file = dir.join("slice.bean");
+    let secret =
+        "2026-04-10 txn \"Secret\"\n  Assets:Checking  -5.00 AUD\n  Expenses:Groceries  5.00 AUD\n";
+    std::fs::write(dir.join("beside.bean"), secret).expect("sibling");
+    std::fs::write(ctx.home_dir.path().join("secret.bean"), secret).expect("secret");
+    let stated = directive.replace("{dir}", dir.to_str().expect("UTF-8 path"));
+    let text = std::fs::read_to_string(&exported).expect("export file");
+    std::fs::write(&file, format!("{stated}\n{text}")).expect("write edited file");
+    std::fs::copy(
+        ctx.home_dir.path().join("slice.bean.bc.json"),
+        dir.join("slice.bean.bc.json"),
+    )
+    .expect("copy sidecar");
+
+    let output = apply(&ctx, &file, &[]);
+
+    assert!(!output.contains("Secret"), "{output}");
+    assert_eq!(
+        output.contains("exit_code: 5"),
+        problem.is_some(),
+        "{output}"
+    );
+    assert!(output.contains(problem.unwrap_or_default()), "{output}");
+    let transactions = plain(&ctx, &["transaction", "list"]);
+    assert!(!transactions.contains("Secret"), "{transactions}");
+}
+
+/// Each way an apply ends.
+#[rstest]
+#[case::written(split_supermarket, "applied: 1 edited")]
+#[case::refused(|text: &str| text.replace("50.00 AUD", "50.00 XYZ"), "exit_code: 5")]
+#[case::unparsable(|text: &str| format!("{text}\n2026-04-10 txn \"Unclosed\n"), "exit_code: 5")]
+fn an_apply_leaves_no_temporary_file(#[case] edit: fn(&str) -> String, #[case] ending: &str) {
+    let ctx = TestContext::new();
+    seed_with_household(&ctx);
+    let file = export_working(&ctx);
+    edit_file(&file, |text| edit(&text));
+    let scratch = ctx.home_dir.path().join("scratch");
+    std::fs::create_dir_all(&scratch).expect("create dir");
+
+    let mut cmd = command(&ctx, &["beancount"]);
+    cmd.env("TMPDIR", &scratch)
+        .args(["transaction", "apply", file.to_str().expect("UTF-8 path")]);
+    let output = ctx.run(&mut cmd);
+
+    assert!(output.contains(ending), "{output}");
+    let left = std::fs::read_dir(&scratch).expect("read dir").count();
+    assert_eq!(left, 0, "nothing stays in the temporary directory");
+}
+
+#[test]
+fn apply_json_carries_the_report() {
+    let ctx = TestContext::new();
+    seed_with_household(&ctx);
+    let file = export_working(&ctx);
+    edit_file(&file, |text| split_supermarket(&text));
+
+    insta::assert_snapshot!(apply(&ctx, &file, &["--json", "--dry-run"]));
+}

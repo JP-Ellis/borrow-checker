@@ -1,28 +1,20 @@
 //! `transaction apply`: applies an edited working export as one import batch.
 //!
-//! The file is parsed by the beancount plugin, its handles resolved through
-//! the sidecar written beside it, and the differences written as a batch that
-//! `import discard` takes back.
+//! The file and the sidecar written beside it are read here and applied by the
+//! command layer. `import discard` takes the batch back.
 
-use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 
-use bc_core::ImportConfig;
-use bc_core::ImportOutput;
-use bc_core::Importer as _;
-use bc_core::roundtrip::Action;
-use bc_core::roundtrip::ApplyOutcome;
-use bc_core::roundtrip::ApplyPlan;
-use bc_core::roundtrip::Sidecar;
-use bc_core::roundtrip::SkipReason;
+use bc_api::ApplyAction;
+use bc_api::ApplyLine;
+use bc_api::ApplyReport;
+use bc_api::commands;
 
+use crate::commands::export::sidecar_path;
 use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
-
-/// The plugin that reads a working export back.
-const FORMAT: &str = "beancount";
 
 // MARK: Arguments
 
@@ -44,10 +36,9 @@ pub struct Args {
 
 /// Executes `transaction apply`.
 ///
-/// Prints one line per transaction in the file, then the warnings, then the
-/// totals. A real run takes a pre-import backup first, when the policy asks
-/// for one and the plan writes anything, and ends with the batch to discard.
-/// A refused transaction leaves the exit code at 0.
+/// Prints one line per transaction in the file, then the totals, and each
+/// warning on stderr. A real run ends with the batch to discard. A refused
+/// transaction leaves the exit code at 0.
 ///
 /// # Arguments
 ///
@@ -56,303 +47,120 @@ pub struct Args {
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] when FILE or its sidecar is missing or the beancount
-/// plugin is not loaded, and [`CliError::Preflight`] after printing every
-/// problem when the file is refused whole. Returns [`CliError::Core`] on a
-/// database failure; a run that stops part-way logs the batch it left open.
+/// Returns [`CliError::Arg`] when FILE or its sidecar is missing or cannot be
+/// read, and [`CliError::Preflight`] after printing every problem when the
+/// file is refused whole. Returns [`CliError::Service`] for a sidecar apply
+/// cannot use, and on any other failure; one that stops the run part-way names
+/// the batch it left open.
 #[inline]
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     if !args.file.is_file() {
         return Err(CliError::Arg(format!("no file at {}", args.file.display())));
     }
-    let sidecar_path = Sidecar::path_for(&args.file);
-    if !sidecar_path.is_file() {
+    let beside = sidecar_path(&args.file);
+    if !beside.is_file() {
         return Err(CliError::Arg(format!(
             "no sidecar at {}; export with --level working first",
-            sidecar_path.display()
+            beside.display()
         )));
     }
-    let sidecar = Sidecar::read(&sidecar_path)?;
-    let output = parse(ctx, &args.file)?;
-    let plan = match ctx.round_trip.plan_file(&output, &sidecar).await? {
-        Ok(plan) => plan,
-        Err(refused) => return Err(refuse(&refused.problems)?),
+    let sidecar = std::fs::read_to_string(&beside)
+        .map_err(|e| CliError::Arg(format!("cannot read {}: {e}", beside.display())))?;
+    let file_name = args
+        .file
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let contents = match String::from_utf8(read(&args.file)?) {
+        Ok(contents) => contents,
+        Err(e) => return Err(refuse(&format!("{file_name} is not valid UTF-8: {e}"))),
     };
-    let mut lines = lines(&output, &plan);
 
-    if args.dry_run {
-        let totals = Totals::planned(&plan);
-        return print(&lines, &plan.warnings, &[totals.dry_run()]);
-    }
-
-    if ctx.auto_pre_import && writes(&plan) {
-        let taken = ctx
-            .backup
-            .backup(bc_core::BackupKind::PreImport, None)
-            .await?;
-        tracing::info!(path = %taken.path.display(), "pre-import snapshot taken");
-    }
-    let outcome = ctx.round_trip.apply(plan).await?;
-    for refusal in &outcome.refused {
-        if let Some(line) = lines.get_mut(refusal.index) {
-            line.verb = Verb::Refused;
-            line.reason = Some(refusal.reason.clone());
-        }
-    }
-
-    let mut tail = vec![Totals::applied(&outcome)];
-    if let Some(ref id) = outcome.batch_id {
-        tail.push(format!("batch {id}"));
-        tail.push(format!("undo with: borrow-checker import discard {id}"));
-    } else {
-        tail.push("nothing to write; no batch opened".to_owned());
-    }
-    print(&lines, &outcome.warnings, &tail)
-}
-
-/// Parses `file` with the beancount plugin, rooted at the file's directory.
-///
-/// # Errors
-///
-/// Returns [`CliError::Arg`] when the plugin is not loaded or the path names
-/// no file, and [`CliError::Preflight`] when the plugin rejects the file
-/// whole.
-fn parse(ctx: &AppContext, file: &Path) -> CliResult<ImportOutput> {
-    // The registry hands out the plugin under its exporter name; the same
-    // plugin reads the file back.
-    let plugin = ctx
-        .plugin_registry
-        .as_ref()
-        .and_then(|plugins| plugins.exporter(FORMAT))
-        .ok_or_else(|| CliError::Arg(format!("the {FORMAT} plugin is not loaded")))?;
-    let absolute = std::path::absolute(file)?;
-    let (Some(dir), Some(name)) = (
-        absolute.parent(),
-        absolute.file_name().and_then(|name| name.to_str()),
-    ) else {
-        return Err(CliError::Arg(format!(
-            "{} does not name a file with a UTF-8 name",
-            file.display()
-        )));
-    };
-    let config = ImportConfig::from_value(serde_json::json!({ "source_file": name }));
-    plugin
-        .with_documents_root(dir.to_path_buf())
-        .import(&config)
-        .or_else(|error| Err(refuse(&[error.to_string()])?))
-}
-
-/// Prints each problem refusing the file, and returns the error to exit with.
-///
-/// # Errors
-///
-/// Returns [`CliError::Io`] when stdout cannot be written.
-fn refuse(problems: &[String]) -> CliResult<CliError> {
-    let mut stdout = std::io::stdout().lock();
-    for problem in problems {
-        writeln!(stdout, "{problem}")?;
-    }
-    Ok(CliError::Preflight(format!(
-        "{} refused the file; nothing was written",
-        plural(problems.len(), "problem")
-    )))
-}
-
-/// Whether `plan` writes anything.
-fn writes(plan: &ApplyPlan) -> bool {
-    plan.actions.iter().any(|action| {
-        matches!(
-            *action,
-            Action::Edit { .. } | Action::Create { .. } | Action::Delete { .. }
-        )
-    })
-}
-
-/// Writes the report: the lines, the warnings, then `tail`.
-///
-/// # Errors
-///
-/// Returns [`CliError::Io`] when stdout cannot be written.
-fn print(lines: &[Line], warnings: &[String], tail: &[String]) -> CliResult<()> {
-    let mut stdout = std::io::stdout().lock();
-    for line in lines {
-        writeln!(stdout, "{line}")?;
-    }
-    for warning in warnings {
-        writeln!(stdout, "warning: {warning}")?;
-    }
-    for line in tail {
-        writeln!(stdout, "{line}")?;
-    }
-    Ok(())
-}
-
-// MARK: Report
-
-/// What apply does with one transaction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verb {
-    /// Replaces the stored transaction.
-    Edit,
-    /// Stores a new transaction.
-    Create,
-    /// Deletes the stored transaction.
-    Delete,
-    /// Writes nothing.
-    Skip,
-    /// Leaves the transaction alone and reports why.
-    Refused,
-}
-
-impl Verb {
-    /// The word the report prints.
-    const fn word(self) -> &'static str {
-        match self {
-            Self::Edit => "edit",
-            Self::Create => "create",
-            Self::Delete => "delete",
-            Self::Skip => "skip",
-            Self::Refused => "refused",
-        }
-    }
-}
-
-/// One report line: `verb  handle  date description  reason`.
-#[derive(Debug, Clone)]
-struct Line {
-    /// What apply does.
-    verb: Verb,
-    /// The transaction's handle; a new transaction has none.
-    handle: Option<String>,
-    /// The date and description, as the file states them.
-    heading: String,
-    /// Why, for a skip or a refusal.
-    reason: Option<String>,
-}
-
-impl core::fmt::Display for Line {
-    #[inline]
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "{:<7}  {}",
-            self.verb.word(),
-            self.handle.as_deref().unwrap_or("-")
-        )?;
-        write!(f, "  {}", self.heading)?;
-        if let Some(ref reason) = self.reason {
-            write!(f, "  {reason}")?;
-        }
-        Ok(())
-    }
-}
-
-/// One line per action in `plan`, headed by the file transaction it is for.
-///
-/// The plan holds one action per file transaction, in file order.
-fn lines(output: &ImportOutput, plan: &ApplyPlan) -> Vec<Line> {
-    let headings = output
-        .directives
-        .iter()
-        .filter_map(|directive| match *directive {
-            bc_core::Directive::Transaction(ref raw) => {
-                Some(format!("{} {}", raw.date, raw.description))
-            }
-            bc_core::Directive::Open(_) | bc_core::Directive::Close(_) | _ => None,
-        });
-    plan.actions
-        .iter()
-        .zip(headings)
-        .map(|(action, heading)| {
-            let (verb, handle, reason) = match *action {
-                Action::Skip { ref handle, reason } => {
-                    (Verb::Skip, handle.clone(), Some(skip_reason(reason)))
-                }
-                Action::Edit { ref handle, .. } => (Verb::Edit, Some(handle.clone()), None),
-                Action::Delete { ref handle, .. } => (Verb::Delete, Some(handle.clone()), None),
-                Action::Refuse {
-                    ref handle,
-                    ref reason,
-                } => (Verb::Refused, handle.clone(), Some(reason.clone())),
-                Action::Create { .. } | _ => (Verb::Create, None, None),
-            };
-            Line {
-                verb,
-                handle,
-                heading,
-                reason,
-            }
+    let dry_run = args.dry_run;
+    let reply = ctx
+        .backend
+        .call::<commands::ApplyTransactions>(commands::ApplyTransactionsArgs {
+            file_name,
+            contents,
+            sidecar,
+            dry_run,
         })
-        .collect()
+        .await
+        .map_err(|error| {
+            if let bc_api::BcError::Preflight(ref problems) = error {
+                refuse(problems)
+            } else {
+                error.into()
+            }
+        })?;
+    crate::output::emit(ctx, &reply, |report| print(report, dry_run))
 }
 
-/// Why a skip writes nothing, as the report prints it.
-fn skip_reason(reason: SkipReason) -> String {
-    match reason {
-        SkipReason::AlreadyApplied => "already applied",
-        SkipReason::Unchanged | _ => "unchanged",
+/// Reads the file at `path`.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] naming the file if it cannot be read.
+fn read(path: &Path) -> CliResult<Vec<u8>> {
+    std::fs::read(path).map_err(|e| CliError::Arg(format!("cannot read {}: {e}", path.display())))
+}
+
+/// Prints the problems refusing the file, one per line, and returns the error
+/// to exit with.
+fn refuse(problems: &str) -> CliError {
+    #[expect(clippy::print_stdout, reason = "CLI output")]
+    {
+        println!("{problems}");
     }
-    .to_owned()
+    let count = match problems.lines().count() {
+        1 => "1 problem".to_owned(),
+        count => format!("{count} problems"),
+    };
+    CliError::Preflight(format!("{count} refused the file; nothing was written"))
 }
 
-/// Counts of each verb.
-#[derive(Debug, Default)]
-struct Totals {
-    /// Edits.
-    edit: usize,
-    /// Creates.
-    create: usize,
-    /// Deletes.
-    delete: usize,
-    /// Skips.
-    skip: usize,
-    /// Refusals.
-    refused: usize,
-}
-
-impl Totals {
-    /// Counts what `plan` would do.
-    fn planned(plan: &ApplyPlan) -> Self {
-        let mut totals = Self::default();
-        for action in &plan.actions {
-            let count = match *action {
-                Action::Edit { .. } => &mut totals.edit,
-                Action::Delete { .. } => &mut totals.delete,
-                Action::Skip { .. } => &mut totals.skip,
-                Action::Refuse { .. } => &mut totals.refused,
-                Action::Create { .. } | _ => &mut totals.create,
-            };
-            *count = count.saturating_add(1);
+/// Prints a line per transaction, the totals and the batch.
+fn print(report: &ApplyReport, dry_run: bool) {
+    let totals = &report.totals;
+    #[expect(clippy::print_stdout, reason = "CLI output")]
+    {
+        for line in &report.lines {
+            println!("{}", describe(line));
         }
-        totals
-    }
-
-    /// The dry run's totals line.
-    fn dry_run(&self) -> String {
-        format!(
-            "dry run: {} edit, {} create, {} delete, {} skip, {} refused; nothing was written",
-            self.edit, self.create, self.delete, self.skip, self.refused
-        )
-    }
-
-    /// The totals line of a run that wrote `outcome`.
-    fn applied(outcome: &ApplyOutcome) -> String {
-        format!(
+        if dry_run {
+            println!(
+                "dry run: {} edit, {} create, {} delete, {} skip, {} refused; nothing was written",
+                totals.edited, totals.created, totals.deleted, totals.skipped, totals.refused
+            );
+            return;
+        }
+        println!(
             "applied: {} edited, {} created, {} deleted, {} skipped, {} refused",
-            outcome.edited,
-            outcome.created,
-            outcome.deleted,
-            outcome.skipped,
-            outcome.refused.len()
-        )
+            totals.edited, totals.created, totals.deleted, totals.skipped, totals.refused
+        );
+        if let Some(ref id) = report.batch_id {
+            println!("batch {id}");
+            println!("undo with: borrow-checker import discard {id}");
+        } else {
+            println!("nothing to write; no batch opened");
+        }
     }
 }
 
-/// Renders `count` of `noun`, adding an `s` unless it is one.
-fn plural(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
+/// Formats a line as `action  handle  date description  reason`.
+fn describe(line: &ApplyLine) -> String {
+    let word = match line.action {
+        ApplyAction::Edit => "edit",
+        ApplyAction::Create => "create",
+        ApplyAction::Delete => "delete",
+        ApplyAction::Skip => "skip",
+        ApplyAction::Refused => "refused",
+        _ => "other",
+    };
+    let handle = line.handle.as_deref().unwrap_or("-");
+    let mut text = format!("{word:<7}  {handle}  {} {}", line.date, line.description);
+    if let Some(ref reason) = line.reason {
+        text.push_str("  ");
+        text.push_str(reason);
     }
+    text
 }

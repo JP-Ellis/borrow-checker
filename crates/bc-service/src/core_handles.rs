@@ -10,8 +10,6 @@ use crate::AppState;
 /// that uses both still opens the ledger once.
 #[non_exhaustive]
 pub struct CoreHandles {
-    /// The loaded plugins, or `None` when the registry failed to initialise.
-    pub plugin_registry: Option<bc_plugins::PluginRegistry>,
     /// Account service.
     pub accounts: bc_core::AccountService,
     /// Commodity registry service.
@@ -24,20 +22,14 @@ pub struct CoreHandles {
     pub profiles: bc_core::ImportProfileService,
     /// Tag service.
     pub tags: bc_core::TagService,
-    /// Metadata key registry.
-    pub metadata: bc_core::MetadataService,
     /// Backup service.
     pub backup: Arc<bc_core::BackupService>,
     /// Import batch provenance service.
     pub batches: bc_core::ImportBatchService,
     /// Runs import profiles.
     pub engine: bc_core::ImportEngine,
-    /// Whether to snapshot before an import or an apply writes.
-    pub auto_pre_import: bool,
     /// Whether to snapshot before discarding an import batch.
     pub auto_pre_discard: bool,
-    /// Builds export snapshots and applies edited exports.
-    pub round_trip: bc_core::roundtrip::RoundTripService,
 }
 
 impl AppState {
@@ -49,20 +41,16 @@ impl AppState {
     #[must_use = "returns the handles and changes nothing"]
     pub fn core_handles(&self) -> CoreHandles {
         CoreHandles {
-            plugin_registry: self.plugin_registry.clone(),
             accounts: self.accounts.clone(),
             commodities: self.commodities.clone(),
             transactions: self.transactions.clone(),
             sources: self.sources.clone(),
             profiles: self.profiles.clone(),
             tags: self.tags.clone(),
-            metadata: self.metadata.clone(),
             backup: Arc::clone(&self.backup),
             batches: self.batches.clone(),
             engine: self.engine.clone(),
-            auto_pre_import: self.auto_pre_import,
             auto_pre_discard: self.auto_pre_discard,
-            round_trip: self.round_trip.clone(),
         }
     }
 }

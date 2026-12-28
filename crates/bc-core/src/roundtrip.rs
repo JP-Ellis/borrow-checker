@@ -11,6 +11,7 @@ pub mod snapshot;
 
 pub use apply::ApplyOutcome;
 pub use apply::Refusal;
+pub use apply::Stopped;
 use bc_models::Transaction;
 pub use handle::abbreviate;
 use jiff::Timestamp;

@@ -99,13 +99,87 @@ impl Refusal {
     }
 }
 
+/// Why an apply run stopped, and the batch holding what it had written.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}{}", taken_back_by(.batch.as_ref()))]
+#[non_exhaustive]
+pub struct Stopped {
+    /// The batch left open with every transaction written before the stop;
+    /// `None` when nothing was written.
+    pub batch: Option<ImportBatchId>,
+    /// Why the run stopped.
+    #[source]
+    pub error: Box<BcError>,
+}
+
+impl Stopped {
+    /// Creates the error of a run that stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `batch` - The batch left open, if anything was written.
+    /// * `error` - Why the run stopped.
+    #[must_use = "constructs the error without returning it"]
+    #[inline]
+    pub fn new(batch: Option<ImportBatchId>, error: BcError) -> Self {
+        Self {
+            batch,
+            error: Box::new(error),
+        }
+    }
+}
+
+/// How to undo what a stopped run wrote to `batch`; empty without one.
+fn taken_back_by(batch: Option<&ImportBatchId>) -> String {
+    batch.map_or_else(String::new, |id| {
+        format!(
+            "; apply stopped part-way, and `borrow-checker import discard {id}` takes back what \
+             it wrote"
+        )
+    })
+}
+
 impl RoundTripService {
+    /// Checks that `sidecar` belongs to this database.
+    ///
+    /// # Arguments
+    ///
+    /// * `sidecar` - The export's sidecar.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())`, or the [`PreflightError`] refusing a sidecar of another
+    /// format version or from another database.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database failure.
+    #[inline]
+    pub async fn check_sidecar(&self, sidecar: &Sidecar) -> BcResult<Result<(), PreflightError>> {
+        let mut problems = Vec::new();
+        if sidecar.version != VERSION {
+            problems.push(format!(
+                "sidecar version {} is not supported; this build reads version {VERSION}",
+                sidecar.version
+            ));
+        }
+        if sidecar.database_id != database_id(&self.pool).await? {
+            problems.push("the sidecar was written from another database".to_owned());
+        }
+        Ok(if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(PreflightError { problems })
+        })
+    }
+
     /// Plans applying `output`, an edited working file, against the stored
     /// state of the transactions `sidecar` exported.
     ///
     /// # Arguments
     ///
-    /// * `output` - The parsed working file.
+    /// * `output` - The parsed working file. Its commodity codes are stored as
+    ///   stated, so the caller settles them against the registry first.
     /// * `sidecar` - The export's sidecar.
     ///
     /// # Returns
@@ -130,18 +204,8 @@ impl RoundTripService {
         output: &ImportOutput,
         sidecar: &Sidecar,
     ) -> BcResult<Result<ApplyPlan, PreflightError>> {
-        let mut problems = Vec::new();
-        if sidecar.version != VERSION {
-            problems.push(format!(
-                "sidecar version {} is not supported; this build reads version {VERSION}",
-                sidecar.version
-            ));
-        }
-        if sidecar.database_id != database_id(&self.pool).await? {
-            problems.push("the sidecar was written from another database".to_owned());
-        }
-        if !problems.is_empty() {
-            return Ok(Err(PreflightError { problems }));
+        if let Err(refused) = self.check_sidecar(sidecar).await? {
+            return Ok(Err(refused));
         }
 
         let resolver = Resolver::load(&self.pool).await?;
@@ -208,17 +272,19 @@ impl RoundTripService {
     ///
     /// # Errors
     ///
-    /// Returns [`BcError`] on database failure. Transactions already written
-    /// stay written under the batch, which is left open.
+    /// Returns [`Stopped`] on database failure. Transactions already written
+    /// stay written under the batch it names, which is left open.
     #[inline]
-    pub async fn apply(&self, plan: ApplyPlan) -> BcResult<ApplyOutcome> {
+    pub async fn apply(&self, plan: ApplyPlan) -> Result<ApplyOutcome, Stopped> {
         let ApplyPlan { actions, warnings } = plan;
         let mut outcome = ApplyOutcome {
             warnings,
             ..ApplyOutcome::default()
         };
         let sources = SourceService::new(self.pool.clone());
-        let mut slots = Slots::load(&sources, &actions).await?;
+        let mut slots = Slots::load(&sources, &actions)
+            .await
+            .map_err(|error| Stopped::new(None, error))?;
         let mut run = Run {
             service: self,
             sources: &sources,
@@ -230,7 +296,7 @@ impl RoundTripService {
         };
         for (index, action) in actions.into_iter().enumerate() {
             if let Err(error) = run.step(index, action).await {
-                return Err(left_open(run.batch.as_ref(), error));
+                return Err(Stopped::new(run.batch, error));
             }
         }
         let attached = run.attached;
@@ -248,25 +314,12 @@ impl RoundTripService {
                 )
                 .await;
             if let Err(error) = closed {
-                return Err(left_open(batch.as_ref(), error));
+                return Err(Stopped::new(batch, error));
             }
         }
         outcome.batch_id = batch;
         Ok(outcome)
     }
-}
-
-/// Reports the batch a stopped run leaves open, so the user can discard it,
-/// and passes `error` on.
-fn left_open(batch: Option<&ImportBatchId>, error: BcError) -> BcError {
-    if let Some(id) = batch {
-        tracing::warn!(
-            batch_id = %id,
-            %error,
-            "apply stopped part-way; `import discard {id}` takes back what it wrote"
-        );
-    }
-    error
 }
 
 // MARK: Execution
@@ -1775,6 +1828,42 @@ mod tests {
             vec![Refusal::new(0, Some(h), "changed since export")]
         );
         assert_eq!(json(&find(&pool, &id).await), json(&reconciled));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_stopped_run_names_the_batch_that_holds_its_writes(pool: SqlitePool) {
+        let l = ledger(&pool).await;
+        let id = purchase(&pool, &l).await;
+        let sidecar = sidecar(&pool).await;
+        let before = find(&pool, &id).await;
+        sqlx::query(
+            "CREATE TRIGGER fail_create BEFORE INSERT ON transactions \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        .execute(&pool)
+        .await
+        .expect("trigger");
+        let svc = RoundTripService::new(pool.clone());
+        let plan = svc
+            .plan_file(
+                &output(vec![split_fee(&handle(&sidecar, &id)), coles()]),
+                &sidecar,
+            )
+            .await
+            .expect("plans")
+            .expect("passes pre-flight");
+
+        let stopped = svc.apply(plan).await.expect_err("the create fails");
+
+        let batch = stopped.batch.clone().expect("the edit opened a batch");
+        assert!(
+            stopped.to_string().ends_with(&format!(
+                "`borrow-checker import discard {batch}` takes back what it wrote"
+            )),
+            "{stopped}"
+        );
+        let (recorded, _, _) = edit_record(&pool, &batch, &id).await;
+        assert_eq!(recorded, json(&before));
     }
 
     #[sqlx::test(migrations = "./migrations")]

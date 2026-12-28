@@ -2,15 +2,13 @@
 //!
 //! Apply creates no names. Every account, tag, commodity and metadata key a
 //! working file states must already exist, and a [`Resolver`] reports each one
-//! that does not.
+//! that does not. Commodity codes are the exception: the caller settles them
+//! against the registry before it plans.
 
 use std::collections::HashMap;
 use std::fmt;
 
 use bc_models::AccountId;
-use bc_models::Amount;
-use bc_models::Commodity;
-use bc_models::Cost;
 use bc_models::MetaEntry;
 use bc_models::MetaKey;
 use bc_models::MetaType;
@@ -18,7 +16,6 @@ use bc_models::MetaValue;
 use bc_models::Metadata;
 use bc_models::Posting;
 use bc_models::PostingId;
-use bc_models::Quote;
 use bc_models::Reconciliation;
 use bc_models::Tag;
 use bc_models::TagForest;
@@ -32,8 +29,6 @@ use crate::AccountPath;
 use crate::AccountResolver;
 use crate::AccountService;
 use crate::BcResult;
-use crate::CommodityResolver;
-use crate::CommodityService;
 use crate::MetadataService;
 use crate::RawMetaEntry;
 use crate::RawMetaValue;
@@ -52,8 +47,6 @@ pub enum Unresolved {
     Account(String),
     /// A tag path, on a transaction or a leg.
     Tag(String),
-    /// A commodity code, on an amount, price or cost.
-    Commodity(String),
     /// A metadata key the registry does not hold.
     MetadataKey(String),
     /// A key the round trip reserves, `bc` or one starting `bc-`, left in the
@@ -78,7 +71,6 @@ impl fmt::Display for Unresolved {
         match *self {
             Self::Account(ref path) => write!(f, "unknown account `{path}`"),
             Self::Tag(ref path) => write!(f, "unknown tag `{path}`"),
-            Self::Commodity(ref code) => write!(f, "unknown commodity `{code}`"),
             Self::MetadataKey(ref key) => write!(f, "unknown metadata key `{key}`"),
             Self::ReservedKey(ref key) => match reserved_type(key) {
                 Some(ty) => write!(f, "`{key}` must be {ty}"),
@@ -89,7 +81,7 @@ impl fmt::Display for Unresolved {
 }
 
 /// Resolves the names in a parsed working file against one snapshot of the
-/// ledger's accounts, tags, commodities and metadata keys.
+/// ledger's accounts, tags and metadata keys.
 #[derive(Debug, Clone)]
 pub struct Resolver {
     /// Account path to account.
@@ -98,14 +90,12 @@ pub struct Resolver {
     paths: HashMap<AccountId, String>,
     /// Tag path segments to tag.
     tags: HashMap<Vec<String>, TagId>,
-    /// Registered commodities.
-    commodities: CommodityResolver,
     /// Registered metadata keys and their types.
     keys: HashMap<MetaKey, MetaType>,
 }
 
 impl Resolver {
-    /// Loads every account, tag, commodity and metadata key from the database.
+    /// Loads every account, tag and metadata key from the database.
     ///
     /// # Errors
     ///
@@ -125,14 +115,13 @@ impl Resolver {
             })
             .collect();
         let tags = TagService::new(pool.clone()).list().await?;
-        let commodities = CommodityService::new(pool.clone()).list_all().await?;
         let keys = MetadataService::new(pool.clone())
             .list()
             .await?
             .into_iter()
             .map(|def| (def.key().clone(), def.ty()))
             .collect();
-        Ok(Self::new(accounts, &tags, &commodities, keys))
+        Ok(Self::new(accounts, &tags, keys))
     }
 
     /// Builds a resolver from an already-loaded ledger.
@@ -141,14 +130,12 @@ impl Resolver {
     ///
     /// * `accounts` - Every account by its colon-separated path.
     /// * `tags` - Every tag.
-    /// * `commodities` - Every registered commodity.
     /// * `keys` - Every registered metadata key and its type.
     #[must_use = "constructs a resolver over the already-loaded ledger"]
     #[inline]
     pub fn new(
         accounts: HashMap<String, AccountId>,
         tags: &[Tag],
-        commodities: &[Commodity],
         keys: HashMap<MetaKey, MetaType>,
     ) -> Self {
         let paths = accounts
@@ -168,7 +155,6 @@ impl Resolver {
             accounts,
             paths,
             tags: by_path,
-            commodities: CommodityResolver::from_commodities(commodities),
             keys,
         }
     }
@@ -187,7 +173,8 @@ impl Resolver {
     /// is ignored. Each metadata value is fitted to its key's registered type
     /// the way a write would fit it, so text the writer quoted for want of a
     /// Beancount type, such as a timestamp or a colon-less account path,
-    /// compares equal to the stored value.
+    /// compares equal to the stored value. Commodity codes are taken as
+    /// stated.
     ///
     /// # Errors
     ///
@@ -230,22 +217,13 @@ impl Resolver {
             missing.push(Unresolved::Account(raw.account.clone()));
             AccountId::new()
         });
-        let amount = raw.amount.as_ref().map(|a| self.amount(a, missing));
-        let price = raw.price.as_ref().map(|q| self.quote(q, missing));
-        let cost = raw.cost.as_ref().map(|c| {
-            Cost::builder()
-                .basis(self.quote(c.basis(), missing))
-                .maybe_date(c.date())
-                .maybe_label(c.label().map(ToOwned::to_owned))
-                .build()
-        });
         let native = raw.native.as_ref();
         Posting::builder()
             .id(PostingId::new())
             .account_id(account_id)
-            .maybe_amount(amount)
-            .maybe_price(price)
-            .maybe_cost(cost)
+            .maybe_amount(raw.amount.clone())
+            .maybe_price(raw.price.clone())
+            .maybe_cost(raw.cost.clone())
             .metadata(self.metadata(&raw.metadata, missing))
             .tag_ids(self.tag_ids(&raw.tags, missing))
             .maybe_spread_from(native.and_then(|n| n.spread_from))
@@ -257,24 +235,6 @@ impl Resolver {
     fn account(&self, path: &str) -> Option<AccountId> {
         let normalised = AccountPath::parse(path).ok()?.to_string();
         self.accounts.get(&normalised).cloned()
-    }
-
-    /// `amount` under its registered commodity code.
-    fn amount(&self, amount: &Amount, missing: &mut Vec<Unresolved>) -> Amount {
-        if let Some(code) = self.commodities.resolve(amount.commodity()) {
-            Amount::new(amount.value(), code)
-        } else {
-            missing.push(Unresolved::Commodity(amount.commodity().to_string()));
-            amount.clone()
-        }
-    }
-
-    /// `quote` with its amount under its registered commodity code.
-    fn quote(&self, quote: &Quote, missing: &mut Vec<Unresolved>) -> Quote {
-        match *quote {
-            Quote::PerUnit(ref amount) => Quote::PerUnit(self.amount(amount, missing)),
-            Quote::Total(ref amount) => Quote::Total(self.amount(amount, missing)),
-        }
     }
 
     /// The tags `paths` name, in order. A path's segments are separated by
@@ -355,7 +315,7 @@ impl Resolver {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use bc_models::CommodityCode;
+    use bc_models::Amount;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -374,7 +334,6 @@ mod tests {
         let resolver = Resolver::new(
             HashMap::from([("Assets:Bank".to_owned(), bank.clone())]),
             &[tag],
-            &[Commodity::builder().code("AUD").decimals(2).build()],
             HashMap::from([
                 (key("seen"), MetaType::Timestamp),
                 (key("via"), MetaType::Account),
@@ -392,7 +351,7 @@ mod tests {
             .postings(vec![
                 RawPosting::builder()
                     .account("Assets:Bank")
-                    .amount(Amount::new(dec!(-10.00), CommodityCode::new("aud")))
+                    .amount(Amount::new(dec!(-10.00), "AUD"))
                     .build(),
             ])
             .build()
@@ -417,8 +376,6 @@ mod tests {
                 MetaEntry::new(key("note"), MetaValue::Text("Assets:Bank".to_owned())),
             ])
         );
-        let leg = tx.postings().first().expect("one leg");
-        assert_eq!(leg.amount().expect("amount").commodity().as_str(), "AUD");
         assert_eq!(tx.reconciliation(), Reconciliation::Flagged);
     }
 
@@ -433,7 +390,7 @@ mod tests {
         tx.postings.push(
             RawPosting::builder()
                 .account("Expenses:Fod")
-                .amount(Amount::new(dec!(10.00), CommodityCode::new("XYZ")))
+                .amount(Amount::new(dec!(10.00), "AUD"))
                 .build(),
         );
         tx.postings
@@ -445,7 +402,6 @@ mod tests {
                 Unresolved::MetadataKey("mystery".to_owned()),
                 Unresolved::Account("Assets:Nowhere".to_owned()),
                 Unresolved::Account("Expenses:Fod".to_owned()),
-                Unresolved::Commodity("XYZ".to_owned()),
             ]
         );
     }
@@ -482,7 +438,6 @@ mod tests {
         let resolver = Resolver::new(
             HashMap::from([("Assets:Bank".to_owned(), AccountId::new())]),
             &[home, garden.clone()],
-            &[Commodity::builder().code("AUD").decimals(2).build()],
             HashMap::new(),
         );
         let mut tx = raw(Vec::new());

@@ -682,13 +682,12 @@ async fn case(
     let file = files.first().expect("one file");
     let path = documents.join("slice.bean");
     std::fs::write(&path, &file.contents).expect("write export");
-    export
+    let rendered = export
         .sidecar
         .expect("a working export has a sidecar")
-        .write(&Sidecar::path_for(&path))
-        .expect("write sidecar");
-
-    let sidecar = Sidecar::read(&Sidecar::path_for(&path)).expect("read sidecar");
+        .render()
+        .expect("render sidecar");
+    let sidecar = Sidecar::parse(&rendered).expect("parse sidecar");
     let handle = sidecar
         .entries
         .iter()

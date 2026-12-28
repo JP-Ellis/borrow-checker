@@ -10,6 +10,7 @@
 
 pub(crate) mod accounts;
 pub(crate) mod amend;
+pub(crate) mod apply;
 pub(crate) mod assets;
 pub(crate) mod backup;
 pub(crate) mod budget;

@@ -7,6 +7,12 @@ use bc_api::BcError;
 #[derive(Debug)]
 pub(crate) struct Currencies(bc_core::CommodityResolver);
 
+impl From<bc_core::CommodityResolver> for Currencies {
+    fn from(registry: bc_core::CommodityResolver) -> Self {
+        Self(registry)
+    }
+}
+
 impl Currencies {
     /// Reads the registry.
     ///
@@ -14,7 +20,7 @@ impl Currencies {
     ///
     /// Returns [`BcError::Internal`] if the registry cannot be read.
     pub(crate) async fn load(commodities: &bc_core::CommodityService) -> Result<Self, BcError> {
-        Ok(Self(bc_core::CommodityResolver::load(commodities).await?))
+        Ok(bc_core::CommodityResolver::load(commodities).await?.into())
     }
 
     /// Returns the registered spelling of `typed`, whatever its case and the
@@ -87,7 +93,7 @@ mod tests {
                 .build(),
             Commodity::builder().code("GoldOz").decimals(4).build(),
         ];
-        let currencies = Currencies(bc_core::CommodityResolver::from_commodities(&registry));
+        let currencies = Currencies::from(bc_core::CommodityResolver::from_commodities(&registry));
 
         match (currencies.registered(typed), expected) {
             (Err(refused), Err(problem)) => {

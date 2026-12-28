@@ -48,6 +48,7 @@ pub use budget::RemoveBudgetRevisionArgs;
 pub use budget::ResolveEffectiveDateArgs;
 pub use budget::ReviseBudgetArgs;
 pub use commodities::PatchCommodityArgs;
+pub use export::ApplyTransactionsArgs;
 pub use export::ExportLedgerArgs;
 pub use import::CreateImportProfileArgs;
 pub use import::DeleteImportProfileArgs;
@@ -262,6 +263,15 @@ registry! {
     ///
     /// Nothing is written on the server.
     ExportLedger = "export_ledger", ExportLedgerArgs => crate::ExportedLedger;
+
+    /// Applies an edited working export as one import batch.
+    ///
+    /// A file with any problem is refused whole, listing every problem, one
+    /// per line. Otherwise each transaction that was changed, reconciled or
+    /// deleted since the export is refused and the rest are written, each
+    /// flagged for review. The file is read on its own: an `include` in it is
+    /// a problem.
+    ApplyTransactions = "apply_transactions", ApplyTransactionsArgs => crate::ApplyReport;
 
     // MARK: Backup
 

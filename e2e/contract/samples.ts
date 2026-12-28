@@ -4,6 +4,7 @@ import type {
   AccountPatchDto,
   AmendTransactionArgs,
   AmortizationSchedule,
+  ApplyReport,
   BalanceCheckStatusInfo,
   BatchState,
   BcError,
@@ -674,6 +675,25 @@ import type { Wire } from './wire.js';
   ],
   "sidecar": "{}"
 }) satisfies Wire<ExportedLedger>;
+({
+  "batch_id": "import_batch_1",
+  "lines": [
+    {
+      "action": "refused",
+      "handle": "a1b",
+      "date": "2026-01-31",
+      "description": "Supermarket",
+      "reason": "changed since export"
+    }
+  ],
+  "totals": {
+    "edited": 0,
+    "created": 0,
+    "deleted": 0,
+    "skipped": 0,
+    "refused": 0
+  }
+}) satisfies Wire<ApplyReport>;
 ({
   "id": "profile_1",
   "name": "everyday",
