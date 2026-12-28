@@ -62,9 +62,9 @@ borrow-checker/
 │   ├── bc-sdk/                 # plugin author SDK (published to crates.io separately)
 │   ├── bc-sdk-macros/          # proc-macro support for bc-sdk
 │   ├── bc-seed/                # seeded E2E fixture and synthetic benchmark ledgers
-│   ├── bc-cli/                 # CLI binary
+│   ├── bc-cli/                 # CLI binary: arguments and output over bc-service
 │   ├── bc-api/                 # serde wire contract, and its TypeScript export
-│   ├── bc-service/             # web UI command bodies, dispatched by name
+│   ├── bc-service/             # every command's body, for the CLI and the web server
 │   ├── bc-ui/                  # Leptos frontend (WASM)
 │   ├── bc-wasm/                # money and period logic for the browser
 │   └── bc-server/              # web server: bc-ui and the RPC commands over HTTP
@@ -77,12 +77,14 @@ borrow-checker/
 **Dependency relationships:**
 
 - `bc-models` has no internal dependencies — it is the shared vocabulary for the whole workspace
-- `bc-core` depends on `bc-models`; `bc-cli` and `bc-service` depend on `bc-core`
+- `bc-core` depends on `bc-models`, and `bc-service` on `bc-core`
+- `bc-service` holds one handler per command in `bc-api`. `bc-cli` and `bc-server` are its two callers
+- `bc-cli` calls `bc-service` in-process and has no dependency on `bc-core` or `sqlx` outside its tests. It uses `bc-models` to parse arguments, `bc-config` for settings and `bc-plugins` to read a plugin file it installs
 - `bc-server` is the HTTP host over `bc-service`; it forwards each `POST /rpc/{cmd}` to `bc_service::dispatch`
 - The first-party format plugins under `plugins/` depend on `bc-sdk`, and the Beancount plugin on `bc-expr`
 - `bc-plugins` depends on `bc-core` (bridges WASM into the engine)
 - `bc-sdk` is standalone — plugin authors only need it, not the full workspace
-- `bc-api` is the serde wire contract between `bc-server` and `bc-ui` (WASM). `bc-ui` holds the `fetch` client that calls it. The `export-api` binary renders the same registry to TypeScript, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
+- `bc-api` is the typed contract of every command: what `bc-cli` calls `bc-service` with, and the serde wire format between `bc-server` and `bc-ui` (WASM). `bc-ui` holds the `fetch` client that calls it. The `export-api` binary renders the same registry to TypeScript, and `lint` fails when the committed file is stale. `bc-api` stays a thin contract with no service dependencies; all conversion arrows point *toward* it. It gains an optional dependency on `bc-models` behind a `models` feature (native-only) so DTO↔domain `From`/`TryFrom` impls for basic scalar/enum/`Commodity` values can live in `bc-api` without leaking `bc-models` into the WASM build. Domain-walking conversions (account paths, tag resolution, `Transaction`/`AccountNode` assembly) live in `bc-core` as extension traits behind its opt-in `api` feature, not in `bc-api`. `bc-config`/`bc-plugins` similarly host their own DTO conversions behind an `api` feature.
 - `bc-query` is the transaction query language, shared by `bc-ui` and the engine. It builds for WASM and never depends on `bc-models`; its `api` feature reads currency markers from `bc-api`'s `CommodityInfo`.
 - `bc-wasm` formats amounts, parses amount fields, balances the transaction editor's legs, reads a budget form's target and period, computes period windows and runs the command palette's highlighting and suggestions in the browser, over `bc-api`, `bc-expr` and `bc-query`. `bc-ui` links it as a library. `mise run build:wasm` compiles it with `wasm-bindgen` exports for TypeScript into `web/src/lib/wasm/`, which is not committed.
 
@@ -800,7 +802,11 @@ ______________________________________________________________________
 
 ### 8.1 CLI (`bc-cli`)
 
-Thin binary over `bc-core`. Commands:
+The CLI parses arguments and prints results. Each subcommand calls the commands of `bc-api` through a `Backend`, which runs their `bc-service` handlers in-process on the local ledger. The few operations on local files are listed at the end of this section. The web server runs the same handlers, so both apply one set of rules and return the same errors.
+
+Every built-in subcommand opens the ledger first, which applies a pending restore and then any pending migration. The CLI holds no database lock while it runs, so it works beside a server. `backup rekey` and `restore` need the lock, and refuse while a server holds it.
+
+Commands:
 
 ```
 borrow-checker account [list|create|tag|archive|close|reopen|set-opened-on|balance]
