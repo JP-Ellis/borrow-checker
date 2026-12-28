@@ -6,9 +6,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "removed": {
-    "id": "[PROFILE_ID]",
-    "name": "bank"
-  }
+  "value": null,
+  "warnings": []
 }
 ----- stderr -----

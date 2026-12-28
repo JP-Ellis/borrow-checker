@@ -17,15 +17,18 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "config": {
-    "decimal": 0.1,
-    "integer": 9223372036854775807,
-    "long": 123456.789012345,
-    "whole": 100.0
+  "value": {
+    "id": "[PROFILE_ID]",
+    "name": "bank",
+    "importer": "csv",
+    "config": {
+      "decimal": 0.1,
+      "integer": 9223372036854775807,
+      "long": 123456.789012345,
+      "whole": 100.0
+    },
+    "created_at": "[TIMESTAMP]"
   },
-  "created_at": "[TIMESTAMP]",
-  "id": "[PROFILE_ID]",
-  "importer": "csv",
-  "name": "bank"
+  "warnings": []
 }
 ----- stderr -----

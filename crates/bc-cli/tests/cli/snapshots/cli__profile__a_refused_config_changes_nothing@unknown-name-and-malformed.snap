@@ -3,7 +3,11 @@ source: crates/bc-cli/tests/cli/profile.rs
 expression: refused
 ---
 success: false
-exit_code: 2
+exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: not found: import profile 'nonexistent'
+error: invalid TOML in stdin: TOML parse error at line 1, column 11
+  |
+1 | account = = 1
+  |           ^
+extra `=`, expected nothing

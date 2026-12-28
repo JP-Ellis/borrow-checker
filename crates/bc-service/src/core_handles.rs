@@ -12,8 +12,6 @@ use crate::AppState;
 pub struct CoreHandles {
     /// The loaded plugins, or `None` when the registry failed to initialise.
     pub plugin_registry: Option<bc_plugins::PluginRegistry>,
-    /// Importers by name.
-    pub importers: Arc<bc_core::ImporterRegistry>,
     /// Account service.
     pub accounts: bc_core::AccountService,
     /// Commodity registry service.
@@ -52,7 +50,6 @@ impl AppState {
     pub fn core_handles(&self) -> CoreHandles {
         CoreHandles {
             plugin_registry: self.plugin_registry.clone(),
-            importers: Arc::clone(&self.importers),
             accounts: self.accounts.clone(),
             commodities: self.commodities.clone(),
             transactions: self.transactions.clone(),

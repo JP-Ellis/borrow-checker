@@ -6,14 +6,17 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "config": {
-    "account": "Assets:Bank:Checking",
-    "date_column": "Date",
-    "source_dir": "Assets/Bank/Checking"
+  "value": {
+    "id": "[PROFILE_ID]",
+    "name": "bank",
+    "importer": "csv",
+    "config": {
+      "account": "Assets:Bank:Checking",
+      "date_column": "Date",
+      "source_dir": "Assets/Bank/Checking"
+    },
+    "created_at": "[TIMESTAMP]"
   },
-  "created_at": "[TIMESTAMP]",
-  "id": "[PROFILE_ID]",
-  "importer": "csv",
-  "name": "bank"
+  "warnings": []
 }
 ----- stderr -----

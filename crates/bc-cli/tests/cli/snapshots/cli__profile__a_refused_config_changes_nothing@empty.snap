@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: config in stdin is empty
+error: the config for profile 'third' is empty

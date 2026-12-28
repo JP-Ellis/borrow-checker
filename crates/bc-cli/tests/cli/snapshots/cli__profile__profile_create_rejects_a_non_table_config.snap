@@ -6,4 +6,4 @@ success: false
 exit_code: 1
 ----- stdout -----
 ----- stderr -----
-error: config in [TEMP_DIR]/array.json must be a table of key/value pairs
+error: the config for profile 'bank' must be a table of key/value pairs

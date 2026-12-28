@@ -6,9 +6,25 @@ success: true
 exit_code: 0
 ----- stdout -----
 {
-  "id": "[PROFILE_ID]",
-  "importer": "csv",
-  "name": "bank"
+  "value": {
+    "id": "[PROFILE_ID]",
+    "name": "bank",
+    "importer": "csv",
+    "config": {
+      "account": "Assets:Bank:Checking",
+      "date_column": "Date",
+      "source_dir": "Assets/Bank/Checking"
+    },
+    "created_at": "[TIMESTAMP]"
+  },
+  "warnings": [
+    {
+      "kind": "importer_not_installed",
+      "account_id": null,
+      "message": "no installed importer named 'csv' (installed: none)",
+      "amounts": []
+    }
+  ]
 }
 ----- stderr -----
 warning: no installed importer named 'csv' (installed: none)
