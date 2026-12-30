@@ -1,9 +1,11 @@
 //! Serving one ledger until a signal or a restore ends it.
 
 use core::net::SocketAddr;
+use core::time::Duration;
 use std::sync::Arc;
 
 use bc_api::BcError;
+use jiff::Timestamp;
 #[cfg(unix)]
 use tokio::signal::unix::SignalKind;
 #[cfg(unix)]
@@ -12,8 +14,13 @@ use tokio::sync::watch;
 
 use crate::Shared;
 use crate::assets;
+use crate::auth::Auth;
+use crate::auth::AuthStore;
 use crate::browser;
 use crate::router;
+
+/// How often expired sessions and tokens are deleted.
+const PURGE_EVERY: Duration = Duration::from_hours(24);
 
 /// How to serve, beyond the settings.
 #[derive(Debug, Clone, Copy, Default)]
@@ -58,7 +65,8 @@ pub enum ServeExit {
 /// # Errors
 ///
 /// Returns [`BcError::Internal`] if this is a release build without the web
-/// app, the ledger does not open, the address cannot be bound or serving fails.
+/// app, the ledger or sign-in does not open, the address cannot be bound or
+/// serving fails.
 #[inline]
 pub async fn run(
     settings: &bc_config::Settings,
@@ -67,14 +75,22 @@ pub async fn run(
     assets::require_bundle()?;
     let bind = options.bind.unwrap_or_else(|| settings.server().bind());
     // A token does not lock the server: a request without one is still answered.
-    if !bind.ip().is_loopback() {
+    if !bind.ip().is_loopback() && settings.server().auth().is_none() {
         tracing::warn!(%bind, "listening beyond loopback, and requests need no sign-in");
     }
     let app = bc_service::AppState::open(settings).await?;
+    let auth = match settings.server().auth() {
+        Some(config) => Some(Auth::open(config, &settings.db_path()).await?),
+        None => None,
+    };
+    if let Some(signing_in) = &auth {
+        tokio::spawn(purge_daily(signing_in.store().clone()));
+    }
     let (shared, restart) = Shared::new(
         app,
         settings.server().allowed_hosts().to_vec(),
         settings.server().token().cloned(),
+        auth,
     );
     let listener = tokio::net::TcpListener::bind(bind)
         .await
@@ -101,6 +117,17 @@ pub async fn run(
     } else {
         ServeExit::Stopped
     })
+}
+
+/// Deletes expired sessions and tokens now and every day.
+async fn purge_daily(store: AuthStore) -> ! {
+    let mut days = tokio::time::interval(PURGE_EVERY);
+    loop {
+        days.tick().await;
+        if let Err(error) = store.purge(Timestamp::now()).await {
+            tracing::warn!(%error, "cannot delete expired sessions and tokens");
+        }
+    }
 }
 
 /// Resolves on Ctrl-C, SIGTERM, or the restart flag turning `true`.

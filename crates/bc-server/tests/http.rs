@@ -103,6 +103,7 @@ async fn serve(dir: TempDir, mut settings: bc_config::Settings, token: Option<&s
         app,
         vec![ALLOWED_HOST.to_owned()],
         token.map(|t| bc_config::Token::new(t).expect("a valid token")),
+        None,
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

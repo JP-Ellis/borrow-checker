@@ -150,7 +150,7 @@ async fn serve(
     ready: &mpsc::Sender<TaskTracker>,
 ) {
     let app = bc_service::AppState::open(settings).await.expect("open");
-    let (shared, mut restart) = bc_server::Shared::new(app, Vec::new(), token);
+    let (shared, mut restart) = bc_server::Shared::new(app, Vec::new(), token, None);
     // Nobody listens after the first start.
     drop(ready.send(shared.running.clone()));
     axum::serve(accepting, bc_server::router(Arc::clone(&shared)))

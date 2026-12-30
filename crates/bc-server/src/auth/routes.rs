@@ -1,0 +1,392 @@
+//! The pages that sign a browser in, and the cookies they set.
+
+use std::sync::Arc;
+
+use axum::extract::Query;
+use axum::extract::State;
+use axum::extract::rejection::QueryRejection;
+use axum::http::HeaderMap;
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header;
+use axum::response::IntoResponse as _;
+use axum::response::Response;
+use bc_config::Token;
+use jiff::Timestamp;
+use percent_encoding::AsciiSet;
+use percent_encoding::CONTROLS;
+use percent_encoding::utf8_percent_encode;
+
+use crate::Shared;
+use crate::auth::Auth;
+use crate::auth::SESSION_DAYS;
+use crate::auth::StoreError;
+use crate::auth::oidc::PENDING_LIFETIME;
+use crate::auth::oidc::PendingSignIn;
+use crate::auth::oidc::ProviderError;
+use crate::auth::oidc::known_code;
+
+/// The cookie that holds a session's secret.
+const SESSION_COOKIE: &str = "bc_session";
+
+/// The cookie that holds the `state` of the browser's sign-in in progress.
+const LOGIN_COOKIE: &str = "bc_login";
+
+/// Seconds a browser keeps the session cookie.
+const SESSION_MAX_AGE: u64 = SESSION_DAYS.unsigned_abs() * 24 * 60 * 60;
+
+/// What a `Location` header cannot carry. Anything beyond ASCII is always
+/// encoded.
+const NOT_IN_LOCATION: &AsciiSet = &CONTROLS.add(b' ');
+
+/// The query of `/auth/login`.
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct LoginQuery {
+    /// The local path to open once signed in.
+    #[serde(rename = "return")]
+    return_to: Option<String>,
+}
+
+/// The query of `/auth/callback`, which the provider fills in.
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct CallbackQuery {
+    /// The sign-in that this answers.
+    state: Option<String>,
+    /// The code to exchange, when the person signed in.
+    code: Option<String>,
+    /// The error code, when they did not.
+    error: Option<String>,
+}
+
+/// Why nobody was signed in.
+#[derive(Debug, thiserror::Error)]
+enum Refusal {
+    /// This browser has no such sign-in in progress.
+    #[error("the browser has no such sign-in in progress")]
+    NotInProgress,
+    /// The person did not agree at the provider.
+    #[error("access was denied at the provider")]
+    Denied,
+    /// The person is not in the configured group.
+    #[error("{name:?} is not in the group {group:?}")]
+    NotInGroup {
+        /// The person's name.
+        name: String,
+        /// The group they lack.
+        group: String,
+    },
+    /// The provider failed.
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+    /// The session cannot be stored.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+// MARK: Routes
+
+/// `GET /healthz`: answers while the server runs.
+pub(crate) async fn healthz() -> &'static str {
+    "ok"
+}
+
+/// `GET /auth/login`: sends the browser to the provider.
+pub(crate) async fn login(
+    State(shared): State<Arc<Shared>>,
+    query: Result<Query<LoginQuery>, QueryRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Query(LoginQuery { return_to }) = query.unwrap_or_default();
+    match auth.provider.begin(local_path(return_to.as_deref())).await {
+        Ok((url, state)) => {
+            let mut response = redirect(url.as_str());
+            let cookie = set_cookie(auth, LOGIN_COOKIE, &state, PENDING_LIFETIME.as_secs());
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+            response
+        }
+        Err(error) => refuse(&error.into()),
+    }
+}
+
+/// `GET /auth/callback`: the provider sends the browser back here.
+pub(crate) async fn callback(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    query: Result<Query<CallbackQuery>, QueryRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Query(answer) = query.unwrap_or_default();
+    // The cookie ties the answer to the browser that began. Without it, a link
+    // could sign somebody in as another person.
+    let begun = answer
+        .state
+        .as_deref()
+        .filter(|&state| cookie(&headers, &cookie_name(auth, LOGIN_COOKIE)) == Some(state))
+        .and_then(|state| auth.provider.take(state));
+    let Some(sign_in) = begun else {
+        return refuse(&Refusal::NotInProgress);
+    };
+
+    let return_to = sign_in.return_to().to_owned();
+    let mut response = match finish(auth, sign_in, answer).await {
+        Ok(session) => {
+            let mut response = redirect(&return_to);
+            let cookie = set_cookie(auth, SESSION_COOKIE, session.expose(), SESSION_MAX_AGE);
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+            response
+        }
+        Err(refusal) => refuse(&refusal),
+    };
+    let ended = set_cookie(auth, LOGIN_COOKIE, "", 0);
+    response.headers_mut().append(header::SET_COOKIE, ended);
+    response
+}
+
+/// `GET /auth/signed-out`: where signing out leads.
+pub(crate) async fn signed_out(State(shared): State<Arc<Shared>>) -> Response {
+    if shared.auth.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    page(
+        StatusCode::OK,
+        "Signed out",
+        "You are signed out of BorrowChecker.",
+        "Sign in",
+    )
+}
+
+/// Checks who signed in and starts their session.
+async fn finish(
+    auth: &Auth,
+    sign_in: PendingSignIn,
+    answer: CallbackQuery,
+) -> Result<Token, Refusal> {
+    let code = match (answer.error.as_deref(), answer.code) {
+        (Some("access_denied"), _) => return Err(Refusal::Denied),
+        (Some(error), _) => {
+            let reason = format!("the provider refused the sign-in: {}", known_code(error));
+            return Err(ProviderError::Refused(reason).into());
+        }
+        (None, None) => {
+            let reason = "the provider sent no code".to_owned();
+            return Err(ProviderError::Refused(reason).into());
+        }
+        (None, Some(code)) => code,
+    };
+    let person = auth.provider.finish(sign_in, code).await?;
+    if !person.groups.contains(&auth.group) {
+        return Err(Refusal::NotInGroup {
+            name: person.name,
+            group: auth.group.clone(),
+        });
+    }
+    let user = auth
+        .store
+        .upsert_user(&auth.issuer, &person.subject, &person.name)
+        .await?;
+    Ok(auth.store.create_session(user.id, Timestamp::now()).await?)
+}
+
+// MARK: Paths
+
+/// The path to open after sign-in, which never leads to another site.
+///
+/// # Arguments
+///
+/// * `raw` - The path asked for.
+///
+/// # Returns
+///
+/// `raw` when it is a path on this server outside `/auth/`, and `/` otherwise.
+fn local_path(raw: Option<&str>) -> &str {
+    raw.filter(|path| {
+        path.starts_with('/')
+            // A browser reads both as the start of a hostname.
+            && !path.starts_with("//")
+            && !path.starts_with("/\\")
+            && !path.starts_with("/auth/")
+            // A browser drops a tab or newline, which could reveal a hostname.
+            && !path.contains(char::is_control)
+    })
+    .unwrap_or("/")
+}
+
+/// A 302 to `location`.
+fn redirect(location: &str) -> Response {
+    let encoded = utf8_percent_encode(location, NOT_IN_LOCATION).to_string();
+    (
+        StatusCode::FOUND,
+        [
+            (header::LOCATION, encoded),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+    )
+        .into_response()
+}
+
+// MARK: Cookies
+
+/// The full name of the cookie `name`.
+///
+/// Over `https` it has the `__Host-` prefix, with which a browser refuses a
+/// cookie set by another host.
+fn cookie_name(auth: &Auth, name: &str) -> String {
+    let prefix = if auth.secure { "__Host-" } else { "" };
+    format!("{prefix}{name}")
+}
+
+/// The `Set-Cookie` value that gives the cookie `name` a `value`.
+///
+/// # Arguments
+///
+/// * `auth` - Says whether browsers reach the server over `https`.
+/// * `name` - The cookie, without its prefix.
+/// * `value` - The value, in printable ASCII without `;`.
+/// * `max_age` - Seconds to keep it. 0 deletes the cookie.
+#[expect(
+    clippy::expect_used,
+    reason = "every value is a random secret in printable ASCII, or empty"
+)]
+fn set_cookie(auth: &Auth, name: &str, value: &str, max_age: u64) -> HeaderValue {
+    let full_name = cookie_name(auth, name);
+    let secure = if auth.secure { "; Secure" } else { "" };
+    let mut header = HeaderValue::from_str(&format!(
+        "{full_name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    ))
+    .expect("a printable cookie");
+    header.set_sensitive(true);
+    header
+}
+
+/// The value of the cookie `name` in a request.
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+// MARK: Pages
+
+/// Logs why nobody was signed in, and answers with a page that says so.
+fn refuse(refusal: &Refusal) -> Response {
+    tracing::warn!(reason = %refusal, "refused a sign-in");
+    let (status, title, message) = match refusal {
+        Refusal::NotInProgress => (
+            StatusCode::BAD_REQUEST,
+            "Sign-in expired",
+            "This sign-in has ended, or began in another browser.".to_owned(),
+        ),
+        Refusal::Denied => (
+            StatusCode::FORBIDDEN,
+            "Not signed in",
+            "The sign-in was cancelled or refused.".to_owned(),
+        ),
+        Refusal::NotInGroup { name, group } => (
+            StatusCode::FORBIDDEN,
+            "No access",
+            format!("{name} is not in the group {group}, which this ledger is for."),
+        ),
+        Refusal::Provider(ProviderError::Unreachable(_)) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Sign-in unavailable",
+            "BorrowChecker cannot reach the sign-in service. Try again in a few minutes."
+                .to_owned(),
+        ),
+        Refusal::Provider(ProviderError::Refused(_)) => (
+            StatusCode::BAD_GATEWAY,
+            "Sign-in failed",
+            "The sign-in service gave an answer that BorrowChecker cannot accept. The server's \
+             log says why."
+                .to_owned(),
+        ),
+        Refusal::Store(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Sign-in failed",
+            "BorrowChecker cannot save the sign-in. The server's log says why.".to_owned(),
+        ),
+    };
+    page(status, title, &message, "Sign in again")
+}
+
+/// A page with a message and a link to sign in.
+///
+/// # Arguments
+///
+/// * `status` - The status to answer with.
+/// * `title` - The heading, as HTML.
+/// * `message` - What to say, as text.
+/// * `link` - What the sign-in link says, as HTML.
+fn page(status: StatusCode, title: &str, message: &str, link: &str) -> Response {
+    let text = escape(message);
+    let body = format!(
+        "<!doctype html>\n\
+         <html lang=\"en\">\n\
+         <meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width\">\n\
+         <title>{title} - BorrowChecker</title>\n\
+         <h1>{title}</h1>\n\
+         <p>{text}</p>\n\
+         <p><a href=\"/auth/login\">{link}</a></p>\n\
+         </html>\n"
+    );
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// Escapes `text` for an HTML element or a quoted attribute.
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::path_and_query(Some("/a?b=c"), "/a?b=c")]
+    #[case::none(None, "/")]
+    #[case::empty(Some(""), "/")]
+    #[case::other_host(Some("//evil.example"), "/")]
+    #[case::other_host_backslash(Some("/\\evil.example"), "/")]
+    #[case::url(Some("https://evil.example"), "/")]
+    #[case::relative(Some("a"), "/")]
+    #[case::login(Some("/auth/login"), "/")]
+    #[case::callback(Some("/auth/callback"), "/")]
+    #[case::newline(Some("/a\nb"), "/")]
+    #[case::tab_before_host(Some("/\t/evil.example"), "/")]
+    #[case::delete(Some("/a\u{7f}"), "/")]
+    fn only_local_paths_are_returned_to(#[case] raw: Option<&str>, #[case] path: &str) {
+        assert_eq!(local_path(raw), path);
+    }
+
+    #[test]
+    fn inserted_text_is_escaped() {
+        assert_eq!(
+            escape("<a href=\"x\">'&'</a>"),
+            "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;"
+        );
+    }
+}

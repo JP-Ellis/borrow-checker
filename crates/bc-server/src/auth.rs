@@ -1,10 +1,18 @@
 //! Sign-in: users, browser sessions and tokens.
 
+mod oidc;
+pub(crate) mod routes;
 mod secret;
 mod store;
 
-use jiff::Timestamp;
+use std::path::Path;
 
+use bc_api::BcError;
+use bc_config::ServerAuth;
+use jiff::Timestamp;
+use openidconnect::ClientSecret;
+
+use crate::auth::oidc::Provider;
 #[expect(
     clippy::module_name_repetitions,
     reason = "the type is re-exported at `auth`, where the prefix says which store"
@@ -17,6 +25,78 @@ pub const SESSION_DAYS: i64 = 7;
 
 /// Days a login token lasts after its last use.
 pub const LOGIN_IDLE_DAYS: i64 = 30;
+
+/// Signs people in, and knows who has.
+#[non_exhaustive]
+pub struct Auth {
+    /// Users, sessions and tokens.
+    store: AuthStore,
+    /// The OIDC provider.
+    provider: Provider,
+    /// The provider's URL, which identifies a user together with their ID
+    /// there.
+    issuer: String,
+    /// The group a person must belong to.
+    group: String,
+    /// Whether browsers reach the server over `https`.
+    secure: bool,
+}
+
+impl Auth {
+    /// Reads the client secret and opens the auth file of a ledger.
+    ///
+    /// The provider is not contacted, so it may be down.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - The `[server.auth]` settings.
+    /// * `db_path` - The ledger's database file.
+    ///
+    /// # Returns
+    ///
+    /// The sign-in state for [`Shared::new`](crate::Shared::new).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError::Internal`] if the secret file cannot be read or is
+    /// empty, the auth file cannot be opened, or the HTTP client cannot be set
+    /// up.
+    #[inline]
+    pub async fn open(config: &ServerAuth, db_path: &Path) -> Result<Self, BcError> {
+        let secret_file = config.client_secret_file();
+        let unusable = |problem: &str| {
+            BcError::Internal(format!(
+                "cannot use server.auth.client-secret-file {}: {problem}",
+                secret_file.display()
+            ))
+        };
+        let contents = tokio::fs::read_to_string(secret_file)
+            .await
+            .map_err(|e| unusable(&e.to_string()))?;
+        let secret = contents.trim();
+        if secret.is_empty() {
+            return Err(unusable("it is empty"));
+        }
+        let provider = Provider::new(config, ClientSecret::new(secret.to_owned()))?;
+        let store = AuthStore::open(&AuthStore::path_for(db_path))
+            .await
+            .map_err(|e| BcError::Internal(e.to_string()))?;
+        Ok(Self {
+            store,
+            provider,
+            issuer: config.issuer().to_owned(),
+            group: config.group().to_owned(),
+            secure: config.public_url().scheme() == "https",
+        })
+    }
+
+    /// Returns the store of users, sessions and tokens.
+    #[inline]
+    #[must_use = "returns the store and changes nothing"]
+    pub fn store(&self) -> &AuthStore {
+        &self.store
+    }
+}
 
 /// What a token is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
