@@ -121,7 +121,6 @@ impl Credentials {
     ///
     /// Returns [`CliError::Arg`] if the file cannot be read, as for
     /// [`get`](Self::get), or cannot be written.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command signs in"))]
     pub fn set(&self, server: &Url, stored: &Stored) -> CliResult<()> {
         let origin = origin(server);
         let mut entries = self.read()?;
@@ -143,7 +142,6 @@ impl Credentials {
     /// # Errors
     ///
     /// As for [`set`](Self::set).
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command signs out"))]
     pub fn remove(&self, server: &Url) -> CliResult<Option<Stored>> {
         let origin = origin(server);
         let (removed, left): (Vec<_>, Vec<_>) = self

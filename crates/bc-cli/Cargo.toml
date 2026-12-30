@@ -32,6 +32,7 @@ clap = { workspace = true }
 clap_complete = { workspace = true }
 comfy-table = { workspace = true }
 directories = { workspace = true }
+gethostname = { workspace = true }
 jiff = { workspace = true }
 owo-colors = { workspace = true }
 percent-encoding = { workspace = true }

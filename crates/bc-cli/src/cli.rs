@@ -14,6 +14,8 @@ use crate::commands::commodity;
 use crate::commands::completions;
 use crate::commands::export;
 use crate::commands::import;
+use crate::commands::login;
+use crate::commands::logout;
 use crate::commands::meta;
 use crate::commands::plugin;
 use crate::commands::profile;
@@ -89,7 +91,7 @@ pub struct GlobalArgs {
     /// Overrides `BC_SERVER` and `[remote] url` in the config file. An empty
     /// value selects the local ledger, which `--db-path` requires. The server's
     /// token comes from `BC_TOKEN`, or from `[remote] token` if the server is the
-    /// one at `[remote] url`.
+    /// one at `[remote] url`, or else from what `borrow-checker login` stored.
     #[arg(long, global = true, value_name = "URL")]
     pub server: Option<String>,
 
@@ -134,6 +136,16 @@ pub enum Commands {
     Report(report::Args),
     /// Restore the database from a backup file.
     Restore(restore::Args),
+    /// Sign in to a server and keep its token.
+    ///
+    /// It shows a code to enter in a signed-in browser, and waits for the
+    /// approval. It does not change which ledger commands use. There is no
+    /// result to print, so `--json` changes nothing.
+    Login(login::Args),
+    /// Sign out of a server and forget its token.
+    ///
+    /// There is no result to print, so `--json` changes nothing.
+    Logout(logout::Args),
     /// Serve the ledger on this machine to browsers and other machines.
     ///
     /// It runs until Ctrl-C or SIGTERM. After a restore it exits with status 75,
