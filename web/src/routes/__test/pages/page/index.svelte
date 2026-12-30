@@ -8,6 +8,11 @@ const CARDS = [
     description: 'Full account view and sub-components.',
   },
   {
+    title: 'activate',
+    path: '/__test/page/activate',
+    description: 'Approving a computer: enter a code, then approve or deny.',
+  },
+  {
     title: 'budget',
     path: '/__test/page/budget',
     description: 'Budget page and sub-components.',

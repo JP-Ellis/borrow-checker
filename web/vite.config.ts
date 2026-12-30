@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => ({
     // The server compares `Origin` with `Host`, so the browser's `Host` must
     // reach it unchanged.
     proxy: Object.fromEntries(
-      ['/rpc', '/uploads'].map((path) => [
+      ['/rpc', '/uploads', '/auth'].map((path) => [
         path,
         { target: 'http://127.0.0.1:7171', changeOrigin: false },
       ]),

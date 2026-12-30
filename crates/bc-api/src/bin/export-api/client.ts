@@ -34,6 +34,31 @@ export class ApiError extends Error {
   }
 }
 
+const signedOutListeners = new Set<() => void>();
+const answeredListeners = new Set<() => void>();
+
+/**
+ * Runs `listener` on every 401, before the call that met it throws. Returns a
+ * function that stops it.
+ */
+export function onSignedOut(listener: () => void): () => void {
+  signedOutListeners.add(listener);
+  return () => {
+    signedOutListeners.delete(listener);
+  };
+}
+
+/**
+ * Runs `listener` on every request that succeeds. Returns a function that stops
+ * it.
+ */
+export function onAnswered(listener: () => void): () => void {
+  answeredListeners.add(listener);
+  return () => {
+    answeredListeners.delete(listener);
+  };
+}
+
 /**
  * Runs a command and resolves to its reply, warnings included.
  *
@@ -62,8 +87,21 @@ export async function upload(profile: string, file: File): Promise<Reply<StoredU
   return send(`/uploads/${path}`, { method: 'PUT', body: file });
 }
 
-/** Sends a request and decodes the reply, or throws the `ApiError` it amounts to. */
-async function send<T>(path: string, init: RequestInit): Promise<Reply<T>> {
+/** Sends a request that the server answers with a reply envelope. */
+function send<T>(path: string, init: RequestInit): Promise<Reply<T>> {
+  return request(path, init, (body): body is Reply<T> => isReply(body));
+}
+
+/**
+ * Sends a request and resolves to the decoded body of a success, which is
+ * `undefined` for a 204. `isExpected` says whether the body is one the route
+ * answers with. Fails as `call` does.
+ */
+export async function request<T>(
+  path: string,
+  init: RequestInit,
+  isExpected: (body: unknown) => body is T,
+): Promise<T> {
   let status: number;
   let text: string;
   try {
@@ -74,19 +112,27 @@ async function send<T>(path: string, init: RequestInit): Promise<Reply<T>> {
     throw internal(`network error: ${String(cause)}`, { cause, mayHaveRun: true });
   }
 
-  if (status === 401) throw new ApiError({ kind: 'signed_out' });
+  if (status === 401) {
+    for (const listener of signedOutListeners) listener();
+    throw new ApiError({ kind: 'signed_out' });
+  }
   const ok = status >= 200 && status < 300;
   // A proxy that gave up waiting answers 502 or 504. A 4xx turned the request away.
   const mayHaveRun = status < 400 || status >= 500;
   let decoded: unknown;
-  try {
-    decoded = JSON.parse(text);
-  } catch (cause) {
-    const detail = ok ? `HTTP ${status}: undecodable response` : `HTTP ${status}: ${text}`;
-    throw internal(detail, { cause, mayHaveRun });
+  if (status !== 204) {
+    try {
+      decoded = JSON.parse(text);
+    } catch (cause) {
+      const detail = ok ? `HTTP ${status}: undecodable response` : `HTTP ${status}: ${text}`;
+      throw internal(detail, { cause, mayHaveRun });
+    }
   }
   if (ok) {
-    if (isReply(decoded)) return decoded as Reply<T>;
+    if (isExpected(decoded)) {
+      for (const listener of answeredListeners) listener();
+      return decoded;
+    }
     throw internal(`HTTP ${status}: undecodable response`, { mayHaveRun });
   }
   if (isBcError(decoded)) throw new ApiError(decoded);

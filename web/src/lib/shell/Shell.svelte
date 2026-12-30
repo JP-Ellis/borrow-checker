@@ -27,6 +27,7 @@ function takeReplay(url: { pathname: string; search: string }): string | null {
 <script lang="ts">
 import { onMount, type Snippet, untrack } from 'svelte';
 import type { SettingsInfo } from '#lib/api/generated/contract.ts';
+import SignedOutBanner from '#lib/auth/SignedOutBanner.svelte';
 import ToastHost from '#lib/components/ToastHost.svelte';
 import { catalogStore, provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { currencyStore, provideCurrencies } from '#lib/stores/currencies.svelte.ts';
@@ -113,6 +114,7 @@ onMount(() => {
 <!-- A link keeps the focus and scroll position where they are. -->
 <div class="console-shell" data-sveltekit-reset="false">
   <TopBar pathname={page.url.pathname} />
+  <SignedOutBanner returnTo={page.url.pathname + page.url.search} />
   <main class="console-main">{@render children()}</main>
   {#if newTransaction.seed !== null}
     <NewTransactionOverlay
