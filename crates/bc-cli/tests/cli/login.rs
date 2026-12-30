@@ -12,6 +12,7 @@ use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Stdio;
+#[cfg(unix)]
 use std::sync::mpsc;
 
 use pretty_assertions::assert_eq;
@@ -449,6 +450,7 @@ fn text_from_the_server_reaches_the_terminal_without_control_characters() {
 // MARK: A token that cannot be saved
 
 /// The first line of each request, and the bearer token it carried.
+#[cfg(unix)]
 fn sent(requests: &mpsc::Receiver<(usize, String)>) -> Vec<(String, Option<String>)> {
     requests
         .try_iter()
