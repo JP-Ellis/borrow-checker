@@ -18,6 +18,7 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::rejection::PathRejection;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse as _;
@@ -35,6 +36,8 @@ use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use crate::auth::Auth;
+use crate::auth::caller::caller;
+use crate::auth::caller::unauthorized;
 use crate::auth::routes;
 pub use crate::serve::ServeExit;
 pub use crate::serve::ServeOptions;
@@ -109,9 +112,10 @@ impl Shared {
 /// at most 64 MiB (413), and an RPC body must be `application/json` (415).
 ///
 /// With [`Shared::auth`], a request without a bearer token must also carry a
-/// session (401), and a page without either redirects to sign in. Without it,
-/// the `/auth/` routes answer 404, except `/auth/me`. `/healthz` and the app's
-/// static files need no sign-in.
+/// session (401), and a page without either redirects to sign in. The session or
+/// token of an RPC request or upload must still be valid once the whole body has
+/// arrived (401). Without [`Shared::auth`], the `/auth/` routes answer 404,
+/// except `/auth/me`. `/healthz` and the app's static files need no sign-in.
 ///
 /// The `/auth/` routes that manage tokens also need a session or a login token
 /// (401, 403). `/auth/device` and `/auth/device/poll` need neither, because a
@@ -214,11 +218,12 @@ pub fn status_for(e: &BcError) -> StatusCode {
 async fn rpc(
     State(shared): State<Arc<Shared>>,
     Path(cmd): Path<String>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let bytes = match body {
+    let bytes = match received(&shared, &headers, body).await {
         Ok(bytes) => bytes,
-        Err(rejection) => return unreadable(&rejection),
+        Err(response) => return response,
     };
     let running = shared.running.clone();
     let command = async move { run_command(&shared, &cmd, &bytes).await };
@@ -232,6 +237,7 @@ async fn rpc(
 async fn upload(
     State(shared): State<Arc<Shared>>,
     path: Result<Path<(String, String)>, PathRejection>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let Path((profile, file_name)) = match path {
@@ -241,13 +247,39 @@ async fn upload(
             return (rejection.status(), axum::Json(error)).into_response();
         }
     };
-    let bytes = match body {
+    let bytes = match received(&shared, &headers, body).await {
         Ok(bytes) => bytes,
-        Err(rejection) => return unreadable(&rejection),
+        Err(response) => return response,
     };
     let running = shared.running.clone();
     let store = async move { shared.app.store_upload(&profile, &file_name, bytes).await };
     answer(detached(&running, store).await)
+}
+
+/// The body of a command or upload whose sender is still signed in.
+///
+/// The guards check the sender before the body is read, so that nobody else can
+/// make the server read a large one. The sender decides how long the body then
+/// takes, and may lose access meanwhile. With [`Shared::auth`], the session or
+/// token is therefore checked again here. A command that is already running
+/// when access is revoked still finishes.
+///
+/// # Errors
+///
+/// Returns the answer to a body that cannot be read, the 401 for a session or
+/// token that has ended, or the 500 for a store that cannot be read.
+async fn received(
+    shared: &Shared,
+    headers: &HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Bytes, Response> {
+    let bytes = body.map_err(|rejection| unreadable(&rejection))?;
+    if let Some(auth) = &shared.auth {
+        caller(auth, headers)
+            .await?
+            .ok_or_else(|| unauthorized(auth))?;
+    }
+    Ok(bytes)
 }
 
 /// The answer to a request whose body cannot be read, or is over the limit.
