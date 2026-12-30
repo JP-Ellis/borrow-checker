@@ -78,10 +78,10 @@ pub async fn execute(args: Args, global: &GlobalArgs, settings: &Settings) -> Cl
     match ended {
         Ok(()) => eprintln!("Signed out of {url}."),
         // The server no longer accepts the token.
-        Err(e) if e.is_status(StatusCode::UNAUTHORIZED) => eprintln!("Signed out of {url}."),
+        Err(e) if e.is_own_status(StatusCode::UNAUTHORIZED) => eprintln!("Signed out of {url}."),
         Err(e) => eprintln!(
-            "warning: {e}. The token is deleted here, and stays valid until it expires or is \
-             revoked."
+            "warning: {e}. The token is deleted here, and may stay valid until it expires or \
+             is revoked."
         ),
     }
     Ok(())
@@ -99,11 +99,14 @@ async fn everywhere(url: &Url, stored: Stored) -> CliResult<()> {
         .everywhere()
         .await
         .map_err(|e| {
-            let problem = if e.is_status(StatusCode::UNAUTHORIZED) {
-                format!("{url} refused the stored token. {again}")
+            CliError::Arg(if e.is_own_status(StatusCode::UNAUTHORIZED) {
+                format!("nothing was ended: {url} refused the stored token. {again}")
             } else {
-                format!("{e}. The token is still stored.")
-            };
-            CliError::Arg(format!("nothing was ended: {problem}"))
+                // The request may have arrived even if its answer did not.
+                format!(
+                    "your sessions and tokens may not have been ended: {e}. The token is \
+                     still stored."
+                )
+            })
         })
 }

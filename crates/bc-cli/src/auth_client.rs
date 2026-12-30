@@ -70,6 +70,16 @@ impl AuthError {
     pub fn is_status(&self, expected: StatusCode) -> bool {
         matches!(self, Self::Refused { status, .. } if *status == expected)
     }
+
+    /// Whether the server itself answered with the status `expected`. A proxy
+    /// in front of it can give the same status.
+    #[must_use = "compares without changing anything"]
+    pub fn is_own_status(&self, expected: StatusCode) -> bool {
+        matches!(
+            self,
+            Self::Refused { status, detail: Some(_), .. } if *status == expected
+        )
+    }
 }
 
 impl From<AuthError> for CliError {

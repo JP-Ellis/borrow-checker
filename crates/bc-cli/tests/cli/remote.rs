@@ -245,10 +245,11 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
     let mut buffer = [0_u8; 4096];
     loop {
         if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            // A request without the header has no body.
             let length: usize = head
                 .lines()
-                .find_map(|line| line.strip_prefix("content-length: "))?
-                .parse()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .map_or(Ok(0), str::parse)
                 .ok()?;
             if body.len() >= length {
                 return Some(text);

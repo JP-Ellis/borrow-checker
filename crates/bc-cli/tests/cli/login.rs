@@ -9,7 +9,10 @@ use std::io::BufRead as _;
 use std::io::BufReader;
 use std::io::Read as _;
 use std::net::TcpListener;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::process::Stdio;
+use std::sync::mpsc;
 
 use pretty_assertions::assert_eq;
 use rstest::rstest;
@@ -45,9 +48,9 @@ fn cli(ctx: &TestContext, args: &[&str]) -> Ran {
     }
 }
 
-/// Runs `args`, and answers the code it shows as the person on `signing`.
+/// Runs `args`, and calls `act` with the code it shows while it waits.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn answered(ctx: &TestContext, signing: &SignIn, args: &[&str], approve: bool) -> Ran {
+fn acting_on_the_code(ctx: &TestContext, args: &[&str], act: impl FnOnce(&str)) -> Ran {
     let home = ctx.home_dir.path();
     let mut child = common::cli(home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -67,7 +70,7 @@ fn answered(ctx: &TestContext, signing: &SignIn, args: &[&str], approve: bool) -
             break code.to_owned();
         }
     };
-    signing.answer(&code, approve);
+    act(&code);
     lines.read_to_string(&mut stderr).expect("read stderr");
     let output = child.wait_with_output().expect("wait");
     Ran {
@@ -75,6 +78,11 @@ fn answered(ctx: &TestContext, signing: &SignIn, args: &[&str], approve: bool) -
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr,
     }
+}
+
+/// Runs `args`, and answers the code it shows as the person on `signing`.
+fn answered(ctx: &TestContext, signing: &SignIn, args: &[&str], approve: bool) -> Ran {
+    acting_on_the_code(ctx, args, |code| signing.answer(code, approve))
 }
 
 /// Signs `ctx` in to `signing`, which must succeed.
@@ -330,6 +338,14 @@ fn scripted_login(ctx: &TestContext, answers: Vec<String>) -> Ran {
     ],
     &["expired", "borrow-checker login"]
 )]
+#[case::expired_after_a_lost_connection(
+    vec![
+        started("WDJB-MJHT", "http://127.0.0.1/activate"),
+        String::new(),
+        response("200 OK", "", r#"{"status":"expired"}"#),
+    ],
+    &["expired", "may exist", "`borrow-checker token list`"]
+)]
 #[case::poll_failed(
     vec![
         started("WDJB-MJHT", "http://127.0.0.1/activate"),
@@ -367,6 +383,12 @@ fn a_login_that_cannot_finish_says_why(#[case] answers: Vec<String>, #[case] say
         assert!(ran.stderr.contains(part), "{}", ran.stderr);
     }
     assert!(!ran.stderr.contains("passwd"), "{}", ran.stderr);
+    assert_eq!(
+        ran.stderr.contains("may exist"),
+        says.contains(&"may exist"),
+        "{}",
+        ran.stderr
+    );
     assert_eq!(credentials(&ctx), None);
 }
 
@@ -410,6 +432,100 @@ fn text_from_the_server_reaches_the_terminal_without_control_characters() {
     );
 }
 
+// MARK: A token that cannot be saved
+
+/// The first line of each request, and the bearer token it carried.
+fn sent(requests: &mpsc::Receiver<(usize, String)>) -> Vec<(String, Option<String>)> {
+    requests
+        .try_iter()
+        .map(|(_, text)| {
+            let line = text.lines().next().unwrap_or_default();
+            let bearer = text
+                .lines()
+                .find_map(|header| header.strip_prefix("authorization: Bearer "))
+                .map(str::to_owned);
+            (line.trim_end_matches(" HTTP/1.1").to_owned(), bearer)
+        })
+        .collect()
+}
+
+/// The stored file is opened to other users while the login waits, so that the
+/// save is refused. Unix only, since Windows has no such modes.
+#[cfg(unix)]
+#[rstest]
+#[case::revoked(Some(response("204 No Content", "", "")), false)]
+#[case::not_revoked(None, true)]
+fn a_login_token_that_cannot_be_saved_is_revoked(
+    #[case] logout: Option<String>,
+    #[case] warns: bool,
+) {
+    let ctx = TestContext::new();
+    // A wait long enough to change the file before the poll.
+    let start = serde_json::json!({
+        "user_code": "WDJB-MJHT",
+        "verify_url": "http://127.0.0.1/activate",
+        "poll_secret": "not-a-real-secret",
+        "interval_secs": 2_u32,
+    });
+    let mut answers = vec![response("200 OK", "", &start.to_string()), approved("alex")];
+    answers.extend(logout);
+    let (address, requests) = scripted(answers);
+    store_token(&ctx, address, "bcl_the-old-token");
+    let before = credentials(&ctx);
+    let file = ctx
+        .home_dir
+        .path()
+        .join(".local/state/borrow-checker/credentials.toml");
+
+    let ran = acting_on_the_code(&ctx, &["login", &format!("http://{address}")], |_code| {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    });
+
+    assert_eq!(ran.code, Some(1_i32), "{}", ran.stderr);
+    assert!(ran.stderr.contains("chmod 600"), "{}", ran.stderr);
+    let host = gethostname::gethostname().to_string_lossy().into_owned();
+    let warning = format!("a token named {host} may stay valid");
+    assert_eq!(ran.stderr.contains(&warning), warns, "{}", ran.stderr);
+    assert_eq!(credentials(&ctx), before);
+    assert_eq!(
+        sent(&requests),
+        [
+            ("POST /auth/device".to_owned(), None),
+            ("POST /auth/device/poll".to_owned(), None),
+            (
+                "POST /auth/logout".to_owned(),
+                Some("bcl_not-a-real-token".to_owned())
+            ),
+        ]
+    );
+}
+
+/// The state directory is read-only, so that nothing can be written in it. Unix
+/// only, since Windows has no such modes.
+#[cfg(unix)]
+#[test]
+fn a_token_from_stdin_that_cannot_be_saved_is_not_revoked() {
+    let ctx = TestContext::new();
+    let me = response("200 OK", "", r#"{"enabled":true,"user":"alex"}"#);
+    let (address, requests) = scripted(vec![me]);
+    let state = ctx.home_dir.path().join(".local/state");
+    std::fs::create_dir_all(&state).expect("state dir");
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+
+    let ran = with_token(&ctx, &format!("http://{address}"), "bcl_held-by-alex", None);
+
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert_eq!(ran.code, Some(1_i32), "{}", ran.stderr);
+    assert!(ran.stderr.contains("cannot write"), "{}", ran.stderr);
+    assert_eq!(
+        sent(&requests),
+        [(
+            "GET /auth/me".to_owned(),
+            Some("bcl_held-by-alex".to_owned())
+        )]
+    );
+}
+
 // MARK: Signing out
 
 #[test]
@@ -436,8 +552,21 @@ fn logout_while_the_server_is_down_says_so() {
     let ran = cli(&ctx, &["--server", &format!("http://{address}"), "logout"]);
 
     assert_eq!(ran.code, Some(0_i32), "{}", ran.stderr);
-    assert!(ran.stderr.contains("stays valid"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("may stay valid"), "{}", ran.stderr);
     assert!(!keeps_a_token(&ctx));
+}
+
+#[test]
+fn logout_does_not_trust_a_401_that_is_not_the_servers() {
+    let ctx = TestContext::new();
+    let (address, _requests) = scripted(vec![response("401 Unauthorized", "", "<html>")]);
+    store_token(&ctx, address, "bcl_not-a-real-token");
+
+    let ran = cli(&ctx, &["logout", &format!("http://{address}")]);
+
+    assert_eq!(ran.code, Some(0_i32), "{}", ran.stderr);
+    assert!(ran.stderr.contains("may stay valid"), "{}", ran.stderr);
+    assert!(!ran.stderr.contains("Signed out"), "{}", ran.stderr);
 }
 
 #[test]
@@ -476,7 +605,7 @@ fn logout_everywhere_ends_every_token() {
 
 #[rstest]
 #[case::machine_token("bcm_not-a-real-token", "a machine token cannot")]
-#[case::server_down("bcl_not-a-real-token", "cannot reach")]
+#[case::server_down("bcl_not-a-real-token", "may not have been ended: cannot reach")]
 fn logout_everywhere_keeps_a_token_when_nothing_ends(#[case] token: &str, #[case] why: &str) {
     let ctx = TestContext::new();
     let address = closed_address();
