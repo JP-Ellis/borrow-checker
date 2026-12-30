@@ -117,18 +117,19 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("http://{}", listener.local_addr().expect("addr"));
 
+    // Read before the database opens, because it sets environment variables.
+    let config = issuer.map(|url| {
+        let secret_file = dir.path().join("client-secret");
+        std::fs::write(&secret_file, format!("{CLIENT_SECRET}\n")).expect("write the secret");
+        auth_settings(url, &secret_file, public_url.unwrap_or(&base))
+    });
     let db_path = dir.path().join("ledger.db");
     let mut settings = bc_config::Settings::default();
     settings.set_db_path(db_path.clone());
     settings.set_backup_dir(dir.path().join("backups"));
     let app = bc_service::AppState::open(&settings).await.expect("open");
-    let auth = match issuer {
-        Some(url) => {
-            let secret_file = dir.path().join("client-secret");
-            std::fs::write(&secret_file, format!("{CLIENT_SECRET}\n")).expect("write the secret");
-            let config = auth_settings(url, &secret_file, public_url.unwrap_or(&base));
-            Some(Auth::open(&config, &db_path).await.expect("open sign-in"))
-        }
+    let auth = match config {
+        Some(found) => Some(Auth::open(&found, &db_path).await.expect("open sign-in")),
         None => None,
     };
 
@@ -143,6 +144,9 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
 
 /// The `[server.auth]` settings of a test server, read from the environment as
 /// the server reads them.
+///
+/// The caller points `XDG_CONFIG_HOME` at its own directory first, so that no
+/// config file of the developer is read.
 fn auth_settings(issuer: &str, secret_file: &Path, public_url: &str) -> ServerAuth {
     let secret_path = secret_file.to_str().expect("a UTF-8 path");
     for (key, value) in [
@@ -152,8 +156,7 @@ fn auth_settings(issuer: &str, secret_file: &Path, public_url: &str) -> ServerAu
         ("PUBLIC_URL", public_url),
         ("GROUP", "finance"),
     ] {
-        // SAFETY: nextest runs each test in its own process, and only this
-        // thread of the test reads or writes the environment.
+        // SAFETY: as for `XDG_CONFIG_HOME` in `serve_in`.
         unsafe { std::env::set_var(format!("BC_SERVER__AUTH__{key}"), value) }
     }
     bc_config::Settings::load()
