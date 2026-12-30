@@ -33,6 +33,15 @@ const WRONG_CODE_WINDOW: Duration = Duration::from_mins(10);
 /// The SHA-256 of a code or poll secret.
 type Hash = [u8; 32];
 
+/// The signed-in browser that approves a login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Approver {
+    /// The person, as whom the computer signs in.
+    pub user: User,
+    /// The hash of the browser session's secret.
+    pub session: Hash,
+}
+
 /// Why a code cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CodeError {
@@ -54,7 +63,7 @@ pub(crate) enum Outcome {
     /// The login was approved, and is now over.
     Approved {
         /// Who approved it.
-        user: User,
+        by: Approver,
         /// The computer's name.
         host: String,
     },
@@ -66,8 +75,8 @@ enum Answer {
     None,
     /// The computer may not sign in.
     Denied,
-    /// The computer may sign in as this user.
-    Approved(User),
+    /// The computer may sign in while this browser's session is live.
+    Approved(Approver),
 }
 
 /// A login in progress.
@@ -209,7 +218,7 @@ impl DeviceLogins {
     ///
     /// # Arguments
     ///
-    /// * `user` - Who answers. The computer signs in as them.
+    /// * `by` - Who answers, and in which session.
     /// * `code` - The code, in any case, with or without its hyphen.
     /// * `approve` - Whether the computer may sign in.
     /// * `now` - The time of the request.
@@ -220,20 +229,20 @@ impl DeviceLogins {
     /// many wrong ones.
     pub(crate) fn answer(
         &self,
-        user: &User,
+        by: Approver,
         code: &str,
         approve: bool,
         now: Instant,
     ) -> Result<(), CodeError> {
         let mut state = self.at(now);
-        let (code_hash, secret_hash) = state.find(user.id, code, now)?;
+        let (code_hash, secret_hash) = state.find(by.user.id, code, now)?;
         state.codes.remove(&code_hash);
         let login = state
             .logins
             .get_mut(&secret_hash)
             .ok_or(CodeError::Unknown)?;
         login.answer = if approve {
-            Answer::Approved(user.clone())
+            Answer::Approved(by)
         } else {
             Answer::Denied
         };
@@ -262,22 +271,11 @@ impl DeviceLogins {
                 Outcome::Pending
             }
             Answer::Denied => Outcome::Denied,
-            Answer::Approved(user) => Outcome::Approved {
-                user,
+            Answer::Approved(by) => Outcome::Approved {
+                by,
                 host: login.request.host,
             },
         }
-    }
-
-    /// Ends the logins that a user approved and no computer has collected.
-    ///
-    /// # Arguments
-    ///
-    /// * `user` - The user's ID.
-    pub(crate) fn cancel_approved(&self, user: i64) {
-        lock(&self.state)
-            .logins
-            .retain(|_, login| !matches!(&login.answer, Answer::Approved(by) if by.id == user));
     }
 }
 
@@ -299,11 +297,14 @@ mod tests {
 
     use super::*;
 
-    /// The user who answers.
-    fn alex() -> User {
-        User {
-            id: 1,
-            name: "alex".to_owned(),
+    /// The browser that answers.
+    fn alex() -> Approver {
+        Approver {
+            user: User {
+                id: 1,
+                name: "alex".to_owned(),
+            },
+            session: [0; 32],
         }
     }
 
@@ -315,7 +316,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::just_before(599, Ok(()), Outcome::Approved { user: alex(), host: "laptop".to_owned() })]
+    #[case::just_before(599, Ok(()), Outcome::Approved { by: alex(), host: "laptop".to_owned() })]
     #[case::at_ten_minutes(600, Err(CodeError::Unknown), Outcome::Expired)]
     fn a_code_ends_after_ten_minutes(
         #[case] seconds: u64,
@@ -328,7 +329,7 @@ mod tests {
         let (code, poll_secret) = logins.start(request, start).expect("a login");
         let now = after(start, seconds);
 
-        assert_eq!(logins.answer(&alex(), &code, true, now), answered);
+        assert_eq!(logins.answer(alex(), &code, true, now), answered);
         assert_eq!(logins.poll(poll_secret.expose(), now), outcome);
     }
 

@@ -1139,8 +1139,6 @@ async fn one_user_cannot_see_or_revoke_another_users_token() {
 async fn everywhere_ends_sessions_and_tokens() {
     let server = start(NO_ISSUER).await;
     let credentials = credentials(&server).await;
-    let approved = start_login(&server, "laptop").await;
-    answer(&server, &credentials, &approved.user_code, true).await;
 
     let headers = [("cookie", credentials.session.as_str())];
     let response = send(&server, "POST /auth/everywhere", &headers).await;
@@ -1155,9 +1153,6 @@ async fn everywhere_ends_sessions_and_tokens() {
         let after = send(&server, "POST /rpc/list_tags", &sent).await;
         assert_eq!(after.status(), 401, "{header:?}");
     }
-    // Nor does an approval that no computer has collected survive.
-    let late = poll(&server, &approved.poll_secret).await;
-    assert_eq!(late, json!({ "status": "expired" }));
 }
 
 // MARK: Device login
@@ -1266,6 +1261,48 @@ async fn a_denied_code_gives_no_token() {
     assert_eq!(outcome, json!({ "status": "denied" }));
     let tokens = server.store().await.tokens(None).await.expect("list");
     assert!(tokens.iter().all(|token| token.name != "phone"));
+}
+
+/// Who ends every session and token of a user.
+enum EndedBy {
+    /// The user, in the browser that approved.
+    Everywhere,
+    /// Another process with the auth file open.
+    OtherProcess,
+}
+
+#[rstest]
+#[case::everywhere(EndedBy::Everywhere)]
+#[case::other_process(EndedBy::OtherProcess)]
+#[tokio::test]
+async fn an_approval_ends_with_its_session(#[case] ended_by: EndedBy) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "phone").await;
+    answer(&server, &credentials, &login.user_code, true).await;
+    let store = server.store().await;
+    let users = store.users_named("alex").await.expect("find the user");
+    let user = users.first().expect("a user").id;
+
+    match ended_by {
+        EndedBy::Everywhere => {
+            let headers = [("cookie", credentials.session.as_str())];
+            let ended = send(&server, "POST /auth/everywhere", &headers).await;
+            assert_eq!(ended.status(), 204);
+        }
+        EndedBy::OtherProcess => {
+            store.revoke_everything(user).await.expect("revoke");
+        }
+    }
+    // SQLite may give the next session the ID of the one that ended.
+    store
+        .create_session(user, Timestamp::now())
+        .await
+        .expect("sign in again");
+    let outcome = poll(&server, &login.poll_secret).await;
+
+    assert_eq!(outcome, json!({ "status": "denied" }));
+    assert_eq!(store.tokens(None).await.expect("list"), []);
 }
 
 #[tokio::test]

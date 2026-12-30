@@ -11,7 +11,11 @@ use std::process::Child;
 use std::process::Stdio;
 use std::sync::mpsc;
 
+use bc_server::auth::AuthStore;
+use jiff::Timestamp;
 use pretty_assertions::assert_eq;
+use serde_json::Value;
+use serde_json::json;
 
 use crate::common;
 use crate::common::TestContext;
@@ -37,11 +41,17 @@ struct Serving {
 
 impl Serving {
     /// Serves the ledger of `machine` with `BC_SERVER` naming another server.
+    fn start(machine: &TestContext) -> Self {
+        Self::start_with(machine, "")
+    }
+
+    /// Serves as [`start`](Self::start) does, with `settings` added to the
+    /// config file.
     #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
     #[expect(clippy::print_stderr, reason = "shown when the test fails")]
-    fn start(machine: &TestContext) -> Self {
+    fn start_with(machine: &TestContext, settings: &str) -> Self {
         let home = machine.home_dir.path();
-        write_user_config(machine, &ledger_config(machine));
+        write_user_config(machine, &format!("{}{settings}", ledger_config(machine)));
         let mut child = common::cli()
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -156,6 +166,56 @@ fn serve_exits_75_after_a_restore() {
 
     let status = serving.child.wait().expect("the server exits");
     assert_eq!(status.code(), Some(75_i32));
+}
+
+#[tokio::test]
+async fn a_login_shows_the_address_it_came_from() {
+    let machine = TestContext::new();
+    let secret_file = machine.home_dir.path().join("client-secret");
+    std::fs::write(&secret_file, "example-secret").expect("write the secret");
+    let serving = Serving::start_with(
+        &machine,
+        &format!(
+            "[server.auth]\nissuer = '{NOWHERE}'\nclient-id = 'borrow-checker'\n\
+             client-secret-file = '{}'\npublic-url = 'http://127.0.0.1:7171'\n\
+             group = 'finance'\n",
+            secret_file.display()
+        ),
+    );
+    let store = AuthStore::open(&AuthStore::path_for(&machine.db_path))
+        .await
+        .expect("open the auth file");
+    let user = store
+        .upsert_user(NOWHERE, "alex", "alex")
+        .await
+        .expect("store the user");
+    let session = store
+        .create_session(user.id, Timestamp::now())
+        .await
+        .expect("store the session");
+    let client = reqwest::Client::new();
+
+    let started = client
+        .post(format!("{}/auth/device", serving.url))
+        .header("content-type", "application/json")
+        .body(json!({ "host": "laptop" }).to_string())
+        .send()
+        .await
+        .expect("send");
+    let login: Value = serde_json::from_str(&started.text().await.expect("text")).expect("JSON");
+    let code = login
+        .get("user_code")
+        .and_then(Value::as_str)
+        .expect("a code");
+    let shown = client
+        .get(format!("{}/auth/device/{code}", serving.url))
+        .header("cookie", format!("bc_session={}", session.expose()))
+        .send()
+        .await
+        .expect("send");
+
+    let request: Value = serde_json::from_str(&shown.text().await.expect("text")).expect("JSON");
+    assert_eq!(request, json!({ "host": "laptop", "address": "127.0.0.1" }));
 }
 
 #[test]

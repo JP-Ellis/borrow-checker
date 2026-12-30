@@ -233,6 +233,32 @@ impl DeviceAnswer {
     }
 }
 
+/// The body of `POST /auth/device/poll`.
+///
+/// Only a computer that signs in sends it, so the browser's client has no type
+/// for it.
+#[derive(Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct DevicePollSecret {
+    /// The secret from [`DeviceCode`].
+    pub poll_secret: String,
+}
+
+impl DevicePollSecret {
+    /// Names the login to ask about.
+    ///
+    /// # Arguments
+    ///
+    /// * `poll_secret` - The secret from [`DeviceCode`].
+    #[must_use = "holds a secret without sending it"]
+    #[inline]
+    pub fn new(poll_secret: impl Into<String>) -> Self {
+        Self {
+            poll_secret: poll_secret.into(),
+        }
+    }
+}
+
 /// The answer to `POST /auth/device/poll`.
 ///
 /// `Denied` and `Approved` are each given once. The login is then over, and a
@@ -246,7 +272,8 @@ impl DeviceAnswer {
 pub enum DevicePoll {
     /// Nobody has answered yet.
     Pending,
-    /// Somebody refused the login.
+    /// Somebody refused the login, or the browser session that approved it has
+    /// ended since.
     Denied,
     /// The login timed out, is over, or never was.
     Expired,
