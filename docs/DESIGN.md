@@ -431,6 +431,15 @@ paths beside its target; a relative path from the environment or `--db-path`
 resolves against the working directory. A config that fails to load stops the
 app and the CLI instead of falling back to defaults.
 
+`[server.auth]` makes the server sign people in through an OIDC provider. Its
+five keys (`issuer`, `client-id`, `client-secret-file`, `public-url` and
+`group`) are required together, and it excludes `[server] token`. The server
+then keeps users, browser sessions and tokens in the *auth file*, a SQLite
+database at `<db file name>.auth` beside the ledger, readable by its owner
+alone. It holds secrets only as SHA-256 hashes. It is separate from the ledger
+so that a ledger backup does not contain it, and a restore cannot bring back a
+revoked token. Losing it signs everybody out. See `docs/deploy/server.md`.
+
 ______________________________________________________________________
 
 ## 5. Format Compatibility
@@ -883,7 +892,7 @@ Backup (`backup`, `backup list`, `backup delete`, `backup rekey`) and restore (s
 
 ### 8.2 Web UI (`web/`, `bc-server`)
 
-`bc-server` embeds the built `web/` app and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Browsers do not sign in. A client that is not a browser may send a bearer token, which replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
+`bc-server` embeds the built `web/` app and serves it beside `POST /rpc/{cmd}` and `PUT /uploads/{profile}/{filename}`. An upload carries one statement of up to 64 MiB as raw bytes, passes the same request checks as a command, and answers `Reply<StoredUpload>` (see §5.3). It is written only once the whole body has arrived. Without `[server.auth]`, browsers do not sign in, and a client that is not a browser may send the `[server] token`. With it (see §4.7), every command and upload needs a browser session or a token that the server issued, and a page without either redirects to sign-in. In both cases a bearer token replaces the same-origin check and requires a contract hash. The server refuses a hash that differs from its own, with or without a token; see `docs/deploy/server.md`.
 
 Layout: **a top bar over one page**. The top bar holds the page tabs, the filter chips, the new-transaction button and the command palette. The filter and the period are in the URL and follow the user from page to page (see §4.5).
 

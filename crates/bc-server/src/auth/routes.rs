@@ -1,16 +1,20 @@
-//! The pages that sign a browser in, and the cookies they set.
+//! The routes that sign people in and out, and the cookies they set.
 
 use std::sync::Arc;
 
+use axum::Json;
+use axum::extract::Extension;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::extract::rejection::QueryRejection;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
+use axum::http::Uri;
 use axum::http::header;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use bc_api::AuthInfo;
 use bc_config::Token;
 use jiff::Timestamp;
 use percent_encoding::AsciiSet;
@@ -18,16 +22,21 @@ use percent_encoding::CONTROLS;
 use percent_encoding::utf8_percent_encode;
 use url::Position;
 use url::Url;
+use url::form_urlencoded;
 
 use crate::Shared;
 use crate::auth::Auth;
 use crate::auth::Caller;
 use crate::auth::SESSION_DAYS;
 use crate::auth::StoreError;
+use crate::auth::caller::caller;
+use crate::auth::caller::unauthorized;
+use crate::auth::caller::unavailable;
 use crate::auth::oidc::PENDING_LIFETIME;
 use crate::auth::oidc::PendingSignIn;
 use crate::auth::oidc::ProviderError;
 use crate::auth::oidc::known_code;
+use crate::guard;
 
 /// The cookie that holds a session's secret.
 const SESSION_COOKIE: &str = "bc_session";
@@ -166,6 +175,65 @@ pub(crate) async fn signed_out(State(shared): State<Arc<Shared>>) -> Response {
     )
 }
 
+/// `GET /auth/me`: says who is signed in, by whatever credential.
+///
+/// It also answers when the server signs nobody in, so that a client can tell.
+pub(crate) async fn me(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    let Some(auth) = &shared.auth else {
+        return Json(AuthInfo::disabled()).into_response();
+    };
+    match caller(auth, &headers).await {
+        Ok(Some(found)) => Json(AuthInfo::signed_in(found.user().name.as_str())).into_response(),
+        Ok(None) => unauthorized(auth),
+        Err(response) => response,
+    }
+}
+
+/// `POST /auth/logout`: ends the session or login token that the request came
+/// with, and clears the session cookie.
+///
+/// A machine token is refused, because it cannot manage tokens.
+pub(crate) async fn logout(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let ended = match from {
+        Caller::Session { session, .. } => auth.store.end_session(session).await,
+        Caller::Login { user, token } => auth.store.revoke(Some(user.id), &token).await.map(|_| ()),
+        Caller::Machine { .. } => {
+            return guard::refuse(
+                StatusCode::FORBIDDEN,
+                "a machine token cannot sign out; revoke it instead",
+            );
+        }
+    };
+    match ended {
+        Ok(()) => {
+            let cleared = set_cookie(auth, SESSION_COOKIE, "", 0);
+            (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]).into_response()
+        }
+        Err(error) => unavailable(error),
+    }
+}
+
+/// Sends a browser that asked for the page `uri` to sign in, and then back.
+///
+/// # Arguments
+///
+/// * `uri` - The page.
+///
+/// # Returns
+///
+/// A redirect to `/auth/login`.
+pub(crate) fn to_sign_in(uri: &Uri) -> Response {
+    let page = uri.path_and_query().map_or("/", |path| path.as_str());
+    let return_to: String = form_urlencoded::byte_serialize(page.as_bytes()).collect();
+    redirect(&format!("/auth/login?return={return_to}"))
+}
+
 /// Checks who signed in and starts their session.
 async fn finish(
     auth: &Auth,
@@ -202,7 +270,7 @@ async fn finish(
 ///
 /// A failure is only logged, because the new session is already stored.
 async fn end_last_session(auth: &Auth, headers: &HeaderMap) {
-    let Some(secret) = cookie(headers, &cookie_name(auth, SESSION_COOKIE)) else {
+    let Some(secret) = session_secret(auth, headers) else {
         return;
     };
     let ended = match auth.store.session(secret, Timestamp::now()).await {
@@ -275,7 +343,7 @@ fn redirect(location: &str) -> Response {
 /// Over `https` it has the `__Host-` prefix, with which a browser refuses a
 /// cookie set by another host.
 fn cookie_name(auth: &Auth, name: &str) -> String {
-    let prefix = if auth.secure { "__Host-" } else { "" };
+    let prefix = if auth.is_secure() { "__Host-" } else { "" };
     format!("{prefix}{name}")
 }
 
@@ -293,13 +361,27 @@ fn cookie_name(auth: &Auth, name: &str) -> String {
 )]
 fn set_cookie(auth: &Auth, name: &str, value: &str, max_age: u64) -> HeaderValue {
     let full_name = cookie_name(auth, name);
-    let secure = if auth.secure { "; Secure" } else { "" };
+    let secure = if auth.is_secure() { "; Secure" } else { "" };
     let mut header = HeaderValue::from_str(&format!(
         "{full_name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
     ))
     .expect("a printable cookie");
     header.set_sensitive(true);
     header
+}
+
+/// The session secret that a request's cookie holds, which may not be valid.
+///
+/// # Arguments
+///
+/// * `auth` - Says whether browsers reach the server over `https`.
+/// * `headers` - The request's headers.
+///
+/// # Returns
+///
+/// The secret, or `None` without a session cookie.
+pub(crate) fn session_secret<'a>(auth: &Auth, headers: &'a HeaderMap) -> Option<&'a str> {
+    cookie(headers, &cookie_name(auth, SESSION_COOKIE))
 }
 
 /// The value of the cookie `name` in a request.

@@ -20,6 +20,7 @@
 mod accounts;
 mod amend;
 mod assets;
+mod auth;
 mod backup;
 mod balances;
 mod budget;
@@ -83,6 +84,7 @@ pub use assets::AmortizationPayment;
 pub use assets::AmortizationSchedule;
 pub use assets::CompoundingFrequency;
 pub use assets::ValuationSource;
+pub use auth::AuthInfo;
 pub use backup::BackupInfo;
 pub use backup::BackupSettings;
 pub use balances::Balances;

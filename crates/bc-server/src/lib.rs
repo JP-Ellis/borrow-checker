@@ -100,12 +100,14 @@ impl Shared {
 /// frontend.
 ///
 /// Every request must carry an allowed `Host` (403 otherwise). An RPC request
-/// or an upload must then carry the server's bearer token and contract hash
-/// (401, 409), or no bearer token and be same-origin (403). Its body holds at
-/// most 64 MiB (413), and an RPC body must be `application/json` (415).
+/// or an upload must then carry a bearer token of the server's and its contract
+/// hash (401, 409), or no bearer token and be same-origin (403). Its body holds
+/// at most 64 MiB (413), and an RPC body must be `application/json` (415).
 ///
-/// The `/auth/` pages answer 404 without [`Shared::auth`]. `/healthz` always
-/// answers 200.
+/// With [`Shared::auth`], a request without a bearer token must also carry a
+/// session (401), and a page without either redirects to sign in. Without it,
+/// the `/auth/` routes answer 404, except `/auth/me`. `/healthz` and the app's
+/// static files need no sign-in.
 ///
 /// # Arguments
 ///
@@ -124,12 +126,18 @@ pub fn router(shared: Arc<Shared>) -> Router {
         Arc::clone(&shared),
         guard::upload,
     ));
+    let guarded_logout = post(routes::logout).route_layer(middleware::from_fn_with_state(
+        Arc::clone(&shared),
+        guard::signed_in,
+    ));
     Router::new()
         .route("/rpc/{cmd}", guarded_rpc)
         .route("/uploads/{profile}/{filename}", guarded_upload)
         .route("/auth/login", get(routes::login))
         .route("/auth/callback", get(routes::callback))
         .route("/auth/signed-out", get(routes::signed_out))
+        .route("/auth/me", get(routes::me))
+        .route("/auth/logout", guarded_logout)
         .route("/healthz", get(routes::healthz))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // Only `GET`, so an upload to a mistyped path is not answered 200.

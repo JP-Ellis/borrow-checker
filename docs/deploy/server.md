@@ -1,9 +1,10 @@
 # Run the web server
 
-`borrow-checker serve` serves the ledger to browsers on your network. Browsers
-do not sign in: bind it only to an interface you trust (loopback, or a
-Tailscale address), and never to a public interface. A
-[bearer token](#bearer-token) does not change that.
+`borrow-checker serve` serves the ledger to browsers on your network. Until you
+turn on [sign-in](#sign-in), anybody who reaches the port can read and change
+the ledger: bind it only to an interface you trust (loopback, or a Tailscale
+address), and never to a public interface. A [bearer token](#bearer-token) does
+not change that.
 
 ## Build
 
@@ -75,14 +76,18 @@ The server refuses a request that another website could make through your
 browser:
 
 - **Host allowlist.** Every request, pages included, must name the server by
-  an IP address, by `localhost`, or by a hostname in `allowed-hosts`. Any
-  other `Host` gets 403. A DNS-rebinding page points its own hostname at
+  an IP address, by `localhost`, by a hostname in `allowed-hosts`, or by the
+  host of `public-url` when [sign-in](#sign-in) is on. Any other `Host` gets 403. A DNS-rebinding page points its own hostname at
   your server's address, so its requests carry that hostname and fail.
   Behind a reverse proxy, every `X-Forwarded-Host` entry must pass the
   same check.
 - **Bearer token.** An RPC request or an [upload](#statement-uploads) with
-  `Authorization: Bearer <token>` must carry the server's token. Any other token
-  gets 401, even from the same origin. See [Bearer token](#bearer-token).
+  `Authorization: Bearer <token>` must carry the server's token, or one that it
+  issued when sign-in is on. Any other token gets 401, even from the same
+  origin. See [Bearer token](#bearer-token).
+- **Session.** When sign-in is on, a request without a bearer token must come
+  from a signed-in browser. Otherwise an RPC request or an upload gets 401, and a
+  page redirects to sign-in.
 - **Same origin.** An RPC request or an upload without a bearer token gets 403
   when its `Origin` matches neither its `Host` nor its `X-Forwarded-Host`. So
   does one marked `Sec-Fetch-Site: cross-site`.
@@ -110,7 +115,91 @@ the server matches an `https://` `Origin` against it on port 443.
 `BC_SERVER__ALLOWED_HOSTS` replaces the list with comma-separated names, for
 example `BC_SERVER__ALLOWED_HOSTS=ledger.example.ts.net,ledger`.
 
+## Sign-in
+
+With `[server.auth]`, people sign in through an OpenID Connect provider such as
+Keycloak, and the server refuses every request for data that has neither a
+session nor a token:
+
+```toml
+[server.auth]
+issuer             = "https://login.example.com/realms/home"
+client-id          = "borrow-checker"
+client-secret-file = "/run/secrets/borrow-checker-client-secret"
+public-url         = "https://finance.example.com"
+group              = "finance"
+```
+
+All five keys are required, and the server does not start without one of them.
+
+| Key | Value |
+| --- | --- |
+| `issuer` | The provider's issuer URL, exactly as the provider reports it. It must be `https`, except on loopback |
+| `client-id` | The client's ID at the provider |
+| `client-secret-file` | A file that holds the client's secret and that the server can read. The path must be absolute, and `~` is not expanded |
+| `public-url` | Where browsers reach the server, without a path. It must be `https`, except on loopback. Its host need not be in `allowed-hosts` |
+| `group` | The group a person must belong to. The comparison is exact |
+
+`BC_SERVER__AUTH__ISSUER`, `BC_SERVER__AUTH__CLIENT_ID` and so on override the
+config file. `[server.auth]` cannot be combined with `[server] token`.
+
+The server does not terminate TLS. Put it behind a reverse proxy that does, and
+proxy every path to it. The proxy need not supply sign-in.
+
+### Set up Keycloak
+
+Create a client in the realm:
+
+1. Set the client ID to `client-id`, and turn on **Client authentication**, which
+   makes the client confidential.
+1. Leave **Standard flow** on, and turn every other flow off.
+1. Set the valid redirect URI to `{public-url}/auth/callback`, for example
+   `https://finance.example.com/auth/callback`.
+1. Copy the secret from the **Credentials** tab into `client-secret-file`.
+1. Add a **Group Membership** mapper to the client's dedicated scope, with the
+   token claim name `groups`. Turn **Full group path** off, so that the claim
+   says `finance` without a leading slash. Leave **Add to ID token** on.
+
+The server contacts the provider only when somebody signs in. While the provider
+is down, new sign-ins fail, and existing sessions and tokens keep working.
+
+### What stays open
+
+These answer without sign-in, and none of them holds ledger data:
+
+- the web app's static files, except `index.html`
+- the sign-in pages, `/auth/login`, `/auth/callback` and `/auth/signed-out`
+- `/healthz`, which answers 200 while the server runs, for deployment checks
+
+The [request checks](#request-checks) still apply, so a health check must name an
+allowed host.
+
+### How long access lasts
+
+A browser session ends 7 days after sign-in, or when the person signs out.
+Signing out of BorrowChecker does not sign them out of the provider.
+
+**The server checks the group only at sign-in.** When somebody leaves the group,
+or their account at the provider is disabled:
+
+- their browser sessions last up to 7 days more
+- their login tokens last for as long as they are used, and 30 days after that
+- their machine tokens last until they expire
+
+Removing BorrowChecker on the provider's applications page ends none of these.
+
+### The auth file
+
+Users, sessions and tokens are in `<db file name>.auth`, beside the database,
+with its own `-wal` and `-shm` files. A ledger backup does not include it.
+Exclude all three from backups of the machine too, because restoring them would
+bring back revoked tokens. Losing them signs everybody out, and loses nothing
+else.
+
 ## Bearer token
+
+This section is about `[server] token`, which works only without
+[`[server.auth]`](#sign-in).
 
 A token identifies a client that is not a browser, such as a script on another
 machine:
@@ -131,7 +220,7 @@ applies, and so does the JSON rule for RPC requests.
 **The token does not lock the server.** The web UI sends none, so the server
 still answers a request without one. Anybody who can reach the port can read
 and change the ledger. The server logs a warning whenever it listens beyond
-loopback, with or without a token.
+loopback, with or without a token. Only [sign-in](#sign-in) locks it.
 
 A request with a token must also send `X-Contract-Hash`, the hash of the API
 the client was built with. A missing or different hash gets 409. Install the
@@ -175,7 +264,9 @@ A `[remote] token` goes only to the `[remote] url` in the same file. The scheme,
 host and port must all match. When you choose another server, the CLI sends no
 token and says so. `BC_TOKEN` goes to whichever server you choose.
 
-Set the same token as `[server] token` on the server, which refuses any other.
+Without sign-in, set the same token as `[server] token` on the server, which
+refuses any other. With [sign-in](#sign-in), the server accepts only the tokens
+it issued.
 Install the same version on both machines. The server refuses a CLI of another
 version.
 
@@ -327,13 +418,14 @@ The image holds `borrow-checker` and the importer plugins, and runs
 All state lives under `/var/lib/borrow-checker`. Mount a directory there that
 the container's user can write. It holds:
 
-- `data/borrow-checker/db.sqlite`, the ledger, with `backups/` beside it
+- `data/borrow-checker/db.sqlite`, the ledger, with `backups/` beside it, and
+  the [auth file](#the-auth-file) when sign-in is on
 - `config/borrow-checker/config.toml`, the optional config file
 - `documents/`, the files that imports read
 
 The server listens on loopback unless told otherwise, so set `BC_SERVER__BIND`
-in a container. Browsers do not sign in to the server. Publish the port only to
-a reverse proxy, and let the proxy supply sign-in. If browsers reach the proxy by
+in a container. Publish the port only to a reverse proxy. Turn on
+[sign-in](#sign-in), or let the proxy supply it. If browsers reach the proxy by
 name, list that name in `BC_SERVER__ALLOWED_HOSTS` (see
 [Request checks](#request-checks)).
 
@@ -352,6 +444,11 @@ A restart policy such as `--restart always` is what completes a restore from
 the web UI.
 
 ## Roll back
+
+**A version from before `[server.auth]` has no sign-in.** It does not
+enforce the setting, and answers everybody who can reach its port. Before you
+run one, put another barrier in front of it, such as sign-in at the reverse
+proxy.
 
 To roll back, run the older version: in a container, its commit hash. If the
 newer version applied no database migration, no file needs restoring.
