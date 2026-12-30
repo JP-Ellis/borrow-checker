@@ -4,6 +4,7 @@ import type { TokenInfo, TokenKind } from '#lib/api/generated/contract.ts';
 import * as routes from '#lib/auth/client.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import SkeletonBar from '#lib/components/SkeletonBar.svelte';
+import { takeFocus } from '#lib/focus.ts';
 import { asApiError, type Resource } from '#lib/resource.svelte.ts';
 import { machineTokenWarning } from './access.ts';
 import NewTokenForm from './NewTokenForm.svelte';
@@ -12,7 +13,7 @@ import TokenRow from './TokenRow.svelte';
 interface Props {
   /** Who is signed in. */
   user: string | null;
-  tokens: Pick<Resource<unknown, TokenInfo[]>, 'value' | 'error'>;
+  tokens: Pick<Resource<unknown, TokenInfo[]>, 'value' | 'error' | 'busy'>;
   /** The time to judge expiry by. */
   now: Date;
   /** The routes to write with. A QA page stands in for the server. */
@@ -53,7 +54,8 @@ onDestroy(() => {
   alive = false;
 });
 
-async function end(request: () => Promise<undefined>): Promise<void> {
+/** Runs one sign-out. `lapsed` says what a 401 leaves behind. */
+async function end(request: () => Promise<undefined>, lapsed: string): Promise<void> {
   if (leaving) return;
   leaving = true;
   failure = undefined;
@@ -61,9 +63,12 @@ async function end(request: () => Promise<undefined>): Promise<void> {
     await request();
   } catch (cause) {
     const error = asApiError(cause);
-    const message = error.mayHaveRun
-      ? `${routes.noAnswer(error)}, so you may still be signed in. (${error.message})`
-      : `You were not signed out: ${error.message}`;
+    let message = `You were not signed out: ${error.message}`;
+    if (error.error.kind === 'signed_out') {
+      message = lapsed;
+    } else if (error.mayHaveRun) {
+      message = `${routes.noAnswer(error)}, so you may still be signed in. (${error.message})`;
+    }
     if (!alive) stranded(message);
     failure = message;
     leaving = false;
@@ -85,17 +90,18 @@ async function keep(): Promise<void> {
   await tick();
   everywhereButton?.focus();
 }
-
-/** Takes the focus when a control appears in place of the one pressed. */
-function focus(element: HTMLElement): void {
-  element.focus();
-}
 </script>
 
-<!-- A page kept for the Back button must not keep a secret. -->
+<!--
+  The browser can keep the page for its Back button. It must not keep a secret
+  there, and it comes back with the sign-out it was waiting on.
+-->
 <svelte:window
   onpagehide={() => {
     adding = false;
+  }}
+  onpageshow={(event) => {
+    if (event.persisted) leaving = false;
   }}
 />
 
@@ -103,7 +109,13 @@ function focus(element: HTMLElement): void {
   <header>
     <h1>Access</h1>
     <span class="who">Signed in as {user}</span>
-    <button type="button" disabled={leaving} onclick={() => end(server.signOut)}>Sign out</button>
+    <button
+      type="button"
+      disabled={leaving}
+      onclick={() => end(server.signOut, 'This browser’s sign-in has already ended.')}
+    >
+      Sign out
+    </button>
   </header>
   <p class="intro">Computers that ran <code>borrow-checker login</code>, and tokens for scripts.</p>
 
@@ -151,6 +163,7 @@ function focus(element: HTMLElement): void {
               {token}
               {now}
               {server}
+              reloading={tokens.busy}
               {changed}
               {stranded}
               removed={() => {
@@ -174,11 +187,15 @@ function focus(element: HTMLElement): void {
         type="button"
         class="danger"
         disabled={leaving}
-        onclick={() => end(server.signOutEverywhere)}
+        onclick={() =>
+          end(
+            server.signOutEverywhere,
+            'Your sign-in has ended, so other computers and tokens may still work. Sign in again to check.',
+          )}
       >
         confirm sign out everywhere
       </button>
-      <button type="button" disabled={leaving} onclick={keep} {@attach focus}>cancel</button>
+      <button type="button" disabled={leaving} onclick={keep} {@attach takeFocus}>cancel</button>
     {:else}
       <button
         type="button"

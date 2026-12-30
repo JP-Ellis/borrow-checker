@@ -198,6 +198,17 @@ test.each([
   await expect.element(page.getByText(/so laptop may have been approved\./)).toBeVisible();
 });
 
+test('a lost denial keeps the warning of a lost approval', async () => {
+  await activate((_path, method) => (method === 'GET' ? Response.json(LAPTOP) : lost()));
+  await enter('WDJB-MJHT');
+  await approve.click();
+  await expect.element(deny).toBeEnabled();
+  await deny.click();
+
+  await expect.element(page.getByText(/so laptop may have been denied\./)).toBeVisible();
+  await expect.element(page.getByText(/so laptop may have been approved\./)).toBeVisible();
+});
+
 test('the details take the focus, so that no key press approves', async () => {
   const sent = await activate(waiting);
   await field.fill('WDJB-MJHT');

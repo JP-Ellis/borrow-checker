@@ -42,12 +42,8 @@ let chosen = $derived(linked);
 const section = $derived(chosen === 'access' && auth.value?.enabled === false ? 'general' : chosen);
 </script>
 
-<!-- A sign-in in another tab can let a failed request through. -->
-<svelte:window
-  onfocus={() => {
-    if (auth.value === undefined) auth.refetch();
-  }}
-/>
+<!-- Another tab can sign in again, perhaps as someone else. -->
+<svelte:window onfocus={() => auth.refetch()} />
 
 <div class="settings">
   <nav aria-label="settings sections">

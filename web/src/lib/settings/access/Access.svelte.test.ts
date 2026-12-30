@@ -275,6 +275,101 @@ test.each(SIGN_OUTS)('$route that goes unanswered stays and says so', async (row
   expect(leave).not.toHaveBeenCalled();
 });
 
+test.each([
+  { ...SIGN_OUTS[0], text: /^This browser’s sign-in has already ended\.$/ },
+  {
+    ...SIGN_OUTS[1],
+    text: /^Your sign-in has ended, so other computers and tokens may still work\. Sign in again to check\.$/,
+  },
+])('$route that finds no sign-in stays and says what that means', async (row) => {
+  const { leave } = await section({ [row.route ?? '']: () => new Response('', { status: 401 }) });
+  for (const name of row.presses ?? []) await button(name).click();
+
+  await expect.element(page.getByRole('alert')).toMatchTextContent(row.text);
+  expect(leave).not.toHaveBeenCalled();
+});
+
+test('a page restored by the Back button can sign out again', async () => {
+  const { writes } = await section({ 'POST /auth/logout': noContent });
+  await button('Sign out').click();
+  await expect.element(button('Sign out')).toBeDisabled();
+
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+
+  await expect.element(button('Sign out')).toBeEnabled();
+  expect(writes()).toHaveLength(1);
+});
+
+test('leaving the page drops the secret', async () => {
+  await section({ 'POST /auth/tokens': created });
+  await makeToken();
+  await expect.element(secret).toBeVisible();
+
+  window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+
+  await expect.element(secret).not.toBeInTheDocument();
+});
+
+test.each([
+  {
+    name: 'a 401',
+    reply: () => new Response('', { status: 401 }),
+    next: /your sign-in has expired/,
+  },
+  {
+    name: 'a 429',
+    reply: refused(429, 'validation', 'too many requests'),
+    next: /too many requests/,
+  },
+  {
+    name: 'a taken name',
+    reply: refused(409, 'conflict', 'a machine token named "scripts" already exists'),
+    next: /already exists/,
+  },
+])('the warning of a lost answer stays beside $name', async ({ reply, next }) => {
+  const replies: Reply[] = [lost, reply];
+  await section({ 'POST /auth/tokens': () => (replies.shift() ?? created)() });
+  await makeToken();
+  const warning = page.getByText(/so the token may have been made/);
+  await expect.element(warning).toBeVisible();
+  await button('Create').click();
+
+  await expect.element(page.getByRole('alert').filter({ hasText: next })).toBeVisible();
+  await expect.element(warning).toBeVisible();
+
+  await button('Create').click();
+  await expect.element(secret).toBeVisible();
+  await expect.element(warning).not.toBeInTheDocument();
+});
+
+test('a 404 from something else does not count as revoked', async () => {
+  await section({
+    'DELETE /auth/tokens/id-laptop': () => new Response('no such route', { status: 404 }),
+  });
+  await button('Revoke laptop').click();
+  await button('confirm revoke').click();
+
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/laptop was not revoked/);
+  await expect.element(button('Revoke laptop')).toHaveFocus();
+});
+
+test('a row whose list does not reload can be pressed again', async () => {
+  let loaded = false;
+  await section({
+    'DELETE /auth/tokens/id-laptop': noContent,
+    'GET /auth/tokens': () => {
+      if (loaded) return refused(500, 'internal', 'the file is locked')();
+      loaded = true;
+      return Response.json(TOKENS);
+    },
+  });
+  await button('Revoke laptop').click();
+  await button('confirm revoke').click();
+
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/the file is locked/);
+  await expect.element(button('Revoke laptop')).toBeEnabled();
+});
+
 test('a long name is shown as text and fits a phone', async () => {
   await page.viewport(375, 740);
   const name = `<b>${'x'.repeat(61)}`;

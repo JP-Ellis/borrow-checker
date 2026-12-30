@@ -54,6 +54,11 @@ export function noAnswer({ status }: ApiError): string {
   return status === undefined ? 'No answer came' : 'The server answered with an error';
 }
 
+/** An error's detail as a sentence. */
+export function sentence(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
 function devicePath(code: string): string {
   return `/auth/device/${encodeURIComponent(code)}`;
 }

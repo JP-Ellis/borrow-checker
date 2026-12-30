@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { ApiError, DeviceRequest } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+import { takeFocus } from '#lib/focus.ts';
 import { asApiError } from '#lib/resource.svelte.ts';
 import * as routes from './client.ts';
 
@@ -50,9 +51,9 @@ async function send(about: string, request: () => Promise<void>): Promise<void> 
       back();
       if (unanswered?.code === about) failure = unanswered.warning;
       else if (await signsIn()) failure = 'No computer is waiting with that code.';
-      else failure = sentence(error.detail);
+      else failure = routes.sentence(error.detail);
     } else if (error.kind === 'validation') {
-      failure = sentence(error.detail);
+      failure = routes.sentence(error.detail);
     } else {
       failure = message;
     }
@@ -68,10 +69,6 @@ async function signsIn(): Promise<boolean> {
   } catch {
     return true;
   }
-}
-
-function sentence(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
 /** Returns to the code field. */
@@ -107,6 +104,7 @@ function answer(approve: boolean): void {
       if (!error.mayHaveRun) throw error;
       failure = unsure(host, approve ? 'approved' : 'denied', error);
       if (approve) unanswered = { code: waiting, warning: failure };
+      else if (unanswered?.code === waiting) kept = unanswered.warning;
       return;
     }
     outcome = approve
@@ -114,18 +112,13 @@ function answer(approve: boolean): void {
       : `${host} was not signed in. You can close this page.`;
   });
 }
-
-/** Takes the focus from a control that has gone. */
-function focus(element: HTMLElement): void {
-  element.focus();
-}
 </script>
 
 <main class="activate">
   <h1>Approve a computer</h1>
 
   {#if outcome !== undefined}
-    <p role="status" class="outcome" tabindex="-1" {@attach focus}>{outcome}</p>
+    <p role="status" class="outcome" tabindex="-1" {@attach takeFocus}>{outcome}</p>
   {:else}
     {#if found === undefined}
       <form onsubmit={lookUp}>
@@ -151,7 +144,7 @@ function focus(element: HTMLElement): void {
         aria-label="Computer that asks to sign in"
         aria-describedby="{id}-details"
         tabindex="-1"
-        {@attach focus}
+        {@attach takeFocus}
       >
         <dl id="{id}-details">
           <dt>Computer</dt>
