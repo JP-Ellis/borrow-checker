@@ -11,6 +11,7 @@ use axum::http::header;
 use bc_config::ServerAuth;
 use bc_server::auth::Auth;
 use bc_server::auth::AuthStore;
+use jiff::Timestamp;
 use pretty_assertions::assert_eq;
 use reqwest::Response;
 use rstest::rstest;
@@ -39,6 +40,15 @@ struct Running {
     base: String,
     /// Holds the database, auth file and client secret; removed on drop.
     dir: TempDir,
+}
+
+impl Running {
+    /// Opens the server's store of users, sessions and tokens.
+    async fn store(&self) -> AuthStore {
+        AuthStore::open(&AuthStore::path_for(&self.dir.path().join("ledger.db")))
+            .await
+            .expect("open the store")
+    }
 }
 
 /// Where a browser is sent to sign in.
@@ -194,20 +204,51 @@ async fn an_https_public_url_gets_a_host_prefixed_secure_cookie() {
     )
     .await;
 
-    let response = get(&format!("{}/auth/login", server.base), None).await;
+    let begun = get(&format!("{}/auth/login", server.base), None).await;
+    let authorize = location(&begun);
+    let callback = Url::parse(location(&get(authorize, None).await)).expect("a URL");
+    let query = callback.query().expect("a query");
+    let signed_in = get(
+        &format!("{}/auth/callback?{query}", server.base),
+        Some(&cookie(&begun, "__Host-bc_login")),
+    )
+    .await;
 
-    let login = set_cookie(&response, "__Host-bc_login").expect("a login cookie");
-    let attributes: Vec<_> = login.split("; ").skip(1).collect();
-    assert_eq!(
-        attributes,
-        [
-            "Path=/",
-            "HttpOnly",
-            "SameSite=Lax",
-            "Max-Age=600",
-            "Secure"
-        ]
-    );
+    assert_eq!(callback.host_str(), Some(ALLOWED_HOST));
+    for (response, name, max_age) in [
+        (&begun, "__Host-bc_login", "Max-Age=600"),
+        (&signed_in, "__Host-bc_session", "Max-Age=604800"),
+    ] {
+        let value = set_cookie(response, name).expect("the cookie is set");
+        let attributes: Vec<_> = value.split("; ").skip(1).collect();
+        assert_eq!(
+            attributes,
+            ["Path=/", "HttpOnly", "SameSite=Lax", max_age, "Secure"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn signing_in_again_ends_the_browsers_last_session() {
+    let provider = FakeProvider::start().await;
+    let server = start(&provider.issuer()).await;
+    let first = sign_in(&server).await;
+    let elsewhere = sign_in(&server).await;
+
+    let begun = begin(&server, "/auth/login").await;
+    let callback = approve(&begun).await;
+    let cookies = format!("{first}; {}", begun.cookie);
+    let second = cookie(&get(&callback, Some(&cookies)).await, "bc_session");
+
+    let store = server.store().await;
+    for (session, live) in [(first, false), (elsewhere, true), (second, true)] {
+        let secret = session.strip_prefix("bc_session=").expect("a session");
+        let caller = store
+            .session(secret, Timestamp::now())
+            .await
+            .expect("read the session");
+        assert_eq!(caller.is_some(), live);
+    }
 }
 
 /// How a sign-in goes wrong.
@@ -345,6 +386,20 @@ async fn healthz_answers_without_sign_in(#[case] issuer: Option<&str>) {
 
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("text"), "ok");
+}
+
+#[tokio::test]
+async fn healthz_is_refused_under_an_unknown_host() {
+    let server = serve(None, None).await;
+
+    let response = reqwest::Client::new()
+        .get(format!("{}/healthz", server.base))
+        .header(header::HOST, "evil.example")
+        .send()
+        .await
+        .expect("send");
+
+    assert_eq!(response.status(), 403);
 }
 
 #[rstest]
