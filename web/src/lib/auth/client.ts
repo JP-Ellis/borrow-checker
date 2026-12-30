@@ -1,5 +1,6 @@
 /** The server's `/auth/` routes. Each function fails as `call` does. */
 import {
+  type ApiError,
   type AuthInfo,
   type CreatedToken,
   type DeviceAnswer,
@@ -46,6 +47,11 @@ export function deviceRequest(code: string): Promise<DeviceRequest> {
 export function answerDevice(code: string, approve: boolean): Promise<undefined> {
   const answer: DeviceAnswer = { approve };
   return request(devicePath(code), post(answer), isEmpty);
+}
+
+/** Opens the message about a write that may have run, as `mayHaveRun` says. */
+export function noAnswer({ status }: ApiError): string {
+  return status === undefined ? 'No answer came' : 'The server answered with an error';
 }
 
 function devicePath(code: string): string {

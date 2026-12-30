@@ -1,6 +1,10 @@
 <script lang="ts">
 import type { AccountEntry } from '#lib/account-links.ts';
+import { me } from '#lib/auth/client.ts';
+import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+import { resource } from '#lib/resource.svelte.ts';
 import { useSettings } from '#lib/stores/settings.svelte.ts';
+import AccessSection from './access/AccessSection.svelte';
 import AccountsSection from './accounts/AccountsSection.svelte';
 import BackupSection from './BackupSection.svelte';
 import CurrenciesSection from './CurrenciesSection.svelte';
@@ -24,21 +28,37 @@ const { wanted, backup, entry, onentered }: Props = $props();
 
 const { info } = useSettings();
 
+/** Whether the server signs people in, and who is signed in. */
+const auth = resource(
+  () => 'me' as const,
+  () => me(),
+);
+/** Access shows once the server has said that it signs people in. */
+const sections = $derived(SECTIONS.filter(({ id }) => id !== 'access' || auth.value?.enabled));
+
 const linked = $derived(sectionFromQuery(wanted));
 /** A press opens a section and leaves the URL. A link to another one wins. */
-let section = $derived(linked);
+let chosen = $derived(linked);
+const section = $derived(chosen === 'access' && auth.value?.enabled === false ? 'general' : chosen);
 </script>
+
+<!-- A sign-in in another tab can let a failed request through. -->
+<svelte:window
+  onfocus={() => {
+    if (auth.value === undefined) auth.refetch();
+  }}
+/>
 
 <div class="settings">
   <nav aria-label="settings sections">
     <div class="heading">Settings</div>
-    {#each SECTIONS as { id, label } (id)}
+    {#each sections as { id, label } (id)}
       <button
         type="button"
         aria-current={section === id ? 'page' : undefined}
         data-testid={`settings-nav-${id}`}
         onclick={() => {
-          section = id;
+          chosen = id;
         }}
       >
         {label}
@@ -56,6 +76,12 @@ let section = $derived(linked);
       <BackupSection wanted={backup} />
     {:else if section === 'transfers'}
       <TransfersSection />
+    {:else if section === 'access'}
+      {#if auth.value}
+        <AccessSection user={auth.value.user} />
+      {:else if auth.error}
+        <ErrorBanner message={`Error loading the sign-in: ${auth.error.message}`} />
+      {/if}
     {/if}
   </div>
 </div>

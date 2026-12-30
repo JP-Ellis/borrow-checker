@@ -92,9 +92,8 @@ function lookUp(event: SubmitEvent): void {
 }
 
 /** Words an answer that may have taken effect, though it did not say so. */
-function unsure(host: string, done: string, { status, message }: ApiError): string {
-  const opening = status === undefined ? 'No answer came' : 'The server answered with an error';
-  return `${opening}, so ${host} may have been ${done}. Check with borrow-checker token list. (${message})`;
+function unsure(host: string, done: string, error: ApiError): string {
+  return `${routes.noAnswer(error)}, so ${host} may have been ${done}. Check with borrow-checker token list. (${error.message})`;
 }
 
 function answer(approve: boolean): void {
