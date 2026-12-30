@@ -1074,6 +1074,38 @@ async fn a_machine_token_is_refused(#[case] name: &str, #[case] hours: i64, #[ca
     json_body::<BcError>(response).await;
 }
 
+#[tokio::test]
+async fn a_credential_revoked_during_a_request_makes_no_token() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let store = server.store().await;
+    let users = store.users_named("alex").await.expect("find the user");
+    let user = users.first().expect("a user").id;
+    let body = json!({ "name": "nas", "expires_at": in_hours(24) }).to_string();
+    let authority = server.base.strip_prefix("http://").expect("an address");
+    let mut stream = TcpStream::connect(authority).await.expect("connect");
+
+    let head = format!(
+        "POST /auth/tokens HTTP/1.1\r\nhost: {authority}\r\nauthorization: {}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\n\
+         expect: 100-continue\r\nconnection: close\r\n\r\n",
+        credentials.login,
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await.expect("send");
+    // The server asks for the body once it has checked the credential.
+    let mut go_ahead = [0; 25];
+    stream.read_exact(&mut go_ahead).await.expect("read");
+    assert_eq!(&go_ahead, b"HTTP/1.1 100 Continue\r\n\r\n");
+    store.revoke_everything(user).await.expect("revoke");
+    stream.write_all(body.as_bytes()).await.expect("send");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.expect("read");
+
+    assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
+    assert_eq!(store.tokens(None).await.expect("list"), []);
+}
+
 #[rstest]
 #[case::list("GET /auth/tokens")]
 #[case::create("POST /auth/tokens")]
@@ -1405,6 +1437,10 @@ async fn another_site_cannot_approve_a_code() {
 #[rstest]
 #[case::empty("", "unnamed computer")]
 #[case::control_character("a\u{7}b", "ab")]
+#[case::invisible_characters(
+    "l\u{202e}a\u{2066}p\u{200b}t\u{feff}o\u{ad}p\u{61c}\u{200e}\u{2060}",
+    "laptop"
+)]
 #[case::long(&"x".repeat(200), &"x".repeat(64))]
 #[tokio::test]
 async fn a_computer_name_is_cleaned(#[case] host: &str, #[case] shown: &str) {
