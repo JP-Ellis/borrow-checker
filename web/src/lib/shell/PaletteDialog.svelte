@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, untrack } from 'svelte';
+import { onMount, tick, untrack } from 'svelte';
 import { call } from '#lib/api/generated/contract.ts';
 import AccountPathLabel from '#lib/components/AccountPathLabel.svelte';
 import { today } from '#lib/period.ts';
@@ -148,16 +148,23 @@ function enter() {
   else place(outcome.edit);
 }
 
+/** Moves the highlight, and scrolls its row into the list's view. */
+async function move(index: number) {
+  selected = Math.max(0, Math.min(index, view.suggestions.length - 1));
+  await tick();
+  document.getElementById(`palette-opt-${selected}`)?.scrollIntoView({ block: 'nearest' });
+}
+
 function onkeydown(event: KeyboardEvent) {
   switch (event.key) {
     case 'Escape':
       onclose();
       break;
     case 'ArrowDown':
-      selected = Math.max(0, Math.min(selected + 1, view.suggestions.length - 1));
+      void move(selected + 1);
       break;
     case 'ArrowUp':
-      selected = Math.max(0, selected - 1);
+      void move(selected - 1);
       break;
     case 'Tab':
       // With nothing to insert, Tab moves the focus.

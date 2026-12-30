@@ -144,3 +144,19 @@ test('the whole palette list is in reach on a short phone under the banner', asy
   await expect.poll(() => last?.getBoundingClientRect().bottom).toBeLessThanOrEqual(480);
   expect(palette.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(480);
 });
+
+test('the arrow keys keep the selected palette row in view', async () => {
+  await page.viewport(375, 300);
+  await shell({ enabled: false });
+  await userEvent.keyboard('{Control>}k{/Control}');
+  const list = palette.getByRole('listbox').element();
+  const options = () => palette.getByRole('option').elements();
+  await expect.poll(() => options().length).toBeGreaterThan(1);
+  expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+
+  await userEvent.keyboard('{ArrowDown}'.repeat(options().length - 1));
+
+  await expect
+    .poll(() => options().at(-1)?.getBoundingClientRect().bottom)
+    .toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1);
+});
