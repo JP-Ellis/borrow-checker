@@ -42,6 +42,11 @@ const CARDS = [
     path: '/__test/page/settings/transfers',
     description: 'Suggested transfers: loading, failed, empty, a running merge and a failed one.',
   },
+  {
+    title: 'Access',
+    path: '/__test/page/settings/access',
+    description: 'Computers and machine tokens: loading, failed, empty, expired and confirmations.',
+  },
 ];
 </script>
 

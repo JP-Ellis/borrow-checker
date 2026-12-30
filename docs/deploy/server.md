@@ -234,6 +234,9 @@ users of the machine could read it.
 `borrow-checker token list` shows your tokens, and
 `borrow-checker token revoke media-backup` revokes one, by its name or ID.
 
+In the web app, the Access section of the settings lists your computers and
+machine tokens. It revokes them, creates machine tokens and signs you out.
+
 ### How long access lasts
 
 A browser session ends 7 days after sign-in, or when the person signs out.

@@ -7,6 +7,7 @@ it.each([
   ['accounts', 'accounts'],
   ['backup', 'backup'],
   ['transfers', 'transfers'],
+  ['access', 'access'],
   ['Backup', 'general'],
   ['', 'general'],
   [null, 'general'],

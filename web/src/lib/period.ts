@@ -82,9 +82,13 @@ export function periodOptions(defaults: PeriodDefaults): PeriodOption[] {
   return PERIOD_OPTIONS.filter(([name]) => periodFromName(name, defaults) !== null);
 }
 
-/** Today in the browser's time zone. */
-export function today(): IsoDate {
-  const now = new Date();
+/** The day `now` falls on in the local time zone. */
+export function isoDate(now: Date): IsoDate {
   const pad = (part: number, width: number) => String(part).padStart(width, '0');
   return [pad(now.getFullYear(), 4), pad(now.getMonth() + 1, 2), pad(now.getDate(), 2)].join('-');
+}
+
+/** Today in the browser's time zone. */
+export function today(): IsoDate {
+  return isoDate(new Date());
 }
