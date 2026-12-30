@@ -17,6 +17,7 @@ use reqwest::StatusCode;
 use reqwest::Url;
 use reqwest::header;
 
+use crate::credentials::Credentials;
 use crate::error::CliError;
 use crate::error::CliResult;
 
@@ -34,17 +35,33 @@ const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
 
 // MARK: Selection
 
+/// Where the token for a server came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TokenSource {
+    /// `BC_TOKEN`, or `[remote] token`.
+    Configured,
+    /// The [`Credentials`] file.
+    Stored,
+    /// There is no token.
+    None,
+}
+
 /// The server a command runs on, and the token to send it.
 ///
 /// [`bc_config::RemoteSection::token_for`] decides whether this server may
-/// receive the configured token.
+/// receive the configured token. The stored token is used when no configured
+/// one is sent.
 #[derive(Debug, Clone)]
 pub struct Remote {
     /// The server's address, which holds no credentials.
     pub url: Url,
-    /// `BC_TOKEN`, or the `[remote] token` meant for this server.
+    /// The token to send.
     pub token: Option<Token>,
-    /// Whether the config file holds a token for another server.
+    /// Where [`token`](Self::token) came from.
+    pub source: TokenSource,
+    /// Whether the config file holds a token for another server, and this one
+    /// gets none.
     pub token_withheld: bool,
 }
 
@@ -55,6 +72,8 @@ impl Remote {
     ///
     /// * `flag` - The value of `--server`, if given.
     /// * `settings` - Settings whose `[remote]` table includes the environment.
+    /// * `credentials` - The stored tokens, read only if a server is selected
+    ///   and no configured token goes to it.
     ///
     /// # Returns
     ///
@@ -63,27 +82,30 @@ impl Remote {
     ///
     /// # Errors
     ///
-    /// Returns [`CliError::Arg`] for an address [`parse_url`] refuses.
-    pub fn select(flag: Option<&str>, settings: &bc_config::Settings) -> CliResult<Option<Self>> {
-        let (raw, source) = match flag {
-            Some(raw) => (raw, "--server"),
-            None => (
-                settings.remote().url().unwrap_or_default(),
-                "BC_SERVER or [remote] url",
-            ),
-        };
-        if raw.is_empty() {
+    /// Returns [`CliError::Arg`] for an address [`parse_url`] refuses, or a
+    /// credentials file that [`Credentials::get`] refuses.
+    pub fn select(
+        flag: Option<&str>,
+        settings: &bc_config::Settings,
+        credentials: &Credentials,
+    ) -> CliResult<Option<Self>> {
+        let Some((raw, named_by)) = address(flag, settings) else {
             return Ok(None);
-        }
-        let url = parse_url(raw, source)?;
-        let (token, token_withheld) = match settings.remote().token_for(&url) {
-            TokenFor::Send(token) => (Some(token.clone()), false),
-            TokenFor::Withheld => (None, true),
-            TokenFor::Unset => (None, false),
         };
+        let url = parse_url(raw, named_by)?;
+        let configured = settings.remote().token_for(&url);
+        let (token, source) = if let TokenFor::Send(token) = configured {
+            (Some(token.clone()), TokenSource::Configured)
+        } else if let Some(stored) = credentials.get(&url)? {
+            (Some(stored.token), TokenSource::Stored)
+        } else {
+            (None, TokenSource::None)
+        };
+        let token_withheld = token.is_none() && matches!(configured, TokenFor::Withheld);
         Ok(Some(Self {
             url,
             token,
+            source,
             token_withheld,
         }))
     }
@@ -99,6 +121,22 @@ impl Remote {
             );
         }
     }
+}
+
+/// The address of the selected server and where it was given, or `None` for
+/// the local ledger. The arguments are those of [`Remote::select`].
+pub fn address<'a>(
+    flag: Option<&'a str>,
+    settings: &'a bc_config::Settings,
+) -> Option<(&'a str, &'static str)> {
+    let (raw, named_by) = match flag {
+        Some(raw) => (raw, "--server"),
+        None => (
+            settings.remote().url().unwrap_or_default(),
+            "BC_SERVER or [remote] url",
+        ),
+    };
+    (!raw.is_empty()).then_some((raw, named_by))
 }
 
 /// Parses a server's address.
@@ -457,14 +495,15 @@ impl RemoteClient {
     ) -> Failure {
         let url = self.url();
         let problem = match (status, error) {
-            (StatusCode::UNAUTHORIZED, _) if self.remote.token.is_some() => format!(
-                "{url} refused the token in BC_TOKEN or [remote] token. It must be the \
-                 server's own [server] token."
-            ),
-            (StatusCode::UNAUTHORIZED, _) => format!(
-                "{url} wants a token. Put the server's [server] token in BC_TOKEN, or in \
-                 [remote] token beside this server's [remote] url."
-            ),
+            (StatusCode::UNAUTHORIZED, _) if self.remote.source == TokenSource::Configured => {
+                format!(
+                    "{url} refused the token in BC_TOKEN or [remote] token. It must be the \
+                     server's own [server] token or a token from borrow-checker token create."
+                )
+            }
+            (StatusCode::UNAUTHORIZED, _) => {
+                format!("{url} wants you to sign in. Run borrow-checker login {url}")
+            }
             // The client sends no `Origin`, so the server's own 403 is about the
             // host name.
             (StatusCode::FORBIDDEN, Some(_)) => format!(

@@ -277,6 +277,33 @@ pub(crate) fn files_under(dir: &Path) -> BTreeSet<PathBuf> {
     found
 }
 
+/// The bearer token of each request in `requests`.
+fn bearers(requests: &mpsc::Receiver<(usize, String)>) -> Vec<Option<String>> {
+    requests
+        .try_iter()
+        .map(|(_, text)| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("authorization: Bearer "))
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+/// Keeps `token` for the server at `address`, as the CLI on `ctx` would.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn store_token(ctx: &TestContext, address: SocketAddr, token: &str) {
+    let dir = ctx.home_dir.path().join(".local/state/borrow-checker");
+    std::fs::create_dir_all(&dir).expect("state dir");
+    let file = dir.join("credentials.toml");
+    std::fs::write(
+        &file,
+        format!("[[server]]\norigin = \"http://{address}\"\ntoken = \"{token}\"\n"),
+    )
+    .expect("write");
+    #[cfg(unix)]
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+}
+
 // MARK: Failures
 
 #[test]
@@ -315,7 +342,7 @@ fn a_write_is_sent_once_when_the_connection_closes_unanswered() {
 #[case::refused_token(
     "tag create a",
     Some(("401 Unauthorized", r#"{"kind":"validation","detail":"x"}"#)),
-    "in BC_TOKEN, or in [remote] token beside this server's [remote] url",
+    "wants you to sign in. Run borrow-checker login http://127.0.0.1:",
     false
 )]
 #[case::refused_host(
@@ -375,7 +402,8 @@ fn each_failure_says_what_to_do_and_whether_a_change_may_have_been_made(
     &["refused", "not sent"],
     1,
     1_i32,
-    "refused the token in BC_TOKEN"
+    "refused the token in BC_TOKEN or [remote] token. It must be the server's own [server] \
+     token or a token from borrow-checker token create."
 )]
 #[case::too_large(
     &[
@@ -571,21 +599,71 @@ fn a_token_in_the_config_file_goes_only_to_the_server_beside_it(
     let (code, _, stderr) = run(cmd.args(args));
 
     assert_eq!(code, Some(0_i32), "{stderr}");
-    let received: Vec<Option<String>> = requests
-        .try_iter()
-        .map(|(_, text)| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("authorization: Bearer "))
-                .map(str::to_owned)
-        })
-        .collect();
-    assert_eq!(received, [sent.map(str::to_owned)]);
+    assert_eq!(bearers(&requests), [sent.map(str::to_owned)]);
     let notes = stderr
         .matches(&format!(
             "so http://{address}/ gets none. To send this server a token, set BC_TOKEN"
         ))
         .count();
     assert_eq!(notes, usize::from(sent.is_none()), "{stderr}");
+}
+
+/// The config file names the server in `configured_for`, with the token `file`.
+#[rstest]
+#[case::the_variable_over_the_rest(Some("env"), Some("ADDRESS"), "env")]
+#[case::the_config_file_over_the_stored(None, Some("ADDRESS"), "file")]
+#[case::the_stored_one_alone(None, None, "stored")]
+#[case::the_stored_one_when_the_config_token_is_for_another_server(
+    None,
+    Some("127.0.0.1:9"),
+    "stored"
+)]
+fn the_token_sent_is(
+    #[case] variable: Option<&str>,
+    #[case] configured_for: Option<&str>,
+    #[case] sent: &str,
+) {
+    let ctx = TestContext::new();
+    let tags = response("200 OK", "", r#"{"value":[],"warnings":[]}"#);
+    let (address, requests) = scripted(vec![tags]);
+    store_token(&ctx, address, "stored");
+    if let Some(named) = configured_for {
+        let host = named.replace("ADDRESS", &address.to_string());
+        write_user_config(
+            &ctx,
+            &format!("[remote]\nurl = 'http://{host}'\ntoken = 'file'\n"),
+        );
+    }
+
+    let (code, _, stderr) = run(client(&ctx)
+        .envs(variable.map(|token| ("BC_TOKEN", token)))
+        .args(["--server", &format!("http://{address}")])
+        .args(["-vvv", "tag", "list"]));
+
+    assert_eq!(code, Some(0_i32), "{stderr}");
+    assert_eq!(bearers(&requests), [Some(sent.to_owned())]);
+    assert!(!stderr.contains("gets none"), "{stderr}");
+    assert!(!stderr.contains("stored"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_external_subcommand_gets_the_stored_token() {
+    let ctx = TestContext::new();
+    let home = ctx.home_dir.path();
+    let (address, _requests) = scripted(Vec::new());
+    store_token(&ctx, address, "stored");
+    let stub = home.join("borrow-checker-token");
+    std::fs::write(&stub, "#!/bin/sh\nprintf '%s' \"$BC_TOKEN\"\n").expect("write");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let (code, stdout, stderr) = run(client(&ctx).env("PATH", home).args([
+        "--server",
+        &format!("http://{address}"),
+        "token",
+    ]));
+
+    assert_eq!((code, stdout.as_str()), (Some(0_i32), "stored"), "{stderr}");
 }
 
 #[test]
@@ -602,8 +680,7 @@ fn an_import_finishes_after_its_client_has_gone() {
     write_user_config(&ctx, &ledger_config(&ctx));
     let server = Server::start(&ctx, None);
 
-    let mut child = common::cli()
-        .env("HOME", ctx.home_dir.path().join("docs"))
+    let mut child = common::cli(&ctx.home_dir.path().join("docs"))
         .args(["--server", server.url(), "sync", "--all"])
         .spawn()
         .expect("spawn");

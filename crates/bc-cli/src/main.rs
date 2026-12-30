@@ -9,6 +9,7 @@ mod backend;
 mod cli;
 mod commands;
 mod context;
+mod credentials;
 mod error;
 mod external;
 mod logging;
@@ -20,6 +21,7 @@ use crate::cli::Cli;
 use crate::cli::Commands;
 use crate::cli::GlobalArgs;
 use crate::context::AppContext;
+use crate::credentials::Credentials;
 use crate::error::CliError;
 use crate::error::CliResult;
 use crate::error::exit_code;
@@ -156,10 +158,15 @@ fn load_settings() -> CliResult<bc_config::Settings> {
 ///
 /// # Errors
 ///
-/// Returns [`CliError::Arg`] for an address that [`Remote::select`] refuses,
-/// or when `--db-path` names a local ledger while a server is selected.
+/// Returns [`CliError::Arg`] for what [`Remote::select`] refuses, or when
+/// `--db-path` names a local ledger while a server is selected.
 fn choose_remote(global: &GlobalArgs, settings: &bc_config::Settings) -> CliResult<Option<Remote>> {
-    let selected = Remote::select(global.server.as_deref(), settings)?;
+    let flag = global.server.as_deref();
+    // The local ledger needs no home directory to keep tokens in.
+    let selected = match remote::address(flag, settings) {
+        Some(_) => Remote::select(flag, settings, &Credentials::locate()?)?,
+        None => None,
+    };
     match (&selected, &global.db_path) {
         (Some(remote), Some(_)) => Err(CliError::Arg(format!(
             "--db-path names a ledger on this machine, but commands run on {}. To use the local \

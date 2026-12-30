@@ -52,11 +52,8 @@ fn the_chosen_ledger_reaches_the_child(#[case] args: &[&str], #[case] told: &str
 
 #[test]
 fn an_unknown_subcommand_keeps_the_usage_error() {
-    let out = assert_cmd::Command::cargo_bin("borrow-checker")
-        .expect("bin")
-        .arg("frobnicate")
-        .output()
-        .expect("run");
+    let ctx = crate::common::TestContext::new();
+    let out = ctx.bare_command().arg("frobnicate").output().expect("run");
     assert_eq!(out.status.code(), Some(2_i32));
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("unrecognized subcommand 'frobnicate'"),
@@ -73,8 +70,9 @@ fn help_lists_external_subcommands_on_path() {
     std::fs::write(&demo, b"#!/bin/sh\n").expect("write");
     std::fs::set_permissions(&demo, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 
-    let out = assert_cmd::Command::cargo_bin("borrow-checker")
-        .expect("bin")
+    let ctx = crate::common::TestContext::new();
+    let out = ctx
+        .bare_command()
         .env("PATH", bin.path())
         .arg("--help")
         .output()
