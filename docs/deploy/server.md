@@ -255,10 +255,23 @@ who runs the server:
 borrow-checker --server "" token revoke --user alex
 ```
 
-The name is the one that `borrow-checker --server "" token list` shows. The
-server need not stop. When two people have the same name, the command ends
-nothing. Revoke their tokens one at a time by ID, and their browser sessions end
-within 7 days.
+The command names the auth file that it changes. If the server gets its database
+from `--db-path` or `BC_DB__PATH`, for example in its systemd unit, give the
+command the same one. Otherwise it may change another file and report success.
+The server need not stop.
+
+The name is the display name that the provider gave. `token list` shows only
+people who have a token. When nobody has the name, the command lists the names
+that it knows.
+
+Two users can have one name, for example after the issuer URL changes or an
+account is created again at the provider. `--user` then ends nothing, and lists
+each user's ID, issuer, and live sessions and tokens. End each one that belongs
+to the person:
+
+```sh
+borrow-checker --server "" token revoke --user-id 3
+```
 
 ### The auth file
 
@@ -266,7 +279,7 @@ Users, sessions and tokens are in `<db file name>.auth`, beside the database,
 with its own `-wal` and `-shm` files. A ledger backup does not include it.
 Exclude all three from backups of the machine too, because restoring them would
 bring back revoked tokens. Losing them signs everybody out, and loses nothing
-else.
+else. To sign everybody out on purpose, stop the server and delete all three.
 
 On the server's own machine, `token list` and `token revoke` with no server
 selected read this file, and cover everybody's tokens. `--db-path` or the config
