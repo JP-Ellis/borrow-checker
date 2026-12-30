@@ -7,6 +7,8 @@
 )]
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
+use std::path::Path;
+
 use axum::http::header;
 use bc_api::BcError;
 use bc_config::ServerAuth;
@@ -119,14 +121,7 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
         Some(url) => {
             let secret_file = dir.path().join("client-secret");
             std::fs::write(&secret_file, format!("{CLIENT_SECRET}\n")).expect("write the secret");
-            let config: ServerAuth = serde_json::from_value(json!({
-                "issuer": url,
-                "client_id": CLIENT_ID,
-                "client_secret_file": secret_file,
-                "public_url": public_url.unwrap_or(&base),
-                "group": "finance",
-            }))
-            .expect("sign-in settings");
+            let config = auth_settings(url, &secret_file, public_url.unwrap_or(&base));
             Some(Auth::open(&config, &db_path).await.expect("open sign-in"))
         }
         None => None,
@@ -139,6 +134,29 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
             .expect("serve");
     });
     Running { base, dir, serving }
+}
+
+/// The `[server.auth]` settings of a test server, read from the environment as
+/// the server reads them.
+fn auth_settings(issuer: &str, secret_file: &Path, public_url: &str) -> ServerAuth {
+    let secret_path = secret_file.to_str().expect("a UTF-8 path");
+    for (key, value) in [
+        ("ISSUER", issuer),
+        ("CLIENT_ID", CLIENT_ID),
+        ("CLIENT_SECRET_FILE", secret_path),
+        ("PUBLIC_URL", public_url),
+        ("GROUP", "finance"),
+    ] {
+        // SAFETY: nextest runs each test in its own process, and only this
+        // thread of the test reads or writes the environment.
+        unsafe { std::env::set_var(format!("BC_SERVER__AUTH__{key}"), value) }
+    }
+    bc_config::Settings::load()
+        .expect("settings")
+        .server()
+        .auth()
+        .expect("server.auth")
+        .clone()
 }
 
 /// GETs `url` as a browser holding `cookie`, without following a redirect.

@@ -26,7 +26,7 @@ pub(crate) struct RawServerAuth {
 }
 
 /// How the server signs people in, from the `[server.auth]` section.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[non_exhaustive]
 pub struct ServerAuth {
     /// URL of the OIDC issuer, as configured.
@@ -96,7 +96,7 @@ impl RawServerAuth {
     /// missing, empty or not valid.
     pub(crate) fn validate(self) -> Result<ServerAuth, ConfigError> {
         let issuer = required("issuer", self.issuer)?;
-        require_https("issuer", &parse_url("issuer", &issuer)?)?;
+        check_issuer(&issuer)?;
         let client_id = required("client-id", self.client_id)?;
         let client_secret_file =
             PathBuf::from(required("client-secret-file", self.client_secret_file)?);
@@ -191,6 +191,53 @@ fn require_https(key: &str, url: &Url) -> Result<(), ConfigError> {
     }
 }
 
+/// Checks `server.auth.issuer`.
+///
+/// The issuer is compared as text at sign-in, so it must already be the URL
+/// that the parser reads it as. The one exception is a bare host, which the
+/// parser ends with a slash.
+///
+/// # Arguments
+///
+/// * `raw` - The configured value.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Validation`] when `raw` is not a URL, is not `https`
+/// (or `http` on loopback), holds a user name, password, query or fragment, or
+/// differs from the URL it parses to.
+fn check_issuer(raw: &str) -> Result<(), ConfigError> {
+    let url = parse_url("issuer", raw)?;
+    require_https("issuer", &url)?;
+    if has_user_info(&url) || url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid(
+            "issuer",
+            "must not hold a user name, query or fragment",
+        ));
+    }
+    let bare_host = url.path() == "/" && url.as_str().strip_suffix('/') == Some(raw);
+    if url.as_str() != raw && !bare_host {
+        return Err(invalid(
+            "issuer",
+            "must be written as a normal URL, such as https://host/path",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `url` holds a user name or password.
+///
+/// # Arguments
+///
+/// * `url` - The parsed value.
+///
+/// # Returns
+///
+/// `true` when it holds either.
+fn has_user_info(url: &Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
+}
+
 /// Parses `server.auth.public-url`.
 ///
 /// # Arguments
@@ -208,11 +255,7 @@ fn require_https(key: &str, url: &Url) -> Result<(), ConfigError> {
 fn parse_public_url(raw: &str) -> Result<Url, ConfigError> {
     let url = parse_url("public-url", raw)?;
     require_https("public-url", &url)?;
-    if url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() || has_user_info(&url)
     {
         return Err(invalid("public-url", "must end after the host and port"));
     }
