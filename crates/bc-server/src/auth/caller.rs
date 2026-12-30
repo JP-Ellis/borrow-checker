@@ -71,7 +71,7 @@ pub(crate) async fn caller(auth: &Auth, headers: &HeaderMap) -> Result<Option<Ca
 ///
 /// The response.
 pub(crate) fn unauthorized(auth: &Auth) -> Response {
-    let url = auth.public_url.origin().ascii_serialization();
+    let url = auth.origin();
     let mut response = guard::refuse(
         StatusCode::UNAUTHORIZED,
         &format!("sign in to use this server; run borrow-checker login {url}"),
@@ -90,6 +90,6 @@ pub(crate) fn unauthorized(auth: &Auth) -> Response {
 pub(crate) fn unavailable(error: StoreError) -> Response {
     tracing::error!(%error, "cannot use the sign-in store");
     let body =
-        BcError::Internal("the server cannot check who is signed in; its log says why".to_owned());
+        BcError::Internal("the server cannot use its sign-in store; its log says why".to_owned());
     (crate::status_for(&body), axum::Json(body)).into_response()
 }

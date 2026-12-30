@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
+use bc_api::TokenKind;
 use bc_config::Token;
 use jiff::Timestamp;
 use sqlx::SqlitePool;
@@ -24,7 +25,6 @@ use sqlx::sqlite::SqliteJournalMode;
 use crate::auth::Caller;
 use crate::auth::LOGIN_IDLE_DAYS;
 use crate::auth::SESSION_DAYS;
-use crate::auth::TokenKind;
 use crate::auth::TokenRecord;
 use crate::auth::User;
 use crate::auth::secret;
@@ -68,6 +68,22 @@ pub enum StoreError {
     Database(#[from] sqlx::Error),
 }
 
+/// A token's kind as the database stores it.
+const fn kind_text(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Login => "login",
+        TokenKind::Machine => "machine",
+    }
+}
+
+/// What a token's secret starts with.
+const fn prefix(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Login => "bcl_",
+        TokenKind::Machine => "bcm_",
+    }
+}
+
 /// A row of `tokens`, with its owner.
 #[derive(sqlx::FromRow)]
 struct TokenRow {
@@ -104,7 +120,7 @@ impl TokenRow {
         let expires_at = timestamp(self.expiry())?;
         let Some(kind) = [TokenKind::Login, TokenKind::Machine]
             .into_iter()
-            .find(|kind| kind.as_str() == self.kind)
+            .find(|kind| kind_text(*kind) == self.kind)
         else {
             let problem = format!("unknown token kind {:?}", self.kind);
             return Err(sqlx::Error::Decode(problem.into()).into());
@@ -424,12 +440,12 @@ impl AuthStore {
             .bind(user)
             .fetch_one(&self.pool)
             .await?;
-        let token = secret::generate(kind.prefix());
+        let token = secret::generate(prefix(kind));
         let row = TokenRow {
             id: secret::id(),
             user_id: user,
             user_name,
-            kind: kind.as_str().to_owned(),
+            kind: kind_text(kind).to_owned(),
             name: name.to_owned(),
             created_at: now.as_second(),
             last_used_at: None,
@@ -480,7 +496,7 @@ impl AuthStore {
     pub async fn token(&self, secret: &str, now: Timestamp) -> Result<Option<Caller>, StoreError> {
         let Some(kind) = [TokenKind::Login, TokenKind::Machine]
             .into_iter()
-            .find(|kind| secret.starts_with(kind.prefix()))
+            .find(|kind| secret.starts_with(prefix(*kind)))
         else {
             return Ok(None);
         };
@@ -491,7 +507,7 @@ impl AuthStore {
              WHERE hash = ? AND kind = ?",
         )
         .bind(secret::hash(secret).as_slice())
-        .bind(kind.as_str())
+        .bind(kind_text(kind))
         .fetch_optional(&self.pool)
         .await?;
         let seconds = now.as_second();
@@ -757,7 +773,6 @@ mod tests {
 
     use super::*;
     use crate::auth::Caller;
-    use crate::auth::TokenKind;
     use crate::auth::TokenRecord;
     use crate::auth::User;
 

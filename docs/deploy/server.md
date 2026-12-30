@@ -170,9 +170,42 @@ These answer without sign-in, and none of them holds ledger data:
 - the web app's static files, except `index.html`
 - the sign-in pages, `/auth/login`, `/auth/callback` and `/auth/signed-out`
 - `/healthz`, which answers 200 while the server runs, for deployment checks
+- `/auth/device` and `/auth/device/poll`, with which a computer asks to
+  [sign in](#sign-in-a-computer)
 
 The [request checks](#request-checks) still apply, so a health check must name an
 allowed host.
+
+### Sign in a computer
+
+A computer without a browser session signs in with a code:
+
+1. It asks the server for a login, and shows a code such as `WDJB-MJHT`.
+1. A signed-in person looks the code up in their browser. They see the name the
+   computer gave itself and the address it asked from, and approve or deny it.
+1. The computer collects a login token that belongs to that person.
+
+**Approve only a code that your own computer shows.** The token gives full
+access to the ledger. The computer chooses its own name, so a familiar name
+proves nothing.
+
+A code lasts 10 minutes and works once. After ten wrong codes in 10 minutes, a
+person must wait before they try another. The server holds at most 100 logins at
+a time, and a restart ends them.
+
+The address is the last entry of `X-Forwarded-For` when the proxy connects from
+loopback, so the proxy must add the client's address to that header. Otherwise it
+is the address that connected to the server. For a server in a container behind a
+proxy on the host, that is the address of the container network's bridge, such as
+`172.17.0.1`, for every computer. The address is there to read. The server allows
+and refuses nothing by it.
+
+### Machine tokens
+
+A machine token is for a program, such as a backup job. A signed-in person
+creates it with a name and an expiry date. It has full access to the ledger, but
+it cannot list, create or revoke tokens, or approve a computer. The server shows
+a token once and cannot show it again.
 
 ### How long access lasts
 

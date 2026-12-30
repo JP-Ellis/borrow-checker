@@ -19,8 +19,10 @@ import type {
   CommodityPatch,
   Cost,
   CreatedAccounts,
+  CreatedToken,
   DeclarationKindInfo,
   DepreciationPolicyDto,
+  DevicePoll,
   DiscardPreview,
   EffectiveDate,
   ExportLedgerArgs,
@@ -32,6 +34,7 @@ import type {
   MetaValueDto,
   MetadataKeyUsage,
   NetWorth,
+  NewToken,
   NoArgs,
   Period,
   PostingAmount,
@@ -45,6 +48,7 @@ import type {
   SetLoanTermsArgs,
   SourceStatusInfo,
   SyncReport,
+  TokenInfo,
   UpdateImportProfileArgs,
 } from '../../web/src/lib/api/generated/contract.js';
 import type { Wire } from './wire.js';
@@ -863,6 +867,37 @@ import type { Wire } from './wire.js';
     "Expenses:Dining"
   ]
 }) satisfies Wire<ImportBlocker>;
+({
+  "id": "token1",
+  "kind": "login",
+  "name": "laptop",
+  "created_at": "1970-01-01T00:00:00Z",
+  "last_used_at": "1970-01-01T00:00:00Z",
+  "expires_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<TokenInfo>;
+({
+  "token": "bcm_example",
+  "info": {
+    "id": "token2",
+    "kind": "machine",
+    "name": "backup",
+    "created_at": "1970-01-01T00:00:00Z",
+    "last_used_at": null,
+    "expires_at": "1970-01-01T00:00:00Z"
+  }
+}) satisfies Wire<CreatedToken>;
+({
+  "name": "backup",
+  "expires_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<NewToken>;
+({
+  "status": "pending"
+}) satisfies Wire<DevicePoll>;
+({
+  "status": "approved",
+  "token": "bcl_example",
+  "user": "alex"
+}) satisfies Wire<DevicePoll>;
 ({
   "value": null,
   "warnings": [

@@ -7,11 +7,17 @@
 )]
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
+use core::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::http::header;
 use bc_api::BcError;
+use bc_api::CreatedToken;
+use bc_api::DeviceCode;
+use bc_api::DeviceRequest;
+use bc_api::TokenInfo;
+use bc_api::TokenKind;
 use bc_config::ServerAuth;
 use bc_server::auth::Auth;
 use bc_server::auth::AuthStore;
@@ -135,9 +141,13 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
 
     let (shared, _restart) = bc_server::Shared::new(app, vec![ALLOWED_HOST.to_owned()], None, auth);
     let serving = tokio::spawn(async move {
-        axum::serve(listener, bc_server::router(shared))
-            .await
-            .expect("serve");
+        let router = bc_server::router(shared);
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("serve");
     });
     Running { base, dir, serving }
 }
@@ -467,7 +477,6 @@ async fn the_signed_out_page_needs_no_session() {
 #[case::login("GET /auth/login")]
 #[case::callback("GET /auth/callback")]
 #[case::signed_out("GET /auth/signed-out")]
-#[case::logout("POST /auth/logout")]
 #[tokio::test]
 async fn sign_in_routes_are_404_without_sign_in(#[case] request: &str) {
     let server = serve(None, None).await;
@@ -540,10 +549,15 @@ struct Credentials {
 
 /// Stores a session and tokens for the user `alex`.
 async fn credentials(server: &Running) -> Credentials {
+    credentials_of(server, "alex").await
+}
+
+/// Stores a session and tokens for the user `name`.
+async fn credentials_of(server: &Running, name: &str) -> Credentials {
     let store = server.store().await;
     let now = Timestamp::now();
     let user = store
-        .upsert_user("https://login.example.com", "subject-2", "alex")
+        .upsert_user("https://login.example.com", name, name)
         .await
         .expect("store the user");
     let session = store
@@ -866,7 +880,7 @@ async fn an_expired_session_is_401() {
     let server = start(NO_ISSUER).await;
     let store = server.store().await;
     let user = store
-        .upsert_user("https://login.example.com", "subject-2", "alex")
+        .upsert_user("https://login.example.com", "alex", "alex")
         .await
         .expect("store the user");
     let begun = Timestamp::now()
@@ -982,4 +996,387 @@ async fn sessions_survive_a_restart() {
     let response = send(&restarted, "POST /rpc/list_tags", &headers).await;
 
     assert_eq!(response.status(), 200);
+}
+
+// MARK: Tokens
+
+/// Sends `body` as JSON to `path`, with `headers`.
+async fn post(server: &Running, path: &str, headers: &[(&str, &str)], body: &Value) -> Response {
+    let mut request = reqwest::Client::new()
+        .post(format!("{}{path}", server.base))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body.to_string());
+    for &(name, value) in headers {
+        request = request.header(name, value);
+    }
+    request.send().await.expect("send")
+}
+
+/// The time `hours` from now, as a request holds it.
+fn in_hours(hours: i64) -> String {
+    Timestamp::now()
+        .checked_add(SignedDuration::from_hours(hours))
+        .expect("a time")
+        .to_string()
+}
+
+/// Checks that no cache may keep `response`.
+fn assert_not_stored(response: &Response) {
+    let caching = response.headers().get(header::CACHE_CONTROL);
+    assert_eq!(caching.expect("a Cache-Control"), "no-store");
+}
+
+#[tokio::test]
+async fn machine_tokens_are_created_and_listed() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let headers = [("cookie", credentials.session.as_str())];
+    let new = json!({ "name": "media-\u{7}backup", "expires_at": in_hours(24) });
+
+    let response = post(&server, "/auth/tokens", &headers, &new).await;
+
+    assert_eq!(response.status(), 200);
+    assert_not_stored(&response);
+    let created: CreatedToken = json_body(response).await;
+    assert!(created.token.starts_with("bcm_"));
+    let list = send(&server, "GET /auth/tokens", &headers).await;
+    let text = list.text().await.expect("text");
+    assert!(!text.contains(&created.token), "{text}");
+    let tokens: Vec<TokenInfo> = serde_json::from_str(&text).expect("a list");
+    let listed = tokens.iter().find(|token| token.name == "media-backup");
+    assert_eq!(listed, Some(&created.info));
+    assert_eq!(created.info.kind, TokenKind::Machine);
+
+    let bearer = format!("Bearer {}", created.token);
+    let used = send(
+        &server,
+        "POST /rpc/list_tags",
+        &filled(&[("authorization", &bearer), HASH], &credentials),
+    )
+    .await;
+    assert_eq!(used.status(), 200);
+}
+
+#[rstest]
+#[case::repeated_name("backup", 24, 409)]
+#[case::past_expiry("nas", -1, 422)]
+#[case::no_name("\u{7} ", 24, 422)]
+#[tokio::test]
+async fn a_machine_token_is_refused(#[case] name: &str, #[case] hours: i64, #[case] status: u16) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let new = json!({ "name": name, "expires_at": in_hours(hours) });
+
+    let headers = [("authorization", credentials.login.as_str())];
+    let response = post(&server, "/auth/tokens", &headers, &new).await;
+
+    assert_eq!(response.status(), status);
+    json_body::<BcError>(response).await;
+}
+
+#[rstest]
+#[case::list("GET /auth/tokens")]
+#[case::create("POST /auth/tokens")]
+#[case::revoke("DELETE /auth/tokens/abc")]
+#[case::everywhere("POST /auth/everywhere")]
+#[case::see_code("GET /auth/device/WDJB-MJHT")]
+#[case::answer_code("POST /auth/device/WDJB-MJHT")]
+#[tokio::test]
+async fn a_machine_token_cannot_manage_tokens(#[case] request: &str) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let headers = [("authorization", credentials.machine.as_str())];
+    let response = send(&server, request, &headers).await;
+
+    assert_eq!(response.status(), 403);
+}
+
+#[rstest]
+#[case::list("GET /auth/tokens")]
+#[case::create("POST /auth/tokens")]
+#[case::revoke("DELETE /auth/tokens/abc")]
+#[case::everywhere("POST /auth/everywhere")]
+#[case::logout("POST /auth/logout")]
+#[case::start("POST /auth/device")]
+#[case::poll("POST /auth/device/poll")]
+#[case::see_code("GET /auth/device/WDJB-MJHT")]
+#[case::answer_code("POST /auth/device/WDJB-MJHT")]
+#[tokio::test]
+async fn token_routes_say_that_there_is_no_sign_in(#[case] request: &str) {
+    let server = serve(None, None).await;
+
+    let response = send(&server, request, &[]).await;
+
+    assert_eq!(response.status(), 404);
+    let error: BcError = json_body(response).await;
+    assert_eq!(
+        error,
+        BcError::NotFound("this server has no sign-in".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn one_user_cannot_see_or_revoke_another_users_token() {
+    let server = start(NO_ISSUER).await;
+    let alex = credentials(&server).await;
+    let sam = credentials_of(&server, "sam").await;
+    let revoke = format!("DELETE /auth/tokens/{}", alex.machine_id);
+    let as_alex = [("cookie", alex.session.as_str())];
+    let as_sam = [("cookie", sam.session.as_str())];
+
+    let list: Vec<TokenInfo> = json_body(send(&server, "GET /auth/tokens", &as_sam).await).await;
+    let by_sam = send(&server, &revoke, &as_sam).await;
+    let by_alex = send(&server, &revoke, &as_alex).await;
+
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|token| token.id != alex.machine_id));
+    assert_eq!(by_sam.status(), 404);
+    assert_eq!(by_alex.status(), 204);
+}
+
+#[tokio::test]
+async fn everywhere_ends_sessions_and_tokens() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let approved = start_login(&server, "laptop").await;
+    answer(&server, &credentials, &approved.user_code, true).await;
+
+    let headers = [("cookie", credentials.session.as_str())];
+    let response = send(&server, "POST /auth/everywhere", &headers).await;
+
+    assert_eq!(response.status(), 204);
+    for header in [
+        ("cookie", "SESSION"),
+        ("authorization", "LOGIN"),
+        ("authorization", "MACHINE"),
+    ] {
+        let sent = filled(&[header, HASH], &credentials);
+        let after = send(&server, "POST /rpc/list_tags", &sent).await;
+        assert_eq!(after.status(), 401, "{header:?}");
+    }
+    // Nor does an approval that no computer has collected survive.
+    let late = poll(&server, &approved.poll_secret).await;
+    assert_eq!(late, json!({ "status": "expired" }));
+}
+
+// MARK: Device login
+
+/// Starts the login of a computer called `host`.
+async fn start_login(server: &Running, host: &str) -> DeviceCode {
+    let response = post(server, "/auth/device", &[], &json!({ "host": host })).await;
+    assert_eq!(response.status(), 200);
+    assert_not_stored(&response);
+    json_body(response).await
+}
+
+/// Asks how the login with this poll secret stands.
+async fn poll(server: &Running, secret: &str) -> Value {
+    let body = json!({ "poll_secret": secret });
+    let response = post(server, "/auth/device/poll", &[], &body).await;
+    assert_eq!(response.status(), 200);
+    assert_not_stored(&response);
+    json_body(response).await
+}
+
+/// Looks `code` up from the session in `credentials`.
+async fn look_up(server: &Running, credentials: &Credentials, code: &str) -> Response {
+    let headers = [("cookie", credentials.session.as_str())];
+    send(server, &format!("GET /auth/device/{code}"), &headers).await
+}
+
+/// Approves or denies `code` from the session in `credentials`.
+async fn answer(
+    server: &Running,
+    credentials: &Credentials,
+    code: &str,
+    approve: bool,
+) -> Response {
+    let headers = [("cookie", credentials.session.as_str())];
+    let path = format!("/auth/device/{code}");
+    post(server, &path, &headers, &json!({ "approve": approve })).await
+}
+
+#[tokio::test]
+async fn a_computer_signs_in_with_a_code() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let login = start_login(&server, "laptop").await;
+    let letters: Vec<&str> = login.user_code.split('-').collect();
+    assert_eq!(letters.len(), 2, "{}", login.user_code);
+    assert!(
+        letters.iter().all(|half| half.len() == 4
+            && half.chars().all(|c| "BCDFGHJKLMNPQRSTVWXZ".contains(c))),
+        "{}",
+        login.user_code
+    );
+    assert_eq!(login.verify_url, format!("{}/activate", server.base));
+    assert_eq!(login.interval_secs, 2);
+    let before = poll(&server, &login.poll_secret).await;
+    assert_eq!(before, json!({ "status": "pending" }));
+
+    let shown = look_up(&server, &credentials, &login.user_code).await;
+    let request: DeviceRequest = json_body(shown).await;
+    assert_eq!(request.host, "laptop");
+    assert_eq!(request.address, "127.0.0.1");
+    let approved = answer(&server, &credentials, &login.user_code, true).await;
+    assert_eq!(approved.status(), 204);
+
+    let collected = poll(&server, &login.poll_secret).await;
+    assert_eq!(collected.get("status"), Some(&json!("approved")));
+    assert_eq!(collected.get("user"), Some(&json!("alex")));
+    let token = collected.get("token").and_then(Value::as_str);
+    let bearer = format!("Bearer {}", token.expect("a token"));
+    let used = send(
+        &server,
+        "POST /rpc/list_tags",
+        &filled(&[("authorization", &bearer), HASH], &credentials),
+    )
+    .await;
+    assert_eq!(used.status(), 200);
+    let again = poll(&server, &login.poll_secret).await;
+    assert_eq!(again, json!({ "status": "expired" }));
+}
+
+#[tokio::test]
+async fn a_code_is_read_loosely() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "laptop").await;
+
+    let typed = login.user_code.to_lowercase().replace('-', "%20");
+    let response = look_up(&server, &credentials, &typed).await;
+
+    assert_eq!(response.status(), 200);
+}
+
+#[tokio::test]
+async fn a_denied_code_gives_no_token() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "phone").await;
+
+    let denied = answer(&server, &credentials, &login.user_code, false).await;
+    let approved_late = answer(&server, &credentials, &login.user_code, true).await;
+    let outcome = poll(&server, &login.poll_secret).await;
+
+    assert_eq!(denied.status(), 204);
+    assert_eq!(approved_late.status(), 404);
+    assert_eq!(outcome, json!({ "status": "denied" }));
+    let tokens = server.store().await.tokens(None).await.expect("list");
+    assert!(tokens.iter().all(|token| token.name != "phone"));
+}
+
+#[tokio::test]
+async fn a_token_that_cannot_be_stored_ends_the_login() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "laptop").await;
+    answer(&server, &credentials, &login.user_code, true).await;
+    break_store(&server).await;
+
+    let body = json!({ "poll_secret": login.poll_secret });
+    let failed = post(&server, "/auth/device/poll", &[], &body).await;
+
+    assert_eq!(failed.status(), 500);
+    let after = poll(&server, &login.poll_secret).await;
+    assert_eq!(after, json!({ "status": "expired" }));
+}
+
+#[tokio::test]
+async fn ten_wrong_codes_lock_a_user_out() {
+    let server = start(NO_ISSUER).await;
+    let alex = credentials(&server).await;
+    let sam = credentials_of(&server, "sam").await;
+    let login = start_login(&server, "laptop").await;
+
+    // A vowel is in no code.
+    for _ in 0..5_u8 {
+        let seen = look_up(&server, &alex, "AAAA-AAAA").await;
+        let answered = answer(&server, &alex, "AAAA-AAAA", true).await;
+        assert_eq!(
+            (seen.status().as_u16(), answered.status().as_u16()),
+            (404, 404)
+        );
+    }
+    let locked_look = look_up(&server, &alex, &login.user_code).await;
+    let locked_answer = answer(&server, &alex, &login.user_code, true).await;
+    let other_user = look_up(&server, &sam, &login.user_code).await;
+
+    assert_eq!(locked_look.status(), 429);
+    assert_eq!(locked_answer.status(), 429);
+    assert_eq!(other_user.status(), 200);
+}
+
+#[tokio::test]
+async fn pending_logins_are_capped() {
+    let server = start(NO_ISSUER).await;
+    for _ in 0..100_u8 {
+        start_login(&server, "laptop").await;
+    }
+
+    let body = json!({ "host": "laptop" });
+    let response = post(&server, "/auth/device", &[], &body).await;
+
+    assert_eq!(response.status(), 429);
+}
+
+#[tokio::test]
+async fn a_large_request_to_sign_in_is_refused() {
+    let server = start(NO_ISSUER).await;
+
+    let body = json!({ "host": "x".repeat(17 * 1024) });
+    let response = post(&server, "/auth/device", &[], &body).await;
+
+    assert_eq!(response.status(), 413);
+}
+
+#[tokio::test]
+async fn a_login_token_cannot_approve_a_code() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "laptop").await;
+    let headers = [("authorization", credentials.login.as_str())];
+    let path = format!("/auth/device/{}", login.user_code);
+
+    let seen = send(&server, &format!("GET {path}"), &headers).await;
+    let approved = post(&server, &path, &headers, &json!({ "approve": true })).await;
+
+    assert_eq!(seen.status(), 403);
+    assert_eq!(approved.status(), 403);
+    let state = poll(&server, &login.poll_secret).await;
+    assert_eq!(state, json!({ "status": "pending" }));
+}
+
+#[tokio::test]
+async fn another_site_cannot_approve_a_code() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, "laptop").await;
+    let headers = [
+        ("cookie", credentials.session.as_str()),
+        ("origin", "https://evil.example"),
+    ];
+
+    let path = format!("/auth/device/{}", login.user_code);
+    let response = post(&server, &path, &headers, &json!({ "approve": true })).await;
+
+    assert_eq!(response.status(), 403);
+}
+
+#[rstest]
+#[case::empty("", "unnamed computer")]
+#[case::control_character("a\u{7}b", "ab")]
+#[case::long(&"x".repeat(200), &"x".repeat(64))]
+#[tokio::test]
+async fn a_computer_name_is_cleaned(#[case] host: &str, #[case] shown: &str) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let login = start_login(&server, host).await;
+
+    let response = look_up(&server, &credentials, &login.user_code).await;
+
+    let request: DeviceRequest = json_body(response).await;
+    assert_eq!(request.host, shown);
 }
