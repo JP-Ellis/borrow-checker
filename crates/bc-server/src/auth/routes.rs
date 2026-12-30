@@ -16,9 +16,12 @@ use jiff::Timestamp;
 use percent_encoding::AsciiSet;
 use percent_encoding::CONTROLS;
 use percent_encoding::utf8_percent_encode;
+use url::Position;
+use url::Url;
 
 use crate::Shared;
 use crate::auth::Auth;
+use crate::auth::Caller;
 use crate::auth::SESSION_DAYS;
 use crate::auth::StoreError;
 use crate::auth::oidc::PENDING_LIFETIME;
@@ -34,6 +37,9 @@ const LOGIN_COOKIE: &str = "bc_login";
 
 /// Seconds a browser keeps the session cookie.
 const SESSION_MAX_AGE: u64 = SESSION_DAYS.unsigned_abs() * 24 * 60 * 60;
+
+/// Longest path to return to after sign-in, in bytes.
+const MAX_RETURN_BYTES: usize = 2 * 1024;
 
 /// What a `Location` header cannot carry. Anything beyond ASCII is always
 /// encoded.
@@ -99,7 +105,7 @@ pub(crate) async fn login(
         return StatusCode::NOT_FOUND.into_response();
     };
     let Query(LoginQuery { return_to }) = query.unwrap_or_default();
-    match auth.provider.begin(local_path(return_to.as_deref())).await {
+    match auth.provider.begin(&local_path(return_to.as_deref())).await {
         Ok((url, state)) => {
             let mut response = redirect(url.as_str());
             let cookie = set_cookie(auth, LOGIN_COOKIE, &state, PENDING_LIFETIME.as_secs());
@@ -134,6 +140,7 @@ pub(crate) async fn callback(
     let return_to = sign_in.return_to().to_owned();
     let mut response = match finish(auth, sign_in, answer).await {
         Ok(session) => {
+            end_last_session(auth, &headers).await;
             let mut response = redirect(&return_to);
             let cookie = set_cookie(auth, SESSION_COOKIE, session.expose(), SESSION_MAX_AGE);
             response.headers_mut().append(header::SET_COOKIE, cookie);
@@ -191,9 +198,29 @@ async fn finish(
     Ok(auth.store.create_session(user.id, Timestamp::now()).await?)
 }
 
+/// Ends the session whose cookie the browser sent, which a new one replaces.
+///
+/// A failure is only logged, because the new session is already stored.
+async fn end_last_session(auth: &Auth, headers: &HeaderMap) {
+    let Some(secret) = cookie(headers, &cookie_name(auth, SESSION_COOKIE)) else {
+        return;
+    };
+    let ended = match auth.store.session(secret, Timestamp::now()).await {
+        Ok(Some(Caller::Session { session, .. })) => auth.store.end_session(session).await,
+        Ok(_) => Ok(()),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = ended {
+        tracing::warn!(%error, "cannot end the browser's last session");
+    }
+}
+
 // MARK: Paths
 
 /// The path to open after sign-in, which never leads to another site.
+///
+/// The path is resolved as a browser would, so that `/./auth/callback` and
+/// `/auth\callback` count as `/auth/callback`.
 ///
 /// # Arguments
 ///
@@ -201,18 +228,31 @@ async fn finish(
 ///
 /// # Returns
 ///
-/// `raw` when it is a path on this server outside `/auth/`, and `/` otherwise.
-fn local_path(raw: Option<&str>) -> &str {
+/// `raw` as resolved, with its query and fragment, when it is a path on this
+/// server outside `/auth/`. Otherwise, or when it is over
+/// [`MAX_RETURN_BYTES`], `/`.
+fn local_path(raw: Option<&str>) -> String {
     raw.filter(|path| {
         path.starts_with('/')
-            // A browser reads both as the start of a hostname.
-            && !path.starts_with("//")
-            && !path.starts_with("/\\")
-            && !path.starts_with("/auth/")
-            // A browser drops a tab or newline, which could reveal a hostname.
+            && path.len() <= MAX_RETURN_BYTES
+            // A browser drops a tab or newline, and so does `Url`.
             && !path.contains(char::is_control)
     })
-    .unwrap_or("/")
+    .and_then(resolve)
+    .unwrap_or_else(|| "/".to_owned())
+}
+
+/// Resolves `path` on this server, or returns `None` when it leads to another
+/// host or to a sign-in route.
+fn resolve(path: &str) -> Option<String> {
+    // Stands for this server, whose real address does not matter here.
+    let server = Url::parse("http://server.invalid").ok()?;
+    let url = server.join(path).ok()?;
+    let local = url.origin() == server.origin()
+        // A browser reads a leading `//` as the start of a hostname.
+        && !url.path().starts_with("//")
+        && !url.path().starts_with("/auth/");
+    local.then(|| url[Position::BeforePath..].to_owned())
 }
 
 /// A 302 to `location`.
@@ -378,8 +418,25 @@ mod tests {
     #[case::newline(Some("/a\nb"), "/")]
     #[case::tab_before_host(Some("/\t/evil.example"), "/")]
     #[case::delete(Some("/a\u{7f}"), "/")]
+    #[case::callback_backslash(Some("/auth\\callback"), "/")]
+    #[case::callback_after_dot(Some("/./auth/callback"), "/")]
+    #[case::callback_after_parent(Some("/x/../auth/callback"), "/")]
+    #[case::callback_after_encoded_parent(Some("/x/%2E%2e/auth/callback"), "/")]
+    #[case::other_host_after_dot(Some("/.//evil.example"), "/")]
+    #[case::dots_in_the_query(Some("/a?b=/../auth/callback"), "/a?b=/../auth/callback")]
+    #[case::encoded_query(Some("/a?b=%2Fc%20d%26e+%C3%A9#f"), "/a?b=%2Fc%20d%26e+%C3%A9#f")]
+    #[case::not_ascii(Some("/a?b=\u{e9}"), "/a?b=%C3%A9")]
     fn only_local_paths_are_returned_to(#[case] raw: Option<&str>, #[case] path: &str) {
         assert_eq!(local_path(raw), path);
+    }
+
+    #[rstest]
+    #[case::at_the_limit(2048, true)]
+    #[case::over_the_limit(2049, false)]
+    fn a_long_path_is_not_returned_to(#[case] len: usize, #[case] kept: bool) {
+        let path = format!("/{}", "a".repeat(len.saturating_sub(1)));
+        let expected = if kept { path.as_str() } else { "/" };
+        assert_eq!(local_path(Some(&path)), expected);
     }
 
     #[test]
