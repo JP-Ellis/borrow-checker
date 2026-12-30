@@ -262,7 +262,7 @@ The server need not stop.
 
 The name is the display name that the provider gave. `token list` shows only
 people who have a token. When nobody has the name, the command lists the names
-that it knows.
+that it knows, each with its user ID.
 
 Two users can have one name, for example after the issuer URL changes or an
 account is created again at the provider. `--user` then ends nothing, and lists
