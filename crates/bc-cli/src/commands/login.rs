@@ -69,7 +69,14 @@ pub async fn execute(args: Args, global: &GlobalArgs, settings: &Settings) -> Cl
     } else {
         with_code(&url).await?
     };
-    credentials.set(&url, &stored)?;
+    if let Err(error) = credentials.set(&url, &stored) {
+        // A token from stdin is the user's to keep. One that was just issued
+        // would otherwise live on with nobody holding it.
+        if !args.with_token {
+            discard(&url, stored.token).await?;
+        }
+        return Err(error);
+    }
     if let Some(replaced) = old {
         revoke(&url, replaced.token, &stored.token).await?;
     }
@@ -145,6 +152,25 @@ fn no_sign_in(url: &Url) -> CliError {
     ))
 }
 
+/// This computer's name, which the server gives to its login token.
+fn hostname() -> String {
+    gethostname::gethostname().to_string_lossy().into_owned()
+}
+
+/// Revokes a new login token that could not be stored. A failure is only
+/// reported, so that the reason it could not be stored is still returned.
+#[expect(clippy::print_stderr, reason = "CLI output")]
+async fn discard(url: &Url, token: Token) -> CliResult<()> {
+    if let Err(e) = AuthClient::new(url.clone(), Some(token))?.logout().await {
+        eprintln!(
+            "warning: {e}. The new token was not stored, and a token named {} may stay valid \
+             until it expires or is revoked.",
+            printable(&hostname())
+        );
+    }
+    Ok(())
+}
+
 /// Reads a token from stdin and asks the server whose it is.
 async fn from_stdin(url: &Url) -> CliResult<Stored> {
     let mut text = String::new();
@@ -168,15 +194,8 @@ async fn from_stdin(url: &Url) -> CliResult<Stored> {
 
 /// The error for a login that the server would not start.
 fn start_failed(url: &Url, error: AuthError) -> CliError {
-    // Only BorrowChecker's own 404 says that there is no sign-in.
-    let ours = matches!(
-        &error,
-        AuthError::Refused {
-            detail: Some(_),
-            ..
-        }
-    );
-    if ours && error.is_status(StatusCode::NOT_FOUND) {
+    // A 404 from anything else says nothing about sign-in.
+    if error.is_own_status(StatusCode::NOT_FOUND) {
         no_sign_in(url)
     } else if error.is_status(StatusCode::TOO_MANY_REQUESTS) {
         CliError::Arg(format!(
@@ -191,9 +210,8 @@ fn start_failed(url: &Url, error: AuthError) -> CliError {
 #[expect(clippy::print_stderr, reason = "CLI output")]
 async fn with_code(url: &Url) -> CliResult<Stored> {
     let client = AuthClient::new(url.clone(), None)?;
-    let host = gethostname::gethostname().to_string_lossy().into_owned();
     let code = client
-        .start(&DeviceStart::new(host))
+        .start(&DeviceStart::new(hostname()))
         .await
         .map_err(|e| start_failed(url, e))?;
     let page = Url::parse(&printable(&code.verify_url))
@@ -210,6 +228,8 @@ async fn with_code(url: &Url) -> CliResult<Stored> {
     let started = Instant::now();
     let pause = Duration::from_secs(u64::from(code.interval_secs)).max(MIN_PAUSE);
     let login = DevicePollSecret::new(code.poll_secret);
+    // An answer that is lost may have carried the token.
+    let mut lost = false;
     loop {
         let left = LOGIN_LIFETIME.saturating_sub(started.elapsed());
         if left.is_zero() {
@@ -217,8 +237,9 @@ async fn with_code(url: &Url) -> CliResult<Stored> {
         }
         tokio::time::sleep(pause.min(left)).await;
         match client.poll(&login).await {
+            Ok(DevicePoll::Pending) => {}
             // A lost connection says nothing about the login, so ask again.
-            Ok(DevicePoll::Pending) | Err(AuthError::Unreached { .. }) => {}
+            Err(AuthError::Unreached { .. }) => lost = true,
             Ok(DevicePoll::Approved {
                 token: secret,
                 user: name,
@@ -238,8 +259,17 @@ async fn with_code(url: &Url) -> CliResult<Stored> {
             }
         }
     }
+    let issued = if lost {
+        format!(
+            " The connection was lost while waiting, so a token named {} may exist; \
+             `borrow-checker token list` shows it.",
+            printable(&hostname())
+        )
+    } else {
+        String::new()
+    };
     Err(CliError::Arg(format!(
-        "the code expired before the sign-in finished. {again}"
+        "the code expired before the sign-in finished.{issued} {again}"
     )))
 }
 
@@ -253,10 +283,10 @@ async fn revoke(url: &Url, old: Token, new: &Token) -> CliResult<()> {
     match AuthClient::new(url.clone(), Some(old))?.logout().await {
         Ok(()) => {}
         // It had already ended.
-        Err(e) if e.is_status(StatusCode::UNAUTHORIZED) => {}
+        Err(e) if e.is_own_status(StatusCode::UNAUTHORIZED) => {}
         Err(e) => eprintln!(
-            "warning: {e}. The previous token for this server stays valid until it expires or \
-             is revoked."
+            "warning: {e}. The previous token for this server may stay valid until it \
+             expires or is revoked."
         ),
     }
     Ok(())
