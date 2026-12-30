@@ -29,8 +29,8 @@ pub(crate) struct RawServerAuth {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct ServerAuth {
-    /// URL of the OIDC issuer.
-    issuer: Url,
+    /// URL of the OIDC issuer, as configured.
+    issuer: String,
     /// OIDC client ID.
     client_id: String,
     /// File holding the OIDC client secret.
@@ -42,10 +42,13 @@ pub struct ServerAuth {
 }
 
 impl ServerAuth {
-    /// Returns the URL of the OIDC issuer.
+    /// Returns the URL of the OIDC issuer, exactly as configured.
+    ///
+    /// It is text because OIDC compares issuers as strings, and [`Url`] would
+    /// add a slash to one without a path.
     #[inline]
     #[must_use = "returns the issuer URL without contacting it"]
-    pub fn issuer(&self) -> &Url {
+    pub fn issuer(&self) -> &str {
         &self.issuer
     }
 
@@ -92,7 +95,8 @@ impl RawServerAuth {
     /// Returns [`ConfigError::Validation`] naming the first key that is
     /// missing, empty or not valid.
     pub(crate) fn validate(self) -> Result<ServerAuth, ConfigError> {
-        let issuer = parse_url("issuer", &required("issuer", self.issuer)?)?;
+        let issuer = required("issuer", self.issuer)?;
+        require_https("issuer", &parse_url("issuer", &issuer)?)?;
         let client_id = required("client-id", self.client_id)?;
         let client_secret_file =
             PathBuf::from(required("client-secret-file", self.client_secret_file)?);
@@ -163,6 +167,30 @@ fn parse_url(key: &str, raw: &str) -> Result<Url, ConfigError> {
     Url::parse(raw).map_err(|e| invalid(key, &format!("is not a URL: {e}")))
 }
 
+/// Checks that the URL at `key` is `https`, or `http` on loopback.
+///
+/// # Arguments
+///
+/// * `key` - The key within `[server.auth]`.
+/// * `url` - The parsed value.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Validation`] for any other URL.
+fn require_https(key: &str, url: &Url) -> Result<(), ConfigError> {
+    let loopback = match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if url.scheme() == "https" || url.scheme() == "http" && loopback {
+        Ok(())
+    } else {
+        Err(invalid(key, "must be https, except on loopback"))
+    }
+}
+
 /// Parses `server.auth.public-url`.
 ///
 /// # Arguments
@@ -179,15 +207,7 @@ fn parse_url(key: &str, raw: &str) -> Result<Url, ConfigError> {
 /// (or `http` on loopback), or holds more than a scheme, host and port.
 fn parse_public_url(raw: &str) -> Result<Url, ConfigError> {
     let url = parse_url("public-url", raw)?;
-    let loopback = match url.host() {
-        Some(Host::Domain(name)) => name == "localhost",
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    };
-    if !(url.scheme() == "https" || url.scheme() == "http" && loopback) {
-        return Err(invalid("public-url", "must be https, except on loopback"));
-    }
+    require_https("public-url", &url)?;
     if url.path() != "/"
         || url.query().is_some()
         || url.fragment().is_some()

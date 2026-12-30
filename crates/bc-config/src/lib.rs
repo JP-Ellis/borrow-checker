@@ -2257,7 +2257,7 @@ mod tests {
         let auth = settings.server().auth().expect("server.auth");
         assert_eq!(
             [
-                auth.issuer().as_str(),
+                auth.issuer(),
                 auth.client_id(),
                 &auth.client_secret_file().to_string_lossy(),
                 auth.public_url().as_str().trim_end_matches('/'),
@@ -2286,6 +2286,10 @@ mod tests {
     #[rstest]
     #[case::no_group(auth_table("group", None), "server.auth.group")]
     #[case::empty_group(auth_table("group", Some("")), "server.auth.group")]
+    #[case::plain_http_issuer(
+        auth_table("issuer", Some("http://login.example.com/realms/home")),
+        "server.auth.issuer must be https, except on loopback"
+    )]
     #[case::plain_http(
         auth_table("public-url", Some("http://ledger.example.com")),
         "server.auth.public-url must be https"
@@ -2311,14 +2315,27 @@ mod tests {
         assert!(err.to_string().contains(expected), "{err}");
     }
 
+    #[test]
+    fn server_auth_keeps_the_issuer_as_written() {
+        let issuer = "https://login.example.com";
+        let s = load_text(&auth_table("issuer", Some(issuer))).expect("load");
+        let auth = s.server().auth().expect("server.auth");
+        assert_eq!(auth.issuer(), issuer);
+    }
+
     #[rstest]
     #[case::ipv4("http://127.0.0.1:7171")]
     #[case::ipv6("http://[::1]:7171")]
     #[case::name("http://localhost:7171")]
     fn server_auth_allows_http_on_loopback(#[case] url: &str) {
-        let s = load_text(&auth_table("public-url", Some(url))).expect("load");
-        let auth = s.server().auth().expect("server.auth");
+        let public = load_text(&auth_table("public-url", Some(url))).expect("load");
+        let auth = public.server().auth().expect("server.auth");
         assert_eq!(auth.public_url().as_str(), format!("{url}/"));
+
+        let issuer = format!("{url}/realms/home");
+        let provider = load_text(&auth_table("issuer", Some(&issuer))).expect("load");
+        let signed = provider.server().auth().expect("server.auth");
+        assert_eq!(signed.issuer(), issuer);
     }
 
     /// An invented token that no output may contain.
