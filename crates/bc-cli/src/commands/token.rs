@@ -552,14 +552,18 @@ fn one_person<'a>(accounts: &'a [Account], who: &Who) -> CliResult<&'a Account> 
     match found.as_slice() {
         [account] => Ok(account),
         [] => {
-            let known: BTreeSet<String> = accounts
+            // The name sorts them, and the ID tells two of a name apart.
+            let known: BTreeSet<(String, i64)> = accounts
                 .iter()
-                .map(|account| printable(&account.user.name))
+                .map(|account| (printable(&account.user.name), account.user.id))
                 .collect();
             let names = if known.is_empty() {
                 "Nobody has signed in.".to_owned()
             } else {
-                let joined: Vec<String> = known.into_iter().collect();
+                let joined: Vec<String> = known
+                    .into_iter()
+                    .map(|(known_name, id)| format!("{known_name} (ID {id})"))
+                    .collect();
                 format!("Known users: {}", joined.join(", "))
             };
             Err(bc_api::BcError::NotFound(format!("no user is called {name:?}. {names}")).into())

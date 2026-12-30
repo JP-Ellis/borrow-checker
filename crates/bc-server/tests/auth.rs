@@ -291,6 +291,29 @@ async fn signing_in_sets_a_session_and_returns_to_the_page() {
     );
 }
 
+#[rstest]
+#[case::zero_width_and_direction("\u{202e} ro\u{200b}bin\u{2069}", "robin")]
+#[case::nothing_left("\u{200b}\u{202e} ", "subject-1")]
+#[case::longer_than_a_computer_name(
+    "robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-1",
+    "robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-1"
+)]
+#[tokio::test]
+async fn a_user_name_is_stored_as_it_reads(#[case] sent: &'static str, #[case] shown: &str) {
+    let provider = FakeProvider::start().await;
+    provider.set_claims(Claims {
+        username: sent,
+        ..Claims::default()
+    });
+    let server = start(&provider.issuer()).await;
+
+    let session = sign_in(&server).await;
+
+    let me = get(&format!("{}/auth/me", server.base), Some(&session)).await;
+    let body: Value = serde_json::from_str(&me.text().await.expect("text")).expect("JSON");
+    assert_eq!(body.get("user"), Some(&Value::from(shown)));
+}
+
 #[tokio::test]
 async fn an_https_public_url_gets_a_host_prefixed_secure_cookie() {
     let provider = FakeProvider::start().await;

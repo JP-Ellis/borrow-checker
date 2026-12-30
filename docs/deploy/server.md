@@ -282,8 +282,8 @@ bring back revoked tokens. Losing them signs everybody out, and loses nothing
 else. To sign everybody out on purpose, stop the server and delete all three.
 
 On the server's own machine, `token list` and `token revoke` with no server
-selected read this file, and cover everybody's tokens. `--db-path` or the config
-file says which database it is beside.
+selected read this file, and cover everybody's tokens. `--db-path`, `BC_DB__PATH`
+or the config file says which database it is beside.
 
 ## Bearer token
 

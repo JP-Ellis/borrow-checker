@@ -56,6 +56,8 @@ pub struct Claims {
     pub audience: &'static str,
     /// The `nonce` claim, in place of the request's.
     pub nonce: Option<&'static str>,
+    /// The `preferred_username` claim.
+    pub username: &'static str,
 }
 
 impl Default for Claims {
@@ -64,6 +66,7 @@ impl Default for Claims {
             groups: Some(vec!["media", "finance"]),
             audience: CLIENT_ID,
             nonce: None,
+            username: "robin",
         }
     }
 }
@@ -304,7 +307,7 @@ fn id_token(provider: &Provider, grant: &Grant) -> String {
         "iat": now,
         "exp": now.saturating_add(60),
         "nonce": claims.nonce.unwrap_or(&grant.nonce),
-        "preferred_username": "robin",
+        "preferred_username": claims.username,
     });
     if let (Some(groups), Some(object)) = (&claims.groups, payload.as_object_mut()) {
         object.insert("groups".to_owned(), json!(groups));

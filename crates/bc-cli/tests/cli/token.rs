@@ -577,7 +577,7 @@ fn on_the_server_a_user_id_ends_one_of_two_with_a_name() {
 }
 
 #[rstest]
-#[case::name(&["--user", "robin"], &["no user is called \"robin\"", "alex, sam"])]
+#[case::name(&["--user", "robin"], &["no user is called \"robin\"", "alex (ID 1), sam (ID 2)"])]
 #[case::id(&["--user-id", "99"], &["no user has the ID 99"])]
 fn on_the_server_an_unknown_user_exits_2(#[case] who: &[&str], #[case] says: &[&str]) {
     let signing = SignIn::start();
