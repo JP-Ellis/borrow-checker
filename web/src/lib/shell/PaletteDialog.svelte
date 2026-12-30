@@ -266,7 +266,8 @@ function onkeydown(event: KeyboardEvent) {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: var(--bc-space-9);
+  /* Below the sign-in banner while it shows. */
+  padding-top: calc(var(--bc-banner-end, 0px) + var(--bc-space-9));
 }
 
 .modal {

@@ -2,6 +2,7 @@
 import { onDestroy } from 'svelte';
 import type { AccountNode, AccountRef } from '#lib/api/generated/contract.ts';
 import type { Resource } from '#lib/resource.svelte.ts';
+import { useSignIn } from '#lib/stores/sign-in.svelte.ts';
 import type { Saved } from './editor.svelte.ts';
 import NewTransaction from './NewTransaction.svelte';
 
@@ -23,6 +24,8 @@ const { account, accounts, onsaved, onclose }: Props = $props();
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const signIn = useSignIn();
 
 let dialog: HTMLElement;
 let saving = $state(false);
@@ -120,6 +123,13 @@ const isBackdrop = ({ target, currentTarget }: Event) => target === currentTarge
     {:else}
       <p role="status">loading accounts…</p>
     {/if}
+    <!-- Tab stays in the dialog, so the banner's link is out of its reach. -->
+    {#if signIn.lapsed}
+      <p class="lapsed">
+        Your sign-in has expired.
+        <a href={signIn.href} target="_blank">Sign in</a>
+      </p>
+    {/if}
   </div>
 </div>
 
@@ -135,11 +145,15 @@ const isBackdrop = ({ target, currentTarget }: Event) => target === currentTarge
   align-items: flex-start;
   justify-content: center;
   padding: var(--bc-space-9) var(--bc-space-4);
+  /* Below the sign-in banner while it shows. */
+  padding-top: calc(var(--bc-banner-end, 0px) + var(--bc-space-9));
+  scroll-padding-top: var(--bc-banner-end, 0px);
   overflow-y: auto;
   background: oklch(0 0 0 / 0.5);
 
   @media (max-width: #{bp.$bp-md - 1px}) {
     padding: var(--bc-space-4) var(--bc-space-2);
+    padding-top: calc(var(--bc-banner-end, 0px) + var(--bc-space-4));
   }
 }
 
@@ -202,5 +216,14 @@ p {
   color: var(--bc-ink-mute);
 }
 
-.error { color: var(--bc-bad); }
+.error,
+.lapsed { color: var(--bc-bad); }
+
+a {
+  margin-left: var(--bc-space-2);
+  color: inherit;
+  font-weight: 600;
+
+  &:focus-visible { @include focus.focus-ring(2px); }
+}
 </style>

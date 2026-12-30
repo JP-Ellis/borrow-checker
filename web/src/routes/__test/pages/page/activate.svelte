@@ -5,7 +5,7 @@ import Activate from '#lib/auth/Activate.svelte';
 const WAITING: Record<string, DeviceRequest> = {
   WDJBMJHT: { host: 'laptop', address: '192.0.2.5' },
   BCDFGHJK: {
-    host: 'media-backup-runner-in-the-cupboard-under-the-stairs-0123456789x',
+    host: 'mediabackuprunner'.padEnd(64, '0123456789'),
     address: '2001:db8:85a3:8d3:1319:8a2e:370:7348',
   },
 };
@@ -21,6 +21,24 @@ const server = {
   },
   answerDevice: async () => undefined,
 };
+
+/** Approves the long-named computer, to show what follows an answer. */
+function approve(frame: HTMLElement) {
+  const field = frame.querySelector('input');
+  if (field === null) return;
+  field.value = 'BCDF-GHJK';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  const watch = new MutationObserver(() => {
+    // The button is disabled until the look-up has ended.
+    const button = frame.querySelector<HTMLButtonElement>('.actions button:enabled');
+    if (button === null) return;
+    watch.disconnect();
+    button.click();
+  });
+  watch.observe(frame, { attributes: true, childList: true, subtree: true });
+  requestAnimationFrame(() => frame.querySelector('form')?.requestSubmit());
+  return () => watch.disconnect();
+}
 </script>
 
 <p class="note">
@@ -28,6 +46,10 @@ const server = {
   unknown.
 </p>
 <Activate {server} />
+<p class="note">After an answer:</p>
+<div {@attach approve}>
+  <Activate {server} />
+</div>
 
 <style lang="scss">
 .note {

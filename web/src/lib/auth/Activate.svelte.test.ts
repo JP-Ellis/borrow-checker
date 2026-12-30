@@ -13,6 +13,7 @@ const field = page.getByRole('textbox', { name: 'Code' });
 const submit = page.getByRole('button', { name: 'Continue' });
 const approve = page.getByRole('button', { name: 'Approve' });
 const deny = page.getByRole('button', { name: 'Deny' });
+const back = page.getByRole('button', { name: 'Use another code' });
 
 /** The page over a server that answers each request with `reply`. */
 async function activate(reply: (path: string, method: string) => Response | Promise<Response>) {
@@ -116,18 +117,104 @@ test.each(['Approve', 'Deny'])('a double press on %s sends one answer', async (n
   expect(sent.filter(({ method }) => method === 'POST')).toHaveLength(1);
 });
 
-test('an approval that got no answer is reported as possibly made', async () => {
-  const sent = await activate((_path, method) => {
-    if (method === 'GET') return Response.json(LAPTOP);
-    throw new TypeError('Failed to fetch');
-  });
+const lost = () => {
+  throw new TypeError('Failed to fetch');
+};
+
+test.each([
+  { name: 'no answer', reply: lost, opening: 'No answer came' },
+  {
+    name: 'a failing server',
+    reply: () => new Response('boom', { status: 500 }),
+    opening: 'The server answered with an error',
+  },
+])('an approval met by $name is reported as possibly made', async ({ reply, opening }) => {
+  const sent = await activate((_path, method) =>
+    method === 'GET' ? Response.json(LAPTOP) : reply(),
+  );
   await enter('WDJB-MJHT');
   await approve.click();
 
-  await expect
-    .element(page.getByText(/^No answer came, so laptop may have been approved: /))
-    .toBeVisible();
+  const warning = `${opening}, so laptop may have been approved. Check with borrow-checker token list.`;
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await expect.element(page.getByText(new RegExp(`^${warning}`))).toBeVisible();
   expect(sent).toHaveLength(2);
+});
+
+test.each([
+  { name: 'a second Approve', again: () => approve.click() },
+  { name: 'Deny', again: () => deny.click() },
+  {
+    name: 'looking the code up again',
+    again: async () => {
+      await back.click();
+      await submit.click();
+    },
+  },
+])('the warning stays when $name finds no computer', async ({ again }) => {
+  let approved = false;
+  const sent = await activate((path, method) => {
+    if (path === '/auth/me') return Response.json({ enabled: true, user: 'Sam' });
+    if (approved) return Response.json(UNKNOWN, { status: 404 });
+    if (method === 'GET') return Response.json(LAPTOP);
+    approved = true;
+    return lost();
+  });
+  await enter('WDJB-MJHT');
+  await approve.click();
+  await expect.element(approve).toBeEnabled();
+  await again();
+
+  await expect.element(field).toBeVisible();
+  await expect
+    .element(
+      page.getByText(/so laptop may have been approved\. Check with borrow-checker token list\./),
+    )
+    .toBeVisible();
+  expect(sent.length).toBeGreaterThan(2);
+});
+
+test('the details take the focus, so that no key press approves', async () => {
+  const sent = await activate(waiting);
+  await field.fill('WDJB-MJHT');
+  await userEvent.keyboard('{Enter}');
+
+  await expect
+    .element(page.getByRole('group', { name: 'Computer that asks to sign in' }))
+    .toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(sent).toHaveLength(1);
+
+  await approve.click();
+  await expect.element(page.getByRole('status')).toHaveFocus();
+});
+
+test('another code can be entered without answering', async () => {
+  const sent = await activate(waiting);
+  await enter('WDJB-MJHT');
+  await back.click();
+
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveValue('WDJB-MJHT');
+  expect(sent).toHaveLength(1);
+});
+
+test.each([
+  { name: 'the outcome', reply: () => new Response(null, { status: 204 }), shown: 'status' },
+  { name: 'a lost approval', reply: lost, shown: 'alert' },
+] as const)('a long computer name fits a phone in $name', async ({ reply, shown }) => {
+  await page.viewport(375, 740);
+  const host = 'x'.repeat(64);
+  await activate((_path, method) =>
+    method === 'GET' ? Response.json({ ...LAPTOP, host }) : reply(),
+  );
+  await enter('WDJB-MJHT');
+  await approve.click();
+  await expect.element(page.getByRole(shown)).toBeVisible();
+
+  const element = page.getByRole(shown).element();
+  expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+  expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(375);
 });
 
 test('a computer name is shown as text', async () => {

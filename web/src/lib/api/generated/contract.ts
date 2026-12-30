@@ -3626,12 +3626,18 @@ export class ApiError extends Error {
    * arrived. A write that must not happen twice is not safe to repeat then.
    */
   readonly mayHaveRun: boolean;
+  /** The HTTP status of the answer, or `undefined` when none arrived. */
+  readonly status: number | undefined;
 
-  constructor(error: BcError, options: ErrorOptions & { mayHaveRun?: boolean } = {}) {
+  constructor(
+    error: BcError,
+    options: ErrorOptions & { mayHaveRun?: boolean; status?: number } = {},
+  ) {
     super(describe(error), options);
     this.name = 'ApiError';
     this.error = error;
     this.mayHaveRun = options.mayHaveRun ?? false;
+    this.status = options.status;
   }
 }
 
@@ -3715,7 +3721,7 @@ export async function request<T>(
 
   if (status === 401) {
     for (const listener of signedOutListeners) listener();
-    throw new ApiError({ kind: 'signed_out' });
+    throw new ApiError({ kind: 'signed_out' }, { status });
   }
   const ok = status >= 200 && status < 300;
   // A proxy that gave up waiting answers 502 or 504. A 4xx turned the request away.
@@ -3726,7 +3732,7 @@ export async function request<T>(
       decoded = JSON.parse(text);
     } catch (cause) {
       const detail = ok ? `HTTP ${status}: undecodable response` : `HTTP ${status}: ${text}`;
-      throw internal(detail, { cause, mayHaveRun });
+      throw internal(detail, { cause, mayHaveRun, status });
     }
   }
   if (ok) {
@@ -3734,15 +3740,15 @@ export async function request<T>(
       for (const listener of answeredListeners) listener();
       return decoded;
     }
-    throw internal(`HTTP ${status}: undecodable response`, { mayHaveRun });
+    throw internal(`HTTP ${status}: undecodable response`, { mayHaveRun, status });
   }
-  if (isBcError(decoded)) throw new ApiError(decoded);
-  throw internal(`HTTP ${status}: ${text}`, { mayHaveRun });
+  if (isBcError(decoded)) throw new ApiError(decoded, { status });
+  throw internal(`HTTP ${status}: ${text}`, { mayHaveRun, status });
 }
 
 function internal(
   detail: string,
-  options: ErrorOptions & { mayHaveRun: boolean },
+  options: ErrorOptions & { mayHaveRun: boolean; status?: number },
 ): ApiError {
   return new ApiError({ kind: 'internal', detail }, options);
 }

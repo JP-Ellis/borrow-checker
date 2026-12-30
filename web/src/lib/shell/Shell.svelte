@@ -36,6 +36,7 @@ import { metaKeyStore, provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
 import { NewTransactionStore, provideNewTransaction } from '#lib/stores/new-transaction.svelte.ts';
 import { PaletteStore, providePalette } from '#lib/stores/palette.svelte.ts';
 import { provideSettings, settingsStore } from '#lib/stores/settings.svelte.ts';
+import { provideSignIn, signInStore } from '#lib/stores/sign-in.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { provideTransactionLink, TransactionLink } from '#lib/stores/transaction-link.ts';
 import NewTransactionOverlay from '#lib/transactions/NewTransactionOverlay.svelte';
@@ -60,6 +61,7 @@ provideCurrencies(currencyStore());
 provideMetaKeys(metaKeyStore());
 provideCatalog(catalogStore());
 provideWriteEpoch(new WriteEpoch());
+provideSignIn(signInStore(() => page.url.pathname + page.url.search));
 providePalette(new PaletteStore());
 const newTransaction = provideNewTransaction(new NewTransactionStore());
 const toasts = provideToasts(new ToastStore());
@@ -72,6 +74,14 @@ const filter = provideFilter(
   ),
 );
 provideTransactionLink(new TransactionLink(filter));
+
+// MARK: Sign-in banner
+
+let bannerHeight = $state(0);
+/** Where the banner under the top bar ends. The overlays start below it. */
+const bannerEnd = $derived(
+  bannerHeight === 0 ? undefined : `calc(var(--bc-topbar-height) + ${bannerHeight}px)`,
+);
 
 // MARK: URL
 
@@ -112,9 +122,9 @@ onMount(() => {
 </script>
 
 <!-- A link keeps the focus and scroll position where they are. -->
-<div class="console-shell" data-sveltekit-reset="false">
+<div class="console-shell" data-sveltekit-reset="false" style:--bc-banner-end={bannerEnd}>
   <TopBar pathname={page.url.pathname} />
-  <SignedOutBanner returnTo={page.url.pathname + page.url.search} />
+  <SignedOutBanner bind:height={bannerHeight} />
   <main class="console-main">{@render children()}</main>
   {#if newTransaction.seed !== null}
     <NewTransactionOverlay
