@@ -651,30 +651,84 @@ async fn requests_need_a_caller(
     }
 }
 
-/// The status line of `GET path`, with `path` sent exactly as written.
-async fn raw_status(server: &Running, path: &str) -> String {
+/// The status, content type and body of an answer.
+#[derive(PartialEq)]
+struct Answer {
+    /// The status code.
+    status: u16,
+    /// The `Content-Type`, empty when there is none.
+    content_type: String,
+    /// The body.
+    body: Vec<u8>,
+}
+
+/// Answers `GET path`, with `path` sent exactly as written.
+async fn raw_get(server: &Running, path: &str) -> Answer {
     let authority = server.base.strip_prefix("http://").expect("an address");
     let mut stream = TcpStream::connect(authority).await.expect("connect");
     let request = format!("GET {path} HTTP/1.1\r\nhost: {authority}\r\nconnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.expect("send");
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).await.expect("read");
-    answer.lines().next().expect("a status line").to_owned()
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.expect("read");
+    let end = answer
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .expect("the end of the head");
+    let (head, body) = answer.split_at(end);
+    let text = core::str::from_utf8(head).expect("a UTF-8 head");
+    let status = text
+        .split(' ')
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .expect("a status");
+    let content_type = text
+        .lines()
+        .find_map(|line| line.strip_prefix("content-type: "))
+        .unwrap_or_default()
+        .to_owned();
+    Answer {
+        status,
+        content_type,
+        body: body.get(4..).expect("after the head").to_vec(),
+    }
+}
+
+/// How a path that only resembles a file's name is answered.
+enum Unlisted {
+    /// As a missing file.
+    Missing,
+    /// As a page of the web app, which is what `/` gets.
+    Page,
 }
 
 #[rstest]
-#[case::to_the_shell("/_app/../index.html")]
-#[case::client_route("/budget/../tags")]
-#[case::encoded("/budget/%2e%2E/tags")]
-#[case::encoded_slash("/budget%2F..%2Ftags")]
-#[case::backslash("/budget%5C..%5Ctags")]
+#[case::parent("/_app/../index.html", Unlisted::Missing)]
+#[case::dot("/./index.html", Unlisted::Missing)]
+#[case::dot_backslash("/.\\index.html", Unlisted::Missing)]
+#[case::backslashes("/\\proc\\self\\exe", Unlisted::Page)]
+#[case::encoded_backslashes("/%5Cproc%5Cself%5Cexe", Unlisted::Page)]
+#[case::two_slashes("//proc/self/exe", Unlisted::Page)]
 #[tokio::test]
-async fn a_path_with_a_parent_segment_is_not_found(#[case] path: &str) {
-    let server = start(NO_ISSUER).await;
+async fn only_a_bundled_name_reads_a_file(
+    #[case] path: &str,
+    #[case] expected: Unlisted,
+    #[values(Some(NO_ISSUER), None)] issuer: Option<&str>,
+) {
+    let server = serve(issuer, None).await;
 
-    let status = raw_status(&server, path).await;
+    let answer = raw_get(&server, path).await;
 
-    assert_eq!(status, "HTTP/1.1 404 Not Found");
+    // The bodies are not printed, because a wrong one may be very large.
+    let got = format!("{} {:?}", answer.status, answer.content_type);
+    match expected {
+        Unlisted::Missing => {
+            assert!(answer.status == 404 && answer.body.is_empty(), "{got}");
+        }
+        Unlisted::Page => {
+            let page = raw_get(&server, "/").await;
+            assert!(answer == page, "{got}");
+        }
+    }
 }
 
 /// Records everything logged from now on, from every thread, in the file at
