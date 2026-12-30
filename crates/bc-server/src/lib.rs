@@ -33,6 +33,8 @@ use bc_config::Token;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
+use crate::auth::Auth;
+use crate::auth::routes;
 pub use crate::serve::ServeExit;
 pub use crate::serve::ServeOptions;
 pub use crate::serve::run;
@@ -51,6 +53,8 @@ pub struct Shared {
     pub allowed_hosts: Vec<String>,
     /// Bearer token accepted in place of the same-origin check.
     pub token: Option<Token>,
+    /// Signs people in, when `[server.auth]` is set.
+    pub auth: Option<Auth>,
     /// Commands still running, whose client may have gone.
     pub running: TaskTracker,
 }
@@ -64,6 +68,7 @@ impl Shared {
     /// * `allowed_hosts` - `[server] allowed-hosts`: hostnames answered besides
     ///   IP literals and `localhost`, lowercase.
     /// * `token` - `[server] token`: the bearer token accepted, if any.
+    /// * `auth` - Signs people in, when `[server.auth]` is set.
     ///
     /// # Returns
     ///
@@ -74,6 +79,7 @@ impl Shared {
         app: bc_service::AppState,
         allowed_hosts: Vec<String>,
         token: Option<Token>,
+        auth: Option<Auth>,
     ) -> (Arc<Self>, watch::Receiver<bool>) {
         let (restart, rx) = watch::channel(false);
         (
@@ -82,6 +88,7 @@ impl Shared {
                 restart,
                 allowed_hosts,
                 token,
+                auth,
                 running: TaskTracker::new(),
             }),
             rx,
@@ -89,12 +96,16 @@ impl Shared {
     }
 }
 
-/// Builds the router: the RPC and upload routes plus the embedded frontend.
+/// Builds the router: the RPC, upload and sign-in routes plus the embedded
+/// frontend.
 ///
 /// Every request must carry an allowed `Host` (403 otherwise). An RPC request
 /// or an upload must then carry the server's bearer token and contract hash
 /// (401, 409), or no bearer token and be same-origin (403). Its body holds at
 /// most 64 MiB (413), and an RPC body must be `application/json` (415).
+///
+/// The `/auth/` pages answer 404 without [`Shared::auth`]. `/healthz` always
+/// answers 200.
 ///
 /// # Arguments
 ///
@@ -116,6 +127,10 @@ pub fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .route("/rpc/{cmd}", guarded_rpc)
         .route("/uploads/{profile}/{filename}", guarded_upload)
+        .route("/auth/login", get(routes::login))
+        .route("/auth/callback", get(routes::callback))
+        .route("/auth/signed-out", get(routes::signed_out))
+        .route("/healthz", get(routes::healthz))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // Only `GET`, so an upload to a mistyped path is not answered 200.
         .fallback(get(assets::serve))

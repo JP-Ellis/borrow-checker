@@ -20,6 +20,9 @@ bc-service = { workspace = true }
 getrandom = "0.4"
 jiff = { workspace = true }
 open = "5"
+openidconnect = { version = "4", default-features = false }
+percent-encoding = { workspace = true }
+reqwest = { workspace = true }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -30,10 +33,18 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+url = { workspace = true }
 
 [dev-dependencies]
+# The backend that `rustls` already builds. It makes an RSA key quickly even in
+# a debug build.
+aws-lc-rs = {
+  version = "1",
+  default-features = false,
+  features = ["aws-lc-sys", "ring-io"]
+}
+base64 = "0.22"
 pretty_assertions = { workspace = true }
-reqwest = { workspace = true }
 rstest = { workspace = true }
 tempfile = { workspace = true }
 tracing-subscriber = { workspace = true }
