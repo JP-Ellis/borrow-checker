@@ -254,23 +254,32 @@ async fn with_code(url: &Url) -> CliResult<Stored> {
                 return Err(CliError::Arg(format!("the sign-in was denied. {again}")));
             }
             Ok(DevicePoll::Expired) => break,
+            // The server may have issued a token whose answer this was.
             Err(e) => {
-                return Err(CliError::Arg(format!("the sign-in failed: {e}. {again}")));
+                return Err(CliError::Arg(format!(
+                    "the sign-in failed: {e}. {} {again}",
+                    may_exist(url)
+                )));
             }
         }
     }
     let issued = if lost {
-        format!(
-            " The connection was lost while waiting, so a token named {} may exist; \
-             `borrow-checker token list` shows it.",
-            printable(&hostname())
-        )
+        format!(" The connection was lost while waiting. {}", may_exist(url))
     } else {
         String::new()
     };
     Err(CliError::Arg(format!(
         "the code expired before the sign-in finished.{issued} {again}"
     )))
+}
+
+/// What to say when the answer that carried the login token may be lost.
+fn may_exist(url: &Url) -> String {
+    format!(
+        "A token named {} may exist; `borrow-checker --server {url} token list` shows it once \
+         you are signed in.",
+        printable(&hostname())
+    )
 }
 
 /// Revokes the login token that `new` replaced. A failure is only reported,

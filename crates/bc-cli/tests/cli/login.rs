@@ -344,7 +344,7 @@ fn scripted_login(ctx: &TestContext, answers: Vec<String>) -> Ran {
         String::new(),
         response("200 OK", "", r#"{"status":"expired"}"#),
     ],
-    &["expired", "may exist", "`borrow-checker token list`"]
+    &["expired", "may exist", "token list`"]
 )]
 #[case::poll_failed(
     vec![
@@ -355,7 +355,21 @@ fn scripted_login(ctx: &TestContext, answers: Vec<String>) -> Ran {
             r#"{"kind":"internal","detail":"invented failure"}"#,
         ),
     ],
-    &["invented failure", "borrow-checker login"]
+    &["invented failure", "may exist", "borrow-checker login"]
+)]
+#[case::proxy_failed_a_poll(
+    vec![
+        started("WDJB-MJHT", "http://127.0.0.1/activate"),
+        response("502 Bad Gateway", "", "<html>"),
+    ],
+    &["502", "may exist"]
+)]
+#[case::poll_unreadable(
+    vec![
+        started("WDJB-MJHT", "http://127.0.0.1/activate"),
+        response("200 OK", "", "<html>"),
+    ],
+    &["not BorrowChecker's", "may exist"]
 )]
 #[case::too_many(
     vec![response(
