@@ -77,10 +77,10 @@ browser:
 
 - **Host allowlist.** Every request, pages included, must name the server by
   an IP address, by `localhost`, by a hostname in `allowed-hosts`, or by the
-  host of `public-url` when [sign-in](#sign-in) is on. Any other `Host` gets 403. A DNS-rebinding page points its own hostname at
-  your server's address, so its requests carry that hostname and fail.
-  Behind a reverse proxy, every `X-Forwarded-Host` entry must pass the
-  same check.
+  host of `public-url` when [sign-in](#sign-in) is on. Any other `Host`
+  gets 403. A DNS-rebinding page points its own hostname at your server's
+  address, so its requests carry that hostname and fail. Behind a reverse
+  proxy, every `X-Forwarded-Host` entry must pass the same check.
 - **Bearer token.** An RPC request or an [upload](#statement-uploads) with
   `Authorization: Bearer <token>` must carry the server's token, or one that it
   issued when sign-in is on. Any other token gets 401, even from the same

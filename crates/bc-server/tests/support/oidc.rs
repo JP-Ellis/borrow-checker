@@ -86,6 +86,8 @@ struct Provider {
     key_id: u32,
     /// Codes not yet exchanged.
     grants: HashMap<String, Grant>,
+    /// Whether every exchange fails with an answer that quotes the code.
+    refuses_codes: bool,
 }
 
 /// The state of the provider's routes.
@@ -118,6 +120,7 @@ impl FakeProvider {
             claims: Claims::default(),
             key_id: 1,
             grants: HashMap::new(),
+            refuses_codes: false,
         }));
         let router = Router::new()
             .route("/.well-known/openid-configuration", get(configuration))
@@ -154,6 +157,11 @@ impl FakeProvider {
     pub fn rotate_key(&self) {
         let mut provider = lock(&self.shared);
         provider.key_id = provider.key_id.checked_add(1).expect("few rotations");
+    }
+
+    /// Refuses every later code, quoting it in the answer's description.
+    pub fn refuse_codes(&self) {
+        lock(&self.shared).refuses_codes = true;
     }
 
     /// Stops the provider and returns the address it leaves free.
@@ -253,6 +261,14 @@ async fn token(
         return refuse(StatusCode::UNAUTHORIZED, "invalid_client");
     }
     let mut provider = lock(&shared);
+    if provider.refuses_codes {
+        let code = form.get("code").map_or("", String::as_str);
+        let body = json!({
+            "error": "invalid_grant",
+            "error_description": format!("the code {code} was refused"),
+        });
+        return (StatusCode::BAD_REQUEST, Json(body)).into_response();
+    }
     let exchanged = form
         .get("code")
         .and_then(|code| provider.grants.remove(code))

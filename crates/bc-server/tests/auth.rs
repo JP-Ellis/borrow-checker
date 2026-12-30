@@ -8,6 +8,7 @@
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::http::header;
 use bc_api::BcError;
@@ -26,8 +27,12 @@ use sqlx::Connection as _;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteConnectOptions;
 use tempfile::TempDir;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpListener;
+use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
+use tracing_subscriber::filter::LevelFilter;
 use url::Url;
 
 use crate::oidc::CLIENT_ID;
@@ -643,6 +648,97 @@ async fn requests_need_a_caller(
     }
 }
 
+/// The status line of `GET path`, with `path` sent exactly as written.
+async fn raw_status(server: &Running, path: &str) -> String {
+    let authority = server.base.strip_prefix("http://").expect("an address");
+    let mut stream = TcpStream::connect(authority).await.expect("connect");
+    let request = format!("GET {path} HTTP/1.1\r\nhost: {authority}\r\nconnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.expect("send");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.expect("read");
+    answer.lines().next().expect("a status line").to_owned()
+}
+
+#[rstest]
+#[case::to_the_shell("/_app/../index.html")]
+#[case::client_route("/budget/../tags")]
+#[case::encoded("/budget/%2e%2E/tags")]
+#[case::encoded_slash("/budget%2F..%2Ftags")]
+#[case::backslash("/budget%5C..%5Ctags")]
+#[tokio::test]
+async fn a_path_with_a_parent_segment_is_not_found(#[case] path: &str) {
+    let server = start(NO_ISSUER).await;
+
+    let status = raw_status(&server, path).await;
+
+    assert_eq!(status, "HTTP/1.1 404 Not Found");
+}
+
+/// Records everything logged from now on, from every thread, in the file at
+/// `path` as one JSON object a line.
+fn capture_log(path: &Path) {
+    let file = std::fs::File::create(path).expect("create the log");
+    tracing_subscriber::fmt()
+        .json()
+        .with_max_level(LevelFilter::TRACE)
+        .with_writer(Arc::new(file))
+        .init();
+}
+
+/// The lines of the log at `path` that `bc_server` wrote.
+fn server_lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .expect("read the log")
+        .lines()
+        .filter(|line| {
+            let event: Value = serde_json::from_str(line).expect("a JSON line");
+            event
+                .get("target")
+                .and_then(Value::as_str)
+                .is_some_and(|target| target.starts_with("bc_server"))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_refused_sign_in_logs_no_secret() {
+    let logs = tempfile::tempdir().expect("tempdir");
+    let log = logs.path().join("server.log");
+    capture_log(&log);
+    let provider = FakeProvider::start().await;
+    provider.refuse_codes();
+    let server = start(&provider.issuer()).await;
+    let begun = begin(&server, "/auth/login").await;
+    let callback = Url::parse(&approve(&begun).await).expect("a URL");
+    let parameter = |wanted: &str| {
+        callback
+            .query_pairs()
+            .find_map(|(name, value)| (name == wanted).then(|| value.into_owned()))
+            .expect("in the callback")
+    };
+
+    let response = get(callback.as_str(), Some(&begun.cookie)).await;
+
+    assert_eq!(response.status(), 502);
+    let lines = server_lines(&log);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("WARN") && line.contains("refused a sign-in")),
+        "{lines:?}"
+    );
+    for secret in [
+        parameter("code"),
+        parameter("state"),
+        CLIENT_SECRET.to_owned(),
+    ] {
+        for line in &lines {
+            assert!(!line.contains(&secret), "{line}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_page_leads_to_sign_in_and_back() {
     let server = start(NO_ISSUER).await;
@@ -767,6 +863,8 @@ async fn signing_out_needs_a_session_or_login_token(
     let response = send(&server, "POST /auth/logout", &filled(headers, &credentials)).await;
 
     assert_eq!(response.status(), status);
+    // Only signing out of a session ends the browser's cookie.
+    assert_eq!(response.headers().get(header::SET_COOKIE), None);
     let left = server.store().await.tokens(None).await.expect("list");
     assert_eq!(left.len(), if status == 204 { 1 } else { 2 });
 }
@@ -809,6 +907,8 @@ async fn me_reports_the_user(
     let response = send(&server, "GET /auth/me", &filled(headers, &credentials)).await;
 
     assert_eq!(response.status(), status);
+    let caching = response.headers().get(header::CACHE_CONTROL);
+    assert_eq!(caching.expect("a Cache-Control"), "no-store");
     let body: Value = json_body(response).await;
     if let Some(info) = expected {
         assert_eq!(body, info);

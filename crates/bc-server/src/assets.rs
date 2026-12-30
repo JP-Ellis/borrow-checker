@@ -10,6 +10,7 @@ use axum::http::header;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use bc_api::BcError;
+use percent_encoding::percent_decode_str;
 
 use self::bundle::Assets;
 use crate::Shared;
@@ -74,7 +75,8 @@ pub(crate) fn require_bundle() -> Result<(), BcError> {
 /// Serves a bundled file, or `index.html` for a client route.
 ///
 /// A missing file is a 404: a path under `_app/`, or one with an extension. An
-/// open tab whose next chunk a deploy removed reloads when it sees one.
+/// open tab whose next chunk a deploy removed reloads when it sees one. A path
+/// with a `..` segment is also a 404.
 ///
 /// With sign-in on, `index.html` needs a session or token, and a browser
 /// without one is sent to sign in. The other files hold no ledger data.
@@ -84,6 +86,11 @@ pub(crate) async fn serve(
     uri: Uri,
 ) -> Response {
     let path = uri.path().trim_start_matches('/');
+    // A debug build reads the bundle from disk, where `..` would reach
+    // `index.html` by a name that needs no sign-in.
+    if has_parent_segment(path) {
+        return not_found();
+    }
     if path == INDEX {
         return index(&shared, &headers, &uri).await;
     }
@@ -110,9 +117,30 @@ pub(crate) async fn serve(
             .next()
             .is_some_and(|last| last.contains('.'));
     if is_file {
-        return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, REVALIDATE)]).into_response();
+        return not_found();
     }
     index(&shared, &headers, &uri).await
+}
+
+/// Whether `path` has a `..` segment once percent-decoded.
+///
+/// # Arguments
+///
+/// * `path` - The request's path, as sent.
+///
+/// # Returns
+///
+/// `true` for such a segment between `/` or `\` separators.
+fn has_parent_segment(path: &str) -> bool {
+    percent_decode_str(path)
+        .decode_utf8_lossy()
+        .split(['/', '\\'])
+        .any(|segment| segment == "..")
+}
+
+/// The 404 for a file that is not in the bundle.
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, REVALIDATE)]).into_response()
 }
 
 /// Serves `index.html` to a caller who may see it.
