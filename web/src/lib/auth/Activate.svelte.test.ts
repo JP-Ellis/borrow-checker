@@ -174,6 +174,30 @@ test.each([
   expect(sent.length).toBeGreaterThan(2);
 });
 
+test.each([
+  { status: 401, body: '', next: 'You are signed out.' },
+  {
+    status: 429,
+    body: JSON.stringify({ kind: 'validation', detail: 'too many wrong codes; try again later' }),
+    next: 'Too many wrong codes; try again later.',
+  },
+])('the warning stays beside the message of a $status', async ({ status, body, next }) => {
+  let approved = false;
+  await activate((_path, method) => {
+    if (approved) return new Response(body, { status });
+    if (method === 'GET') return Response.json(LAPTOP);
+    approved = true;
+    return lost();
+  });
+  await enter('WDJB-MJHT');
+  await approve.click();
+  await expect.element(approve).toBeEnabled();
+  await approve.click();
+
+  await expect.element(page.getByRole('alert').filter({ hasText: next })).toBeVisible();
+  await expect.element(page.getByText(/so laptop may have been approved\./)).toBeVisible();
+});
+
 test('the details take the focus, so that no key press approves', async () => {
   const sent = await activate(waiting);
   await field.fill('WDJB-MJHT');

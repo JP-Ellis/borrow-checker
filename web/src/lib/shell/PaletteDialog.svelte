@@ -268,9 +268,14 @@ function onkeydown(event: KeyboardEvent) {
   justify-content: center;
   /* Below the sign-in banner while it shows. */
   padding-top: calc(var(--bc-banner-end, 0px) + var(--bc-space-9));
+  padding-bottom: var(--bc-space-4);
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
+  /* The list scrolls within the room the window leaves. */
+  max-height: 100%;
   width: 100%;
   max-width: 560px;
   background: var(--bc-surface);
@@ -283,6 +288,7 @@ function onkeydown(event: KeyboardEvent) {
 /* The input and its highlight share a box, font and padding so each coloured
    run sits under its characters. */
 .field {
+  flex-shrink: 0;
   position: relative;
   border-bottom: 1px solid var(--bc-border);
 }
@@ -349,6 +355,7 @@ function onkeydown(event: KeyboardEvent) {
 @include query-marks.classes;
 
 .hint {
+  flex-shrink: 0;
   padding: var(--bc-space-2) var(--bc-space-5);
   border-bottom: 1px solid var(--bc-border);
   font-family: var(--bc-font-mono);
@@ -368,6 +375,7 @@ function onkeydown(event: KeyboardEvent) {
 }
 
 .list {
+  min-height: 0;
   max-height: 400px;
   overflow-y: auto;
 }

@@ -19,6 +19,8 @@ let found = $state.raw<DeviceRequest & { code: string }>();
 /** What became of the computer, once answered. */
 let outcome = $state<string>();
 let failure = $state<string>();
+/** The warning of an unanswered approval, shown beside a later failure. */
+let kept = $state<string>();
 let signedOut = $state(false);
 let busy = $state(false);
 /** The computer whose approval went unanswered, so it may be signed in. */
@@ -35,11 +37,13 @@ async function send(about: string, request: () => Promise<void>): Promise<void> 
   if (busy) return;
   busy = true;
   failure = undefined;
+  kept = undefined;
   signedOut = false;
   try {
     await request();
   } catch (cause) {
     const { error, message } = asApiError(cause);
+    if (error.kind !== 'not_found' && unanswered?.code === about) kept = unanswered.warning;
     if (error.kind === 'signed_out') {
       signedOut = true;
     } else if (error.kind === 'not_found') {
@@ -75,6 +79,7 @@ function back(): void {
   returned ||= found !== undefined;
   found = undefined;
   failure = undefined;
+  kept = undefined;
 }
 
 function lookUp(event: SubmitEvent): void {
@@ -166,6 +171,9 @@ function focus(element: HTMLElement): void {
       <button type="button" class="quiet" disabled={busy} onclick={back}>Use another code</button>
     {/if}
 
+    {#if kept !== undefined}
+      <ErrorBanner message={kept} />
+    {/if}
     {#if signedOut}
       <p role="alert" class="signed_out">
         You are signed out.

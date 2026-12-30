@@ -127,3 +127,20 @@ test.each([
   const bannerEnd = banner.element().getBoundingClientRect().bottom;
   await expect.poll(() => dialog.element().getBoundingClientRect().top).toBeGreaterThan(bannerEnd);
 });
+
+test('the whole palette list is in reach on a short phone under the banner', async () => {
+  await page.viewport(375, 480);
+  const server = await shell({ enabled: true });
+  server.expired = true;
+  await expect(call('list_accounts')).rejects.toThrow();
+  await expect.element(banner).toBeVisible();
+  await userEvent.keyboard('{Control>}k{/Control}');
+  await expect.element(palette).toBeVisible();
+
+  const list = palette.getByRole('listbox').element();
+  list.scrollTop = list.scrollHeight;
+  const last = palette.getByRole('option').elements().at(-1);
+
+  await expect.poll(() => last?.getBoundingClientRect().bottom).toBeLessThanOrEqual(480);
+  expect(palette.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(480);
+});
