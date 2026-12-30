@@ -200,9 +200,11 @@ impl Credentials {
     fn check_private(&self) -> CliResult<()> {
         let metadata = std::fs::metadata(&self.path).map_err(|e| self.failed("read", &e))?;
         if metadata.permissions().mode() & 0o077 != 0 {
-            let path = self.path.display();
+            let path = self.path.display().to_string();
+            // Quoted for a shell, where `'\''` stands for a quote.
+            let quoted = path.replace('\'', r"'\''");
             return Err(CliError::Arg(format!(
-                "{path} holds tokens and is open to other users. Run chmod 600 {path}"
+                "{path} holds tokens and is open to other users. Run chmod 600 '{quoted}'"
             )));
         }
         Ok(())
@@ -392,7 +394,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_file_others_can_read_is_refused() {
-        let dir = TempDir::new().expect("tempdir");
+        let dir = TempDir::with_prefix("a space ").expect("tempdir");
         let (path, credentials) = credentials(&dir);
         let server = url("https://a.example");
         credentials.set(&server, &stored("token-a")).expect("set");
@@ -400,8 +402,28 @@ mod tests {
 
         let refused = credentials.get(&server).expect_err("refused").to_string();
 
-        assert!(refused.contains("chmod 600"), "{refused}");
-        assert!(refused.contains(&path.display().to_string()), "{refused}");
+        let fix = format!("chmod 600 '{}'", path.display());
+        assert!(refused.ends_with(&fix), "{refused}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_xdg_state_home_is_ignored() {
+        for (name, value) in [
+            ("HOME", "/invented/home"),
+            ("XDG_STATE_HOME", "relative/state"),
+        ] {
+            // SAFETY: nextest runs each test in its own process, and this one
+            // has no other thread that reads the environment.
+            unsafe { std::env::set_var(name, value) }
+        }
+
+        let located = Credentials::locate().expect("located");
+
+        assert_eq!(
+            located.path,
+            Path::new("/invented/home/.local/state/borrow-checker/credentials.toml")
+        );
     }
 
     #[rstest]

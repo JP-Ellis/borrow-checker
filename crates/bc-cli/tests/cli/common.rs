@@ -30,9 +30,9 @@ const IDS: [(&str, &str); 14] = [
 ///
 /// Every test starts the binary through this function. `HOME` is `home`, and
 /// `XDG_STATE_HOME` is below it, so that no test reaches the stored tokens of
-/// the machine it runs on. `LANG` and `TZ` are set, beside two variables the process needs: on Windows, `SystemRoot`, from
-/// which it loads DLLs and opens sockets, and under `cargo llvm-cov` the path of
-/// its coverage profile.
+/// the machine it runs on. `LANG` and `TZ` are set, beside two variables the
+/// process needs: on Windows, `SystemRoot`, from which it loads DLLs and opens
+/// sockets, and under `cargo llvm-cov` the path of its coverage profile.
 pub(crate) fn cli(home: &Path) -> StdCommand {
     let mut cmd = StdCommand::new(assert_cmd::cargo::cargo_bin("borrow-checker"));
     cmd.env_clear()
