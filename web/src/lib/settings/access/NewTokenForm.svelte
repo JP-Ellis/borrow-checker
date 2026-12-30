@@ -3,6 +3,7 @@ import { onDestroy, untrack } from 'svelte';
 import type { CreatedToken } from '#lib/api/generated/contract.ts';
 import * as routes from '#lib/auth/client.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+import { takeFocus } from '#lib/focus.ts';
 import { isIsoDate, isoDate } from '#lib/period.ts';
 import { asApiError } from '#lib/resource.svelte.ts';
 import { defaultExpiry, endOfDay } from './access.ts';
@@ -28,6 +29,8 @@ let expires = $state(untrack(() => defaultExpiry(now)));
 let nameError = $state<string>();
 let expiryError = $state<string>();
 let failure = $state<string>();
+/** The warning of an unanswered create, whose token may exist. */
+let unanswered = $state<string>();
 let busy = $state(false);
 let made = $state.raw<CreatedToken>();
 let copied = $state<boolean>();
@@ -36,10 +39,6 @@ let alive = true;
 onDestroy(() => {
   alive = false;
 });
-
-function sentence(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
-}
 
 async function create(event: SubmitEvent): Promise<void> {
   event.preventDefault();
@@ -61,14 +60,14 @@ async function create(event: SubmitEvent): Promise<void> {
   } catch (cause) {
     const error = asApiError(cause);
     if (error.error.kind === 'conflict') {
-      nameError = sentence(error.error.detail);
+      nameError = routes.sentence(error.error.detail);
     } else if (error.mayHaveRun) {
-      failure = `${routes.noAnswer(error)}, so the token may have been made. Its secret cannot be shown again: if ${asked} is listed, revoke it. (${error.message})`;
+      unanswered = `${routes.noAnswer(error)}, so the token may have been made. Its secret cannot be shown again: if ${asked} is listed, revoke it. (${error.message})`;
       changed();
     } else {
       failure = error.message;
     }
-    if (!alive) stranded(failure ?? `The token ${asked} was not made: ${error.message}`);
+    if (!alive) stranded(unanswered ?? `The token ${asked} was not made: ${error.message}`);
   } finally {
     busy = false;
   }
@@ -84,11 +83,6 @@ async function copy(secret: string): Promise<void> {
     copied = false;
   }
 }
-
-/** Takes the focus when a control appears in place of the one pressed. */
-function focus(element: HTMLElement): void {
-  element.focus();
-}
 </script>
 
 {#if made === undefined}
@@ -96,7 +90,7 @@ function focus(element: HTMLElement): void {
     <label for="{id}-name">Name</label>
     <input
       id="{id}-name"
-      {@attach focus}
+      {@attach takeFocus}
       bind:value={name}
       readonly={busy}
       autocomplete="off"
@@ -122,6 +116,9 @@ function focus(element: HTMLElement): void {
     {#if expiryError !== undefined}
       <p class="invalid" id="{id}-expires-error" role="alert">{expiryError}</p>
     {/if}
+    {#if unanswered !== undefined}
+      <ErrorBanner message={unanswered} />
+    {/if}
     {#if failure !== undefined}
       <ErrorBanner message={failure} />
     {/if}
@@ -140,7 +137,9 @@ function focus(element: HTMLElement): void {
       <p class="invalid" role="alert">Could not copy. Select the token and copy it by hand.</p>
     {/if}
     <div class="actions">
-      <button type="button" {@attach focus} onclick={() => made && copy(made.token)}>Copy</button>
+      <button type="button" {@attach takeFocus} onclick={() => made && copy(made.token)}>
+        Copy
+      </button>
       <button type="button" onclick={onclose}>Done</button>
     </div>
   </fieldset>

@@ -79,7 +79,7 @@ async function fill(frame: HTMLElement) {
 {#snippet section(tokens: TokenInfo[] | undefined, cause?: ApiError)}
   <Access
     user="Sam"
-    tokens={{ value: tokens, error: cause }}
+    tokens={{ value: tokens, error: cause, busy: false }}
     now={NOW}
     {server}
     changed={() => {}}

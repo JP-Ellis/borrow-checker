@@ -3,6 +3,7 @@ import { onDestroy, tick } from 'svelte';
 import type { TokenInfo } from '#lib/api/generated/contract.ts';
 import * as routes from '#lib/auth/client.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+import { takeFocus } from '#lib/focus.ts';
 import { asApiError } from '#lib/resource.svelte.ts';
 import { expiryText, isExpired, lastUsedText } from './access.ts';
 
@@ -10,6 +11,8 @@ interface Props {
   token: TokenInfo;
   now: Date;
   server: Pick<typeof routes, 'revokeToken'>;
+  /** Whether the list is being loaded. */
+  reloading: boolean;
   /** Reloads the list. */
   changed: () => void;
   /** Runs once the server no longer has the token. */
@@ -18,7 +21,7 @@ interface Props {
 }
 
 /** One computer or machine token, and revoking it. */
-const { token, now, server, changed, removed, stranded }: Props = $props();
+const { token, now, server, reloading, changed, removed, stranded }: Props = $props();
 
 const expired = $derived(isExpired(token, now));
 const verb = $derived(expired ? 'Remove' : 'Revoke');
@@ -32,11 +35,21 @@ const question = $derived.by(() => {
 /** `asking` waits for a confirmation, and `revoking` for the server. */
 let step = $state<'idle' | 'asking' | 'revoking'>('idle');
 let failure = $state<string>();
+/** Whether the server has answered that it no longer has the token. */
+let gone = $state(false);
 let button = $state<HTMLButtonElement>();
 
 let alive = true;
 onDestroy(() => {
   alive = false;
+});
+
+// A token that the reload still lists, or could not check, can be pressed again.
+$effect(() => {
+  if (gone && !reloading) {
+    gone = false;
+    step = 'idle';
+  }
 });
 
 async function revoke(): Promise<void> {
@@ -46,31 +59,29 @@ async function revoke(): Promise<void> {
     await server.revokeToken(token.id);
   } catch (cause) {
     const error = asApiError(cause);
-    // A token the server does not know is already gone.
-    if (error.status !== 404) {
+    // A token the server does not know is already gone. A 404 of another
+    // origin, such as a proxy's, is no `not_found`.
+    if (error.error.kind !== 'not_found') {
       const message = error.mayHaveRun
         ? `${routes.noAnswer(error)}, so ${token.name} may have been revoked. (${error.message})`
         : `${token.name} was not revoked: ${error.message}`;
       if (!alive) stranded(message);
       failure = message;
-      step = 'idle';
       if (error.mayHaveRun) changed();
+      await keep();
       return;
     }
   }
-  // The row stays busy until the reload drops it.
-  if (alive) removed();
+  if (!alive) return;
+  // The row stays busy while the reload runs, which normally drops it.
+  removed();
+  gone = true;
 }
 
 async function keep(): Promise<void> {
   step = 'idle';
   await tick();
   button?.focus();
-}
-
-/** Takes the focus when a control appears in place of the one pressed. */
-function focus(element: HTMLElement): void {
-  element.focus();
 }
 </script>
 
@@ -95,7 +106,7 @@ function focus(element: HTMLElement): void {
       <button type="button" class="danger" disabled={step === 'revoking'} onclick={revoke}>
         confirm {verb.toLowerCase()}
       </button>
-      <button type="button" disabled={step === 'revoking'} onclick={keep} {@attach focus}>
+      <button type="button" disabled={step === 'revoking'} onclick={keep} {@attach takeFocus}>
         cancel
       </button>
     </div>

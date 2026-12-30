@@ -46,3 +46,24 @@ test('without sign-in there is no Access button, and its link opens General', as
   await expect.element(heading('Financial Year')).toBeVisible();
   expect(access.elements()).toHaveLength(0);
 });
+
+test('a focus asks who is signed in again', async () => {
+  let user = 'Sam';
+  vi.stubGlobal('fetch', async (path: string) =>
+    Response.json(path === '/auth/me' ? { enabled: true, user } : []),
+  );
+  await render(Harness, {
+    provide: () => {
+      provideSettings(settingsStore(SETTINGS));
+      provideToasts(new ToastStore());
+    },
+    component: Settings,
+    with: { wanted: 'access', backup: null, entry: null, onentered: () => {} },
+  });
+  await expect.element(page.getByText('Signed in as Sam')).toBeVisible();
+
+  user = 'Alex';
+  window.dispatchEvent(new FocusEvent('focus'));
+
+  await expect.element(page.getByText('Signed in as Alex')).toBeVisible();
+});
