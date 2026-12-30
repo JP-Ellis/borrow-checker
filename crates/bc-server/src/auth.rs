@@ -180,6 +180,16 @@ impl Caller {
     }
 }
 
+/// What names a session or login token whose holder makes a new token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Proof {
+    /// The hash of a browser session's secret. Its ID would not do, because
+    /// SQLite gives the ID of a deleted session to a later one.
+    Session([u8; 32]),
+    /// The ID of a login token, which is random and never given again.
+    Login(String),
+}
+
 /// A stored token, without its secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

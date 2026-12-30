@@ -24,6 +24,7 @@ use sqlx::sqlite::SqliteJournalMode;
 
 use crate::auth::Caller;
 use crate::auth::LOGIN_IDLE_DAYS;
+use crate::auth::Proof;
 use crate::auth::SESSION_DAYS;
 use crate::auth::TokenRecord;
 use crate::auth::User;
@@ -63,9 +64,9 @@ pub enum StoreError {
     /// A machine token's expiry is not in the future.
     #[error("the expiry must be in the future")]
     Expired,
-    /// The browser session that approved a login has ended.
-    #[error("the session that approved the login has ended")]
-    SessionEnded,
+    /// The session or login token that a new token relies on has ended.
+    #[error("the session or token that asked for the new token has ended")]
+    CredentialEnded,
     /// The file cannot be read or written.
     #[error("cannot use the sign-in database: {0}")]
     Database(#[from] sqlx::Error),
@@ -368,7 +369,11 @@ impl AuthStore {
         Ok(())
     }
 
-    /// Makes a login token. Login tokens may share a name.
+    /// Makes a login token without a session behind it, which only tests do.
+    /// Login tokens may share a name.
+    ///
+    /// The server makes one with `create_approved_login`, which checks that the
+    /// session that approved it is still live.
     ///
     /// # Arguments
     ///
@@ -404,8 +409,7 @@ impl AuthStore {
     /// # Arguments
     ///
     /// * `user` - The owner's ID, who must also own the session.
-    /// * `session` - The hash of the session's secret. Its ID would not do,
-    ///   because SQLite gives the ID of a deleted session to a later one.
+    /// * `session` - The hash of the session's secret.
     /// * `name` - What to call the token.
     /// * `now` - The time of creation.
     ///
@@ -415,7 +419,7 @@ impl AuthStore {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::SessionEnded`] if the user has no such live
+    /// Returns [`StoreError::CredentialEnded`] if the user has no such live
     /// session, and [`StoreError::Database`] if there is no such user or the
     /// token cannot be written.
     pub(crate) async fn create_approved_login(
@@ -425,11 +429,13 @@ impl AuthStore {
         name: &str,
         now: Timestamp,
     ) -> Result<(Token, TokenRecord), StoreError> {
-        self.create_token(user, TokenKind::Login, name, None, now, Some(session))
+        let proof = Proof::Session(*session);
+        self.create_token(user, TokenKind::Login, name, None, now, Some(&proof))
             .await
     }
 
-    /// Makes a machine token.
+    /// Makes a machine token without a credential behind it, which only tests
+    /// do. The server makes one with `create_machine_for`.
     ///
     /// # Arguments
     ///
@@ -456,16 +462,49 @@ impl AuthStore {
         expires_at: Timestamp,
         now: Timestamp,
     ) -> Result<(Token, TokenRecord), StoreError> {
-        if expires_at.as_second() <= now.as_second() {
-            return Err(StoreError::Expired);
-        }
         let expiry = Some(expires_at.as_second());
         self.create_token(user, TokenKind::Machine, name, expiry, now, None)
             .await
     }
 
-    /// Stores a new token, unless it is a machine token whose name is taken or
-    /// the `session` that must be live, given by its hash, is not.
+    /// Makes a machine token for the holder of a session or login token, if
+    /// that is still live.
+    ///
+    /// The holder decides how long the request takes after the server has
+    /// checked who sent it. The insert therefore checks the credential again.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The owner's ID, who must also own the credential.
+    /// * `proof` - The session or login token that the request came with.
+    /// * `name` - What to call the token.
+    /// * `expires_at` - When it stops working.
+    /// * `now` - The time of creation.
+    ///
+    /// # Returns
+    ///
+    /// The token's secret, which cannot be read back, and its record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::CredentialEnded`] if the user has no such live
+    /// session or login token, and otherwise fails as
+    /// [`create_machine`](Self::create_machine) does.
+    pub(crate) async fn create_machine_for(
+        &self,
+        user: i64,
+        proof: &Proof,
+        name: &str,
+        expires_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        let expiry = Some(expires_at.as_second());
+        self.create_token(user, TokenKind::Machine, name, expiry, now, Some(proof))
+            .await
+    }
+
+    /// Stores a new token, unless its expiry has passed, it is a machine token
+    /// whose name is taken, or the credential in `proof` is not live.
     async fn create_token(
         &self,
         user: i64,
@@ -473,8 +512,12 @@ impl AuthStore {
         name: &str,
         expires_at: Option<i64>,
         now: Timestamp,
-        session: Option<&[u8; 32]>,
+        proof: Option<&Proof>,
     ) -> Result<(Token, TokenRecord), StoreError> {
+        if expires_at.is_some_and(|expiry| expiry <= now.as_second()) {
+            return Err(StoreError::Expired);
+        }
+        let (session, login) = proof_columns(proof);
         let user_name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = ?")
             .bind(user)
             .fetch_one(&self.pool)
@@ -496,9 +539,13 @@ impl AuthStore {
              WHERE (?3 <> 'machine' OR NOT EXISTS (
                  SELECT 1 FROM tokens
                  WHERE user_id = ?2 AND kind = 'machine' AND name = ?4 AND expires_at > ?6
-             )) AND (?8 IS NULL OR EXISTS (
+             )) AND ((?8 IS NULL AND ?9 IS NULL) OR EXISTS (
                  SELECT 1 FROM sessions
                  WHERE hash = ?8 AND user_id = ?2 AND expires_at > ?6
+             ) OR EXISTS (
+                 SELECT 1 FROM tokens
+                 WHERE id = ?9 AND user_id = ?2 AND kind = 'login'
+                     AND coalesce(last_used_at, created_at) + ?10 > ?6
              ))",
         )
         .bind(&row.id)
@@ -508,18 +555,44 @@ impl AuthStore {
         .bind(secret::hash(token.expose()).as_slice())
         .bind(row.created_at)
         .bind(row.expires_at)
-        .bind(session.map(<[u8; 32]>::as_slice))
+        .bind(session)
+        .bind(login)
+        .bind(LOGIN_IDLE_SECS)
         .execute(&self.pool)
         .await?;
         if inserted.rows_affected() == 0 {
-            // Only a machine token's name can be taken, and only a login token
-            // needs a session.
-            return Err(match session {
-                Some(_) => StoreError::SessionEnded,
-                None => StoreError::NameTaken(row.name),
+            // The insert does not say which of its conditions failed.
+            return Err(match proof {
+                Some(ended) if !self.is_live(user, ended, now).await? => {
+                    StoreError::CredentialEnded
+                }
+                Some(_) | None => StoreError::NameTaken(row.name),
             });
         }
         Ok((token, row.record()?))
+    }
+
+    /// Whether `user` holds the credential in `proof` and it has not ended.
+    async fn is_live(&self, user: i64, proof: &Proof, now: Timestamp) -> Result<bool, StoreError> {
+        let (session, login) = proof_columns(Some(proof));
+        let live = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM sessions
+                 WHERE hash = ?1 AND user_id = ?3 AND expires_at > ?4
+             ) OR EXISTS (
+                 SELECT 1 FROM tokens
+                 WHERE id = ?2 AND user_id = ?3 AND kind = 'login'
+                     AND coalesce(last_used_at, created_at) + ?5 > ?4
+             )",
+        )
+        .bind(session)
+        .bind(login)
+        .bind(user)
+        .bind(now.as_second())
+        .bind(LOGIN_IDLE_SECS)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(live)
     }
 
     /// Finds the live token with this secret and records its use.
@@ -728,6 +801,16 @@ impl AuthStore {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+}
+
+/// The `sessions.hash` and the `tokens.id` that a proof names, at most one of
+/// which is set.
+fn proof_columns(proof: Option<&Proof>) -> (Option<&[u8]>, Option<&str>) {
+    match proof {
+        Some(Proof::Session(hash)) => (Some(hash.as_slice()), None),
+        Some(Proof::Login(id)) => (None, Some(id)),
+        None => (None, None),
     }
 }
 
@@ -1283,5 +1366,63 @@ mod tests {
         assert_eq!(login.is_ok(), made);
         let listed = store.tokens(None).await.expect("list");
         assert_eq!(listed.len(), usize::from(made));
+    }
+
+    /// What happens to a credential between the check of a request's sender and
+    /// the insert of the token it asks for.
+    enum Meanwhile {
+        /// Nothing, for this many seconds.
+        Waits(i64),
+        /// Its owner's access is revoked.
+        Revoked,
+        /// The request names it as another user's.
+        Stolen,
+    }
+
+    #[rstest]
+    #[case::live_session(true, Meanwhile::Waits(7 * DAY - 1), true)]
+    #[case::live_login(false, Meanwhile::Waits(30 * DAY - 1), true)]
+    #[case::expired_session(true, Meanwhile::Waits(7 * DAY), false)]
+    #[case::expired_login(false, Meanwhile::Waits(30 * DAY), false)]
+    #[case::revoked_session(true, Meanwhile::Revoked, false)]
+    #[case::revoked_login(false, Meanwhile::Revoked, false)]
+    #[case::another_users_session(true, Meanwhile::Stolen, false)]
+    #[case::another_users_login(false, Meanwhile::Stolen, false)]
+    #[tokio::test]
+    async fn a_machine_token_needs_the_users_live_credential(
+        #[case] by_session: bool,
+        #[case] meanwhile: Meanwhile,
+        #[case] made: bool,
+    ) {
+        let (_dir, store, alex) = fixture().await;
+        let proof = if by_session {
+            let session = store.create_session(alex.id, at(0)).await.expect("session");
+            Proof::Session(secret::hash(session.expose()))
+        } else {
+            Proof::Login(login(&store, &alex).await.1.id)
+        };
+        let mut owner = alex.id;
+        let mut seconds = 0;
+        match meanwhile {
+            Meanwhile::Waits(waited) => seconds = waited,
+            Meanwhile::Revoked => {
+                store.revoke_everything(alex.id).await.expect("revoke");
+                // SQLite may give this session the ID of the one that ended.
+                store.create_session(alex.id, at(0)).await.expect("session");
+            }
+            Meanwhile::Stolen => owner = user(&store, "sam").await.id,
+        }
+
+        let created = store
+            .create_machine_for(owner, &proof, "nas", at(60 * DAY), at(seconds))
+            .await;
+
+        if made {
+            created.expect("a token");
+        } else {
+            assert!(matches!(created, Err(StoreError::CredentialEnded)));
+        }
+        let listed = store.tokens(None).await.expect("list");
+        assert_eq!(listed.iter().any(|token| token.name == "nas"), made);
     }
 }

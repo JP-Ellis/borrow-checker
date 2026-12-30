@@ -44,6 +44,7 @@ use url::form_urlencoded;
 use crate::Shared;
 use crate::auth::Auth;
 use crate::auth::Caller;
+use crate::auth::Proof;
 use crate::auth::SESSION_DAYS;
 use crate::auth::StoreError;
 use crate::auth::User;
@@ -295,6 +296,7 @@ pub(crate) async fn tokens(
 pub(crate) async fn create_token(
     State(shared): State<Arc<Shared>>,
     Extension(from): Extension<Caller>,
+    headers: HeaderMap,
     body: Result<Json<NewToken>, JsonRejection>,
 ) -> Response {
     let Some(auth) = &shared.auth else {
@@ -310,15 +312,33 @@ pub(crate) async fn create_token(
             "a machine token needs a name".to_owned(),
         ));
     }
+    let proof = match &from {
+        Caller::Session { .. } => {
+            session_secret(auth, &headers).map(|cookie| Proof::Session(secret::hash(cookie)))
+        }
+        Caller::Login { token, .. } => Some(Proof::Login(token.clone())),
+        // `guard::signed_in` lets no machine token through.
+        Caller::Machine { .. } => None,
+    };
+    let Some(live) = proof else {
+        return unauthorized(auth);
+    };
     let made = auth
         .store
-        .create_machine(from.user().id, &name, new.expires_at, Timestamp::now())
+        .create_machine_for(
+            from.user().id,
+            &live,
+            &name,
+            new.expires_at,
+            Timestamp::now(),
+        )
         .await;
     match made {
         Ok((token, record)) => private(&CreatedToken::new(token.expose(), record.into())),
         Err(error @ StoreError::NameTaken(_)) => fail(BcError::Conflict(error.to_string())),
         Err(error @ StoreError::Expired) => fail(BcError::Validation(error.to_string())),
-        Err(error @ (StoreError::SessionEnded | StoreError::Database(_))) => unavailable(error),
+        Err(StoreError::CredentialEnded) => unauthorized(auth),
+        Err(error @ StoreError::Database(_)) => unavailable(error),
     }
 }
 
@@ -409,7 +429,7 @@ pub(crate) async fn poll_device(
                     token: token.expose().to_owned(),
                     user: by.user.name,
                 },
-                Err(StoreError::SessionEnded) => DevicePoll::Denied,
+                Err(StoreError::CredentialEnded) => DevicePoll::Denied,
                 Err(error) => return unavailable(error),
             }
         }
@@ -521,11 +541,29 @@ fn requester(peer: Option<IpAddr>, headers: &HeaderMap) -> String {
     forwarded.unwrap_or(direct).to_string()
 }
 
-/// `raw` without control characters or surrounding spaces, and cut to
-/// [`MAX_NAME_CHARS`].
+/// `raw` without control or invisible characters or surrounding spaces, and cut
+/// to [`MAX_NAME_CHARS`].
 fn clean_name(raw: &str) -> String {
-    let printable: String = raw.chars().filter(|c| !c.is_control()).collect();
-    printable.trim().chars().take(MAX_NAME_CHARS).collect()
+    let visible: String = raw
+        .chars()
+        .filter(|&c| !c.is_control() && !is_invisible(c))
+        .collect();
+    visible.trim().chars().take(MAX_NAME_CHARS).collect()
+}
+
+/// Whether `c` is a soft hyphen, has no width, or changes the direction of the
+/// text around it. With one, a name could read as another.
+const fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+    )
 }
 
 // MARK: Answers

@@ -94,7 +94,8 @@ pub struct TokenInfo {
 #[non_exhaustive]
 pub struct NewToken {
     /// What to call it, which none of the user's live machine tokens may share.
-    /// Control characters are dropped, and so is all after 64 characters.
+    /// Control and invisible characters are dropped, and so is all after 64
+    /// characters.
     pub name: String,
     /// When it stops working.
     #[ts(as = "crate::typescript::IsoTimestamp")]
