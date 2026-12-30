@@ -595,6 +595,23 @@ async fn sign_in_begins_at_the_public_url(
     }
 }
 
+#[rstest]
+#[case::index(None, "/")]
+#[case::client_route(None, "/accounts")]
+#[case::auth_page(Some(NO_ISSUER), "/auth/signed-out")]
+#[tokio::test]
+async fn no_page_may_be_framed(#[case] issuer: Option<&str>, #[case] path: &str) {
+    let server = serve(issuer, None).await;
+
+    let response = get(&format!("{}{path}", server.base), None).await;
+
+    let policy = response.headers().get(header::CONTENT_SECURITY_POLICY);
+    assert_eq!(
+        policy.and_then(|value| value.to_str().ok()),
+        Some("frame-ancestors 'none'")
+    );
+}
+
 // MARK: Enforcement
 
 /// Sends `request`, a method and a path, with `headers`. A `POST` or `PUT` to

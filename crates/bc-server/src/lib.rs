@@ -121,6 +121,8 @@ impl Shared {
 /// (401, 403). `/auth/device` and `/auth/device/poll` need neither, because a
 /// computer signs in through them.
 ///
+/// No page may frame a response.
+///
 /// # Arguments
 ///
 /// * `shared` - Request state.
@@ -175,6 +177,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
             Arc::clone(&shared),
             guard::host,
         ))
+        .layer(middleware::map_response(guard::no_framing))
         .with_state(shared)
 }
 

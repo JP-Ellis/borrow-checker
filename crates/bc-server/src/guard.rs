@@ -193,6 +193,20 @@ fn browser_refusal(req: &Request) -> Option<Response> {
     })
 }
 
+// MARK: Framing
+
+/// Forbids any page to frame a response. An app on a sibling subdomain is
+/// same-site, so its frame would hold a live session.
+///
+/// Every response gets it, so no page can be left out.
+pub(crate) async fn no_framing(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    );
+    response
+}
+
 // MARK: Sign-in
 
 /// What a signed-in request proved its caller with.
