@@ -95,9 +95,8 @@ impl<'a> Session<'a> {
     #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
     #[expect(clippy::print_stderr, reason = "shown when the test fails")]
     fn exits(&mut self, code: i32, args: &[&str]) -> String {
-        let mut cmd = Command::from_std(common::cli());
-        cmd.env("HOME", self.home)
-            .env("XDG_CONFIG_HOME", self.home.join(".config"))
+        let mut cmd = Command::from_std(common::cli(self.home));
+        cmd.env("XDG_CONFIG_HOME", self.home.join(".config"))
             .current_dir(self.files.path())
             .args(args);
         // A command gets only the plugins it uses. On the client the directory

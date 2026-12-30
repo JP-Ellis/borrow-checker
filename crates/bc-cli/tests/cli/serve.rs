@@ -52,8 +52,7 @@ impl Serving {
     fn start_with(machine: &TestContext, settings: &str) -> Self {
         let home = machine.home_dir.path();
         write_user_config(machine, &format!("{}{settings}", ledger_config(machine)));
-        let mut child = common::cli()
-            .env("HOME", home)
+        let mut child = common::cli(home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("BC_SERVER", NOWHERE)
             .env("BORROW_CHECKER_PLUGIN_DIR", home.join("plugins"))

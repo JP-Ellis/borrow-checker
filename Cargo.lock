@@ -331,6 +331,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "comfy-table",
+ "directories",
  "insta",
  "jiff 1.1.1",
  "owo-colors",

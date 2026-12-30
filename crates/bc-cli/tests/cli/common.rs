@@ -1,5 +1,6 @@
 //! Shared test helpers for CLI integration tests.
 
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command as StdCommand;
 
@@ -27,13 +28,18 @@ const IDS: [(&str, &str); 14] = [
 
 /// Returns a command for the `borrow-checker` binary with a minimal environment.
 ///
-/// Every test starts the binary through this function. Only `LANG` and `TZ` are
-/// set, beside two variables the process needs: on Windows, `SystemRoot`, from
+/// Every test starts the binary through this function. `HOME` is `home`, and
+/// `XDG_STATE_HOME` is below it, so that no test reaches the stored tokens of
+/// the machine it runs on. `LANG` and `TZ` are set, beside two variables the process needs: on Windows, `SystemRoot`, from
 /// which it loads DLLs and opens sockets, and under `cargo llvm-cov` the path of
 /// its coverage profile.
-pub(crate) fn cli() -> StdCommand {
+pub(crate) fn cli(home: &Path) -> StdCommand {
     let mut cmd = StdCommand::new(assert_cmd::cargo::cargo_bin("borrow-checker"));
-    cmd.env_clear().env("LANG", "C").env("TZ", "UTC");
+    cmd.env_clear()
+        .env("LANG", "C")
+        .env("TZ", "UTC")
+        .env("HOME", home)
+        .env("XDG_STATE_HOME", home.join(".local").join("state"));
     for name in ["SystemRoot", "LLVM_PROFILE_FILE"] {
         if let Some(value) = std::env::var_os(name) {
             cmd.env(name, value);
@@ -145,9 +151,7 @@ impl TestContext {
 
     /// Returns [`cli`] with this test's home and no `--db-path`.
     pub fn bare_command(&self) -> Command {
-        let mut cmd = cli();
-        cmd.env("HOME", self.home_dir.path());
-        Command::from_std(cmd)
+        Command::from_std(cli(self.home_dir.path()))
     }
 
     /// Returns a configured `Command` pointing at the `borrow-checker` binary.
