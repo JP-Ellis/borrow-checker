@@ -189,6 +189,9 @@ A computer without a browser session signs in with a code:
 access to the ledger. The computer chooses its own name, so a familiar name
 proves nothing.
 
+The browser session that approved must still be live when the computer collects
+the token. Signing out first, or ending every session, denies the login.
+
 A code lasts 10 minutes and works once. After ten wrong codes in 10 minutes, a
 person must wait before they try another. The server holds at most 100 logins at
 a time, and a restart ends them.

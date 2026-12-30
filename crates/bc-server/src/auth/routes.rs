@@ -27,6 +27,7 @@ use bc_api::CreatedToken;
 use bc_api::DeviceAnswer;
 use bc_api::DeviceCode;
 use bc_api::DevicePoll;
+use bc_api::DevicePollSecret;
 use bc_api::DeviceRequest;
 use bc_api::DeviceStart;
 use bc_api::NewToken;
@@ -49,12 +50,14 @@ use crate::auth::User;
 use crate::auth::caller::caller;
 use crate::auth::caller::unauthorized;
 use crate::auth::caller::unavailable;
+use crate::auth::device::Approver;
 use crate::auth::device::CodeError;
 use crate::auth::device::Outcome;
 use crate::auth::oidc::PENDING_LIFETIME;
 use crate::auth::oidc::PendingSignIn;
 use crate::auth::oidc::ProviderError;
 use crate::auth::oidc::known_code;
+use crate::auth::secret;
 use crate::guard;
 
 /// The cookie that holds a session's secret.
@@ -96,13 +99,6 @@ pub(crate) struct CallbackQuery {
     code: Option<String>,
     /// The error code, when they did not.
     error: Option<String>,
-}
-
-/// The body of `/auth/device/poll`.
-#[derive(serde::Deserialize)]
-pub(crate) struct PollBody {
-    /// The secret from [`DeviceCode`].
-    poll_secret: String,
 }
 
 /// Why nobody was signed in.
@@ -250,8 +246,8 @@ pub(crate) async fn logout(
     }
 }
 
-/// `POST /auth/everywhere`: ends every session and token of the caller, and
-/// every login they approved whose computer has not collected its token.
+/// `POST /auth/everywhere`: ends every session and token of the caller. A login
+/// approved in one of the sessions then gets no token.
 pub(crate) async fn everywhere(
     State(shared): State<Arc<Shared>>,
     Extension(from): Extension<Caller>,
@@ -259,10 +255,7 @@ pub(crate) async fn everywhere(
     let Some(auth) = &shared.auth else {
         return guard::no_sign_in();
     };
-    let user = from.user().id;
-    // First, so that no approval becomes a token after the tokens are deleted.
-    auth.devices.cancel_approved(user);
-    match auth.store.revoke_everything(user).await {
+    match auth.store.revoke_everything(from.user().id).await {
         Ok(_) => signed_out_by(auth, &from),
         Err(error) => unavailable(error),
     }
@@ -325,7 +318,7 @@ pub(crate) async fn create_token(
         Ok((token, record)) => private(&CreatedToken::new(token.expose(), record.into())),
         Err(error @ StoreError::NameTaken(_)) => fail(BcError::Conflict(error.to_string())),
         Err(error @ StoreError::Expired) => fail(BcError::Validation(error.to_string())),
-        Err(error @ StoreError::Database(_)) => unavailable(error),
+        Err(error @ (StoreError::SessionEnded | StoreError::Database(_))) => unavailable(error),
     }
 }
 
@@ -389,29 +382,34 @@ pub(crate) async fn start_device(
 /// `POST /auth/device/poll`: tells a computer how its login stands, and gives
 /// it its token once somebody has approved.
 ///
-/// The token is made here, so an approval that nobody collects leaves none.
+/// The token is made here, so an approval that nobody collects leaves none. The
+/// session that approved must still be live.
 pub(crate) async fn poll_device(
     State(shared): State<Arc<Shared>>,
-    body: Result<Json<PollBody>, JsonRejection>,
+    body: Result<Json<DevicePollSecret>, JsonRejection>,
 ) -> Response {
     let Some(auth) = &shared.auth else {
         return guard::no_sign_in();
     };
-    let secret = match body {
-        Ok(Json(PollBody { poll_secret })) => poll_secret,
+    let poll_secret = match body {
+        Ok(Json(login)) => login.poll_secret,
         Err(rejection) => return unreadable(&rejection),
     };
-    let answer = match auth.devices.poll(&secret, Instant::now()) {
+    let answer = match auth.devices.poll(&poll_secret, Instant::now()) {
         Outcome::Pending => DevicePoll::Pending,
         Outcome::Denied => DevicePoll::Denied,
         Outcome::Expired => DevicePoll::Expired,
-        Outcome::Approved { user, host } => {
-            let made = auth.store.create_login(user.id, &host, Timestamp::now());
-            match made.await {
+        Outcome::Approved { by, host } => {
+            let made = auth
+                .store
+                .create_approved_login(by.user.id, &by.session, &host, Timestamp::now())
+                .await;
+            match made {
                 Ok((token, _)) => DevicePoll::Approved {
                     token: token.expose().to_owned(),
-                    user: user.name,
+                    user: by.user.name,
                 },
+                Err(StoreError::SessionEnded) => DevicePoll::Denied,
                 Err(error) => return unavailable(error),
             }
         }
@@ -443,19 +441,24 @@ pub(crate) async fn answer_device(
     State(shared): State<Arc<Shared>>,
     Extension(from): Extension<Caller>,
     Path(code): Path<String>,
+    headers: HeaderMap,
     body: Result<Json<DeviceAnswer>, JsonRejection>,
 ) -> Response {
     let Some(auth) = &shared.auth else {
         return guard::no_sign_in();
     };
-    let Some(user) = in_browser(&from) else {
+    let (Some(user), Some(cookie)) = (in_browser(&from), session_secret(auth, &headers)) else {
         return needs_browser();
+    };
+    let by = Approver {
+        user: user.clone(),
+        session: secret::hash(cookie),
     };
     let approve = match body {
         Ok(Json(answer)) => answer.approve,
         Err(rejection) => return unreadable(&rejection),
     };
-    match auth.devices.answer(user, &code, approve, Instant::now()) {
+    match auth.devices.answer(by, &code, approve, Instant::now()) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => wrong_code(error),
     }

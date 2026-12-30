@@ -63,6 +63,9 @@ pub enum StoreError {
     /// A machine token's expiry is not in the future.
     #[error("the expiry must be in the future")]
     Expired,
+    /// The browser session that approved a login has ended.
+    #[error("the session that approved the login has ended")]
+    SessionEnded,
     /// The file cannot be read or written.
     #[error("cannot use the sign-in database: {0}")]
     Database(#[from] sqlx::Error),
@@ -388,7 +391,41 @@ impl AuthStore {
         name: &str,
         now: Timestamp,
     ) -> Result<(Token, TokenRecord), StoreError> {
-        self.create_token(user, TokenKind::Login, name, None, now)
+        self.create_token(user, TokenKind::Login, name, None, now, None)
+            .await
+    }
+
+    /// Makes a login token that a browser session approved, if the session is
+    /// still live.
+    ///
+    /// The insert itself checks the session. Whoever ends the session, in this
+    /// process or another, therefore finds the token or prevents it.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The owner's ID, who must also own the session.
+    /// * `session` - The hash of the session's secret. Its ID would not do,
+    ///   because SQLite gives the ID of a deleted session to a later one.
+    /// * `name` - What to call the token.
+    /// * `now` - The time of creation.
+    ///
+    /// # Returns
+    ///
+    /// The token's secret, which cannot be read back, and its record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::SessionEnded`] if the user has no such live
+    /// session, and [`StoreError::Database`] if there is no such user or the
+    /// token cannot be written.
+    pub(crate) async fn create_approved_login(
+        &self,
+        user: i64,
+        session: &[u8; 32],
+        name: &str,
+        now: Timestamp,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        self.create_token(user, TokenKind::Login, name, None, now, Some(session))
             .await
     }
 
@@ -423,11 +460,12 @@ impl AuthStore {
             return Err(StoreError::Expired);
         }
         let expiry = Some(expires_at.as_second());
-        self.create_token(user, TokenKind::Machine, name, expiry, now)
+        self.create_token(user, TokenKind::Machine, name, expiry, now, None)
             .await
     }
 
-    /// Stores a new token, unless it is a machine token whose name is taken.
+    /// Stores a new token, unless it is a machine token whose name is taken or
+    /// the `session` that must be live, given by its hash, is not.
     async fn create_token(
         &self,
         user: i64,
@@ -435,6 +473,7 @@ impl AuthStore {
         name: &str,
         expires_at: Option<i64>,
         now: Timestamp,
+        session: Option<&[u8; 32]>,
     ) -> Result<(Token, TokenRecord), StoreError> {
         let user_name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = ?")
             .bind(user)
@@ -454,10 +493,13 @@ impl AuthStore {
         let inserted = sqlx::query(
             "INSERT INTO tokens (id, user_id, kind, name, hash, created_at, expires_at)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-             WHERE ?3 <> 'machine' OR NOT EXISTS (
+             WHERE (?3 <> 'machine' OR NOT EXISTS (
                  SELECT 1 FROM tokens
                  WHERE user_id = ?2 AND kind = 'machine' AND name = ?4 AND expires_at > ?6
-             )",
+             )) AND (?8 IS NULL OR EXISTS (
+                 SELECT 1 FROM sessions
+                 WHERE hash = ?8 AND user_id = ?2 AND expires_at > ?6
+             ))",
         )
         .bind(&row.id)
         .bind(row.user_id)
@@ -466,10 +508,16 @@ impl AuthStore {
         .bind(secret::hash(token.expose()).as_slice())
         .bind(row.created_at)
         .bind(row.expires_at)
+        .bind(session.map(<[u8; 32]>::as_slice))
         .execute(&self.pool)
         .await?;
         if inserted.rows_affected() == 0 {
-            return Err(StoreError::NameTaken(row.name));
+            // Only a machine token's name can be taken, and only a login token
+            // needs a session.
+            return Err(match session {
+                Some(_) => StoreError::SessionEnded,
+                None => StoreError::NameTaken(row.name),
+            });
         }
         Ok((token, row.record()?))
     }
@@ -1208,5 +1256,32 @@ mod tests {
                 "{outcomes:?}"
             );
         }
+    }
+
+    #[rstest]
+    #[case::live("alex", 7 * DAY - 1, true)]
+    #[case::expired("alex", 7 * DAY, false)]
+    #[case::of_another_user("sam", 0, false)]
+    #[tokio::test]
+    async fn an_approved_login_needs_the_users_live_session(
+        #[case] owner: &str,
+        #[case] seconds: i64,
+        #[case] made: bool,
+    ) {
+        let (_dir, store, alex) = fixture().await;
+        let approver = user(&store, owner).await;
+        let session = store
+            .create_session(approver.id, at(0))
+            .await
+            .expect("session");
+        let hash = secret::hash(session.expose());
+
+        let login = store
+            .create_approved_login(alex.id, &hash, "laptop", at(seconds))
+            .await;
+
+        assert_eq!(login.is_ok(), made);
+        let listed = store.tokens(None).await.expect("list");
+        assert_eq!(listed.len(), usize::from(made));
     }
 }

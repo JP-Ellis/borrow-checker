@@ -89,6 +89,7 @@ pub use auth::CreatedToken;
 pub use auth::DeviceAnswer;
 pub use auth::DeviceCode;
 pub use auth::DevicePoll;
+pub use auth::DevicePollSecret;
 pub use auth::DeviceRequest;
 pub use auth::DeviceStart;
 pub use auth::NewToken;
