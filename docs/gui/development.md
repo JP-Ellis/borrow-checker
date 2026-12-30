@@ -20,13 +20,17 @@ mise run dev:web
 This builds `bc-wasm`, seeds `.dev-db/borrow-checker.db` if it is absent, then
 runs two processes:
 
-- **`borrow-checker serve`** (background) — answers `/rpc` and `/uploads` on
-  `127.0.0.1:7171` from the dev database.
+- **`borrow-checker serve`** (background) — answers `/rpc`, `/uploads` and
+  `/auth` on `127.0.0.1:7171` from the dev database.
 - **Vite** (foreground) — serves the app from `web/`, hot-reloads it, and proxies
-  `/rpc` and `/uploads` to the server.
+  `/rpc`, `/uploads` and `/auth` to the server.
 
 Open `http://127.0.0.1:1421`. The QA pages are at `/__test`. `--port` changes the
 port, and `--address 0.0.0.0` serves the LAN. `--reseed` replaces the database.
+
+To try sign-in, set `[server.auth] public-url` to Vite's own origin, such as
+`http://127.0.0.1:1421`. The provider then sends the browser back through Vite,
+and the cookie belongs to the origin that serves the app.
 
 A change to a Rust crate, `bc-wasm` included, needs the task restarted.
 

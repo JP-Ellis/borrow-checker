@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { DeviceRequest } from '#lib/api/generated/contract.ts';
+import type { ApiError, DeviceRequest } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import { asApiError } from '#lib/resource.svelte.ts';
 import * as routes from './client.ts';
@@ -10,6 +10,7 @@ interface Props {
 }
 
 const { server = routes }: Props = $props();
+const id = $props.id();
 
 /** The code as typed. */
 let typed = $state('');
@@ -20,13 +21,17 @@ let outcome = $state<string>();
 let failure = $state<string>();
 let signedOut = $state(false);
 let busy = $state(false);
+/** The computer whose approval went unanswered, so it may be signed in. */
+let unanswered: { code: string; warning: string } | undefined;
+/** Whether the code field is back in place of a computer. */
+let returned = false;
 
 // The server reads a code in any case, with or without spaces and hyphens. A
 // dot would change the path, so only letters and digits are sent.
 const code = $derived(typed.replace(/[^a-z0-9]/gi, '').toUpperCase());
 
-/** Runs one request at a time, and words its failure. */
-async function send(request: () => Promise<void>, maybe?: string): Promise<void> {
+/** Runs one request about `about` at a time, and words its failure. */
+async function send(about: string, request: () => Promise<void>): Promise<void> {
   if (busy) return;
   busy = true;
   failure = undefined;
@@ -34,18 +39,16 @@ async function send(request: () => Promise<void>, maybe?: string): Promise<void>
   try {
     await request();
   } catch (cause) {
-    const { error, message, mayHaveRun } = asApiError(cause);
+    const { error, message } = asApiError(cause);
     if (error.kind === 'signed_out') {
       signedOut = true;
     } else if (error.kind === 'not_found') {
-      found = undefined;
-      failure = (await signsIn())
-        ? 'No computer is waiting with that code.'
-        : sentence(error.detail);
+      back();
+      if (unanswered?.code === about) failure = unanswered.warning;
+      else if (await signsIn()) failure = 'No computer is waiting with that code.';
+      else failure = sentence(error.detail);
     } else if (error.kind === 'validation') {
       failure = sentence(error.detail);
-    } else if (mayHaveRun && maybe !== undefined) {
-      failure = `No answer came, so ${maybe}: ${message}`;
     } else {
       failure = message;
     }
@@ -67,27 +70,50 @@ function sentence(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
+/** Returns to the code field. */
+function back(): void {
+  returned ||= found !== undefined;
+  found = undefined;
+  failure = undefined;
+}
+
 function lookUp(event: SubmitEvent): void {
   event.preventDefault();
   if (code === '') return;
   const asked = code;
-  void send(async () => {
+  void send(asked, async () => {
     found = { ...(await server.deviceRequest(asked)), code: asked };
   });
+}
+
+/** Words an answer that may have taken effect, though it did not say so. */
+function unsure(host: string, done: string, { status, message }: ApiError): string {
+  const opening = status === undefined ? 'No answer came' : 'The server answered with an error';
+  return `${opening}, so ${host} may have been ${done}. Check with borrow-checker token list. (${message})`;
 }
 
 function answer(approve: boolean): void {
   if (found === undefined) return;
   const { code: waiting, host } = found;
-  void send(
-    async () => {
+  void send(waiting, async () => {
+    try {
       await server.answerDevice(waiting, approve);
-      outcome = approve
-        ? `${host} is signed in. You can close this page.`
-        : `${host} was not signed in. You can close this page.`;
-    },
-    `${host} may have been ${approve ? 'approved' : 'denied'}`,
-  );
+    } catch (cause) {
+      const error = asApiError(cause);
+      if (!error.mayHaveRun) throw error;
+      failure = unsure(host, approve ? 'approved' : 'denied', error);
+      if (approve) unanswered = { code: waiting, warning: failure };
+      return;
+    }
+    outcome = approve
+      ? `${host} is signed in. You can close this page.`
+      : `${host} was not signed in. You can close this page.`;
+  });
+}
+
+/** Takes the focus from a control that has gone. */
+function focus(element: HTMLElement): void {
+  element.focus();
 }
 </script>
 
@@ -95,14 +121,17 @@ function answer(approve: boolean): void {
   <h1>Approve a computer</h1>
 
   {#if outcome !== undefined}
-    <p role="status" class="outcome">{outcome}</p>
+    <p role="status" class="outcome" tabindex="-1" {@attach focus}>{outcome}</p>
   {:else}
     {#if found === undefined}
       <form onsubmit={lookUp}>
-        <label for="activate-code">Code</label>
+        <label for="{id}-code">Code</label>
         <p class="hint">Enter the code that <code>borrow-checker login</code> shows.</p>
         <input
-          id="activate-code"
+          id="{id}-code"
+          {@attach (field) => {
+            if (returned) field.focus();
+          }}
           bind:value={typed}
           readonly={busy}
           autocomplete="off"
@@ -112,12 +141,21 @@ function answer(approve: boolean): void {
         <button type="submit" class="primary" disabled={busy || code === ''}>Continue</button>
       </form>
     {:else}
-      <dl>
-        <dt>Computer</dt>
-        <dd>{found.host}</dd>
-        <dt>Address</dt>
-        <dd>{found.address}</dd>
-      </dl>
+      <!-- The focus goes to the details, so that no stray key press approves. -->
+      <fieldset
+        class="computer"
+        aria-label="Computer that asks to sign in"
+        aria-describedby="{id}-details"
+        tabindex="-1"
+        {@attach focus}
+      >
+        <dl id="{id}-details">
+          <dt>Computer</dt>
+          <dd>{found.host}</dd>
+          <dt>Address</dt>
+          <dd>{found.address}</dd>
+        </dl>
+      </fieldset>
       <p class="warning">Approve only a computer you are signing in now.</p>
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onclick={() => answer(true)}>
@@ -125,6 +163,7 @@ function answer(approve: boolean): void {
         </button>
         <button type="button" disabled={busy} onclick={() => answer(false)}>Deny</button>
       </div>
+      <button type="button" class="quiet" disabled={busy} onclick={back}>Use another code</button>
     {/if}
 
     {#if signedOut}
@@ -148,6 +187,8 @@ function answer(approve: boolean): void {
   max-width: 420px;
   margin: 0 auto;
   padding: var(--bc-space-9) var(--bc-space-7);
+  /* A computer names itself, so its name may be one long word. */
+  overflow-wrap: anywhere;
 }
 
 h1 {
@@ -159,6 +200,12 @@ form {
   display: flex;
   flex-direction: column;
   gap: var(--bc-space-3);
+}
+
+/* A fieldset is otherwise as wide as its longest word. */
+.computer {
+  min-width: 0;
+  border: none;
 }
 
 label,
@@ -185,8 +232,6 @@ input {
 dd {
   margin-bottom: var(--bc-space-4);
   font-family: var(--bc-font-mono);
-  /* A computer names itself, so its name may be one long word. */
-  overflow-wrap: anywhere;
 }
 
 .warning { color: var(--bc-warn); }
@@ -215,6 +260,15 @@ button {
 .primary {
   border-color: var(--bc-accent);
   background: var(--bc-accent-soft);
+}
+
+.quiet {
+  align-self: flex-start;
+  padding-inline: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--bc-ink-mute);
+  text-decoration: underline;
 }
 
 .signed_out a {

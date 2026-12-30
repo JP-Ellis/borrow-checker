@@ -8,6 +8,7 @@ import type {
 import { provideCatalog } from '#lib/stores/catalog.svelte.ts';
 import { provideCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { provideMetaKeys } from '#lib/stores/meta-keys.svelte.ts';
+import { provideSignIn } from '#lib/stores/sign-in.svelte.ts';
 import { provideToasts, ToastStore } from '#lib/stores/toasts.svelte.ts';
 import { provideWriteEpoch, WriteEpoch } from '#lib/write-epoch.svelte.ts';
 import { assetNode } from './accounts.ts';
@@ -34,6 +35,7 @@ export function provideEditing(): { toasts: ToastStore; writes: WriteEpoch } {
   provideMetaKeys({ list: META_KEYS, add: () => {}, refresh: () => {} });
   provideCatalog({ snapshot: null, failed: false, refresh: () => {} });
   provideToasts(toasts);
+  provideSignIn({ lapsed: false, href: '/auth/login' });
   provideWriteEpoch(writes);
   return { toasts, writes };
 }

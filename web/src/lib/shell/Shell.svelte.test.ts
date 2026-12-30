@@ -1,6 +1,7 @@
+import '../../app.scss';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { call, type SettingsInfo, upload } from '#lib/api/generated/contract.ts';
 import Shell from './Shell.svelte';
@@ -22,7 +23,7 @@ const SETTINGS: SettingsInfo = {
   config_file_path: null,
 };
 
-const banner = page.getByText(/Your sign-in has expired\./);
+const banner = page.getByRole('alert').filter({ hasText: /Your sign-in has expired\./ });
 const link = page.getByRole('link', { name: 'Sign in' });
 const note = page.getByRole('textbox', { name: 'note' });
 
@@ -83,4 +84,46 @@ test('a server without sign-in shows no banner on a 401', async () => {
   await expect(call('list_accounts')).rejects.toMatchObject({ error: { kind: 'signed_out' } });
 
   await expect.element(banner).not.toBeInTheDocument();
+});
+
+const newTransaction = page.getByRole('dialog', { name: 'New transaction' });
+const palette = page.getByRole('dialog', { name: 'Command palette' });
+const openNewTransaction = () => page.getByTestId('new-transaction').click();
+
+test.each([
+  { enabled: true, links: 1 },
+  { enabled: false, links: 0 },
+])(
+  'the new-transaction dialog offers $links sign-in links when sign-in is $enabled',
+  async ({ enabled, links }) => {
+    const server = await shell({ enabled });
+    server.expired = true;
+    await openNewTransaction();
+    await expect.element(newTransaction.getByRole('alert').first()).toBeVisible();
+
+    const inside = newTransaction.getByRole('link', { name: 'Sign in' });
+    await expect.poll(() => inside.elements().length).toBe(links);
+    for (const element of inside.elements()) {
+      expect(element.getAttribute('href')).toBe(
+        '/auth/login?return=%2Faccounts%3Ffilter%3Da%2520b',
+      );
+      expect(element.getAttribute('target')).toBe('_blank');
+    }
+  },
+);
+
+test.each([
+  { name: 'the new-transaction dialog', dialog: newTransaction, open: openNewTransaction },
+  { name: 'the palette', dialog: palette, open: () => userEvent.keyboard('{Control>}k{/Control}') },
+])('$name opens below the banner on a phone', async ({ dialog, open }) => {
+  await page.viewport(375, 740);
+  const server = await shell({ enabled: true });
+  server.expired = true;
+  await expect(call('list_accounts')).rejects.toThrow();
+  await expect.element(banner).toBeVisible();
+  await open();
+  await expect.element(dialog).toBeVisible();
+
+  const bannerEnd = banner.element().getBoundingClientRect().bottom;
+  await expect.poll(() => dialog.element().getBoundingClientRect().top).toBeGreaterThan(bannerEnd);
 });

@@ -1,61 +1,38 @@
 <script lang="ts">
-import { onDestroy } from 'svelte';
-import { onAnswered, onSignedOut } from '#lib/api/generated/contract.ts';
-import { asApiError } from '#lib/resource.svelte.ts';
-import { me } from './client.ts';
+import { useSignIn } from '#lib/stores/sign-in.svelte.ts';
+
+interface Props {
+  /** The height the banner takes up, which is 0 while it does not show. */
+  height?: number;
+}
 
 /**
  * Says that the sign-in has expired, until a request succeeds again. The link
  * opens a new tab, so this one keeps its unsaved edits.
  */
-const { returnTo }: { returnTo: string } = $props();
+let { height = $bindable(0) }: Props = $props();
 
-let expired = $state(false);
-/** Whether the server signs people in. A 401 means something else if not. */
-let signsIn = $state<boolean>();
-let asking = false;
-
-async function ask(): Promise<void> {
-  asking = true;
-  try {
-    signsIn = (await me()).enabled;
-  } catch (cause) {
-    // This server refuses the request only when it has sign-in.
-    if (asApiError(cause).error.kind === 'signed_out') signsIn = true;
-  } finally {
-    asking = false;
-  }
-}
-
-const stopSignedOut = onSignedOut(() => {
-  expired = true;
-  if (signsIn === undefined && !asking) void ask();
-});
-const stopAnswered = onAnswered(() => {
-  expired = false;
-});
-onDestroy(() => {
-  stopSignedOut();
-  stopAnswered();
-});
-
-// Asked while signed in, because a proxy's 401 would look the same later.
-void ask();
+const signIn = useSignIn();
 </script>
 
-{#if expired && signsIn}
-  <p role="alert" class="banner">
-    Your sign-in has expired.
-    <a href="/auth/login?return={encodeURIComponent(returnTo)}" target="_blank">Sign in</a>
-  </p>
-{/if}
+<div class="strip" bind:offsetHeight={height}>
+  {#if signIn.lapsed}
+    <p role="alert" class="banner">
+      Your sign-in has expired.
+      <a href={signIn.href} target="_blank">Sign in</a>
+    </p>
+  {/if}
+</div>
 
 <style lang="scss">
-.banner {
-  /* Above the overlays, one of which may hold the edit that could not save. */
+.strip {
+  /* Above the backdrop of an overlay, so the link stays in reach. */
   position: relative;
   z-index: 901;
   flex-shrink: 0;
+}
+
+.banner {
   margin: 0;
   padding: var(--bc-space-3) var(--bc-space-7);
   border-left: 3px solid var(--bc-bad);
