@@ -294,6 +294,11 @@ async fn signing_in_sets_a_session_and_returns_to_the_page() {
 #[rstest]
 #[case::zero_width_and_direction("\u{202e} ro\u{200b}bin\u{2069}", "robin")]
 #[case::nothing_left("\u{200b}\u{202e} ", "subject-1")]
+#[case::grapheme_joiner("ro\u{34f}bin", "robin")]
+#[case::hangul_fillers("\u{115f}ro\u{1160}b\u{3164}in\u{ffa0}", "robin")]
+#[case::deprecated_format_characters("ro\u{206a}b\u{206f}in", "robin")]
+#[case::line_and_paragraph_separators("ro\u{2028}b\u{2029}in", "robin")]
+#[case::variation_selectors("r\u{fe00}o\u{fe0f}b\u{e0100}i\u{e01ef}n", "robin")]
 #[case::longer_than_a_computer_name(
     "robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-1",
     "robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-robin-1"

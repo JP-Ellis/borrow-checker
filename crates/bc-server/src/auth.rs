@@ -132,8 +132,8 @@ impl Auth {
     }
 }
 
-/// `raw` without control or invisible characters or surrounding spaces, so
-/// that two names which look the same are the same.
+/// `raw` without control characters, the characters that [`is_invisible`]
+/// lists, or surrounding spaces.
 pub(crate) fn visible(raw: &str) -> String {
     let kept: String = raw
         .chars()
@@ -142,20 +142,26 @@ pub(crate) fn visible(raw: &str) -> String {
     kept.trim().to_owned()
 }
 
-/// Whether `c` is a soft hyphen, has no width, or changes the direction of the
-/// text around it. With one, a name could read as another.
+/// Whether `c` is drawn as nothing or as a blank, breaks a line, or changes the
+/// direction of the text around it. With one, a name could read as another.
 const fn is_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{ad}'
+            | '\u{34f}'
             | '\u{61c}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
+            | '\u{115f}'..='\u{1160}'
             | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
+            | '\u{ffa0}'
             | '\u{e0000}'..='\u{e007f}'
+            | '\u{e0100}'..='\u{e01ef}'
     )
 }
 
