@@ -2220,14 +2220,18 @@ mod tests {
         assert!(err.to_string().contains("server.allowed-hosts"), "{err}");
     }
 
+    /// An invented secret file path, absolute on the target.
+    const SECRET_FILE: &str = if cfg!(windows) {
+        "C:/run/secrets/borrow-checker-client-secret"
+    } else {
+        "/run/secrets/borrow-checker-client-secret"
+    };
+
     /// Every key of `[server.auth]`, with an invented value.
     const AUTH_KEYS: [(&str, &str); 5] = [
         ("issuer", "https://login.example.com/realms/home"),
         ("client-id", "borrow-checker"),
-        (
-            "client-secret-file",
-            "/run/secrets/borrow-checker-client-secret",
-        ),
+        ("client-secret-file", SECRET_FILE),
         ("public-url", "https://ledger.example.com"),
         ("group", "finance"),
     ];
