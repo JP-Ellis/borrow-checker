@@ -142,6 +142,20 @@ pub struct User {
     pub name: String,
 }
 
+/// A person in the store, and what of theirs still works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Account {
+    /// The person.
+    pub user: User,
+    /// The identity provider they signed in through.
+    pub issuer: String,
+    /// How many of their browser sessions are live.
+    pub sessions: u64,
+    /// How many of their tokens are live.
+    pub tokens: u64,
+}
+
 /// Who a request comes from, and by what credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

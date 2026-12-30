@@ -232,7 +232,10 @@ fn a_lost_answer_says_that_the_token_may_exist(#[case] answer: String, #[case] m
 
     assert_fails(&ran, &[]);
     assert_eq!(ran.stdout, "");
-    let hint = format!("`borrow-checker --server {url}/ token revoke media-backup`");
+    let hint = format!(
+        "`borrow-checker --server {url}/ token list`, then \
+         `borrow-checker --server {url}/ token revoke <ID>`"
+    );
     assert_eq!(
         ran.stderr.contains("may exist"),
         may_exist,
@@ -410,8 +413,10 @@ fn text_from_the_server_is_listed_without_control_characters() {
     );
 }
 
-#[test]
-fn user_needs_the_servers_own_machine() {
+#[rstest]
+#[case::name("--user", "alex")]
+#[case::id("--user-id", "1")]
+fn a_user_needs_the_servers_own_machine(#[case] flag: &str, #[case] value: &str) {
     let ctx = TestContext::new();
 
     let ran = cli(
@@ -421,12 +426,23 @@ fn user_needs_the_servers_own_machine() {
             "http://127.0.0.1:9",
             "token",
             "revoke",
-            "--user",
-            "alex",
+            flag,
+            value,
         ],
     );
 
-    assert_fails(&ran, &["--user", "server's own machine"]);
+    assert_fails(&ran, &[flag, "server's own machine"]);
+}
+
+#[rstest]
+#[case::a_name_and_an_id(&["backup", "--user-id", "1"])]
+#[case::a_user_and_an_id(&["--user", "alex", "--user-id", "1"])]
+fn revoke_takes_one_kind_of_target(#[case] targets: &[&str]) {
+    let ctx = TestContext::new();
+
+    let ran = cli(&ctx, &[&["token", "revoke"], targets].concat());
+
+    assert!(ran.stderr.contains("cannot be used with"), "{}", ran.stderr);
 }
 
 // MARK: On the server's own machine
@@ -508,21 +524,25 @@ fn on_the_server_a_user_is_cut_off() {
     );
 }
 
-#[rstest]
-#[case::nobody("robin", 2_i32, "robin")]
-#[case::two_people("alex", 1_i32, "more than one user")]
-fn on_the_server_user_must_name_one_person(
-    #[case] name: &str,
-    #[case] code: i32,
-    #[case] says: &str,
-) {
+#[test]
+fn on_the_server_a_shared_name_ends_nothing_and_lists_both() {
     let signing = SignIn::start();
+    signing.login_token("laptop");
+    signing.machine_token("backup");
+    signing.expired_token("old-nas");
     let namesake = signing.person("subject-2", "alex");
 
-    let ran = on_the_server(&signing, &["revoke", "--user", name]);
+    let ran = on_the_server(&signing, &["revoke", "--user", "alex"]);
 
-    assert_eq!(ran.code, Some(code), "{}", ran.stderr);
-    assert!(ran.stderr.contains(says), "{}", ran.stderr);
+    let first = format!(
+        "\n  {}  http://127.0.0.1:9  live sessions: 1, live tokens: 2",
+        signing.user()
+    );
+    let second = format!(
+        "\n  {}  http://127.0.0.1:9  live sessions: 1, live tokens: 0",
+        namesake.id
+    );
+    assert_fails(&ran, &["--user-id <ID>", &first, &second]);
     assert_eq!(
         (
             signing.status_of_session(signing.cookie()),
@@ -530,6 +550,61 @@ fn on_the_server_user_must_name_one_person(
         ),
         (200, 200)
     );
+}
+
+#[test]
+fn on_the_server_a_user_id_ends_one_of_two_with_a_name() {
+    let signing = SignIn::start();
+    let machine = signing.machine_token("backup");
+    let namesake = signing.person("subject-2", "alex");
+    let (other, _) = signing.machine_token_of(namesake.id, "backup");
+
+    let ran = on_the_server(
+        &signing,
+        &["revoke", "--user-id", &signing.user().to_string()],
+    );
+
+    assert_eq!(ran.code, Some(0_i32), "{}", ran.stderr);
+    assert_eq!(
+        [
+            signing.status_of_session(signing.cookie()),
+            signing.status_of(&machine),
+            signing.status_of_session(&namesake.cookie),
+            signing.status_of(&other),
+        ],
+        [401, 401, 200, 200]
+    );
+}
+
+#[rstest]
+#[case::name(&["--user", "robin"], &["no user is called \"robin\"", "alex, sam"])]
+#[case::id(&["--user-id", "99"], &["no user has the ID 99"])]
+fn on_the_server_an_unknown_user_exits_2(#[case] who: &[&str], #[case] says: &[&str]) {
+    let signing = SignIn::start();
+    // Neither has a token, so only their browser sessions make them known.
+    signing.person("subject-2", "sam");
+
+    let ran = on_the_server(&signing, &[&["revoke"], who].concat());
+
+    assert_eq!(ran.code, Some(2_i32), "{}", ran.stderr);
+    for part in says {
+        assert!(ran.stderr.contains(part), "{part}: {}", ran.stderr);
+    }
+}
+
+#[rstest]
+#[case::token(&["media-backup"])]
+#[case::user(&["--user", "alex"])]
+#[case::user_id(&["--user-id", "1"])]
+fn a_local_revocation_names_the_file_it_changes(#[case] what: &[&str]) {
+    let signing = SignIn::start();
+    signing.machine_token("media-backup");
+
+    let ran = on_the_server(&signing, &[&["revoke"], what].concat());
+
+    assert_eq!(ran.code, Some(0_i32), "{}", ran.stderr);
+    let file = format!("{}.auth", signing.db_path().display());
+    assert!(ran.stderr.contains(&file), "{}", ran.stderr);
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //! one, `list` and `revoke` work on the sign-in data beside the ledger, which
 //! holds everybody's.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -13,6 +14,7 @@ use bc_api::Reply;
 use bc_api::TokenInfo;
 use bc_api::TokenKind;
 use bc_config::Settings;
+use bc_server::auth::Account;
 use bc_server::auth::AuthStore;
 use bc_server::auth::StoreError;
 use jiff::Span;
@@ -73,15 +75,20 @@ pub enum Command {
         /// The token's name, or the ID that `token list` prints.
         #[arg(
             value_name = "NAME|ID",
-            required_unless_present = "user",
-            conflicts_with = "user"
+            required_unless_present_any = ["user", "user_id"],
+            conflicts_with_all = ["user", "user_id"]
         )]
         target: Option<String>,
 
         /// End every browser session and token of the person with this name.
         /// It works only on the server's own machine.
-        #[arg(long, value_name = "NAME")]
+        #[arg(long, value_name = "NAME", conflicts_with = "user_id")]
         user: Option<String>,
+
+        /// As `--user`, for the person with this ID. `--user` lists the IDs
+        /// when a name is shared.
+        #[arg(long, value_name = "ID")]
+        user_id: Option<i64>,
     },
 }
 
@@ -107,6 +114,14 @@ impl Listed {
             info,
         }
     }
+}
+
+/// The person that `revoke` ends everything of.
+enum Who {
+    /// `--user`: by display name.
+    Name(String),
+    /// `--user-id`: by the store's ID.
+    Id(i64),
 }
 
 /// What `revoke --user` ended.
@@ -163,8 +178,11 @@ pub async fn execute(
         Command::Create { name, expires } => create(&tokens, &name, &expires, json).await,
         Command::List => list(&tokens, json).await,
         Command::Revoke {
-            user: Some(user), ..
-        } => revoke_user(&tokens, &user, json).await,
+            user: Some(name), ..
+        } => revoke_user(&tokens, &Who::Name(name), json).await,
+        Command::Revoke {
+            user_id: Some(id), ..
+        } => revoke_user(&tokens, &Who::Id(id), json).await,
         Command::Revoke { target, .. } => revoke(&tokens, &target.unwrap_or_default(), json).await,
     }
 }
@@ -186,7 +204,7 @@ async fn create(tokens: &Tokens, name: &str, expires: &str, json: bool) -> CliRe
         .client
         .create(&NewToken::new(name, expires_at))
         .await
-        .map_err(|e| server.create_failed(e, name))?;
+        .map_err(|e| server.create_failed(e))?;
     let secret = printable(&made.token);
     let info = Listed::new(None, made.info).info;
     eprintln!(
@@ -275,6 +293,7 @@ async fn revoke(tokens: &Tokens, target: &str, json: bool) -> CliResult<()> {
         }
         Tokens::Machine(path) => {
             let store = open(path).await?.ok_or_else(|| no_data(path))?;
+            name_the_file(path);
             let token = only(everybodys(&store, path).await?, target)?;
             let found = store
                 .revoke(None, &token.info.id)
@@ -301,42 +320,35 @@ async fn revoke(tokens: &Tokens, target: &str, json: bool) -> CliResult<()> {
     Ok(())
 }
 
-/// Ends every session and token of the one person called `name`.
+/// Ends every session and token of one person.
 #[expect(clippy::print_stdout, reason = "CLI output")]
-async fn revoke_user(tokens: &Tokens, name: &str, json: bool) -> CliResult<()> {
+async fn revoke_user(tokens: &Tokens, who: &Who, json: bool) -> CliResult<()> {
     let path = match tokens {
         Tokens::Machine(path) => path,
         Tokens::Server(server) => {
+            let flag = match who {
+                Who::Name(_) => "--user",
+                Who::Id(_) => "--user-id",
+            };
             return Err(CliError::Arg(format!(
-                "`token revoke --user` works only on the server's own machine, and this command \
+                "`token revoke {flag}` works only on the server's own machine, and this command \
                  would run on {}. Run it there, with --server \"\" if a server is configured.",
                 server.remote.url
             )));
         }
     };
     let store = open(path).await?.ok_or_else(|| no_data(path))?;
-    let users = store
-        .users_named(name)
+    name_the_file(path);
+    let accounts = store
+        .users(Timestamp::now())
         .await
         .map_err(|e| unusable(path, &e))?;
-    let user = match users.as_slice() {
-        [user] => user,
-        [] => {
-            return Err(bc_api::BcError::NotFound(format!("no user is called {name:?}")).into());
-        }
-        _ => {
-            return Err(CliError::Arg(format!(
-                "more than one user is called {name:?}, so nothing was ended. Revoke their \
-                 tokens one at a time with `token revoke <ID>`. Their browser sessions end \
-                 within 7 days."
-            )));
-        }
-    };
+    let account = one_person(&accounts, who)?;
     let ended = store
-        .revoke_everything(user.id)
+        .revoke_everything(account.user.id)
         .await
         .map_err(|e| unusable(path, &e))?;
-    let owner = printable(&user.name);
+    let owner = printable(&account.user.name);
     if json {
         return print_json(&Reply::new(Ended { user: owner, ended }));
     }
@@ -385,20 +397,19 @@ impl Server {
     }
 
     /// The error for a token that may or may not have been made.
-    fn create_failed(&self, error: AuthError, name: &str) -> CliError {
+    fn create_failed(&self, error: AuthError) -> CliError {
         if error.is_own_status(StatusCode::NOT_FOUND) {
             return no_sign_in(&self.remote.url);
         }
         if !may_have_happened(&error) {
             return self.failed(error);
         }
+        // The server cleans and cuts a name, so only its list says what the
+        // token is called.
         let url = &self.remote.url;
-        let shown = printable(name);
-        let quoted = shell_word(&shown);
         CliError::Arg(format!(
-            "{error}. A machine token named {shown} may exist: `borrow-checker --server {url} \
-             token list` shows it, and `borrow-checker --server {url} token revoke {quoted}` \
-             revokes it."
+            "{error}. A machine token may exist. Run `borrow-checker --server {url} token list`, \
+             then `borrow-checker --server {url} token revoke <ID>` if it is there."
         ))
     }
 
@@ -520,6 +531,68 @@ fn one_line(Listed { user, info }: &Listed) -> String {
     )
 }
 
+/// The one person that `who` names.
+fn one_person<'a>(accounts: &'a [Account], who: &Who) -> CliResult<&'a Account> {
+    let name = match who {
+        Who::Name(name) => name,
+        Who::Id(id) => {
+            return accounts
+                .iter()
+                .find(|account| account.user.id == *id)
+                .ok_or_else(|| {
+                    bc_api::BcError::NotFound(format!("no user has the ID {id}")).into()
+                });
+        }
+    };
+    // Compared as shown, since that is what can be typed.
+    let found: Vec<&Account> = accounts
+        .iter()
+        .filter(|account| printable(&account.user.name) == *name)
+        .collect();
+    match found.as_slice() {
+        [account] => Ok(account),
+        [] => {
+            let known: BTreeSet<String> = accounts
+                .iter()
+                .map(|account| printable(&account.user.name))
+                .collect();
+            let names = if known.is_empty() {
+                "Nobody has signed in.".to_owned()
+            } else {
+                let joined: Vec<String> = known.into_iter().collect();
+                format!("Known users: {}", joined.join(", "))
+            };
+            Err(bc_api::BcError::NotFound(format!("no user is called {name:?}. {names}")).into())
+        }
+        several => {
+            let lines: Vec<String> = several
+                .iter()
+                .map(|account| {
+                    format!(
+                        "{}  {}  live sessions: {}, live tokens: {}",
+                        account.user.id,
+                        printable(&account.issuer),
+                        account.sessions,
+                        account.tokens
+                    )
+                })
+                .collect();
+            Err(CliError::Arg(format!(
+                "more than one user is called {name:?}, so nothing was ended. End one with \
+                 `token revoke --user-id <ID>`:\n  {}",
+                lines.join("\n  ")
+            )))
+        }
+    }
+}
+
+/// Says which file a revocation changes, which need not be the one that the
+/// server reads.
+#[expect(clippy::print_stderr, reason = "CLI output")]
+fn name_the_file(path: &Path) {
+    eprintln!("Sign-in data: {}", path.display());
+}
+
 /// The error for a name or ID that no token has.
 fn no_token(target: &str) -> CliError {
     bc_api::BcError::NotFound(format!("no token has the ID or name {target:?}")).into()
@@ -555,19 +628,5 @@ const fn kind(kind: TokenKind) -> &'static str {
     match kind {
         TokenKind::Login => "login",
         TokenKind::Machine => "machine",
-    }
-}
-
-/// `word` as one argument of a shell command.
-fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    if plain {
-        word.to_owned()
-    } else {
-        // Inside single quotes, `'\''` stands for a quote.
-        format!("'{}'", word.replace('\'', r"'\''"))
     }
 }

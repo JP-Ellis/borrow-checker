@@ -609,6 +609,13 @@ async fn credentials_of(server: &Running, name: &str) -> Credentials {
     }
 }
 
+/// The store's ID of the user called `name`.
+async fn id_of(store: &AuthStore, name: &str) -> i64 {
+    let users = store.users(Timestamp::now()).await.expect("list the users");
+    let found = users.iter().find(|account| account.user.name == name);
+    found.expect("a user").user.id
+}
+
 /// `headers` with `SESSION`, `LOGIN` and `MACHINE` replaced by the credentials,
 /// and `HASH` by the contract hash.
 fn filled<'a>(
@@ -1109,8 +1116,7 @@ async fn revoked_before_the_body(
     body: &str,
 ) -> String {
     let store = server.store().await;
-    let users = store.users_named("alex").await.expect("find the user");
-    let user = users.first().expect("a user").id;
+    let user = id_of(&store, "alex").await;
     let authority = server.base.strip_prefix("http://").expect("an address");
     let mut stream = TcpStream::connect(authority).await.expect("connect");
 
@@ -1431,8 +1437,7 @@ async fn an_approval_ends_with_its_session(#[case] ended_by: EndedBy) {
     let login = start_login(&server, "phone").await;
     answer(&server, &credentials, &login.user_code, true).await;
     let store = server.store().await;
-    let users = store.users_named("alex").await.expect("find the user");
-    let user = users.first().expect("a user").id;
+    let user = id_of(&store, "alex").await;
 
     match ended_by {
         EndedBy::Everywhere => {

@@ -22,6 +22,7 @@ use sqlx::migrate::Migrator;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqliteJournalMode;
 
+use crate::auth::Account;
 use crate::auth::Caller;
 use crate::auth::LOGIN_IDLE_DAYS;
 use crate::auth::Proof;
@@ -748,30 +749,43 @@ impl AuthStore {
             .saturating_add(tokens.rows_affected()))
     }
 
-    /// Finds the users with a display name, which need not be unique.
+    /// Lists everybody who has signed in, in the order of their first sign-in.
+    /// Display names need not be unique.
     ///
     /// # Arguments
     ///
-    /// * `name` - The exact display name.
+    /// * `now` - The time at which to count what is live.
     ///
     /// # Returns
     ///
-    /// The users called `name`.
+    /// Each user, their provider and how many of their sessions and tokens
+    /// are live.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the file cannot be read.
     #[inline]
-    pub async fn users_named(&self, name: &str) -> Result<Vec<User>, StoreError> {
-        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM users WHERE name = ? ORDER BY id")
-            .bind(name)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(ids
+    pub async fn users(&self, now: Timestamp) -> Result<Vec<Account>, StoreError> {
+        let rows: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
+            "SELECT users.id, users.name, users.issuer,
+                    (SELECT count(*) FROM sessions
+                     WHERE user_id = users.id AND expires_at > ?1),
+                    (SELECT count(*) FROM tokens
+                     WHERE user_id = users.id
+                         AND coalesce(expires_at, coalesce(last_used_at, created_at) + ?2) > ?1)
+             FROM users ORDER BY users.id",
+        )
+        .bind(now.as_second())
+        .bind(LOGIN_IDLE_SECS)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
             .into_iter()
-            .map(|id| User {
-                id,
-                name: name.to_owned(),
+            .map(|(id, name, issuer, sessions, tokens)| Account {
+                user: User { id, name },
+                issuer,
+                sessions: sessions.unsigned_abs(),
+                tokens: tokens.unsigned_abs(),
             })
             .collect())
     }
@@ -904,6 +918,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::auth::Account;
     use crate::auth::Caller;
     use crate::auth::TokenRecord;
     use crate::auth::User;
@@ -1154,11 +1169,29 @@ mod tests {
             .expect("rename");
 
         assert_eq!(renamed.id, alex.id);
-        assert_eq!(store.users_named("alex").await.expect("find"), []);
-        assert_eq!(
-            store.users_named("Alexandra").await.expect("find"),
-            [renamed]
-        );
+        let users = store.users(at(0)).await.expect("list");
+        let names: Vec<_> = users.into_iter().map(|account| account.user).collect();
+        assert_eq!(names, [renamed]);
+    }
+
+    #[tokio::test]
+    async fn users_are_listed_with_what_of_theirs_still_works() {
+        let (_dir, store, alex) = fixture().await;
+        let sam = user(&store, "sam").await;
+        store.create_session(alex.id, at(0)).await.expect("session");
+        login(&store, &alex).await;
+        machine(&store, &alex, DAY, 0).await.expect("token");
+
+        let users = store.users(at(2 * DAY)).await.expect("list");
+
+        let account = |user: User, sessions, tokens| Account {
+            user,
+            issuer: "https://id.example".to_owned(),
+            sessions,
+            tokens,
+        };
+        // The machine token has expired by then.
+        assert_eq!(users, [account(alex, 1, 1), account(sam, 0, 0)]);
     }
 
     #[tokio::test]
@@ -1256,7 +1289,8 @@ mod tests {
             .expect("the file exists");
 
         assert_eq!(path, dir.path().join("ledger.db.auth"));
-        assert_eq!(store.users_named("alex").await.expect("find"), [alex]);
+        let users = store.users(at(0)).await.expect("list");
+        assert_eq!(users.first().map(|account| &account.user), Some(&alex));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
