@@ -130,7 +130,7 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
         auth_settings(url, &secret_file, public_url.unwrap_or(&base))
     });
     let db_path = dir.path().join("ledger.db");
-    let mut settings = bc_config::Settings::default();
+    let mut settings = bc_config::Settings::load().expect("settings");
     settings.set_db_path(db_path.clone());
     settings.set_backup_dir(dir.path().join("backups"));
     let app = bc_service::AppState::open(&settings).await.expect("open");
@@ -1074,22 +1074,28 @@ async fn a_machine_token_is_refused(#[case] name: &str, #[case] hours: i64, #[ca
     json_body::<BcError>(response).await;
 }
 
-#[tokio::test]
-async fn a_credential_revoked_during_a_request_makes_no_token() {
-    let server = start(NO_ISSUER).await;
-    let credentials = credentials(&server).await;
+/// Sends the head of `request` with `headers`, revokes everything that `alex`
+/// has, then sends `body`. Returns the whole answer.
+async fn revoked_before_the_body(
+    server: &Running,
+    request: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> String {
     let store = server.store().await;
     let users = store.users_named("alex").await.expect("find the user");
     let user = users.first().expect("a user").id;
-    let body = json!({ "name": "nas", "expires_at": in_hours(24) }).to_string();
     let authority = server.base.strip_prefix("http://").expect("an address");
     let mut stream = TcpStream::connect(authority).await.expect("connect");
 
+    let lines: String = headers
+        .iter()
+        .map(|(name, value)| [name, ": ", value, "\r\n"].concat())
+        .collect();
     let head = format!(
-        "POST /auth/tokens HTTP/1.1\r\nhost: {authority}\r\nauthorization: {}\r\n\
+        "{request} HTTP/1.1\r\nhost: {authority}\r\n{lines}\
          content-type: application/json\r\ncontent-length: {}\r\n\
          expect: 100-continue\r\nconnection: close\r\n\r\n",
-        credentials.login,
         body.len()
     );
     stream.write_all(head.as_bytes()).await.expect("send");
@@ -1101,9 +1107,95 @@ async fn a_credential_revoked_during_a_request_makes_no_token() {
     stream.write_all(body.as_bytes()).await.expect("send");
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await.expect("read");
+    answer
+}
+
+#[tokio::test]
+async fn a_credential_revoked_during_a_request_makes_no_token() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let body = json!({ "name": "nas", "expires_at": in_hours(24) }).to_string();
+
+    let headers = [("authorization", credentials.login.as_str())];
+    let answer = revoked_before_the_body(&server, "POST /auth/tokens", &headers, &body).await;
 
     assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
-    assert_eq!(store.tokens(None).await.expect("list"), []);
+    let tokens = server.store().await.tokens(None).await.expect("list");
+    assert_eq!(tokens, []);
+}
+
+/// Serves a ledger with the import profile `everyday`, which reads the empty
+/// directory `docs/Bank`. Needs the built plugins.
+async fn start_with_profile() -> Running {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let plugins =
+        std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/plugins"))
+            .expect("a path");
+    assert!(
+        plugins.join("csv.wasm").is_file(),
+        "the csv plugin is not built at {}: run `mise run build-plugins`",
+        plugins.display()
+    );
+    let docs = dir.path().join("docs");
+    std::fs::create_dir_all(docs.join("Bank")).expect("mkdir");
+    for (name, value) in [
+        ("BORROW_CHECKER_PLUGIN_DIR", plugins),
+        ("BC_IMPORT__DOCUMENTS_ROOT", docs),
+    ] {
+        // SAFETY: as for `XDG_CONFIG_HOME` in `serve_in`.
+        unsafe { std::env::set_var(name, value) }
+    }
+    let server = serve_in(dir, Some(NO_ISSUER), None).await;
+    let owner = credentials_of(&server, "robin").await;
+    let profile = json!({
+        "name": "everyday",
+        "importer": "csv",
+        "config": {
+            "account": "Assets:Bank",
+            "commodity": "AUD",
+            "source_dir": "Bank",
+            "date_column": "Date",
+            "date_format": "%Y-%m-%d",
+            "description_column": "Description",
+            "amount_columns": { "style": "single", "column": "Amount" },
+        },
+    });
+    let headers = [("cookie", owner.session.as_str())];
+    let created = post(&server, "/rpc/create_import_profile", &headers, &profile).await;
+    assert_eq!(created.status(), 200);
+    server
+}
+
+#[rstest]
+#[case::command(
+    "POST /rpc/create_tag",
+    &[("cookie", "SESSION")],
+    r#"{ "path": "late" }"#
+)]
+#[case::upload(
+    "PUT /uploads/everyday/june.csv",
+    &[("authorization", "MACHINE"), HASH],
+    "Date,Description,Amount\n2026-06-01,Supermarket,-10.50\n"
+)]
+#[tokio::test]
+async fn a_credential_revoked_during_a_command_or_upload_changes_nothing(
+    #[case] request: &str,
+    #[case] headers: &[(&str, &str)],
+    #[case] body: &str,
+) {
+    let server = start_with_profile().await;
+    let alex = credentials(&server).await;
+
+    let answer = revoked_before_the_body(&server, request, &filled(headers, &alex), body).await;
+
+    let sam = credentials_of(&server, "sam").await;
+    let as_sam = [("cookie", sam.session.as_str())];
+    let tags: Value = json_body(send(&server, "POST /rpc/list_tags", &as_sam).await).await;
+    assert_eq!(tags.pointer("/value"), Some(&json!([])));
+    let folder = std::fs::read_dir(server.dir.path().join("docs/Bank")).expect("read dir");
+    assert_eq!(folder.count(), 0);
+    assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
+    assert!(answer.contains("run borrow-checker login"), "{answer}");
 }
 
 #[rstest]
