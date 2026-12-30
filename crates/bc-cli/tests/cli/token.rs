@@ -111,6 +111,24 @@ fn assert_fails(ran: &Ran, says: &[&str]) {
     }
 }
 
+// MARK: Transport
+
+#[rstest]
+#[case::elsewhere("http://ledger.invalid", true)]
+#[case::this_machine("http://127.0.0.1:9", false)]
+fn a_token_sent_unencrypted_is_warned_about(#[case] url: &str, #[case] warns: bool) {
+    let ran = cli_with(
+        &TestContext::new(),
+        &["--server", url, "token", "list"],
+        Some("invented-token"),
+    );
+
+    assert_fails(&ran, &[]);
+    assert_eq!(ran.stdout, "");
+    let warning = format!("warning: {url}/ is not encrypted, so the token");
+    assert_eq!(ran.stderr.contains(&warning), warns, "{}", ran.stderr);
+}
+
 // MARK: Creating
 
 #[test]
