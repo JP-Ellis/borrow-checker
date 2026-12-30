@@ -178,11 +178,18 @@ pub(crate) async fn signed_out(State(shared): State<Arc<Shared>>) -> Response {
 /// `GET /auth/me`: says who is signed in, by whatever credential.
 ///
 /// It also answers when the server signs nobody in, so that a client can tell.
+/// The answer depends on the credential, so no cache may keep it.
 pub(crate) async fn me(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    let answer = identity(&shared, &headers).await;
+    ([(header::CACHE_CONTROL, "no-store")], answer).into_response()
+}
+
+/// The answer of [`me`], without its caching header.
+async fn identity(shared: &Shared, headers: &HeaderMap) -> Response {
     let Some(auth) = &shared.auth else {
         return Json(AuthInfo::disabled()).into_response();
     };
-    match caller(auth, &headers).await {
+    match caller(auth, headers).await {
         Ok(Some(found)) => Json(AuthInfo::signed_in(found.user().name.as_str())).into_response(),
         Ok(None) => unauthorized(auth),
         Err(response) => response,
@@ -190,7 +197,7 @@ pub(crate) async fn me(State(shared): State<Arc<Shared>>, headers: HeaderMap) ->
 }
 
 /// `POST /auth/logout`: ends the session or login token that the request came
-/// with, and clears the session cookie.
+/// with. For a session it also clears the cookie.
 ///
 /// A machine token is refused, because it cannot manage tokens.
 pub(crate) async fn logout(
@@ -200,6 +207,7 @@ pub(crate) async fn logout(
     let Some(auth) = &shared.auth else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let from_session = matches!(from, Caller::Session { .. });
     let ended = match from {
         Caller::Session { session, .. } => auth.store.end_session(session).await,
         Caller::Login { user, token } => auth.store.revoke(Some(user.id), &token).await.map(|_| ()),
@@ -211,10 +219,12 @@ pub(crate) async fn logout(
         }
     };
     match ended {
-        Ok(()) => {
+        Ok(()) if from_session => {
             let cleared = set_cookie(auth, SESSION_COOKIE, "", 0);
             (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]).into_response()
         }
+        // A token says nothing about the browser's session, which stays live.
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => unavailable(error),
     }
 }

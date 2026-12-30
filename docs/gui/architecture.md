@@ -240,10 +240,9 @@ formats it in the user's locale; only `unbalanced` fills it. `call` in
 A failure body is a `BcError`: `{"kind": "not_found", "detail": …}`. The status
 is 404 for `not_found`, 409 for `conflict`, `contract_mismatch` and the
 account-state kinds (`already_archived`, `already_closed`, `not_archived`,
-`not_closed`), 422 for
-`validation`, `query` and `preflight`, and 500 for `internal`. A 401 comes from
-the server's own sign-in or a sign-in proxy, and `contract.ts` turns it into `signed_out` whatever its
-body holds.
+`not_closed`), 422 for `validation`, `query` and `preflight`, and 500 for
+`internal`. A 401 comes from the server's own sign-in or a sign-in proxy, and
+`contract.ts` turns it into `signed_out` whatever its body holds.
 
 ## Error Propagation
 
