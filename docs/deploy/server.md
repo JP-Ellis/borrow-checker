@@ -305,8 +305,8 @@ host and port. Signing in again revokes the login token it replaces.
 
 `borrow-checker logout` revokes the token and deletes it. If the server cannot
 be reached, the token is still deleted, and may stay valid until it expires
-or is revoked. `logout --everywhere` ends all your browser sessions, login tokens and
-machine tokens.
+or is revoked. `logout --everywhere` ends all your browser sessions, login tokens
+and machine tokens.
 
 ### Tokens for jobs and for servers without sign-in
 

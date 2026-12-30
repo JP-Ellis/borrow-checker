@@ -61,16 +61,20 @@ struct Running {
     base: String,
     /// Holds the database, auth file and client secret; removed on drop.
     dir: TempDir,
+    /// The `[server.auth]` settings, when the server signs people in.
+    config: Option<ServerAuth>,
     /// The server.
     serving: JoinHandle<()>,
 }
 
 impl Running {
-    /// Stops the server and serves the same files again.
-    async fn restart(self, issuer: &str) -> Self {
+    /// Stops the server and serves the same files again, with the settings it
+    /// started with. It listens on another port.
+    async fn restart(self) -> Self {
         self.serving.abort();
         self.serving.await.expect_err("the server was stopped");
-        serve_in(self.dir, Some(issuer), None).await
+        let (listener, base) = bind().await;
+        open(self.dir, listener, base, self.config).await
     }
 
     /// Opens the server's store of users, sessions and tokens.
@@ -114,14 +118,14 @@ async fn serve(issuer: Option<&str>, public_url: Option<&str>) -> Running {
     serve_in(tempfile::tempdir().expect("tempdir"), issuer, public_url).await
 }
 
-/// Serves the ledger in `dir`, as [`serve`] does.
+/// Serves the ledger in `dir`, as [`serve`] does. It sets environment
+/// variables, so a test calls it once.
 async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) -> Running {
     // SAFETY: nextest runs each test in its own process, and this runs before
     // the test opens the database or spawns any thread that reads the
     // environment.
     unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path().join("config")) }
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let (listener, base) = bind().await;
 
     // Read before the database opens, because it sets environment variables.
     let config = issuer.map(|url| {
@@ -129,13 +133,30 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
         std::fs::write(&secret_file, format!("{CLIENT_SECRET}\n")).expect("write the secret");
         auth_settings(url, &secret_file, public_url.unwrap_or(&base))
     });
+    open(dir, listener, base, config).await
+}
+
+/// A listener on a free loopback port, and its address.
+async fn bind() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    (listener, base)
+}
+
+/// Opens the ledger in `dir` and serves it on `listener`.
+async fn open(
+    dir: TempDir,
+    listener: TcpListener,
+    base: String,
+    config: Option<ServerAuth>,
+) -> Running {
     let db_path = dir.path().join("ledger.db");
     let mut settings = bc_config::Settings::load().expect("settings");
     settings.set_db_path(db_path.clone());
     settings.set_backup_dir(dir.path().join("backups"));
     let app = bc_service::AppState::open(&settings).await.expect("open");
-    let auth = match config {
-        Some(found) => Some(Auth::open(&found, &db_path).await.expect("open sign-in")),
+    let auth = match &config {
+        Some(found) => Some(Auth::open(found, &db_path).await.expect("open sign-in")),
         None => None,
     };
 
@@ -149,7 +170,12 @@ async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) 
         .await
         .expect("serve");
     });
-    Running { base, dir, serving }
+    Running {
+        base,
+        dir,
+        config,
+        serving,
+    }
 }
 
 /// The `[server.auth]` settings of a test server, read from the environment as
@@ -991,7 +1017,7 @@ async fn sessions_survive_a_restart() {
     let server = start(NO_ISSUER).await;
     let credentials = credentials(&server).await;
 
-    let restarted = server.restart(NO_ISSUER).await;
+    let restarted = server.restart().await;
     let headers = [("cookie", credentials.session.as_str())];
     let response = send(&restarted, "POST /rpc/list_tags", &headers).await;
 
@@ -1531,6 +1557,10 @@ async fn another_site_cannot_approve_a_code() {
 #[case::control_character("a\u{7}b", "ab")]
 #[case::invisible_characters(
     "l\u{202e}a\u{2066}p\u{200b}t\u{feff}o\u{ad}p\u{61c}\u{200e}\u{2060}",
+    "laptop"
+)]
+#[case::characters_that_draw_nothing(
+    "l\u{2061}a\u{2062}p\u{2063}t\u{2064}o\u{180e}p\u{e0000}\u{e0041}\u{e007f}",
     "laptop"
 )]
 #[case::long(&"x".repeat(200), &"x".repeat(64))]
