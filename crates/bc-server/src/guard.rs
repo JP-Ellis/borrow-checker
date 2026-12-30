@@ -355,7 +355,7 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// The `Host` header, or the URI authority an HTTP/2 request carries instead.
-fn request_host(req: &Request) -> Option<&str> {
+pub(crate) fn request_host(req: &Request) -> Option<&str> {
     header_str(req.headers(), header::HOST.as_str())
         .or_else(|| req.uri().authority().map(Authority::as_str))
 }
@@ -371,7 +371,7 @@ fn is_json(headers: &HeaderMap) -> bool {
 
 /// Whether `origin` (`scheme://host[:port]`) names the same host and port as
 /// `host`, taking the scheme's default port where either omits it.
-fn same_origin(origin: &str, host: &str) -> bool {
+pub(crate) fn same_origin(origin: &str, host: &str) -> bool {
     let Some((scheme, rest)) = origin.split_once("://") else {
         return false;
     };

@@ -328,7 +328,7 @@ async fn an_https_public_url_gets_a_host_prefixed_secure_cookie() {
     )
     .await;
 
-    let begun = get(&format!("{}/auth/login", server.base), None).await;
+    let begun = send(&server, "GET /auth/login", &[("host", ALLOWED_HOST)]).await;
     let authorize = location(&begun);
     let callback = Url::parse(location(&get(authorize, None).await)).expect("a URL");
     let query = callback.query().expect("a query");
@@ -553,6 +553,46 @@ async fn the_public_url_host_is_answered() {
     }
 
     assert_eq!(statuses, [200, 200, 403]);
+}
+
+#[rstest]
+#[case::other_host(
+    "/auth/login?return=/budget%3Fperiod%3Dq1",
+    None,
+    Some("%2Fbudget%3Fperiod%3Dq1")
+)]
+#[case::other_port("/auth/login", Some("finance.example.com:8443"), Some("%2F"))]
+#[case::public_host("/auth/login", Some("finance.example.com"), None)]
+#[case::public_host_with_default_port("/auth/login", Some("Finance.Example.com:443"), None)]
+#[case::already_redirected("/auth/login?redirected=1&return=%2F", None, None)]
+#[case::hostile_return("/auth/login?return=https://evil.example/x", None, Some("%2F"))]
+#[case::protocol_relative_return("/auth/login?return=//evil.example/x", None, Some("%2F"))]
+#[tokio::test]
+async fn sign_in_begins_at_the_public_url(
+    #[case] path: &str,
+    #[case] host: Option<&str>,
+    #[case] sent_on_with: Option<&str>,
+) {
+    let provider = FakeProvider::start().await;
+    let server = serve(
+        Some(&provider.issuer()),
+        Some("https://finance.example.com"),
+    )
+    .await;
+    let headers: Vec<_> = host.map(|name| ("host", name)).into_iter().collect();
+
+    let response = send(&server, &format!("GET {path}"), &headers).await;
+
+    let target = location(&response);
+    let begun = set_cookie(&response, "__Host-bc_login").is_some();
+    if let Some(return_to) = sent_on_with {
+        let expected =
+            format!("https://finance.example.com/auth/login?redirected=1&return={return_to}");
+        assert_eq!((target, begun), (expected.as_str(), false));
+    } else {
+        assert!(target.starts_with(&provider.issuer()), "{target}");
+        assert!(begun);
+    }
 }
 
 // MARK: Enforcement
