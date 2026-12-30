@@ -14,11 +14,15 @@ use jiff::civil::Date;
 use url::Origin;
 use url::Url;
 
+use crate::server_auth::RawServerAuth;
+
 #[cfg(feature = "api")]
 mod api;
+mod server_auth;
 mod source;
 mod token;
 
+pub use server_auth::ServerAuth;
 pub use token::Token;
 pub use token::TokenError;
 
@@ -313,6 +317,9 @@ struct RawServerSection {
     allowed_hosts: RawHostList,
     /// Bearer token the server accepts.
     token: Option<String>,
+    /// `[server.auth]` table.
+    #[serde(default)]
+    auth: Option<RawServerAuth>,
 }
 
 /// Raw deserialized `[remote]` settings. No `Debug`: it holds the token as text.
@@ -407,6 +414,9 @@ pub struct ServerSection {
     /// back would make the placeholder a valid token.
     #[serde(skip_deserializing)]
     token: Option<Token>,
+    /// How the server signs people in; `None` when sign-in is off.
+    #[serde(default)]
+    auth: Option<ServerAuth>,
 }
 
 impl ServerSection {
@@ -435,6 +445,13 @@ impl ServerSection {
     pub fn token(&self) -> Option<&Token> {
         self.token.as_ref()
     }
+
+    /// Returns the sign-in settings, if `[server.auth]` is configured.
+    #[inline]
+    #[must_use = "returns the sign-in settings, if any"]
+    pub fn auth(&self) -> Option<&ServerAuth> {
+        self.auth.as_ref()
+    }
 }
 
 impl Default for ServerSection {
@@ -444,6 +461,7 @@ impl Default for ServerSection {
             bind: std::net::SocketAddr::from(([127, 0, 0, 1], 7171)),
             allowed_hosts: Vec::new(),
             token: None,
+            auth: None,
         }
     }
 }
@@ -513,20 +531,29 @@ impl RemoteSection {
 }
 
 impl RawServerSection {
-    /// Parses the address, hostnames and token.
+    /// Parses the address, hostnames, token and sign-in table.
     ///
     /// # Errors
     ///
     /// Returns [`ConfigError::Validation`] naming the first key whose value is
-    /// not valid.
+    /// not valid, or when both a token and `[server.auth]` are set.
     fn validate(self) -> Result<ServerSection, ConfigError> {
         let bind = self.bind.parse::<std::net::SocketAddr>().map_err(|e| {
             ConfigError::Validation(format!("invalid server.bind '{}': {e}", self.bind))
         })?;
+        let allowed_hosts = self.allowed_hosts.normalise()?;
+        let token = parse_token("server.token", self.token)?;
+        let auth = self.auth.map(RawServerAuth::validate).transpose()?;
+        if token.is_some() && auth.is_some() {
+            return Err(ConfigError::Validation(
+                "server.token cannot be combined with server.auth".to_owned(),
+            ));
+        }
         Ok(ServerSection {
             bind,
-            allowed_hosts: self.allowed_hosts.normalise()?,
-            token: parse_token("server.token", self.token)?,
+            allowed_hosts,
+            token,
+            auth,
         })
     }
 }
@@ -1057,6 +1084,7 @@ impl Settings {
         tracing::debug!(
             server.bind = %server.bind,
             server.allowed_hosts = ?server.allowed_hosts,
+            server.auth = server.auth.is_some(),
             "config: server section"
         );
         let remote = raw.remote.validate()?;
@@ -1470,6 +1498,7 @@ mod tests {
                 bind: "127.0.0.1:7171".into(),
                 allowed_hosts: RawHostList::default(),
                 token: None,
+                auth: None,
             },
             remote: RawRemoteSection::default(),
         }
@@ -2188,6 +2217,108 @@ mod tests {
         let err =
             Settings::load_from(&[], env(&[("BC_SERVER__ALLOWED_HOSTS", value)])).expect_err("bad");
         assert!(err.to_string().contains("server.allowed-hosts"), "{err}");
+    }
+
+    /// Every key of `[server.auth]`, with an invented value.
+    const AUTH_KEYS: [(&str, &str); 5] = [
+        ("issuer", "https://login.example.com/realms/home"),
+        ("client-id", "borrow-checker"),
+        (
+            "client-secret-file",
+            "/run/secrets/borrow-checker-client-secret",
+        ),
+        ("public-url", "https://ledger.example.com"),
+        ("group", "finance"),
+    ];
+
+    /// Returns a `[server.auth]` table of [`AUTH_KEYS`] with `key` set to
+    /// `value`, or left out when `value` is `None`.
+    fn auth_table(key: &str, value: Option<&str>) -> String {
+        let lines: String = AUTH_KEYS
+            .iter()
+            .filter_map(|(name, default)| {
+                let chosen = if *name == key { value } else { Some(*default) };
+                chosen.map(|v| format!("{name} = \"{v}\"\n"))
+            })
+            .collect();
+        format!("[server.auth]\n{lines}")
+    }
+
+    /// Loads a config file holding `text`.
+    #[expect(clippy::unwrap_in_result, reason = "a test helper fails loudly")]
+    fn load_text(text: &str) -> Result<Settings, ConfigError> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(dir.path(), "c.toml", text);
+        Settings::load_from(&[file], env(&[]))
+    }
+
+    /// Asserts that `settings` hold the values of [`AUTH_KEYS`].
+    fn assert_auth_keys(settings: &Settings) {
+        let auth = settings.server().auth().expect("server.auth");
+        assert_eq!(
+            [
+                auth.issuer().as_str(),
+                auth.client_id(),
+                &auth.client_secret_file().to_string_lossy(),
+                auth.public_url().as_str().trim_end_matches('/'),
+                auth.group(),
+            ],
+            AUTH_KEYS.map(|(_, value)| value)
+        );
+    }
+
+    #[test]
+    fn server_auth_loads_from_a_file() {
+        let s = load_text(&auth_table("", None)).expect("load");
+        assert_auth_keys(&s);
+    }
+
+    #[test]
+    fn server_auth_loads_from_the_environment() {
+        let vars = AUTH_KEYS.map(|(key, value)| {
+            let name = key.replace('-', "_").to_uppercase();
+            (format!("BC_SERVER__AUTH__{name}"), value.to_owned())
+        });
+        let s = Settings::load_from(&[], vars.into_iter().collect()).expect("load");
+        assert_auth_keys(&s);
+    }
+
+    #[rstest]
+    #[case::no_group(auth_table("group", None), "server.auth.group")]
+    #[case::empty_group(auth_table("group", Some("")), "server.auth.group")]
+    #[case::plain_http(
+        auth_table("public-url", Some("http://ledger.example.com")),
+        "server.auth.public-url must be https"
+    )]
+    #[case::path(
+        auth_table("public-url", Some("https://ledger.example.com/x")),
+        "server.auth.public-url must end after the host and port"
+    )]
+    #[case::user_info(
+        auth_table("public-url", Some("https://someone@ledger.example.com")),
+        "server.auth.public-url must end after the host and port"
+    )]
+    #[case::relative_secret_file(
+        auth_table("client-secret-file", Some("secret")),
+        "server.auth.client-secret-file must be an absolute path"
+    )]
+    #[case::static_token(
+        format!("[server]\ntoken = \"example-token\"\n{}", auth_table("", None)),
+        "server.token cannot be combined with server.auth"
+    )]
+    fn server_auth_is_refused(#[case] text: String, #[case] expected: &str) {
+        let err = load_text(&text).expect_err("refused");
+        assert!(err.to_string().contains(expected), "{err}");
+    }
+
+    #[rstest]
+    #[case::ipv4("http://127.0.0.1:7171")]
+    #[case::ipv6("http://[::1]:7171")]
+    #[case::name("http://localhost:7171")]
+    fn server_auth_allows_http_on_loopback(#[case] url: &str) {
+        let s = load_text(&auth_table("public-url", Some(url))).expect("load");
+        let auth = s.server().auth().expect("server.auth");
+        assert_eq!(auth.public_url().as_str(), format!("{url}/"));
     }
 
     /// An invented token that no output may contain.
