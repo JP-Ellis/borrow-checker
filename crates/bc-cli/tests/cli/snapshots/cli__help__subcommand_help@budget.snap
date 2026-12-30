@@ -32,7 +32,7 @@ Options:
       --server <URL>
           Run the command on the BorrowChecker server at this URL.
 
-          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`.
+          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`, or else from what `borrow-checker login` stored.
 
   -v, --verbose...
           Increase log verbosity.

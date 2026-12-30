@@ -5,6 +5,7 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+mod auth_client;
 mod backend;
 mod cli;
 mod commands;
@@ -74,6 +75,12 @@ async fn run(cli: Cli) -> CliResult<i32> {
             }
             return commands::serve::execute(args, &settings).await;
         }
+        Commands::Login(args) => {
+            commands::login::execute(args, &global, &load_settings()?).await?;
+        }
+        Commands::Logout(args) => {
+            commands::logout::execute(args, &global, &load_settings()?).await?;
+        }
         Commands::External(words) => {
             let mut args = words.into_iter();
             let bin = external::find(&args.next().unwrap_or_default());
@@ -136,7 +143,11 @@ async fn run_on_ledger(command: Commands, global: GlobalArgs) -> CliResult<()> {
         Commands::Merge(args) => commands::transfer::merge(args, &ctx).await,
         Commands::Unmerge(args) => commands::transfer::unmerge(args, &ctx).await,
         Commands::SuggestTransfers(args) => commands::transfer::suggest(args, &ctx).await,
-        Commands::Completions(_) | Commands::External(_) | Commands::Serve(_) => {
+        Commands::Completions(_)
+        | Commands::External(_)
+        | Commands::Login(_)
+        | Commands::Logout(_)
+        | Commands::Serve(_) => {
             unreachable!("handled before a ledger is chosen")
         }
     }

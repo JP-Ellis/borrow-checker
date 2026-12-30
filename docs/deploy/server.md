@@ -275,15 +275,53 @@ behind a proxy that terminates TLS.
 
 ## Use the CLI from another machine
 
-`--server` runs a `borrow-checker` command on the server's ledger:
+`--server` runs a `borrow-checker` command on the server's ledger. On a server
+with [sign-in](#sign-in), sign the machine in first:
 
-```sh
-export BC_TOKEN=example-only-generate-your-own
-borrow-checker --server http://100.64.0.10:7171 account list
+```console
+laptop$ borrow-checker login https://finance.example.com
+Open https://finance.example.com/activate and enter WDJB-MJHT
+Signed in as alex. Expires after 30 days unused.
+To use this server by default, add to /home/alex/.config/borrow-checker/config.toml:
+  [remote]
+  url = "https://finance.example.com"
+laptop$ borrow-checker --server https://finance.example.com account list
 ```
 
-To use the server for every command, put it in the config file of the machine
-that runs the CLI:
+Enter the code in any browser that is signed in to the server, as
+[Sign in a computer](#sign-in-a-computer) describes. The browser can be on
+another machine, so `login` also works over SSH. It needs `https://`, except to
+a server on the same machine.
+
+`login` does not change which ledger your commands use. To use the server for
+every command, add the lines it prints to the config file. Without a URL,
+`login` and `logout` take the server from `--server`, `BC_SERVER` or
+`[remote] url`.
+
+The token is in `$XDG_STATE_HOME/borrow-checker/credentials.toml`, or
+`~/.local/state/borrow-checker/credentials.toml`, which only you may read. It is
+not encrypted. It goes only to the server that issued it, matched by scheme,
+host and port. Signing in again revokes the login token it replaces.
+
+`borrow-checker logout` revokes the token and deletes it. If the server cannot
+be reached, the token is still deleted, and stays valid until it expires or is
+revoked. `logout --everywhere` ends all your browser sessions, login tokens and
+machine tokens.
+
+### Tokens for jobs and for servers without sign-in
+
+A job on a server with sign-in uses a [machine token](#machine-tokens). Set it
+in `BC_TOKEN`, or store it once from a file:
+
+```sh
+borrow-checker login https://finance.example.com --with-token < token.txt
+```
+
+`logout` deletes a stored machine token and does not revoke it.
+
+A server without sign-in has no `login`. Set the same token as `[server] token`
+on the server, which then refuses any other, and give it to the CLI in
+`BC_TOKEN` or the config file:
 
 ```toml
 [remote]
@@ -291,18 +329,18 @@ url   = "http://100.64.0.10:7171"
 token = "example-only-generate-your-own"
 ```
 
+The CLI sends the first of these that it has: `BC_TOKEN`, `[remote] token`, the
+stored token. No token has a flag, because other users of a machine can read the
+arguments of a running command.
+
 `--server` overrides `BC_SERVER`, which overrides `[remote] url`. An empty
-value, as in `--server ""`, selects the local ledger. The token comes from
-`BC_TOKEN` or `[remote] token`. It has no flag, because other users of a machine
-can read the arguments of a running command.
+value, as in `--server ""`, selects the local ledger.
 
 A `[remote] token` goes only to the `[remote] url` in the same file. The scheme,
-host and port must all match. When you choose another server, the CLI sends no
-token and says so. `BC_TOKEN` goes to whichever server you choose.
+host and port must all match. When you choose another server, the CLI does not
+send it. It sends the token stored for that server, or else none, and says so.
+`BC_TOKEN` goes to whichever server you choose.
 
-Without sign-in, set the same token as `[server] token` on the server, which
-refuses any other. With [sign-in](#sign-in), the server accepts only the tokens
-it issued.
 Install the same version on both machines. The server refuses a CLI of another
 version.
 
@@ -320,7 +358,8 @@ server's own machine, with these differences:
   `plugin remove` work on local files, so they refuse a server. So does
   `--db-path`. `serve` refuses `--server` and ignores a configured server.
 - An external subcommand gets `BC_SERVER` and `BC_TOKEN`, and no `BC_DB__PATH`.
-  `BC_TOKEN` is empty when the server gets no token.
+  `BC_TOKEN` holds the token that the CLI would send, and is empty when there is
+  none.
 
 The CLI sends each request once and follows no redirect. It connects directly
 and ignores proxy variables such as `HTTPS_PROXY`. When the connection is lost

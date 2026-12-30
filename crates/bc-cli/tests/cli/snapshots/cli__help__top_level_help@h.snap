@@ -19,6 +19,8 @@ Commands:
   export             Export the ledger, or a slice of it, through an exporter plugin
   report             Generate financial reports
   restore            Restore the database from a backup file
+  login              Sign in to a server and keep its token
+  logout             Sign out of a server and forget its token
   serve              Serve the ledger on this machine to browsers and other machines
   budget             Manage budgets
   tag                Manage tags

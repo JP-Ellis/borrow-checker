@@ -11,6 +11,8 @@ pub mod commodity;
 pub mod completions;
 pub mod export;
 pub mod import;
+pub mod login;
+pub mod logout;
 pub mod meta;
 pub mod plugin;
 pub mod profile;

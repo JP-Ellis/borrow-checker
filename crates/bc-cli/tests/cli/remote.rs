@@ -57,8 +57,33 @@ pub(crate) struct Server {
 
 impl Server {
     /// Serves the ledger of `machine`, with its plugins.
-    #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
     pub(crate) fn start(machine: &TestContext, token: Option<&str>) -> Self {
+        Self::serving(machine, token, loopback_listener())
+    }
+
+    /// Serves the ledger of `machine` with sign-in, at the address it listens
+    /// on. It writes the machine's config. No provider runs.
+    #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+    pub(crate) fn start_signing_in(machine: &TestContext) -> Self {
+        let listener = loopback_listener();
+        let address = listener.local_addr().expect("address");
+        let secret = machine.home_dir.path().join("client-secret");
+        std::fs::write(&secret, "invented").expect("write");
+        write_user_config(
+            machine,
+            &format!(
+                "{}[server.auth]\nissuer = 'http://127.0.0.1:9'\nclient-id = 'borrow-checker'\n\
+                 client-secret-file = '{}'\npublic-url = 'http://{address}'\ngroup = 'finance'\n",
+                ledger_config(machine),
+                secret.display()
+            ),
+        );
+        Self::serving(machine, None, listener)
+    }
+
+    /// Serves on `listener` as the machine's config says, with `token`.
+    #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+    fn serving(machine: &TestContext, token: Option<&str>, listener: TcpListener) -> Self {
         let home = machine.home_dir.path();
         for (name, path) in [
             ("XDG_CONFIG_HOME", home.join(".config")),
@@ -70,7 +95,6 @@ impl Server {
         }
         let settings = bc_config::Settings::load().expect("load the machine's config");
         let allowed = token.map(|t| bc_config::Token::new(t).expect("a valid token"));
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         listener.set_nonblocking(true).expect("nonblocking");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         let (stop, stopped) = watch::channel(false);
@@ -121,6 +145,12 @@ impl Drop for Server {
     }
 }
 
+/// A socket on a free loopback port.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn loopback_listener() -> TcpListener {
+    TcpListener::bind("127.0.0.1:0").expect("bind")
+}
+
 /// The one listening socket, which stays open across a restart so that a client
 /// waits for the server to come back.
 #[derive(Clone)]
@@ -150,7 +180,15 @@ async fn serve(
     ready: &mpsc::Sender<TaskTracker>,
 ) {
     let app = bc_service::AppState::open(settings).await.expect("open");
-    let (shared, mut restart) = bc_server::Shared::new(app, Vec::new(), token, None);
+    let auth = match settings.server().auth() {
+        Some(config) => Some(
+            bc_server::auth::Auth::open(config, &settings.db_path())
+                .await
+                .expect("open the sign-in store"),
+        ),
+        None => None,
+    };
+    let (shared, mut restart) = bc_server::Shared::new(app, Vec::new(), token, auth);
     // Nobody listens after the first start.
     drop(ready.send(shared.running.clone()));
     axum::serve(accepting, bc_server::router(Arc::clone(&shared)))
@@ -170,12 +208,13 @@ async fn serve(
 // MARK: Scripted server
 
 /// Accepts connections and answers each request with the next of `answers`.
-/// Past the last one it reads the request and closes the connection.
+/// For an empty one, and past the last one, it reads the request and closes the
+/// connection.
 ///
 /// Returns the address, and the requests received with the number of the
 /// connection each arrived on.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn scripted(answers: Vec<String>) -> (SocketAddr, mpsc::Receiver<(usize, String)>) {
+pub(crate) fn scripted(answers: Vec<String>) -> (SocketAddr, mpsc::Receiver<(usize, String)>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let address = listener.local_addr().expect("address");
     let (seen, requests) = mpsc::channel();
@@ -189,8 +228,10 @@ fn scripted(answers: Vec<String>) -> (SocketAddr, mpsc::Receiver<(usize, String)
                     return;
                 }
                 match left.next() {
-                    Some(answer) => stream.write_all(answer.as_bytes()).expect("answer"),
-                    None => break,
+                    Some(answer) if !answer.is_empty() => {
+                        stream.write_all(answer.as_bytes()).expect("answer");
+                    }
+                    Some(_) | None => break,
                 }
             }
         }
@@ -219,7 +260,7 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
 }
 
 /// An HTTP response that leaves its connection open.
-fn response(status: &str, headers: &str, body: &str) -> String {
+pub(crate) fn response(status: &str, headers: &str, body: &str) -> String {
     format!(
         "HTTP/1.1 {status}\r\n{headers}content-length: {}\r\n\r\n{body}",
         body.len()
@@ -243,7 +284,7 @@ fn commands(requests: &mpsc::Receiver<(usize, String)>) -> Vec<(usize, String)> 
 // MARK: Client
 
 /// A command on the machine `ctx` that reads its config file.
-fn client(ctx: &TestContext) -> Command {
+pub(crate) fn client(ctx: &TestContext) -> Command {
     let mut cmd = ctx.bare_command();
     cmd.env("XDG_CONFIG_HOME", ctx.home_dir.path().join(".config"));
     cmd
@@ -251,7 +292,7 @@ fn client(ctx: &TestContext) -> Command {
 
 /// Runs `cmd` and returns its exit code, stdout and stderr.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn run(cmd: &mut Command) -> (Option<i32>, String, String) {
+pub(crate) fn run(cmd: &mut Command) -> (Option<i32>, String, String) {
     let output = cmd.output().expect("command ran");
     (
         output.status.code(),
@@ -291,7 +332,7 @@ fn bearers(requests: &mpsc::Receiver<(usize, String)>) -> Vec<Option<String>> {
 
 /// Keeps `token` for the server at `address`, as the CLI on `ctx` would.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn store_token(ctx: &TestContext, address: SocketAddr, token: &str) {
+pub(crate) fn store_token(ctx: &TestContext, address: SocketAddr, token: &str) {
     let dir = ctx.home_dir.path().join(".local/state/borrow-checker");
     std::fs::create_dir_all(&dir).expect("state dir");
     let file = dir.join("credentials.toml");

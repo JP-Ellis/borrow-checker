@@ -152,7 +152,7 @@ pub fn address<'a>(
 ///
 /// Returns [`CliError::Arg`] unless `raw` is an `http` or `https` URL without
 /// credentials, a query or a fragment.
-fn parse_url(raw: &str, source: &str) -> CliResult<Url> {
+pub(crate) fn parse_url(raw: &str, source: &str) -> CliResult<Url> {
     let refuse = |why: &str| {
         Err(CliError::Arg(format!(
             "the server address in {source} {why}"
@@ -176,7 +176,7 @@ fn parse_url(raw: &str, source: &str) -> CliResult<Url> {
 }
 
 /// Whether `url` names this machine, so that nothing crosses a network.
-fn is_loopback(url: &Url) -> bool {
+pub(crate) fn is_loopback(url: &Url) -> bool {
     url.host_str().is_some_and(|host| {
         host == "localhost"
             || host
@@ -281,10 +281,7 @@ pub struct RemoteClient {
 }
 
 impl RemoteClient {
-    /// Prepares a client, without connecting.
-    ///
-    /// It goes straight to the server: the proxy variables of the environment
-    /// are ignored, since a proxy could repeat a write or read the token.
+    /// Prepares a client, without connecting. It uses [`http_client`].
     ///
     /// # Arguments
     ///
@@ -294,20 +291,7 @@ impl RemoteClient {
     ///
     /// Returns [`CliError::Arg`] if the TLS setup fails.
     pub fn new(remote: Remote) -> CliResult<Self> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            // A redirect could carry the token to another server.
-            .redirect(reqwest::redirect::Policy::none())
-            // A second attempt could record a transaction twice. The HTTP
-            // library also repeats a request when a connection it kept from an
-            // earlier one turns out to be closed, so it keeps none.
-            .retry(reqwest::retry::never())
-            .pool_max_idle_per_host(0)
-            .no_proxy()
-            .build()
-            .map_err(|e| {
-                CliError::Arg(format!("cannot set up the HTTP client: {}", root_cause(&e)))
-            })?;
+        let http = http_client()?;
         Ok(Self {
             http,
             remote,
@@ -349,7 +333,7 @@ impl RemoteClient {
             .map_err(|e| BcError::Internal(format!("cannot encode the request: {e}")))?;
         let request = self
             .http
-            .post(self.endpoint(&["rpc", C::NAME]))
+            .post(endpoint(self.url(), &["rpc", C::NAME]))
             .header(header::CONTENT_TYPE, "application/json")
             .body(body);
         tracing::debug!(command = C::NAME, url = %self.url(), "running on the server");
@@ -390,7 +374,7 @@ impl RemoteClient {
         }
         let request = self
             .http
-            .put(self.endpoint(&["uploads", profile, file_name]))
+            .put(endpoint(self.url(), &["uploads", profile, file_name]))
             .body(bytes);
         tracing::debug!(profile, file_name, url = %self.url(), "uploading to the server");
         self.send(request, &Operation::UPLOAD).await
@@ -437,18 +421,6 @@ impl RemoteClient {
             return Err(Failure::Rejected(self.redirected(location.as_ref())));
         }
         Err(self.refused(operation, status, serde_json::from_slice(&bytes).ok()))
-    }
-
-    /// The URL of the path `segments`, below any path in the address.
-    fn endpoint(&self, segments: &[&str]) -> Url {
-        let mut url = self.url().clone();
-        let mut path = url.path().trim_end_matches('/').to_owned();
-        for segment in segments {
-            path.push('/');
-            path.extend(utf8_percent_encode(segment, SEGMENT));
-        }
-        url.set_path(&path);
-        url
     }
 
     /// Prints what the user must know before `operation` is sent, once each.
@@ -548,8 +520,43 @@ impl RemoteClient {
     }
 }
 
+/// The HTTP client that every request to a server goes through.
+///
+/// It goes straight to the server: the proxy variables of the environment are
+/// ignored, since a proxy could repeat a write or read the token.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if the TLS setup fails.
+pub(crate) fn http_client() -> CliResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        // A redirect could carry the token to another server.
+        .redirect(reqwest::redirect::Policy::none())
+        // A second attempt could record a transaction twice. The HTTP library
+        // also repeats a request when a connection it kept from an earlier one
+        // turns out to be closed, so it keeps none.
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .no_proxy()
+        .build()
+        .map_err(|e| CliError::Arg(format!("cannot set up the HTTP client: {}", root_cause(&e))))
+}
+
+/// The URL of the path `segments`, below any path in `base`.
+pub(crate) fn endpoint(base: &Url, segments: &[&str]) -> Url {
+    let mut url = base.clone();
+    let mut path = url.path().trim_end_matches('/').to_owned();
+    for segment in segments {
+        path.push('/');
+        path.extend(utf8_percent_encode(segment, SEGMENT));
+    }
+    url.set_path(&path);
+    url
+}
+
 /// The text of the innermost error, which names the cause and no URL.
-fn root_cause(error: &reqwest::Error) -> String {
+pub(crate) fn root_cause(error: &reqwest::Error) -> String {
     let mut cause: &dyn core::error::Error = error;
     while let Some(source) = cause.source() {
         cause = source;
