@@ -11,6 +11,7 @@ use axum::extract::ConnectInfo;
 use axum::extract::Extension;
 use axum::extract::Path;
 use axum::extract::Query;
+use axum::extract::Request;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::rejection::QueryRejection;
@@ -90,6 +91,9 @@ pub(crate) struct LoginQuery {
     /// The local path to open once signed in.
     #[serde(rename = "return")]
     return_to: Option<String>,
+    /// Set on the address this route sends a browser on to, so that it does
+    /// so once. A proxy that rewrites `Host` would otherwise loop it.
+    redirected: Option<String>,
 }
 
 /// The query of `/auth/callback`, which the provider fills in.
@@ -136,15 +140,33 @@ pub(crate) async fn healthz() -> &'static str {
 }
 
 /// `GET /auth/login`: sends the browser to the provider.
+///
+/// The provider sends the browser back to `public-url`, so the login cookie
+/// must be set there. A browser at another address is first sent on to this
+/// route under `public-url`.
 pub(crate) async fn login(
     State(shared): State<Arc<Shared>>,
     query: Result<Query<LoginQuery>, QueryRejection>,
+    request: Request,
 ) -> Response {
     let Some(auth) = &shared.auth else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Query(LoginQuery { return_to }) = query.unwrap_or_default();
-    match auth.provider.begin(&local_path(return_to.as_deref())).await {
+    let Query(LoginQuery {
+        return_to,
+        redirected,
+    }) = query.unwrap_or_default();
+    let page_after = local_path(return_to.as_deref());
+    let public =
+        guard::request_host(&request).is_some_and(|host| guard::same_origin(&auth.origin(), host));
+    if !public && redirected.is_none() {
+        let encoded: String = form_urlencoded::byte_serialize(page_after.as_bytes()).collect();
+        let origin = auth.origin();
+        return redirect(&format!(
+            "{origin}/auth/login?redirected=1&return={encoded}"
+        ));
+    }
+    match auth.provider.begin(&page_after).await {
         Ok((url, state)) => {
             let mut response = redirect(url.as_str());
             let cookie = set_cookie(auth, LOGIN_COOKIE, &state, PENDING_LIFETIME.as_secs());

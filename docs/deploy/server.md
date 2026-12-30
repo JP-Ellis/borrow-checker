@@ -32,7 +32,8 @@ has no colour codes. `serve` prints no result, so `--json`
 changes nothing.
 
 `--open` opens the loopback address when the server listens on every interface.
-If no browser starts, the server logs a warning and runs on.
+With [sign-in](#sign-in) on, it opens `public-url`. If no browser starts, the
+server logs a warning and runs on.
 
 ## Configure
 
@@ -145,6 +146,10 @@ config file. `[server.auth]` cannot be combined with `[server] token`.
 
 The server does not terminate TLS. Put it behind a reverse proxy that does, and
 proxy every path to it. The proxy need not supply sign-in.
+
+A sign-in finishes at `public-url`, so one that starts at another address moves
+there first. The server compares the `Host` header with `public-url`. Have the
+proxy keep the browser's `Host`, or every sign-in takes one redirect more.
 
 ### Set up Keycloak
 

@@ -101,7 +101,11 @@ pub async fn run(
         .map_err(|e| BcError::Internal(format!("cannot read the address bound for {bind}: {e}")))?;
     tracing::info!(%addr, "serving");
     if options.open {
-        browser::open(addr);
+        let public = settings
+            .server()
+            .auth()
+            .map(bc_config::ServerAuth::public_url);
+        browser::open(addr, public);
     }
 
     // A person who approves a computer's login sees the address it asked from.
