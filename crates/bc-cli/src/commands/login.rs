@@ -145,7 +145,7 @@ pub(crate) fn is_machine(token: &Token) -> bool {
 }
 
 /// The error for a server that signs nobody in.
-fn no_sign_in(url: &Url) -> CliError {
+pub(crate) fn no_sign_in(url: &Url) -> CliError {
     CliError::Arg(format!(
         "{url} has no sign-in. If it has a [server] token, put that token in BC_TOKEN or \
          [remote] token."

@@ -210,6 +210,30 @@ creates it with a name and an expiry date. It has full access to the ledger, but
 it cannot list, create or revoke tokens, or approve a computer. The server shows
 a token once and cannot show it again.
 
+On a computer that has [signed in](#use-the-cli-from-another-machine), create
+one and write it to a file that only you may read:
+
+```sh
+export BC_SERVER=https://finance.example.com
+(umask 077 && borrow-checker token create media-backup > media-backup.token)
+```
+
+The token lasts one year. `--expires` changes that, as in `--expires 90d`.
+
+A job reads the token into `BC_TOKEN`. This crontab line takes a backup every
+night, with the token file copied to the job's home directory and set to mode
+`600`:
+
+```sh
+0 3 * * * BC_TOKEN="$(cat "$HOME/media-backup.token")" "$HOME/.local/bin/borrow-checker" --server https://finance.example.com backup
+```
+
+Do not put the token itself on the command line or in the crontab, where other
+users of the machine could read it.
+
+`borrow-checker token list` shows your tokens, and
+`borrow-checker token revoke media-backup` revokes one, by its name or ID.
+
 ### How long access lasts
 
 A browser session ends 7 days after sign-in, or when the person signs out.
@@ -224,6 +248,18 @@ or their account at the provider is disabled:
 
 Removing BorrowChecker on the provider's applications page ends none of these.
 
+To end all of them at once, run this on the server's own machine, as the user
+who runs the server:
+
+```sh
+borrow-checker --server "" token revoke --user alex
+```
+
+The name is the one that `borrow-checker --server "" token list` shows. The
+server need not stop. When two people have the same name, the command ends
+nothing. Revoke their tokens one at a time by ID, and their browser sessions end
+within 7 days.
+
 ### The auth file
 
 Users, sessions and tokens are in `<db file name>.auth`, beside the database,
@@ -231,6 +267,10 @@ with its own `-wal` and `-shm` files. A ledger backup does not include it.
 Exclude all three from backups of the machine too, because restoring them would
 bring back revoked tokens. Losing them signs everybody out, and loses nothing
 else.
+
+On the server's own machine, `token list` and `token revoke` with no server
+selected read this file, and cover everybody's tokens. `--db-path` or the config
+file says which database it is beside.
 
 ## Bearer token
 
