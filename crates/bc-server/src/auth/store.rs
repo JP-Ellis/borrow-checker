@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
+use std::time::Instant;
 
 use bc_config::Token;
 use jiff::Timestamp;
@@ -30,6 +31,12 @@ use crate::auth::secret;
 
 /// The migrations of the auth file, which are separate from the ledger's.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// How long to wait for another process to release the file.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long to wait before trying again to open a busy file.
+const OPEN_RETRY_PAUSE: Duration = Duration::from_millis(20);
 
 /// Seconds in a day.
 const DAY_SECS: i64 = 24 * 60 * 60;
@@ -95,10 +102,12 @@ impl TokenRow {
     /// The row as callers see it.
     fn record(self) -> Result<TokenRecord, StoreError> {
         let expires_at = timestamp(self.expiry())?;
-        let kind = if self.kind == TokenKind::Login.as_str() {
-            TokenKind::Login
-        } else {
-            TokenKind::Machine
+        let Some(kind) = [TokenKind::Login, TokenKind::Machine]
+            .into_iter()
+            .find(|kind| kind.as_str() == self.kind)
+        else {
+            let problem = format!("unknown token kind {:?}", self.kind);
+            return Err(sqlx::Error::Decode(problem.into()).into());
         };
         Ok(TokenRecord {
             id: self.id,
@@ -182,13 +191,32 @@ impl AuthStore {
     }
 
     /// Connects to the file at `path`, which exists, and migrates it.
+    ///
+    /// A new file is switched to WAL on its first connection, and that switch
+    /// fails at once, without the busy timeout, when another process is making
+    /// it too. A busy file is therefore tried again for [`BUSY_TIMEOUT`].
     async fn connect(path: &Path) -> Result<Self, StoreError> {
+        let started = Instant::now();
+        loop {
+            match Self::try_connect(path).await {
+                Err(StoreError::Database(error))
+                    if is_busy(&error) && started.elapsed() < BUSY_TIMEOUT =>
+                {
+                    tokio::time::sleep(OPEN_RETRY_PAUSE).await;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    /// Makes one attempt at [`Self::connect`].
+    async fn try_connect(path: &Path) -> Result<Self, StoreError> {
         // `synchronous` stays at its `FULL` default, so that a power cut cannot
         // bring a revoked token back.
         let options = SqliteConnectOptions::new()
             .filename(path)
             .journal_mode(SqliteJournalMode::Wal)
-            .busy_timeout(Duration::from_secs(5))
+            .busy_timeout(BUSY_TIMEOUT)
             .foreign_keys(true);
         let pool = SqlitePool::connect_with(options).await?;
         // The write lock is taken before the applied migrations are read, so a
@@ -432,7 +460,8 @@ impl AuthStore {
 
     /// Finds the live token with this secret and records its use.
     ///
-    /// The use is written at most once an hour.
+    /// The use is written at most once an hour. A use that cannot be written is
+    /// logged, and the token still works.
     ///
     /// # Arguments
     ///
@@ -446,7 +475,7 @@ impl AuthStore {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::Database`] if the file cannot be read or written.
+    /// Returns [`StoreError::Database`] if the file cannot be read.
     #[inline]
     pub async fn token(&self, secret: &str, now: Timestamp) -> Result<Option<Caller>, StoreError> {
         let Some(kind) = [TokenKind::Login, TokenKind::Machine]
@@ -473,7 +502,7 @@ impl AuthStore {
         // statement repeats the check against a use recorded meanwhile.
         let stale = seconds.saturating_sub(LAST_USE_GRAIN_SECS);
         if row.last_used_at.is_none_or(|used| used <= stale) {
-            sqlx::query(
+            let written = sqlx::query(
                 "UPDATE tokens SET last_used_at = ?
                  WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
             )
@@ -481,7 +510,10 @@ impl AuthStore {
             .bind(&row.id)
             .bind(stale)
             .execute(&self.pool)
-            .await?;
+            .await;
+            if let Err(error) = written {
+                tracing::warn!(%error, token = %row.id, "cannot record the use of a token");
+            }
         }
         let user = User {
             id: row.user_id,
@@ -635,6 +667,24 @@ impl AuthStore {
     }
 }
 
+/// Whether `error` says that another connection holds the file.
+///
+/// # Arguments
+///
+/// * `error` - What SQLite or `sqlx` reported.
+///
+/// # Returns
+///
+/// `true` for `SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes.
+fn is_busy(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .and_then(|code| code.parse::<u32>().ok())
+        // The low byte of an extended code is its primary code.
+        .is_some_and(|code| matches!(code & 0xff, 5 | 6))
+}
+
 /// Reads a stored time.
 fn timestamp(seconds: i64) -> Result<Timestamp, StoreError> {
     Timestamp::from_second(seconds).map_err(|error| sqlx::Error::Decode(Box::new(error)).into())
@@ -701,6 +751,8 @@ mod tests {
     use jiff::Timestamp;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
+    use sqlx::Connection as _;
+    use sqlx::SqliteConnection;
     use tempfile::TempDir;
 
     use super::*;
@@ -1040,5 +1092,106 @@ mod tests {
 
         assert_eq!(path, dir.path().join("ledger.db.auth"));
         assert_eq!(store.users_named("alex").await.expect("find"), [alex]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn a_new_file_can_be_opened_by_several_at_once() {
+        for _ in 0_u8..20 {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("ledger.db.auth");
+            let opening: Vec<_> = core::iter::repeat_with(|| {
+                let file = path.clone();
+                tokio::spawn(async move { AuthStore::open(&file).await.map(drop) })
+            })
+            .take(8)
+            .collect();
+
+            for opened in opening {
+                opened.await.expect("the task finishes").expect("open");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_works_when_its_use_cannot_be_written() {
+        let (dir, store, alex) = fixture().await;
+        let (secret, record) = login(&store, &alex).await;
+        let options = SqliteConnectOptions::new().filename(dir.path().join("ledger.db.auth"));
+        let mut other = SqliteConnection::connect_with(&options)
+            .await
+            .expect("connect");
+        let _lock = other
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .expect("take the write lock");
+
+        let caller = store.token(secret.expose(), at(1)).await;
+
+        assert_eq!(
+            caller.expect("the token is read"),
+            Some(Caller::Login {
+                user: alex,
+                token: record.id,
+            })
+        );
+    }
+
+    #[rstest]
+    #[case::one_second_before(30 * DAY - 1, true)]
+    #[case::at_thirty_days(30 * DAY, false)]
+    #[tokio::test]
+    async fn an_unused_login_token_lasts_thirty_days(#[case] seconds: i64, #[case] live: bool) {
+        let (_dir, store, alex) = fixture().await;
+        let (secret, _) = login(&store, &alex).await;
+
+        assert_eq!(found(&store, &secret, seconds).await.is_some(), live);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn open_existing_takes_away_wider_access() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("ledger.db.auth");
+        let written = AuthStore::open(&path).await.expect("open");
+        user(&written, "alex").await;
+        let files = ["", "-wal", "-shm"].map(|suffix| with_suffix(&path, suffix));
+        for file in &files {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644))
+                .expect("set mode");
+        }
+
+        let _store = AuthStore::open_existing(&path)
+            .await
+            .expect("open existing");
+
+        for file in &files {
+            let metadata = std::fs::metadata(file).expect("metadata");
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o600, "{file:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_stores_cannot_both_take_a_machine_name() {
+        let (dir, first, alex) = fixture().await;
+        let second = AuthStore::open(&dir.path().join("ledger.db.auth"))
+            .await
+            .expect("open a second store");
+
+        for round in 0_u8..20 {
+            let name = format!("backup-{round}");
+            let (one, two) = tokio::join!(
+                first.create_machine(alex.id, &name, at(DAY), at(0)),
+                second.create_machine(alex.id, &name, at(DAY), at(0)),
+            );
+            let outcomes = [one, two].map(|made| match made {
+                Ok(_) => "made",
+                Err(StoreError::NameTaken(_)) => "taken",
+                Err(error) => panic!("{error}"),
+            });
+            assert!(
+                outcomes.contains(&"made") && outcomes.contains(&"taken"),
+                "{outcomes:?}"
+            );
+        }
     }
 }
