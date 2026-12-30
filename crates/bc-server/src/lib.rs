@@ -4,6 +4,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod assets;
+pub mod auth;
 mod browser;
 mod guard;
 mod serve;

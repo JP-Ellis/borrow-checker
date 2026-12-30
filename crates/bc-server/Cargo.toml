@@ -17,11 +17,16 @@ axum = "0.8"
 bc-api = { workspace = true }
 bc-config = { workspace = true }
 bc-service = { workspace = true }
+getrandom = "0.4"
+jiff = { workspace = true }
 open = "5"
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
 subtle = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

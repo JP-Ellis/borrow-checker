@@ -1,0 +1,1044 @@
+//! The SQLite file beside the ledger that holds users, sessions and tokens.
+//!
+//! The server and the CLI on its machine open the file at the same time. Every
+//! check that decides a write is part of that write's statement or transaction.
+//! Secrets are stored only as their SHA-256, and times as Unix seconds.
+
+use std::io;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt as _;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use bc_config::Token;
+use jiff::Timestamp;
+use sqlx::SqlitePool;
+use sqlx::migrate::Migrator;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::SqliteJournalMode;
+
+use crate::auth::Caller;
+use crate::auth::LOGIN_IDLE_DAYS;
+use crate::auth::SESSION_DAYS;
+use crate::auth::TokenKind;
+use crate::auth::TokenRecord;
+use crate::auth::User;
+use crate::auth::secret;
+
+/// The migrations of the auth file, which are separate from the ledger's.
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// Seconds in a day.
+const DAY_SECS: i64 = 24 * 60 * 60;
+
+/// Seconds a browser session lasts.
+const SESSION_SECS: i64 = SESSION_DAYS * DAY_SECS;
+
+/// Seconds a login token lasts without use.
+const LOGIN_IDLE_SECS: i64 = LOGIN_IDLE_DAYS * DAY_SECS;
+
+/// Seconds an expired token stays listed.
+const EXPIRED_KEPT_SECS: i64 = 30 * DAY_SECS;
+
+/// Seconds between writes of a token's last use.
+const LAST_USE_GRAIN_SECS: i64 = 60 * 60;
+
+/// Why the store refused or failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum StoreError {
+    /// The user has a live machine token of this name.
+    #[error("a machine token named {0:?} already exists")]
+    NameTaken(String),
+    /// A machine token's expiry is not in the future.
+    #[error("the expiry must be in the future")]
+    Expired,
+    /// The file cannot be read or written.
+    #[error("cannot use the sign-in database: {0}")]
+    Database(#[from] sqlx::Error),
+}
+
+/// A row of `tokens`, with its owner.
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    /// `tokens.id`.
+    id: String,
+    /// `users.id`.
+    user_id: i64,
+    /// `users.name`.
+    user_name: String,
+    /// `tokens.kind`.
+    kind: String,
+    /// `tokens.name`.
+    name: String,
+    /// `tokens.created_at`.
+    created_at: i64,
+    /// `tokens.last_used_at`.
+    last_used_at: Option<i64>,
+    /// `tokens.expires_at`, null for a login token.
+    expires_at: Option<i64>,
+}
+
+impl TokenRow {
+    /// The second from which the token no longer works.
+    fn expiry(&self) -> i64 {
+        self.expires_at.unwrap_or_else(|| {
+            self.last_used_at
+                .unwrap_or(self.created_at)
+                .saturating_add(LOGIN_IDLE_SECS)
+        })
+    }
+
+    /// The row as callers see it.
+    fn record(self) -> Result<TokenRecord, StoreError> {
+        let expires_at = timestamp(self.expiry())?;
+        let kind = if self.kind == TokenKind::Login.as_str() {
+            TokenKind::Login
+        } else {
+            TokenKind::Machine
+        };
+        Ok(TokenRecord {
+            id: self.id,
+            user: self.user_name,
+            kind,
+            name: self.name,
+            created_at: timestamp(self.created_at)?,
+            last_used_at: self.last_used_at.map(timestamp).transpose()?,
+            expires_at,
+        })
+    }
+}
+
+/// Users, browser sessions and tokens.
+#[derive(Debug, Clone)]
+pub struct AuthStore {
+    /// Connections to the auth file.
+    pool: SqlitePool,
+}
+
+impl AuthStore {
+    /// Where the auth file of a ledger lives.
+    ///
+    /// # Arguments
+    ///
+    /// * `db_path` - The ledger's database file.
+    ///
+    /// # Returns
+    ///
+    /// `db_path` with `.auth` appended to its file name.
+    #[inline]
+    #[must_use = "returns the path without touching the file"]
+    pub fn path_for(db_path: &Path) -> PathBuf {
+        with_suffix(db_path, ".auth")
+    }
+
+    /// Opens the auth file, creating it if there is none, and migrates it.
+    ///
+    /// The file is readable by its owner alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The auth file.
+    ///
+    /// # Returns
+    ///
+    /// The store.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be created, made
+    /// private, opened or migrated.
+    #[inline]
+    pub async fn open(path: &Path) -> Result<Self, StoreError> {
+        create_private(path).map_err(sqlx::Error::Io)?;
+        make_private(path).map_err(sqlx::Error::Io)?;
+        Self::connect(path).await
+    }
+
+    /// Opens the auth file if there is one, and migrates it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The auth file.
+    ///
+    /// # Returns
+    ///
+    /// The store, or `None` when there is no file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be made private,
+    /// opened or migrated.
+    #[inline]
+    pub async fn open_existing(path: &Path) -> Result<Option<Self>, StoreError> {
+        match make_private(path) {
+            Ok(()) => Self::connect(path).await.map(Some),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(sqlx::Error::Io(error).into()),
+        }
+    }
+
+    /// Connects to the file at `path`, which exists, and migrates it.
+    async fn connect(path: &Path) -> Result<Self, StoreError> {
+        // `synchronous` stays at its `FULL` default, so that a power cut cannot
+        // bring a revoked token back.
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(5))
+            .foreign_keys(true);
+        let pool = SqlitePool::connect_with(options).await?;
+        // The write lock is taken before the applied migrations are read, so a
+        // second process waits and then finds nothing to apply.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        MIGRATOR
+            .run_direct(None, &mut *tx, false)
+            .await
+            .map_err(sqlx::Error::from)?;
+        tx.commit().await?;
+        Ok(Self { pool })
+    }
+
+    /// Records a sign-in by the person an issuer calls `subject`.
+    ///
+    /// # Arguments
+    ///
+    /// * `issuer` - The identity provider.
+    /// * `subject` - The provider's ID for the person.
+    /// * `name` - Their display name, which replaces any stored one.
+    ///
+    /// # Returns
+    ///
+    /// The user, with the same ID on every sign-in.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the user cannot be written.
+    #[inline]
+    pub async fn upsert_user(
+        &self,
+        issuer: &str,
+        subject: &str,
+        name: &str,
+    ) -> Result<User, StoreError> {
+        let id = sqlx::query_scalar(
+            "INSERT INTO users (issuer, subject, name) VALUES (?, ?, ?)
+             ON CONFLICT (issuer, subject) DO UPDATE SET name = excluded.name
+             RETURNING id",
+        )
+        .bind(issuer)
+        .bind(subject)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(User {
+            id,
+            name: name.to_owned(),
+        })
+    }
+
+    /// Starts a browser session lasting [`SESSION_DAYS`].
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The user's ID.
+    /// * `now` - The time of sign-in.
+    ///
+    /// # Returns
+    ///
+    /// The session's secret, which cannot be read back.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if there is no such user or the session
+    /// cannot be written.
+    #[inline]
+    pub async fn create_session(&self, user: i64, now: Timestamp) -> Result<Token, StoreError> {
+        let token = secret::generate("bcs_");
+        sqlx::query("INSERT INTO sessions (user_id, hash, expires_at) VALUES (?, ?, ?)")
+            .bind(user)
+            .bind(secret::hash(token.expose()).as_slice())
+            .bind(now.as_second().saturating_add(SESSION_SECS))
+            .execute(&self.pool)
+            .await?;
+        Ok(token)
+    }
+
+    /// Finds the live session with this secret.
+    ///
+    /// # Arguments
+    ///
+    /// * `secret` - The value the browser sent.
+    /// * `now` - The time of the request.
+    ///
+    /// # Returns
+    ///
+    /// A [`Caller::Session`], or `None` when the secret is not a session's or
+    /// the session has ended.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be read.
+    #[inline]
+    pub async fn session(
+        &self,
+        secret: &str,
+        now: Timestamp,
+    ) -> Result<Option<Caller>, StoreError> {
+        let row: Option<(i64, i64, String)> = sqlx::query_as(
+            "SELECT sessions.id, users.id, users.name
+             FROM sessions JOIN users ON users.id = sessions.user_id
+             WHERE sessions.hash = ? AND sessions.expires_at > ?",
+        )
+        .bind(secret::hash(secret).as_slice())
+        .bind(now.as_second())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(session, id, name)| Caller::Session {
+            user: User { id, name },
+            session,
+        }))
+    }
+
+    /// Ends a browser session. A session already gone is not an error.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - The session's ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the session cannot be deleted.
+    #[inline]
+    pub async fn end_session(&self, session: i64) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM sessions WHERE id = ?")
+            .bind(session)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Makes a login token. Login tokens may share a name.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The owner's ID.
+    /// * `name` - What to call the token.
+    /// * `now` - The time of creation.
+    ///
+    /// # Returns
+    ///
+    /// The token's secret, which cannot be read back, and its record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if there is no such user or the token
+    /// cannot be written.
+    #[inline]
+    pub async fn create_login(
+        &self,
+        user: i64,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        self.create_token(user, TokenKind::Login, name, None, now)
+            .await
+    }
+
+    /// Makes a machine token.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The owner's ID.
+    /// * `name` - What to call the token.
+    /// * `expires_at` - When it stops working.
+    /// * `now` - The time of creation.
+    ///
+    /// # Returns
+    ///
+    /// The token's secret, which cannot be read back, and its record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Expired`] if `expires_at` is not after `now`,
+    /// [`StoreError::NameTaken`] if the user has a live machine token called
+    /// `name`, and [`StoreError::Database`] if there is no such user or the
+    /// token cannot be written.
+    #[inline]
+    pub async fn create_machine(
+        &self,
+        user: i64,
+        name: &str,
+        expires_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        if expires_at.as_second() <= now.as_second() {
+            return Err(StoreError::Expired);
+        }
+        let expiry = Some(expires_at.as_second());
+        self.create_token(user, TokenKind::Machine, name, expiry, now)
+            .await
+    }
+
+    /// Stores a new token, unless it is a machine token whose name is taken.
+    async fn create_token(
+        &self,
+        user: i64,
+        kind: TokenKind,
+        name: &str,
+        expires_at: Option<i64>,
+        now: Timestamp,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        let user_name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_one(&self.pool)
+            .await?;
+        let token = secret::generate(kind.prefix());
+        let row = TokenRow {
+            id: secret::id(),
+            user_id: user,
+            user_name,
+            kind: kind.as_str().to_owned(),
+            name: name.to_owned(),
+            created_at: now.as_second(),
+            last_used_at: None,
+            expires_at,
+        };
+        let inserted = sqlx::query(
+            "INSERT INTO tokens (id, user_id, kind, name, hash, created_at, expires_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+             WHERE ?3 <> 'machine' OR NOT EXISTS (
+                 SELECT 1 FROM tokens
+                 WHERE user_id = ?2 AND kind = 'machine' AND name = ?4 AND expires_at > ?6
+             )",
+        )
+        .bind(&row.id)
+        .bind(row.user_id)
+        .bind(&row.kind)
+        .bind(&row.name)
+        .bind(secret::hash(token.expose()).as_slice())
+        .bind(row.created_at)
+        .bind(row.expires_at)
+        .execute(&self.pool)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            return Err(StoreError::NameTaken(row.name));
+        }
+        Ok((token, row.record()?))
+    }
+
+    /// Finds the live token with this secret and records its use.
+    ///
+    /// The use is written at most once an hour.
+    ///
+    /// # Arguments
+    ///
+    /// * `secret` - The bearer token sent.
+    /// * `now` - The time of the request.
+    ///
+    /// # Returns
+    ///
+    /// A [`Caller::Login`] or [`Caller::Machine`], or `None` when the secret is
+    /// not a token's or the token has expired or been revoked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be read or written.
+    #[inline]
+    pub async fn token(&self, secret: &str, now: Timestamp) -> Result<Option<Caller>, StoreError> {
+        let Some(kind) = [TokenKind::Login, TokenKind::Machine]
+            .into_iter()
+            .find(|kind| secret.starts_with(kind.prefix()))
+        else {
+            return Ok(None);
+        };
+        let found: Option<TokenRow> = sqlx::query_as(
+            "SELECT tokens.id, user_id, users.name AS user_name, kind, tokens.name,
+                    created_at, last_used_at, expires_at
+             FROM tokens JOIN users ON users.id = tokens.user_id
+             WHERE hash = ? AND kind = ?",
+        )
+        .bind(secret::hash(secret).as_slice())
+        .bind(kind.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        let seconds = now.as_second();
+        let Some(row) = found.filter(|row| row.expiry() > seconds) else {
+            return Ok(None);
+        };
+        // Checked here first so that most requests take no write lock. The
+        // statement repeats the check against a use recorded meanwhile.
+        let stale = seconds.saturating_sub(LAST_USE_GRAIN_SECS);
+        if row.last_used_at.is_none_or(|used| used <= stale) {
+            sqlx::query(
+                "UPDATE tokens SET last_used_at = ?
+                 WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
+            )
+            .bind(seconds)
+            .bind(&row.id)
+            .bind(stale)
+            .execute(&self.pool)
+            .await?;
+        }
+        let user = User {
+            id: row.user_id,
+            name: row.user_name,
+        };
+        let token = row.id;
+        Ok(Some(match kind {
+            TokenKind::Login => Caller::Login { user, token },
+            TokenKind::Machine => Caller::Machine { user, token },
+        }))
+    }
+
+    /// Lists tokens, oldest first, expired ones included.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - Whose tokens to list, or `None` for everyone's.
+    ///
+    /// # Returns
+    ///
+    /// Their records.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be read.
+    #[inline]
+    pub async fn tokens(&self, user: Option<i64>) -> Result<Vec<TokenRecord>, StoreError> {
+        let rows: Vec<TokenRow> = sqlx::query_as(
+            "SELECT tokens.id, user_id, users.name AS user_name, kind, tokens.name,
+                    created_at, last_used_at, expires_at
+             FROM tokens JOIN users ON users.id = tokens.user_id
+             WHERE ?1 IS NULL OR user_id = ?1
+             ORDER BY created_at, tokens.id",
+        )
+        .bind(user)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(TokenRow::record).collect()
+    }
+
+    /// Deletes a token, live or expired.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The owner the token must have, or `None` for any.
+    /// * `id` - The token's ID.
+    ///
+    /// # Returns
+    ///
+    /// Whether there was such a token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the token cannot be deleted.
+    #[inline]
+    pub async fn revoke(&self, user: Option<i64>, id: &str) -> Result<bool, StoreError> {
+        let deleted =
+            sqlx::query("DELETE FROM tokens WHERE id = ?1 AND (?2 IS NULL OR user_id = ?2)")
+                .bind(id)
+                .bind(user)
+                .execute(&self.pool)
+                .await?;
+        Ok(deleted.rows_affected() > 0)
+    }
+
+    /// Deletes every session and token of a user.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The user's ID.
+    ///
+    /// # Returns
+    ///
+    /// How many sessions and tokens were deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if they cannot be deleted, in which
+    /// case all of them remain.
+    #[inline]
+    pub async fn revoke_everything(&self, user: i64) -> Result<u64, StoreError> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let sessions = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(user)
+            .execute(&mut *tx)
+            .await?;
+        let tokens = sqlx::query("DELETE FROM tokens WHERE user_id = ?")
+            .bind(user)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(sessions
+            .rows_affected()
+            .saturating_add(tokens.rows_affected()))
+    }
+
+    /// Finds the users with a display name, which need not be unique.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The exact display name.
+    ///
+    /// # Returns
+    ///
+    /// The users called `name`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if the file cannot be read.
+    #[inline]
+    pub async fn users_named(&self, name: &str) -> Result<Vec<User>, StoreError> {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM users WHERE name = ? ORDER BY id")
+            .bind(name)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ids
+            .into_iter()
+            .map(|id| User {
+                id,
+                name: name.to_owned(),
+            })
+            .collect())
+    }
+
+    /// Deletes expired sessions, and tokens that expired over 30 days ago.
+    ///
+    /// A token stays that long so that the list can show it as expired.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - The current time.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if they cannot be deleted.
+    #[inline]
+    pub async fn purge(&self, now: Timestamp) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+            .bind(now.as_second())
+            .execute(&self.pool)
+            .await?;
+        sqlx::query(
+            "DELETE FROM tokens
+             WHERE coalesce(expires_at, coalesce(last_used_at, created_at) + ?) < ?",
+        )
+        .bind(LOGIN_IDLE_SECS)
+        .bind(now.as_second().saturating_sub(EXPIRED_KEPT_SECS))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+/// Reads a stored time.
+fn timestamp(seconds: i64) -> Result<Timestamp, StoreError> {
+    Timestamp::from_second(seconds).map_err(|error| sqlx::Error::Decode(Box::new(error)).into())
+}
+
+/// `path` with `suffix` appended to its file name.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Creates an empty file readable by its owner alone, if there is none.
+///
+/// This happens before SQLite opens the file, so that the WAL takes its mode.
+/// An existing file is not opened: closing any handle to a database drops the
+/// locks this process holds on it.
+fn create_private(path: &Path) -> io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    match options.open(path) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        Ok(_) | Err(_) => Ok(()),
+    }
+}
+
+/// Takes away any access to the database and its WAL files beyond the owner's
+/// reading and writing.
+///
+/// Fails with [`io::ErrorKind::NotFound`] when there is no database.
+#[cfg(unix)]
+fn make_private(path: &Path) -> io::Result<()> {
+    let tighten = |file: &Path| -> io::Result<()> {
+        let mode = std::fs::metadata(file)?.permissions().mode() & 0o777;
+        if mode & !0o600 != 0 {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode & 0o600))?;
+        }
+        Ok(())
+    };
+    tighten(path)?;
+    for suffix in ["-wal", "-shm"] {
+        match tighten(&with_suffix(path, suffix)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            Ok(()) | Err(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Checks that the database exists. Its access is the directory's.
+#[cfg(not(unix))]
+fn make_private(path: &Path) -> io::Result<()> {
+    std::fs::metadata(path).map(drop)
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::path::Path;
+
+    use bc_config::Token;
+    use jiff::Timestamp;
+    use pretty_assertions::assert_eq;
+    use rstest::rstest;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::auth::Caller;
+    use crate::auth::TokenKind;
+    use crate::auth::TokenRecord;
+    use crate::auth::User;
+
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+
+    /// The instant `seconds` after the tests' fixed now.
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000_i64.saturating_add(seconds)).expect("in range")
+    }
+
+    /// An empty store holding the user `alex`.
+    async fn fixture() -> (TempDir, AuthStore, User) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = AuthStore::open(&dir.path().join("ledger.db.auth"))
+            .await
+            .expect("open store");
+        let alex = user(&store, "alex").await;
+        (dir, store, alex)
+    }
+
+    async fn user(store: &AuthStore, name: &str) -> User {
+        store
+            .upsert_user("https://id.example", name, name)
+            .await
+            .expect("user")
+    }
+
+    async fn login(store: &AuthStore, user: &User) -> (Token, TokenRecord) {
+        store
+            .create_login(user.id, "laptop", at(0))
+            .await
+            .expect("login token")
+    }
+
+    async fn machine(
+        store: &AuthStore,
+        user: &User,
+        expires: i64,
+        now: i64,
+    ) -> Result<(Token, TokenRecord), StoreError> {
+        store
+            .create_machine(user.id, "laptop", at(expires), at(now))
+            .await
+    }
+
+    async fn found(store: &AuthStore, secret: &Token, seconds: i64) -> Option<Caller> {
+        store
+            .token(secret.expose(), at(seconds))
+            .await
+            .expect("look up token")
+    }
+
+    #[tokio::test]
+    async fn a_session_ends_after_seven_days() {
+        let (_dir, store, alex) = fixture().await;
+        let secret = store.create_session(alex.id, at(0)).await.expect("session");
+
+        let before = store.session(secret.expose(), at(7 * DAY - 1)).await;
+        let after = store.session(secret.expose(), at(7 * DAY)).await;
+
+        assert!(
+            matches!(&before, Ok(Some(Caller::Session { user, .. })) if *user == alex),
+            "{before:?}"
+        );
+        assert_eq!(after.expect("look up session"), None);
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_is_gone() {
+        let (_dir, store, alex) = fixture().await;
+        let secret = store.create_session(alex.id, at(0)).await.expect("session");
+        let caller = store
+            .session(secret.expose(), at(1))
+            .await
+            .expect("look up");
+        let Some(Caller::Session { session, .. }) = caller else {
+            panic!("{caller:?}");
+        };
+
+        store.end_session(session).await.expect("end");
+
+        let gone = store
+            .session(secret.expose(), at(1))
+            .await
+            .expect("look up");
+        assert_eq!(gone, None);
+    }
+
+    #[tokio::test]
+    async fn sessions_and_tokens_are_not_interchangeable() {
+        let (_dir, store, alex) = fixture().await;
+        let session = store.create_session(alex.id, at(0)).await.expect("session");
+        let (token, _) = login(&store, &alex).await;
+
+        let as_token = found(&store, &session, 1).await;
+        let as_session = store.session(token.expose(), at(1)).await;
+
+        assert_eq!(as_token, None);
+        assert_eq!(as_session.expect("look up session"), None);
+    }
+
+    #[tokio::test]
+    async fn a_login_token_renews_by_use() {
+        let (_dir, store, alex) = fixture().await;
+        let (secret, record) = login(&store, &alex).await;
+        let caller = Some(Caller::Login {
+            user: alex,
+            token: record.id,
+        });
+
+        assert_eq!(found(&store, &secret, 29 * DAY).await, caller);
+        assert_eq!(found(&store, &secret, 58 * DAY).await, caller);
+        assert_eq!(found(&store, &secret, 88 * DAY).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_machine_token_keeps_its_expiry() {
+        let (_dir, store, alex) = fixture().await;
+        let (secret, record) = machine(&store, &alex, DAY, 0).await.expect("token");
+
+        let used = found(&store, &secret, 23 * HOUR).await;
+        let expired = found(&store, &secret, DAY).await;
+
+        assert_eq!(
+            used,
+            Some(Caller::Machine {
+                user: alex,
+                token: record.id,
+            })
+        );
+        assert_eq!(expired, None);
+    }
+
+    #[rstest]
+    #[case::now(0)]
+    #[case::past(-1)]
+    #[tokio::test]
+    async fn a_machine_expiry_must_be_after_now(#[case] expires: i64) {
+        let (_dir, store, alex) = fixture().await;
+
+        let refused = machine(&store, &alex, expires, 0).await;
+
+        assert!(matches!(refused, Err(StoreError::Expired)), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn last_use_is_recorded_at_most_hourly() {
+        let (_dir, store, alex) = fixture().await;
+        let (secret, _) = login(&store, &alex).await;
+        let mut recorded = Vec::new();
+
+        for minutes in [0, 59, 61] {
+            found(&store, &secret, minutes * MINUTE).await;
+            let listed = store.tokens(None).await.expect("list");
+            recorded.extend(listed.into_iter().map(|record| record.last_used_at));
+        }
+
+        assert_eq!(recorded, [Some(at(0)), Some(at(0)), Some(at(61 * MINUTE))]);
+    }
+
+    #[tokio::test]
+    async fn a_live_machine_name_is_unique_per_user() {
+        let (_dir, store, alex) = fixture().await;
+        let sam = user(&store, "sam").await;
+        let (_, first) = machine(&store, &alex, DAY, 0).await.expect("first");
+
+        let repeat = machine(&store, &alex, DAY, 1).await;
+        assert!(
+            matches!(&repeat, Err(StoreError::NameTaken(name)) if name == "laptop"),
+            "{repeat:?}"
+        );
+        machine(&store, &sam, DAY, 1).await.expect("another user");
+        login(&store, &alex).await;
+        assert!(store.revoke(None, &first.id).await.expect("revoke"));
+        machine(&store, &alex, DAY, 1)
+            .await
+            .expect("after a revoke");
+        machine(&store, &alex, 2 * DAY, DAY)
+            .await
+            .expect("after expiry");
+    }
+
+    #[tokio::test]
+    async fn revoking_needs_the_owner() {
+        let (_dir, store, alex) = fixture().await;
+        let sam = user(&store, "sam").await;
+        let (secret, record) = login(&store, &alex).await;
+
+        assert!(
+            !store
+                .revoke(Some(sam.id), &record.id)
+                .await
+                .expect("revoke")
+        );
+        assert!(found(&store, &secret, 1).await.is_some());
+        assert!(store.revoke(None, &record.id).await.expect("revoke"));
+        assert_eq!(found(&store, &secret, 1).await, None);
+    }
+
+    #[tokio::test]
+    async fn revoke_everything_spares_other_users() {
+        let (_dir, store, alex) = fixture().await;
+        let sam = user(&store, "sam").await;
+        for owner in [&alex, &sam] {
+            store
+                .create_session(owner.id, at(0))
+                .await
+                .expect("session");
+            login(&store, owner).await;
+        }
+
+        let revoked = store.revoke_everything(alex.id).await.expect("revoke");
+
+        assert_eq!(revoked, 2);
+        assert_eq!(store.tokens(Some(alex.id)).await.expect("list"), []);
+        assert_eq!(store.tokens(Some(sam.id)).await.expect("list").len(), 1);
+        assert_eq!(store.revoke_everything(sam.id).await.expect("revoke"), 2);
+    }
+
+    #[tokio::test]
+    async fn a_user_keeps_their_id_when_renamed() {
+        let (_dir, store, alex) = fixture().await;
+
+        let renamed = store
+            .upsert_user("https://id.example", "alex", "Alexandra")
+            .await
+            .expect("rename");
+
+        assert_eq!(renamed.id, alex.id);
+        assert_eq!(store.users_named("alex").await.expect("find"), []);
+        assert_eq!(
+            store.users_named("Alexandra").await.expect("find"),
+            [renamed]
+        );
+    }
+
+    #[tokio::test]
+    async fn purge_keeps_tokens_that_expired_recently() {
+        let (_dir, store, alex) = fixture().await;
+        login(&store, &alex).await;
+        machine(&store, &alex, DAY, 0).await.expect("token");
+        let kinds = async || -> Vec<TokenKind> {
+            let listed = store.tokens(None).await.expect("list");
+            listed.into_iter().map(|record| record.kind).collect()
+        };
+
+        store.purge(at(31 * DAY)).await.expect("purge");
+        let both = kinds().await;
+        store.purge(at(31 * DAY + 1)).await.expect("purge");
+        let login_only = kinds().await;
+        store.purge(at(60 * DAY + 1)).await.expect("purge");
+
+        assert_eq!(both.len(), 2);
+        assert_eq!(login_only, [TokenKind::Login]);
+        assert_eq!(kinds().await, []);
+    }
+
+    /// The bytes of `path`, or nothing when there is no such file.
+    fn bytes_of(path: &Path) -> Vec<u8> {
+        std::fs::read(path).unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn the_file_holds_no_secret() {
+        let (dir, store, alex) = fixture().await;
+        let session = store.create_session(alex.id, at(0)).await.expect("session");
+        let (token, _) = login(&store, &alex).await;
+
+        let mut stored = bytes_of(&dir.path().join("ledger.db.auth"));
+        stored.extend(bytes_of(&dir.path().join("ledger.db.auth-wal")));
+        let holds = |text: &str| {
+            stored
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+
+        assert!(holds("laptop"), "the token's row is in the bytes read");
+        for secret in [session, token] {
+            let (_, hex) = secret.expose().split_once('_').expect("prefix");
+            assert!(!holds(secret.expose()) && !holds(hex));
+        }
+    }
+
+    #[cfg(unix)]
+    #[rstest]
+    #[case::new(None)]
+    #[case::wider(Some(0o644))]
+    #[tokio::test]
+    async fn the_file_is_private(#[case] existing: Option<u32>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("ledger.db.auth");
+        if let Some(mode) = existing {
+            std::fs::write(&path, []).expect("create");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+                .expect("set mode");
+        }
+
+        let store = AuthStore::open(&path).await.expect("open");
+        user(&store, "alex").await;
+
+        for name in ["ledger.db.auth", "ledger.db.auth-wal"] {
+            let metadata = std::fs::metadata(dir.path().join(name)).expect("metadata");
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o600, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn open_existing_creates_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let store = AuthStore::open_existing(&dir.path().join("ledger.db.auth"))
+            .await
+            .expect("look for the store");
+
+        assert!(store.is_none());
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn open_existing_reads_what_open_wrote() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = AuthStore::path_for(&dir.path().join("ledger.db"));
+        let written = AuthStore::open(&path).await.expect("open");
+        let alex = user(&written, "alex").await;
+
+        let store = AuthStore::open_existing(&path)
+            .await
+            .expect("open existing")
+            .expect("the file exists");
+
+        assert_eq!(path, dir.path().join("ledger.db.auth"));
+        assert_eq!(store.users_named("alex").await.expect("find"), [alex]);
+    }
+}
