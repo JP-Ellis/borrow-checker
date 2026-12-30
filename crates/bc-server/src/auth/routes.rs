@@ -235,7 +235,7 @@ pub(crate) async fn logout(
         return guard::no_sign_in();
     };
     let ended = match &from {
-        Caller::Session { session, .. } => auth.store.end_session(*session).await,
+        Caller::Session { session, .. } => auth.store.end_session(session).await,
         // `guard::signed_in` lets no machine token through.
         Caller::Login { user, token } | Caller::Machine { user, token } => {
             auth.store.revoke(Some(user.id), token).await.map(|_| ())
@@ -560,9 +560,11 @@ const fn is_invisible(c: char) -> bool {
             | '\u{61c}'
             | '\u{200b}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'
+            | '\u{180e}'
+            | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{2069}'
             | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
     )
 }
 
@@ -643,7 +645,7 @@ async fn end_last_session(auth: &Auth, headers: &HeaderMap) {
         return;
     };
     let ended = match auth.store.session(secret, Timestamp::now()).await {
-        Ok(Some(Caller::Session { session, .. })) => auth.store.end_session(session).await,
+        Ok(Some(Caller::Session { session, .. })) => auth.store.end_session(&session).await,
         Ok(_) => Ok(()),
         Err(error) => Err(error),
     };

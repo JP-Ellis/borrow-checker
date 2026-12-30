@@ -150,8 +150,9 @@ pub enum Caller {
     Session {
         /// The person who signed in.
         user: User,
-        /// The session's ID.
-        session: i64,
+        /// The hash of the session's secret. A row ID would not do, because
+        /// SQLite gives the ID of a deleted session to a later one.
+        session: [u8; 32],
     },
     /// A login token.
     Login {
@@ -183,8 +184,7 @@ impl Caller {
 /// What names a session or login token whose holder makes a new token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Proof {
-    /// The hash of a browser session's secret. Its ID would not do, because
-    /// SQLite gives the ID of a deleted session to a later one.
+    /// The hash of a browser session's secret.
     Session([u8; 32]),
     /// The ID of a login token, which is random and never given again.
     Login(String),

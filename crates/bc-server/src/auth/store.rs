@@ -336,16 +336,17 @@ impl AuthStore {
         secret: &str,
         now: Timestamp,
     ) -> Result<Option<Caller>, StoreError> {
-        let row: Option<(i64, i64, String)> = sqlx::query_as(
-            "SELECT sessions.id, users.id, users.name
+        let session = secret::hash(secret);
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT users.id, users.name
              FROM sessions JOIN users ON users.id = sessions.user_id
              WHERE sessions.hash = ? AND sessions.expires_at > ?",
         )
-        .bind(secret::hash(secret).as_slice())
+        .bind(session.as_slice())
         .bind(now.as_second())
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(session, id, name)| Caller::Session {
+        Ok(row.map(|(id, name)| Caller::Session {
             user: User { id, name },
             session,
         }))
@@ -355,15 +356,15 @@ impl AuthStore {
     ///
     /// # Arguments
     ///
-    /// * `session` - The session's ID.
+    /// * `session` - The hash of the session's secret.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the session cannot be deleted.
     #[inline]
-    pub async fn end_session(&self, session: i64) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM sessions WHERE id = ?")
-            .bind(session)
+    pub async fn end_session(&self, session: &[u8; 32]) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM sessions WHERE hash = ?")
+            .bind(session.as_slice())
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -985,13 +986,31 @@ mod tests {
             panic!("{caller:?}");
         };
 
-        store.end_session(session).await.expect("end");
+        store.end_session(&session).await.expect("end");
 
         let gone = store
             .session(secret.expose(), at(1))
             .await
             .expect("look up");
         assert_eq!(gone, None);
+    }
+
+    #[tokio::test]
+    async fn ending_a_session_spares_the_one_that_took_its_row() {
+        let (_dir, store, alex) = fixture().await;
+        let old = store.create_session(alex.id, at(0)).await.expect("session");
+        let caller = store.session(old.expose(), at(1)).await.expect("look up");
+        let Some(Caller::Session { session, .. }) = caller else {
+            panic!("{caller:?}");
+        };
+        store.end_session(&session).await.expect("end");
+        // SQLite gives the new session the row ID of the one just deleted.
+        let new = store.create_session(alex.id, at(1)).await.expect("session");
+
+        store.end_session(&session).await.expect("end again");
+
+        let left = store.session(new.expose(), at(2)).await.expect("look up");
+        assert!(left.is_some());
     }
 
     #[tokio::test]
