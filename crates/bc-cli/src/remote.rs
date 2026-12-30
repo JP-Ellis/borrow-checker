@@ -110,6 +110,23 @@ impl Remote {
         }))
     }
 
+    /// Says on stderr what the user must know before a request goes to this
+    /// server: that the configured token is not sent, and that a server
+    /// elsewhere over `http://` is not encrypted.
+    #[expect(clippy::print_stderr, reason = "CLI output")]
+    pub fn warn_before_sending(&self) {
+        self.note_withheld_token();
+        let url = &self.url;
+        if url.scheme() == "http" && !is_loopback(url) {
+            let exposed = if self.token.is_some() {
+                "the token and the ledger's data cross"
+            } else {
+                "the ledger's data crosses"
+            };
+            eprintln!("warning: {url} is not encrypted, so {exposed} the network in clear");
+        }
+    }
+
     /// Says on stderr that the configured token is not sent, if that is so.
     #[expect(clippy::print_stderr, reason = "CLI output")]
     pub fn note_withheld_token(&self) {
@@ -426,20 +443,10 @@ impl RemoteClient {
     /// Prints what the user must know before `operation` is sent, once each.
     #[expect(clippy::print_stderr, reason = "CLI output")]
     fn announce(&self, operation: &Operation) {
-        let url = self.url();
-        self.warned.call_once(|| {
-            self.remote.note_withheld_token();
-            if url.scheme() == "http" && !is_loopback(url) {
-                let exposed = if self.remote.token.is_some() {
-                    "the token and the ledger's data cross"
-                } else {
-                    "the ledger's data crosses"
-                };
-                eprintln!("warning: {url} is not encrypted, so {exposed} the network in clear");
-            }
-        });
+        self.warned.call_once(|| self.remote.warn_before_sending());
         if operation.writes {
-            self.announced.call_once(|| eprintln!("server: {url}"));
+            self.announced
+                .call_once(|| eprintln!("server: {}", self.url()));
         }
     }
 

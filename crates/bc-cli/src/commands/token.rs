@@ -361,7 +361,7 @@ async fn revoke_user(tokens: &Tokens, who: &Who, json: bool) -> CliResult<()> {
 impl Server {
     /// Prepares a client for `remote`, without connecting.
     fn new(remote: Remote) -> CliResult<Self> {
-        remote.note_withheld_token();
+        remote.warn_before_sending();
         let client = AuthClient::new(remote.url.clone(), remote.token.clone())?;
         Ok(Self { client, remote })
     }
