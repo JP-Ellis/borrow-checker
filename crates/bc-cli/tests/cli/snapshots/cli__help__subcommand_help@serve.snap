@@ -17,7 +17,7 @@ Options:
       --bind <ADDR>
           Address and port to listen on; port 0 picks a free one.
 
-          Overrides `[server] bind` and `BC_SERVER__BIND`. Browsers do not sign in, so listen only on an interface you trust.
+          Overrides `[server] bind` and `BC_SERVER__BIND`. Without `[server.auth]`, browsers do not sign in, so listen only on an interface you trust.
 
       --json
           Emit machine-readable JSON instead of human-readable output
