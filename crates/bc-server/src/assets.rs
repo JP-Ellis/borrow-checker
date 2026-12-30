@@ -11,6 +11,7 @@ use axum::response::IntoResponse as _;
 use axum::response::Response;
 use bc_api::BcError;
 use percent_encoding::percent_decode_str;
+use rust_embed::EmbeddedFile;
 
 use self::bundle::Assets;
 use crate::Shared;
@@ -75,8 +76,7 @@ pub(crate) fn require_bundle() -> Result<(), BcError> {
 /// Serves a bundled file, or `index.html` for a client route.
 ///
 /// A missing file is a 404: a path under `_app/`, or one with an extension. An
-/// open tab whose next chunk a deploy removed reloads when it sees one. A path
-/// with a `..` segment is also a 404.
+/// open tab whose next chunk a deploy removed reloads when it sees one.
 ///
 /// With sign-in on, `index.html` needs a session or token, and a browser
 /// without one is sent to sign in. The other files hold no ledger data.
@@ -86,21 +86,17 @@ pub(crate) async fn serve(
     uri: Uri,
 ) -> Response {
     let path = uri.path().trim_start_matches('/');
-    // A debug build reads the bundle from disk, where `..` would reach
-    // `index.html` by a name that needs no sign-in.
-    if has_parent_segment(path) {
-        return not_found();
-    }
-    if path == INDEX {
+    let name = percent_decode_str(path).decode_utf8_lossy();
+    if name == INDEX {
         return index(&shared, &headers, &uri).await;
     }
-    if let Some(file) = Assets::get(path).filter(|_| !path.is_empty()) {
+    if let Some(file) = bundled(&name) {
         return (
             [
                 (header::CONTENT_TYPE, file.metadata.mimetype()),
                 (
                     header::CACHE_CONTROL,
-                    if path.starts_with(IMMUTABLE_DIR) {
+                    if name.starts_with(IMMUTABLE_DIR) {
                         IMMUTABLE
                     } else {
                         REVALIDATE
@@ -122,20 +118,24 @@ pub(crate) async fn serve(
     index(&shared, &headers, &uri).await
 }
 
-/// Whether `path` has a `..` segment once percent-decoded.
+/// The bundled file called exactly `name`.
+///
+/// Only a listed name is looked up. A debug build reads from disk, where it
+/// takes `\` for `/` and follows `.`, `..` and links, so another spelling can
+/// reach a file that needs sign-in or one outside the bundle.
 ///
 /// # Arguments
 ///
-/// * `path` - The request's path, as sent.
+/// * `name` - The request's path, percent-decoded, without its leading `/`.
 ///
 /// # Returns
 ///
-/// `true` for such a segment between `/` or `\` separators.
-fn has_parent_segment(path: &str) -> bool {
-    percent_decode_str(path)
-        .decode_utf8_lossy()
-        .split(['/', '\\'])
-        .any(|segment| segment == "..")
+/// The file, or `None` when the bundle lists no such name.
+fn bundled(name: &str) -> Option<EmbeddedFile> {
+    Assets::iter()
+        .any(|listed| listed == name)
+        .then(|| Assets::get(name))
+        .flatten()
 }
 
 /// The 404 for a file that is not in the bundle.
