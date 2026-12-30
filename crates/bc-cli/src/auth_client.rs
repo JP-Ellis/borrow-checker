@@ -39,6 +39,8 @@ pub enum AuthError {
         url: Url,
         /// What went wrong.
         cause: String,
+        /// Whether the server may have received the request.
+        may_have_arrived: bool,
     },
     /// The answer was an error status.
     #[error(
@@ -157,7 +159,6 @@ impl AuthClient {
     /// # Errors
     ///
     /// Returns [`AuthError`].
-    #[expect(dead_code, reason = "no command lists tokens")]
     pub async fn tokens(&self) -> Result<Vec<TokenInfo>, AuthError> {
         self.read(self.request(Method::GET, &["auth", "tokens"]))
             .await
@@ -168,7 +169,6 @@ impl AuthClient {
     /// # Errors
     ///
     /// Returns [`AuthError`].
-    #[expect(dead_code, reason = "no command makes tokens")]
     pub async fn create(&self, token: &NewToken) -> Result<CreatedToken, AuthError> {
         self.post(&["auth", "tokens"], token).await
     }
@@ -178,7 +178,6 @@ impl AuthClient {
     /// # Errors
     ///
     /// Returns [`AuthError`].
-    #[expect(dead_code, reason = "no command revokes a token by ID")]
     pub async fn revoke(&self, id: &str) -> Result<(), AuthError> {
         self.send(self.request(Method::DELETE, &["auth", "tokens", id]))
             .await
@@ -247,6 +246,7 @@ impl AuthClient {
         let unreached = |e: reqwest::Error| AuthError::Unreached {
             url: self.url.clone(),
             cause: root_cause(&e),
+            may_have_arrived: !e.is_connect(),
         };
         let response = request.send().await.map_err(unreached)?;
         let status = response.status();

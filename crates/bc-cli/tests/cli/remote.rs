@@ -695,14 +695,14 @@ fn an_external_subcommand_gets_the_stored_token() {
     let home = ctx.home_dir.path();
     let (address, _requests) = scripted(Vec::new());
     store_token(&ctx, address, "stored");
-    let stub = home.join("borrow-checker-token");
+    let stub = home.join("borrow-checker-echo-token");
     std::fs::write(&stub, "#!/bin/sh\nprintf '%s' \"$BC_TOKEN\"\n").expect("write");
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 
     let (code, stdout, stderr) = run(client(&ctx).env("PATH", home).args([
         "--server",
         &format!("http://{address}"),
-        "token",
+        "echo-token",
     ]));
 
     assert_eq!((code, stdout.as_str()), (Some(0_i32), "stored"), "{stderr}");

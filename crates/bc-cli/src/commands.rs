@@ -21,6 +21,7 @@ pub mod restore;
 pub mod serve;
 pub mod sync;
 pub mod tag;
+pub mod token;
 pub mod transaction;
 pub mod transfer;
 

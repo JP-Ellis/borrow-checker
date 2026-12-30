@@ -32,6 +32,7 @@ fn top_level_help(#[case] flag: &str) {
 #[case("serve")]
 #[case("login")]
 #[case("logout")]
+#[case("token")]
 fn subcommand_help(#[case] subcommand: &str) {
     let ctx = TestContext::new();
     set_snapshot_suffix!("{subcommand}");

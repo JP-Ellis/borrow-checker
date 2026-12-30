@@ -81,6 +81,17 @@ async fn run(cli: Cli) -> CliResult<i32> {
         Commands::Logout(args) => {
             commands::logout::execute(args, &global, &load_settings()?).await?;
         }
+        Commands::Token(args) => {
+            let mut settings = load_settings()?;
+            let _otel_guard =
+                logging::setup_tracing(global.verbose, global.quiet, settings.cli().log());
+            let json = global.json || settings.cli().json();
+            let remote = choose_remote(&global, &settings)?;
+            if let Some(db_path) = global.db_path {
+                settings.set_db_path(db_path);
+            }
+            commands::token::execute(args, remote, &settings, json).await?;
+        }
         Commands::External(words) => {
             let mut args = words.into_iter();
             let bin = external::find(&args.next().unwrap_or_default());
@@ -147,7 +158,8 @@ async fn run_on_ledger(command: Commands, global: GlobalArgs) -> CliResult<()> {
         | Commands::External(_)
         | Commands::Login(_)
         | Commands::Logout(_)
-        | Commands::Serve(_) => {
+        | Commands::Serve(_)
+        | Commands::Token(_) => {
             unreachable!("handled before a ledger is chosen")
         }
     }

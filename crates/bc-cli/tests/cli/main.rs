@@ -30,6 +30,7 @@ mod serve;
 mod sign_in;
 mod sync;
 mod tag;
+mod token;
 mod transaction;
 mod transfer;
 

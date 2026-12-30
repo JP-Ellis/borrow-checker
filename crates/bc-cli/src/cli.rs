@@ -24,6 +24,7 @@ use crate::commands::restore;
 use crate::commands::serve;
 use crate::commands::sync;
 use crate::commands::tag;
+use crate::commands::token;
 use crate::commands::transaction;
 use crate::commands::transfer;
 
@@ -146,6 +147,11 @@ pub enum Commands {
     ///
     /// There is no result to print, so `--json` changes nothing.
     Logout(logout::Args),
+    /// Make, list and revoke tokens.
+    ///
+    /// With a server, `list` and `revoke` cover your own tokens. On the
+    /// server's own machine, without a server, they cover everybody's.
+    Token(token::Args),
     /// Serve the ledger on this machine to browsers and other machines.
     ///
     /// It runs until Ctrl-C or SIGTERM. After a restore it exits with status 75,

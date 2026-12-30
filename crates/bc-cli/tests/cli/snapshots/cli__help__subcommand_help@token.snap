@@ -1,0 +1,48 @@
+---
+source: crates/bc-cli/tests/cli/help.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Make, list and revoke tokens.
+
+With a server, `list` and `revoke` cover your own tokens. On the server's own machine, without a server, they cover everybody's.
+
+Usage: borrow-checker token [OPTIONS] <COMMAND>
+
+Commands:
+  create  Make a machine token for a program, such as a backup job
+  list    List tokens
+  revoke  Revoke a token, or everything that signs one person in
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json
+          Emit machine-readable JSON instead of human-readable output
+
+          [env: BC_JSON=]
+
+      --db-path <DB_PATH>
+          Path to the SQLite database file.
+
+          Overrides `db.path` from the config file, the `BC_DB__PATH` environment variable and the platform default.
+
+      --server <URL>
+          Run the command on the BorrowChecker server at this URL.
+
+          Overrides `BC_SERVER` and `[remote] url` in the config file. An empty value selects the local ledger, which `--db-path` requires. The server's token comes from `BC_TOKEN`, or from `[remote] token` if the server is the one at `[remote] url`, or else from what `borrow-checker login` stored.
+
+  -v, --verbose...
+          Increase log verbosity.
+
+          Pass once for info (`-v`), twice for debug (`-vv`), three times for trace (`-vvv`). Use `RUST_LOG` for fine-grained per-crate control.
+
+  -q, --quiet...
+          Decrease log verbosity.
+
+          Pass once for error-only output (`-q`). Use `RUST_LOG` for fine-grained per-crate control.
+
+  -h, --help
+          Print help (see a summary with '-h')
+----- stderr -----
