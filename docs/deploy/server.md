@@ -99,6 +99,9 @@ browser:
   Anything else gets 415. A browser sends that content type to another site
   only after a CORS preflight. The server answers no preflight.
 
+Every response also forbids other pages to frame it, with
+`Content-Security-Policy: frame-ancestors 'none'`.
+
 An RPC body or an uploaded file may hold up to 64 MiB. A larger one gets 413.
 
 To reach the server by name, list the name without a scheme or port. For a
