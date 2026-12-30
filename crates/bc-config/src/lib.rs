@@ -414,8 +414,9 @@ pub struct ServerSection {
     /// back would make the placeholder a valid token.
     #[serde(skip_deserializing)]
     token: Option<Token>,
-    /// How the server signs people in; `None` when sign-in is off.
-    #[serde(default)]
+    /// How the server signs people in; `None` when sign-in is off. It is not
+    /// read back, because that would skip its checks.
+    #[serde(skip_deserializing)]
     auth: Option<ServerAuth>,
 }
 
@@ -2289,6 +2290,30 @@ mod tests {
     #[case::plain_http_issuer(
         auth_table("issuer", Some("http://login.example.com/realms/home")),
         "server.auth.issuer must be https, except on loopback"
+    )]
+    #[case::issuer_user(
+        auth_table("issuer", Some("https://someone@login.example.com/realms/home")),
+        "server.auth.issuer must not hold a user name, query or fragment"
+    )]
+    #[case::issuer_password(
+        auth_table("issuer", Some("https://:secret@login.example.com/realms/home")),
+        "server.auth.issuer must not hold a user name, query or fragment"
+    )]
+    #[case::issuer_query(
+        auth_table("issuer", Some("https://login.example.com/realms/home?a=b")),
+        "server.auth.issuer must not hold a user name, query or fragment"
+    )]
+    #[case::issuer_fragment(
+        auth_table("issuer", Some("https://login.example.com/realms/home#a")),
+        "server.auth.issuer must not hold a user name, query or fragment"
+    )]
+    #[case::issuer_leading_space(
+        auth_table("issuer", Some(" https://login.example.com/realms/home")),
+        "server.auth.issuer must be written as a normal URL"
+    )]
+    #[case::issuer_without_slashes(
+        auth_table("issuer", Some("https:login.example.com")),
+        "server.auth.issuer must be written as a normal URL"
     )]
     #[case::plain_http(
         auth_table("public-url", Some("http://ledger.example.com")),
