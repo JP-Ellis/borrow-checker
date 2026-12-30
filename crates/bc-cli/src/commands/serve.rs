@@ -17,8 +17,9 @@ const RESTART_EXIT: i32 = 75;
 pub struct Args {
     /// Address and port to listen on; port 0 picks a free one.
     ///
-    /// Overrides `[server] bind` and `BC_SERVER__BIND`. Browsers do not sign in,
-    /// so listen only on an interface you trust.
+    /// Overrides `[server] bind` and `BC_SERVER__BIND`. Without
+    /// `[server.auth]`, browsers do not sign in, so listen only on an interface
+    /// you trust.
     #[arg(long, value_name = "ADDR")]
     pub bind: Option<SocketAddr>,
 

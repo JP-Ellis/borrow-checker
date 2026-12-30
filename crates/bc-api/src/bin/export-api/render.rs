@@ -3,6 +3,7 @@
 use core::any::TypeId;
 use std::collections::BTreeMap;
 
+use bc_api::AuthInfo;
 use bc_api::BcError;
 use bc_api::Command;
 use bc_api::MAX_BODY_MIB;
@@ -125,6 +126,8 @@ pub(crate) fn contract() -> String {
     types.visit::<Reply<()>>();
     // `PUT /uploads` answers with it, and no command does.
     types.visit::<StoredUpload>();
+    // `GET /auth/me` does too.
+    types.visit::<AuthInfo>();
     let entries: String = commands(&mut types).into_values().collect();
 
     let decls: Vec<String> = types.found.into_values().map(|(_, decl)| decl).collect();

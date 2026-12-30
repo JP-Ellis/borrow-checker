@@ -372,6 +372,14 @@ export type AuditEntry = {
   message: string,
 };
 
+/** The answer to `GET /auth/me`. */
+export type AuthInfo = {
+  /** Whether the server signs people in. */
+  enabled: boolean,
+  /** The display name of who is signed in; `null` when `enabled` is false. */
+  user: string | null,
+};
+
 /** Metadata about a single backup file, for display in the UI. */
 export type BackupInfo = {
   /** The backup's file name; `delete_backup` takes it. */
@@ -3536,9 +3544,9 @@ export class ApiError extends Error {
 /**
  * Runs a command and resolves to its reply, warnings included.
  *
- * Every failure throws an `ApiError`. A 401 comes from a proxy that handles
- * sign-in, so it is `signed_out` whatever its body. A failed request, or a body
- * the server did not write, is `internal`.
+ * Every failure throws an `ApiError`. A 401 comes from the server's sign-in or
+ * from a proxy's, so it is `signed_out` whatever its body. A failed request, or
+ * a body the server did not write, is `internal`.
  */
 export async function call<N extends CommandName>(
   name: N,

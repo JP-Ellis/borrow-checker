@@ -242,7 +242,7 @@ is 404 for `not_found`, 409 for `conflict`, `contract_mismatch` and the
 account-state kinds (`already_archived`, `already_closed`, `not_archived`,
 `not_closed`), 422 for
 `validation`, `query` and `preflight`, and 500 for `internal`. A 401 comes from
-a sign-in proxy, and `contract.ts` turns it into `signed_out` whatever its
+the server's own sign-in or a sign-in proxy, and `contract.ts` turns it into `signed_out` whatever its
 body holds.
 
 ## Error Propagation

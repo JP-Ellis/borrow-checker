@@ -1,5 +1,9 @@
 //! The web app's bundle, embedded at compile time.
 
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
 use axum::http::header;
@@ -8,6 +12,12 @@ use axum::response::Response;
 use bc_api::BcError;
 
 use self::bundle::Assets;
+use crate::Shared;
+use crate::auth::caller::caller;
+use crate::auth::routes;
+
+/// The app shell, which the client routes from.
+const INDEX: &str = "index.html";
 
 /// Where the build puts what only its own files name.
 const APP_DIR: &str = "_app/";
@@ -51,7 +61,7 @@ mod bundle {
 ///
 /// Returns [`BcError::Internal`] with build instructions.
 pub(crate) fn require_bundle() -> Result<(), BcError> {
-    if cfg!(debug_assertions) || Assets::get("index.html").is_some() {
+    if cfg!(debug_assertions) || Assets::get(INDEX).is_some() {
         return Ok(());
     }
     Err(BcError::Internal(
@@ -65,8 +75,18 @@ pub(crate) fn require_bundle() -> Result<(), BcError> {
 ///
 /// A missing file is a 404: a path under `_app/`, or one with an extension. An
 /// open tab whose next chunk a deploy removed reloads when it sees one.
-pub(crate) async fn serve(uri: Uri) -> Response {
+///
+/// With sign-in on, `index.html` needs a session or token, and a browser
+/// without one is sent to sign in. The other files hold no ledger data.
+pub(crate) async fn serve(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
     let path = uri.path().trim_start_matches('/');
+    if path == INDEX {
+        return index(&shared, &headers, &uri).await;
+    }
     if let Some(file) = Assets::get(path).filter(|_| !path.is_empty()) {
         return (
             [
@@ -92,7 +112,19 @@ pub(crate) async fn serve(uri: Uri) -> Response {
     if is_file {
         return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, REVALIDATE)]).into_response();
     }
-    match Assets::get("index.html") {
+    index(&shared, &headers, &uri).await
+}
+
+/// Serves `index.html` to a caller who may see it.
+async fn index(shared: &Shared, headers: &HeaderMap, uri: &Uri) -> Response {
+    if let Some(auth) = &shared.auth {
+        match caller(auth, headers).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return routes::to_sign_in(uri),
+            Err(response) => return response,
+        }
+    }
+    match Assets::get(INDEX) {
         Some(index) => (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),

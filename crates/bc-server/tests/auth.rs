@@ -8,19 +8,24 @@
 #![expect(clippy::expect_used, reason = "tests panic on setup failure")]
 
 use axum::http::header;
+use bc_api::BcError;
 use bc_config::ServerAuth;
 use bc_server::auth::Auth;
 use bc_server::auth::AuthStore;
+use jiff::SignedDuration;
 use jiff::Timestamp;
 use pretty_assertions::assert_eq;
+use reqwest::Method;
 use reqwest::Response;
 use rstest::rstest;
+use serde_json::Value;
 use serde_json::json;
 use sqlx::Connection as _;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteConnectOptions;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::oidc::CLIENT_ID;
@@ -34,21 +39,46 @@ mod oidc;
 /// A hostname the test servers list in `allowed-hosts`.
 const ALLOWED_HOST: &str = "ledger.example.ts.net";
 
+/// The issuer of a server whose test never signs in through it.
+const NO_ISSUER: &str = "http://127.0.0.1:9";
+
 /// A server bound to an ephemeral port over a database in a tempdir.
 struct Running {
     /// `http://127.0.0.1:<port>`.
     base: String,
     /// Holds the database, auth file and client secret; removed on drop.
     dir: TempDir,
+    /// The server.
+    serving: JoinHandle<()>,
 }
 
 impl Running {
+    /// Stops the server and serves the same files again.
+    async fn restart(self, issuer: &str) -> Self {
+        self.serving.abort();
+        self.serving.await.expect_err("the server was stopped");
+        serve_in(self.dir, Some(issuer), None).await
+    }
+
     /// Opens the server's store of users, sessions and tokens.
     async fn store(&self) -> AuthStore {
         AuthStore::open(&AuthStore::path_for(&self.dir.path().join("ledger.db")))
             .await
             .expect("open the store")
     }
+}
+
+/// Drops the tables of the server's store, so that every lookup fails.
+async fn break_store(server: &Running) {
+    let path = AuthStore::path_for(&server.dir.path().join("ledger.db"));
+    let options = SqliteConnectOptions::new().filename(path);
+    let mut store = SqliteConnection::connect_with(&options)
+        .await
+        .expect("connect");
+    sqlx::raw_sql("DROP TABLE sessions; DROP TABLE tokens")
+        .execute(&mut store)
+        .await
+        .expect("drop");
 }
 
 /// Where a browser is sent to sign in.
@@ -68,7 +98,11 @@ async fn start(issuer: &str) -> Running {
 ///
 /// `public_url` is the server's own address when `None`.
 async fn serve(issuer: Option<&str>, public_url: Option<&str>) -> Running {
-    let dir = tempfile::tempdir().expect("tempdir");
+    serve_in(tempfile::tempdir().expect("tempdir"), issuer, public_url).await
+}
+
+/// Serves the ledger in `dir`, as [`serve`] does.
+async fn serve_in(dir: TempDir, issuer: Option<&str>, public_url: Option<&str>) -> Running {
     // SAFETY: nextest runs each test in its own process, and this runs before
     // the test opens the database or spawns any thread that reads the
     // environment.
@@ -99,12 +133,12 @@ async fn serve(issuer: Option<&str>, public_url: Option<&str>) -> Running {
     };
 
     let (shared, _restart) = bc_server::Shared::new(app, vec![ALLOWED_HOST.to_owned()], None, auth);
-    tokio::spawn(async move {
+    let serving = tokio::spawn(async move {
         axum::serve(listener, bc_server::router(shared))
             .await
             .expect("serve");
     });
-    Running { base, dir }
+    Running { base, dir, serving }
 }
 
 /// GETs `url` as a browser holding `cookie`, without following a redirect.
@@ -313,15 +347,7 @@ async fn sign_in_is_refused(#[case] fault: Fault, #[case] status: u16, #[case] t
             provider.stop().await;
         }
         Fault::BrokenStore => {
-            let path = AuthStore::path_for(&server.dir.path().join("ledger.db"));
-            let options = SqliteConnectOptions::new().filename(path);
-            let mut store = SqliteConnection::connect_with(&options)
-                .await
-                .expect("connect");
-            sqlx::query("DROP TABLE sessions")
-                .execute(&mut store)
-                .await
-                .expect("drop");
+            break_store(&server).await;
         }
     }
 
@@ -376,7 +402,7 @@ async fn a_new_signing_key_is_fetched() {
 }
 
 #[rstest]
-#[case::with_sign_in(Some("http://127.0.0.1:9"))]
+#[case::with_sign_in(Some(NO_ISSUER))]
 #[case::without_sign_in(None)]
 #[tokio::test]
 async fn healthz_answers_without_sign_in(#[case] issuer: Option<&str>) {
@@ -402,17 +428,383 @@ async fn healthz_is_refused_under_an_unknown_host() {
     assert_eq!(response.status(), 403);
 }
 
-#[rstest]
-#[case::configured(Some("http://127.0.0.1:9"), 200)]
-#[case::not_configured(None, 404)]
 #[tokio::test]
-async fn the_signed_out_page_needs_sign_in_configured(
-    #[case] issuer: Option<&str>,
-    #[case] status: u16,
-) {
-    let server = serve(issuer, None).await;
+async fn the_signed_out_page_needs_no_session() {
+    let server = start(NO_ISSUER).await;
 
     let response = get(&format!("{}/auth/signed-out", server.base), None).await;
 
+    assert_eq!(response.status(), 200);
+}
+
+#[rstest]
+#[case::login("GET /auth/login")]
+#[case::callback("GET /auth/callback")]
+#[case::signed_out("GET /auth/signed-out")]
+#[case::logout("POST /auth/logout")]
+#[tokio::test]
+async fn sign_in_routes_are_404_without_sign_in(#[case] request: &str) {
+    let server = serve(None, None).await;
+
+    assert_eq!(send(&server, request, &[]).await.status(), 404);
+}
+
+#[tokio::test]
+async fn the_public_url_host_is_answered() {
+    let server = serve(Some(NO_ISSUER), Some("https://finance.example.com")).await;
+
+    let mut statuses = vec![];
+    for host in [
+        "finance.example.com",
+        "Finance.Example.com:443",
+        "evil.example",
+    ] {
+        let response = send(&server, "GET /healthz", &[("host", host)]).await;
+        statuses.push(response.status().as_u16());
+    }
+
+    assert_eq!(statuses, [200, 200, 403]);
+}
+
+// MARK: Enforcement
+
+/// Sends `request`, a method and a path, with `headers`. A `POST` or `PUT` to
+/// a data route has the body `{}` and is marked as JSON.
+async fn send(server: &Running, request: &str, headers: &[(&str, &str)]) -> Response {
+    let (method, path) = request.split_once(' ').expect("a method and a path");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let mut builder = client.request(
+        method.parse::<Method>().expect("a method"),
+        format!("{}{path}", server.base),
+    );
+    if path.starts_with("/rpc/") || path.starts_with("/uploads/") {
+        builder = builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body("{}");
+    }
+    for &(name, value) in headers {
+        builder = builder.header(name, value);
+    }
+    builder.send().await.expect("send")
+}
+
+/// The body of `response`, read as JSON.
+async fn json_body<T>(response: Response) -> T
+where
+    T: serde::de::DeserializeOwned,
+{
+    let text = response.text().await.expect("text");
+    serde_json::from_str(&text).expect("a JSON body")
+}
+
+/// The credentials of an invented user, as header values.
+struct Credentials {
+    /// The `Cookie` of a session.
+    session: String,
+    /// The `Authorization` of a login token.
+    login: String,
+    /// The `Authorization` of a machine token.
+    machine: String,
+    /// The machine token's ID.
+    machine_id: String,
+}
+
+/// Stores a session and tokens for the user `alex`.
+async fn credentials(server: &Running) -> Credentials {
+    let store = server.store().await;
+    let now = Timestamp::now();
+    let user = store
+        .upsert_user("https://login.example.com", "subject-2", "alex")
+        .await
+        .expect("store the user");
+    let session = store
+        .create_session(user.id, now)
+        .await
+        .expect("store the session");
+    let (login, _) = store
+        .create_login(user.id, "laptop", now)
+        .await
+        .expect("store the login token");
+    let expiry = now
+        .checked_add(SignedDuration::from_hours(1))
+        .expect("a time");
+    let (machine, record) = store
+        .create_machine(user.id, "backup", expiry, now)
+        .await
+        .expect("store the machine token");
+    Credentials {
+        session: format!("bc_session={}", session.expose()),
+        login: format!("Bearer {}", login.expose()),
+        machine: format!("Bearer {}", machine.expose()),
+        machine_id: record.id,
+    }
+}
+
+/// `headers` with `SESSION`, `LOGIN` and `MACHINE` replaced by the credentials,
+/// and `HASH` by the contract hash.
+fn filled<'a>(
+    headers: &[(&'a str, &'a str)],
+    credentials: &'a Credentials,
+) -> Vec<(&'a str, &'a str)> {
+    headers
+        .iter()
+        .map(|&(name, value)| {
+            let filled = match value {
+                "SESSION" => &credentials.session,
+                "LOGIN" => &credentials.login,
+                "MACHINE" => &credentials.machine,
+                "HASH" => bc_api::contract_hash(),
+                other => other,
+            };
+            (name, filled)
+        })
+        .collect()
+}
+
+/// The header without which a token's request is 409.
+const HASH: (&str, &str) = (bc_api::CONTRACT_HASH_HEADER, "HASH");
+
+/// The statuses of the app shell: 503 when the web app is not built.
+const SHELL: &[u16] = &[200, 503];
+
+#[rstest]
+#[case::rpc("POST /rpc/list_tags", &[], &[401])]
+#[case::upload("PUT /uploads/a/b.csv", &[], &[401])]
+#[case::rpc_session("POST /rpc/list_tags", &[("cookie", "SESSION")], &[200])]
+#[case::rpc_machine("POST /rpc/list_tags", &[("authorization", "MACHINE"), HASH], &[200])]
+#[case::rpc_login("POST /rpc/list_tags", &[("authorization", "LOGIN"), HASH], &[200])]
+#[case::rpc_machine_without_hash("POST /rpc/list_tags", &[("authorization", "MACHINE")], &[409])]
+#[case::rpc_session_and_wrong_token(
+    "POST /rpc/list_tags",
+    &[("cookie", "SESSION"), ("authorization", "Bearer bcm_wrong"), HASH],
+    &[401]
+)]
+#[case::rpc_two_tokens(
+    "POST /rpc/list_tags",
+    &[("authorization", "LOGIN"), ("authorization", "MACHINE"), HASH],
+    &[200]
+)]
+#[case::rpc_right_and_wrong_token(
+    "POST /rpc/list_tags",
+    &[("authorization", "MACHINE"), ("authorization", "Bearer bcm_wrong"), HASH],
+    &[401]
+)]
+#[case::rpc_foreign_origin(
+    "POST /rpc/list_tags",
+    &[("cookie", "SESSION"), ("origin", "https://evil.example")],
+    &[403]
+)]
+#[case::rpc_session_of_another_contract(
+    "POST /rpc/list_tags",
+    &[("cookie", "SESSION"), (bc_api::CONTRACT_HASH_HEADER, "0000")],
+    &[409]
+)]
+#[case::page("GET /budget?x=1", &[], &[302])]
+#[case::index("GET /index.html", &[], &[302])]
+#[case::page_session("GET /", &[("cookie", "SESSION")], SHELL)]
+#[case::missing_file("GET /_app/missing.js", &[], &[404])]
+#[tokio::test]
+async fn requests_need_a_caller(
+    #[case] request: &str,
+    #[case] headers: &[(&str, &str)],
+    #[case] expected: &[u16],
+) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let response = send(&server, request, &filled(headers, &credentials)).await;
+
+    let status = response.status().as_u16();
+    let body = response.text().await.expect("text");
+    assert!(expected.contains(&status), "{status}: {body}");
+    if matches!(status, 401 | 403 | 409) {
+        serde_json::from_str::<BcError>(&body).expect("a BcError body");
+    }
+}
+
+#[tokio::test]
+async fn a_page_leads_to_sign_in_and_back() {
+    let server = start(NO_ISSUER).await;
+
+    let response = send(&server, "GET /budget?x=1", &[]).await;
+
+    assert_eq!(location(&response), "/auth/login?return=%2Fbudget%3Fx%3D1");
+}
+
+#[tokio::test]
+async fn a_refused_request_says_how_to_sign_in() {
+    let server = start(NO_ISSUER).await;
+
+    let response = send(&server, "POST /rpc/list_tags", &[]).await;
+
+    let error: BcError = json_body(response).await;
+    assert_eq!(
+        error,
+        BcError::Validation(format!(
+            "sign in to use this server; run borrow-checker login {}",
+            server.base
+        ))
+    );
+}
+
+#[rstest]
+#[case::session("POST /rpc/list_tags", ("cookie", "SESSION"))]
+#[case::token("POST /rpc/list_tags", ("authorization", "MACHINE"))]
+#[case::upload("PUT /uploads/a/b.csv", ("cookie", "SESSION"))]
+#[case::page("GET /", ("cookie", "SESSION"))]
+#[case::me("GET /auth/me", ("cookie", "SESSION"))]
+#[tokio::test]
+async fn a_broken_store_refuses_everybody(#[case] request: &str, #[case] credential: (&str, &str)) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    break_store(&server).await;
+
+    let response = send(&server, request, &filled(&[credential], &credentials)).await;
+
+    assert_eq!(response.status(), 500);
+}
+
+#[tokio::test]
+async fn a_revoked_token_fails_on_the_next_request() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let headers = [
+        ("authorization", credentials.machine.as_str()),
+        (bc_api::CONTRACT_HASH_HEADER, bc_api::contract_hash()),
+    ];
+
+    let before = send(&server, "POST /rpc/list_tags", &headers).await;
+    let revoked = server
+        .store()
+        .await
+        .revoke(None, &credentials.machine_id)
+        .await
+        .expect("revoke");
+    let after = send(&server, "POST /rpc/list_tags", &headers).await;
+
+    assert_eq!(before.status(), 200);
+    assert!(revoked);
+    assert_eq!(after.status(), 401);
+}
+
+#[tokio::test]
+async fn an_expired_session_is_401() {
+    let server = start(NO_ISSUER).await;
+    let store = server.store().await;
+    let user = store
+        .upsert_user("https://login.example.com", "subject-2", "alex")
+        .await
+        .expect("store the user");
+    let begun = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(7 * 24))
+        .expect("a time");
+    let session = store
+        .create_session(user.id, begun)
+        .await
+        .expect("store the session");
+    let cookie = format!("bc_session={}", session.expose());
+
+    let response = send(&server, "POST /rpc/list_tags", &[("cookie", &cookie)]).await;
+
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_session() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+    let headers = [("cookie", credentials.session.as_str())];
+
+    let signed_out = send(&server, "POST /auth/logout", &headers).await;
+    let after = send(&server, "POST /rpc/list_tags", &headers).await;
+
+    assert_eq!(signed_out.status(), 204);
+    let cleared = signed_out
+        .headers()
+        .get(header::SET_COOKIE)
+        .expect("a cookie");
+    assert_eq!(
+        cleared,
+        "bc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+    );
+    assert_eq!(after.status(), 401);
+}
+
+#[rstest]
+#[case::nobody(&[], 401)]
+#[case::foreign_origin(&[("cookie", "SESSION"), ("origin", "https://evil.example")], 403)]
+#[case::login(&[("authorization", "LOGIN")], 204)]
+#[case::machine(&[("authorization", "MACHINE")], 403)]
+#[tokio::test]
+async fn signing_out_needs_a_session_or_login_token(
+    #[case] headers: &[(&str, &str)],
+    #[case] status: u16,
+) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let response = send(&server, "POST /auth/logout", &filled(headers, &credentials)).await;
+
     assert_eq!(response.status(), status);
+    let left = server.store().await.tokens(None).await.expect("list");
+    assert_eq!(left.len(), if status == 204 { 1 } else { 2 });
+}
+
+#[rstest]
+#[case::json("application/json", 204)]
+#[case::form("application/x-www-form-urlencoded", 415)]
+#[tokio::test]
+async fn signing_out_takes_no_body_but_json(#[case] content_type: &str, #[case] status: u16) {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let response = reqwest::Client::new()
+        .post(format!("{}/auth/logout", server.base))
+        .header(header::COOKIE, credentials.session)
+        .header(header::CONTENT_TYPE, content_type)
+        .body("{}")
+        .send()
+        .await
+        .expect("send");
+
+    assert_eq!(response.status(), status);
+}
+
+#[rstest]
+#[case::session(Some(NO_ISSUER), &[("cookie", "SESSION")], 200, Some(json!({ "enabled": true, "user": "alex" })))]
+#[case::machine(Some(NO_ISSUER), &[("authorization", "MACHINE")], 200, Some(json!({ "enabled": true, "user": "alex" })))]
+#[case::nobody(Some(NO_ISSUER), &[], 401, None)]
+#[case::without_sign_in(None, &[], 200, Some(json!({ "enabled": false, "user": null })))]
+#[tokio::test]
+async fn me_reports_the_user(
+    #[case] issuer: Option<&str>,
+    #[case] headers: &[(&str, &str)],
+    #[case] status: u16,
+    #[case] expected: Option<Value>,
+) {
+    let server = serve(issuer, None).await;
+    let credentials = credentials(&server).await;
+
+    let response = send(&server, "GET /auth/me", &filled(headers, &credentials)).await;
+
+    assert_eq!(response.status(), status);
+    let body: Value = json_body(response).await;
+    if let Some(info) = expected {
+        assert_eq!(body, info);
+    }
+}
+
+#[tokio::test]
+async fn sessions_survive_a_restart() {
+    let server = start(NO_ISSUER).await;
+    let credentials = credentials(&server).await;
+
+    let restarted = server.restart(NO_ISSUER).await;
+    let headers = [("cookie", credentials.session.as_str())];
+    let response = send(&restarted, "POST /rpc/list_tags", &headers).await;
+
+    assert_eq!(response.status(), 200);
 }

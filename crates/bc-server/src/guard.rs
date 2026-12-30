@@ -1,12 +1,12 @@
-//! Request guards against DNS rebinding and cross-site calls, and the bearer
-//! token of a client that is not a browser.
+//! Request guards: who may call, and protection against DNS rebinding and
+//! cross-site calls.
 //!
-//! Browsers do not sign in, so a page on another site must not reach the
-//! server through the visitor's browser. [`host`] refuses a `Host` that a
-//! rebinding attack would carry. [`rpc`] and [`upload`] then check a bearer
-//! token when the request has one, and otherwise refuse what a browser would
-//! send cross-site without a CORS preflight. Last, they refuse a client that
-//! says it was built from another API contract.
+//! A page on another site must not reach the server through the visitor's
+//! browser. [`host`] refuses a `Host` that a rebinding attack would carry.
+//! [`rpc`] and [`upload`] then check a bearer token when the request has one.
+//! Otherwise they require a session when sign-in is on, and refuse what a
+//! browser would send cross-site without a CORS preflight. Last, they refuse a
+//! client that says it was built from another API contract.
 //!
 //! Each refusal is a `BcError` JSON body under its own status (401, 403, 409
 //! or 415), so a client decodes it like any other error.
@@ -15,6 +15,7 @@ use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
 use std::sync::Arc;
 
+use axum::body::HttpBody as _;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -30,12 +31,16 @@ use bc_config::Token;
 use subtle::ConstantTimeEq as _;
 
 use crate::Shared;
+use crate::auth::Auth;
+use crate::auth::Caller;
+use crate::auth::caller::caller;
+use crate::auth::caller::unauthorized as sign_in_needed;
 
 // MARK: Middleware
 
 /// Refuses a request unless its `Host`, and every `X-Forwarded-Host` entry,
-/// is an IP literal, `localhost`, or one of the configured `allowed-hosts`,
-/// with any port.
+/// is an IP literal, `localhost`, one of the configured `allowed-hosts` or the
+/// host of `[server.auth] public-url`, with any port.
 ///
 /// A DNS-rebinding page reaches the server under the attacker's hostname,
 /// so its `Host` names that hostname. Behind a reverse proxy that rewrites
@@ -44,7 +49,13 @@ use crate::Shared;
 pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: Next) -> Response {
     let answers = |h: &str| {
         HostPort::parse(h).is_some_and(|a| {
-            a.is_ip() || a.host == "localhost" || shared.allowed_hosts.contains(&a.host)
+            a.is_ip()
+                || a.host == "localhost"
+                || shared.allowed_hosts.contains(&a.host)
+                || shared
+                    .auth
+                    .as_ref()
+                    .is_some_and(|auth| auth.is_public_host(&a.host))
         })
     };
     let forwarded_ok = req
@@ -68,8 +79,11 @@ pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: 
     }
 }
 
-/// Refuses an RPC request that has a wrong bearer token, is cross-site or is
-/// not JSON.
+/// Refuses an RPC request that has a wrong bearer token, needs a session, is
+/// cross-site or is not JSON.
+///
+/// With sign-in on, a request without a bearer token must have a live session
+/// (401), and the handler finds the [`Caller`] in the request's extensions.
 ///
 /// A request with a bearer token passes or fails on it: a wrong one is 401
 /// however same-origin the request looks. The right one stands in for the
@@ -82,48 +96,121 @@ pub(crate) async fn host(State(shared): State<Arc<Shared>>, req: Request, next: 
 /// Requiring `application/json` forces a preflight, which the server never
 /// answers. The `Sec-Fetch-Site` and `Origin` checks refuse a cross-site
 /// request outright. An `Origin` must match `Host` or `X-Forwarded-Host`.
-pub(crate) async fn rpc(State(shared): State<Arc<Shared>>, req: Request, next: Next) -> Response {
-    if let Some(response) = refusal(&shared, &req) {
+pub(crate) async fn rpc(
+    State(shared): State<Arc<Shared>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    if let Some(response) = refusal(&shared, &mut req).await {
         return response;
     }
     if !is_json(req.headers()) {
-        return refuse(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "RPC requests must have Content-Type: application/json",
-        );
+        return not_json("RPC requests must have Content-Type: application/json");
     }
     next.run(req).await
 }
 
-/// Refuses an upload that has a wrong bearer token or is cross-site, as
-/// [`rpc`] does.
+/// Refuses an upload that has a wrong bearer token, needs a session or is
+/// cross-site, as [`rpc`] does.
 ///
 /// It takes any content type. A browser sends a cross-site `PUT` only after a
 /// preflight.
 pub(crate) async fn upload(
     State(shared): State<Arc<Shared>>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
-    match refusal(&shared, &req) {
+    match refusal(&shared, &mut req).await {
         Some(response) => response,
         None => next.run(req).await,
     }
 }
 
-/// The answer to a request whose bearer token, contract hash or origin is
-/// refused.
-fn refusal(shared: &Shared, req: &Request) -> Option<Response> {
+/// Refuses a request to an `/auth/` route whose sender is not signed in, that
+/// is cross-site, or whose body is not JSON. Answers 404 when sign-in is off.
+///
+/// The contract hash is not checked, so that a client of another version can
+/// still sign out. The handler finds the [`Caller`] in the request's
+/// extensions.
+pub(crate) async fn signed_in(
+    State(shared): State<Arc<Shared>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let from = match identify(auth, &mut req).await {
+        Ok(from) => from,
+        Err(response) => return response,
+    };
+    if from == Credential::Session
+        && let Some(response) = cross_site(&req)
+    {
+        return response;
+    }
+    if !req.body().is_end_stream() && !is_json(req.headers()) {
+        return not_json("a request body must have Content-Type: application/json");
+    }
+    next.run(req).await
+}
+
+/// The answer to a request whose caller, contract hash or origin is refused.
+async fn refusal(shared: &Shared, req: &mut Request) -> Option<Response> {
+    if let Some(auth) = &shared.auth {
+        return match identify(auth, req).await {
+            Ok(Credential::Session) => browser_refusal(req),
+            Ok(Credential::Token) => contract_mismatch(req.headers()),
+            Err(response) => Some(response),
+        };
+    }
     let headers = req.headers();
     match bearer(headers, shared.token.as_ref()) {
-        Bearer::Absent => cross_site(req).or_else(|| {
-            headers
-                .contains_key(bc_api::CONTRACT_HASH_HEADER)
-                .then(|| contract_mismatch(headers))?
-        }),
+        Bearer::Absent => browser_refusal(req),
         Bearer::Valid => contract_mismatch(headers),
         Bearer::Invalid => Some(unauthorized(shared.token.is_some())),
     }
+}
+
+/// The answer to a request without a bearer token whose origin or contract
+/// hash is refused. The hash may be absent.
+fn browser_refusal(req: &Request) -> Option<Response> {
+    let headers = req.headers();
+    cross_site(req).or_else(|| {
+        headers
+            .contains_key(bc_api::CONTRACT_HASH_HEADER)
+            .then(|| contract_mismatch(headers))?
+    })
+}
+
+// MARK: Sign-in
+
+/// What a signed-in request proved its caller with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Credential {
+    /// The cookie of a browser session, which a browser also sends along with
+    /// another site's request.
+    Session,
+    /// A bearer token.
+    Token,
+}
+
+/// Finds the [`Caller`] of a request and puts it in the request's extensions.
+///
+/// # Errors
+///
+/// Returns the 401 for a request without a valid session or token, and the 500
+/// for a store that cannot be read.
+async fn identify(auth: &Auth, req: &mut Request) -> Result<Credential, Response> {
+    let found = caller(auth, req.headers())
+        .await?
+        .ok_or_else(|| sign_in_needed(auth))?;
+    let credential = match found {
+        Caller::Session { .. } => Credential::Session,
+        Caller::Login { .. } | Caller::Machine { .. } => Credential::Token,
+    };
+    req.extensions_mut().insert(found);
+    Ok(credential)
 }
 
 // MARK: Bearer token
@@ -159,7 +246,7 @@ fn bearer(headers: &HeaderMap, token: Option<&Token>) -> Bearer {
 }
 
 /// The token of a `Bearer` credential, or `None` under another scheme.
-fn bearer_value(value: &HeaderValue) -> Option<&[u8]> {
+pub(crate) fn bearer_value(value: &HeaderValue) -> Option<&[u8]> {
     let bytes = value.as_bytes();
     let (scheme, rest) =
         bytes.split_at(bytes.iter().position(|&b| b == b' ').unwrap_or(bytes.len()));
@@ -234,8 +321,13 @@ fn cross_site(req: &Request) -> Option<Response> {
 // MARK: Helpers
 
 /// A `BcError::Validation` JSON body under `status`.
-fn refuse(status: StatusCode, message: &str) -> Response {
+pub(crate) fn refuse(status: StatusCode, message: &str) -> Response {
     (status, axum::Json(BcError::Validation(message.to_owned()))).into_response()
+}
+
+/// The 415 for a request that is not JSON.
+fn not_json(message: &str) -> Response {
+    refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, message)
 }
 
 /// The header's value, when present and visible ASCII.

@@ -1,5 +1,6 @@
 //! Sign-in: users, browser sessions and tokens.
 
+pub(crate) mod caller;
 mod oidc;
 pub(crate) mod routes;
 mod secret;
@@ -11,6 +12,7 @@ use bc_api::BcError;
 use bc_config::ServerAuth;
 use jiff::Timestamp;
 use openidconnect::ClientSecret;
+use url::Url;
 
 use crate::auth::oidc::Provider;
 #[expect(
@@ -38,8 +40,8 @@ pub struct Auth {
     issuer: String,
     /// The group a person must belong to.
     group: String,
-    /// Whether browsers reach the server over `https`.
-    secure: bool,
+    /// Where browsers reach the server.
+    public_url: Url,
 }
 
 impl Auth {
@@ -86,7 +88,7 @@ impl Auth {
             provider,
             issuer: config.issuer().to_owned(),
             group: config.group().to_owned(),
-            secure: config.public_url().scheme() == "https",
+            public_url: config.public_url().clone(),
         })
     }
 
@@ -95,6 +97,26 @@ impl Auth {
     #[must_use = "returns the store and changes nothing"]
     pub fn store(&self) -> &AuthStore {
         &self.store
+    }
+
+    /// Whether browsers reach the server over `https`.
+    fn is_secure(&self) -> bool {
+        self.public_url.scheme() == "https"
+    }
+
+    /// Whether `host` is the host of the public URL.
+    ///
+    /// # Arguments
+    ///
+    /// * `host` - A hostname in lowercase, without a root dot.
+    ///
+    /// # Returns
+    ///
+    /// `true` when browsers reach the server under that name.
+    pub(crate) fn is_public_host(&self, host: &str) -> bool {
+        self.public_url
+            .host_str()
+            .is_some_and(|public| public.trim_end_matches('.') == host)
     }
 }
 
@@ -161,6 +183,17 @@ pub enum Caller {
         /// The token's ID.
         token: String,
     },
+}
+
+impl Caller {
+    /// The person behind the request.
+    pub(crate) fn user(&self) -> &User {
+        match self {
+            Self::Session { user, .. } | Self::Login { user, .. } | Self::Machine { user, .. } => {
+                user
+            }
+        }
+    }
 }
 
 /// A stored token, without its secret.
