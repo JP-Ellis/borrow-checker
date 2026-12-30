@@ -31,6 +31,8 @@ port, and `--address 0.0.0.0` serves the LAN. `--reseed` replaces the database.
 To try sign-in, set `[server.auth] public-url` to Vite's own origin, such as
 `http://127.0.0.1:1421`. The provider then sends the browser back through Vite,
 and the cookie belongs to the origin that serves the app.
+`dev:web` sets `XDG_CONFIG_HOME` to `.dev-db/config`, so put `[server.auth]` in
+`.dev-db/config/borrow-checker/config.toml`.
 
 A change to a Rust crate, `bc-wasm` included, needs the task restarted.
 
