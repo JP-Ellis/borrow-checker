@@ -60,3 +60,25 @@ pub(crate) fn id() -> String {
         .map(char::from)
         .collect()
 }
+
+/// Makes a code for a person to type, which is short and works for minutes.
+///
+/// # Returns
+///
+/// Two groups of four random consonants, such as `WDJB-MJHT`. Without vowels it
+/// spells no word.
+pub(crate) fn code() -> String {
+    const ALPHABET: &[u8; 20] = b"BCDFGHJKLMNPQRSTVWXZ";
+    let mut code = String::with_capacity(9);
+    while code.len() < 9 {
+        if code.len() == 4 {
+            code.push('-');
+        }
+        // Five bits name 32 letters. Drawing again keeps the 20 equally likely.
+        let [byte] = random::<1>();
+        if let Some(&letter) = ALPHABET.get(usize::from(byte & 31)) {
+            code.push(char::from(letter));
+        }
+    }
+    code
+}

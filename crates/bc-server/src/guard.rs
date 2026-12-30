@@ -126,8 +126,12 @@ pub(crate) async fn upload(
     }
 }
 
-/// Refuses a request to an `/auth/` route whose sender is not signed in, that
-/// is cross-site, or whose body is not JSON. Answers 404 when sign-in is off.
+/// Refuses a request to an `/auth/` route whose sender is not signed in or is a
+/// machine token, that is cross-site, or whose body is not JSON. Answers 404
+/// when sign-in is off.
+///
+/// Every route that manages tokens is behind this, so a leaked machine token
+/// cannot extend itself.
 ///
 /// The contract hash is not checked, so that a client of another version can
 /// still sign out. The handler finds the [`Caller`] in the request's
@@ -138,12 +142,18 @@ pub(crate) async fn signed_in(
     next: Next,
 ) -> Response {
     let Some(auth) = &shared.auth else {
-        return StatusCode::NOT_FOUND.into_response();
+        return no_sign_in();
     };
     let from = match identify(auth, &mut req).await {
         Ok(from) => from,
         Err(response) => return response,
     };
+    if from == Credential::Machine {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "a machine token cannot sign out or manage tokens",
+        );
+    }
     if from == Credential::Session
         && let Some(response) = cross_site(&req)
     {
@@ -160,7 +170,7 @@ async fn refusal(shared: &Shared, req: &mut Request) -> Option<Response> {
     if let Some(auth) = &shared.auth {
         return match identify(auth, req).await {
             Ok(Credential::Session) => browser_refusal(req),
-            Ok(Credential::Token) => contract_mismatch(req.headers()),
+            Ok(Credential::Login | Credential::Machine) => contract_mismatch(req.headers()),
             Err(response) => Some(response),
         };
     }
@@ -191,8 +201,10 @@ enum Credential {
     /// The cookie of a browser session, which a browser also sends along with
     /// another site's request.
     Session,
-    /// A bearer token.
-    Token,
+    /// The bearer token of a person's computer.
+    Login,
+    /// The bearer token of a program.
+    Machine,
 }
 
 /// Finds the [`Caller`] of a request and puts it in the request's extensions.
@@ -207,7 +219,8 @@ async fn identify(auth: &Auth, req: &mut Request) -> Result<Credential, Response
         .ok_or_else(|| sign_in_needed(auth))?;
     let credential = match found {
         Caller::Session { .. } => Credential::Session,
-        Caller::Login { .. } | Caller::Machine { .. } => Credential::Token,
+        Caller::Login { .. } => Credential::Login,
+        Caller::Machine { .. } => Credential::Machine,
     };
     req.extensions_mut().insert(found);
     Ok(credential)
@@ -323,6 +336,12 @@ fn cross_site(req: &Request) -> Option<Response> {
 /// A `BcError::Validation` JSON body under `status`.
 pub(crate) fn refuse(status: StatusCode, message: &str) -> Response {
     (status, axum::Json(BcError::Validation(message.to_owned()))).into_response()
+}
+
+/// The 404 of an `/auth/` route when the server signs nobody in.
+pub(crate) fn no_sign_in() -> Response {
+    let error = BcError::NotFound("this server has no sign-in".to_owned());
+    (crate::status_for(&error), axum::Json(error)).into_response()
 }
 
 /// The 415 for a request that is not JSON.

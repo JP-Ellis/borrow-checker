@@ -36,8 +36,10 @@ use bc_api::CommodityPatch;
 use bc_api::CompoundingFrequency;
 use bc_api::Cost;
 use bc_api::CreatedAccounts;
+use bc_api::CreatedToken;
 use bc_api::DeclarationKindInfo;
 use bc_api::DepreciationPolicyDto;
+use bc_api::DevicePoll;
 use bc_api::DiscardPreview;
 use bc_api::ExportLevel;
 use bc_api::ExportedFile;
@@ -57,6 +59,7 @@ use bc_api::MetadataKeyUsage;
 use bc_api::MetadataUsage;
 use bc_api::NetWorth;
 use bc_api::NetWorthHolding;
+use bc_api::NewToken;
 use bc_api::Period;
 use bc_api::PostingAmount;
 use bc_api::PostingChanges;
@@ -77,6 +80,8 @@ use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
 use bc_api::Spread;
 use bc_api::SyncReport;
+use bc_api::TokenInfo;
+use bc_api::TokenKind;
 use bc_api::TransactionChanges;
 use bc_api::TransactionTarget;
 use bc_api::TypedMeta;
@@ -85,6 +90,7 @@ use bc_api::ValuationSource;
 use bc_api::Warning;
 use bc_api::WarningKind;
 use bc_api::commands;
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use ts_rs::TS;
@@ -142,6 +148,7 @@ pub(crate) fn render() -> String {
     exports(&mut samples);
     import_profiles(&mut samples);
     import(&mut samples);
+    sign_in(&mut samples);
     replies(&mut samples);
     let names: Vec<String> = samples.names.into_iter().collect();
     format!(
@@ -268,7 +275,7 @@ fn transactions(samples: &mut Samples) {
     samples.add(&MetaValueDto::Number(Decimal::new(15, 1)));
     samples.add(&MetaValueDto::Boolean(true));
     samples.add(&MetaValueDto::Date(DATE));
-    samples.add(&MetaValueDto::Timestamp(jiff::Timestamp::UNIX_EPOCH));
+    samples.add(&MetaValueDto::Timestamp(Timestamp::UNIX_EPOCH));
     samples.add(&MetaValueDto::Amount(amount()));
     samples.add(&commands::RecordTransactionArgs {
         date: DATE,
@@ -403,13 +410,13 @@ fn registries(samples: &mut Samples) {
     );
     let mut key = MetaKeyDefDto::new("invoice", MetaTypeDto::Number);
     samples.add(&key);
-    key.created_at = Some(jiff::Timestamp::UNIX_EPOCH);
+    key.created_at = Some(Timestamp::UNIX_EPOCH);
     samples.add(&key);
     samples.add(
         &MetadataKeyUsage::builder()
             .key("invoice".to_owned())
             .ty(MetaTypeDto::Number)
-            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .created_at(Timestamp::UNIX_EPOCH)
             .usage(MetadataUsage::new(2, 1))
             .mismatched(1)
             .build(),
@@ -562,7 +569,7 @@ fn import_profiles(samples: &mut Samples) {
             .importer("csv".to_owned())
             .installed(true)
             .config_text(config.to_string())
-            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .created_at(Timestamp::UNIX_EPOCH)
             .build(),
     );
     samples.add(
@@ -571,7 +578,7 @@ fn import_profiles(samples: &mut Samples) {
             .name("everyday".to_owned())
             .importer("csv".to_owned())
             .config(config.clone())
-            .created_at(jiff::Timestamp::UNIX_EPOCH)
+            .created_at(Timestamp::UNIX_EPOCH)
             .build(),
     );
     samples.add(&commands::UpdateImportProfileArgs {
@@ -659,6 +666,33 @@ fn import(samples: &mut Samples) {
             .items(vec!["Expenses:Dining".to_owned()])
             .build(),
     );
+}
+
+/// Tokens and the answers to a poll.
+fn sign_in(samples: &mut Samples) {
+    let login = TokenInfo::builder()
+        .id("token1")
+        .kind(TokenKind::Login)
+        .name("laptop")
+        .created_at(Timestamp::UNIX_EPOCH)
+        .last_used_at(Timestamp::UNIX_EPOCH)
+        .expires_at(Timestamp::UNIX_EPOCH)
+        .build();
+    samples.add(&login);
+    let machine = TokenInfo::builder()
+        .id("token2")
+        .kind(TokenKind::Machine)
+        .name("backup")
+        .created_at(Timestamp::UNIX_EPOCH)
+        .expires_at(Timestamp::UNIX_EPOCH)
+        .build();
+    samples.add(&CreatedToken::new("bcm_example", machine));
+    samples.add(&NewToken::new("backup", Timestamp::UNIX_EPOCH));
+    samples.add(&DevicePoll::Pending);
+    samples.add(&DevicePoll::Approved {
+        token: "bcl_example".to_owned(),
+        user: "alex".to_owned(),
+    });
 }
 
 /// The envelope and the errors.

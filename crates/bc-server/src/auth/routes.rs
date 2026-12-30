@@ -1,11 +1,18 @@
-//! The routes that sign people in and out, and the cookies they set.
+//! The routes that sign people and their computers in and out, and that manage
+//! tokens.
 
+use core::net::IpAddr;
+use core::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Json;
+use axum::extract::ConnectInfo;
 use axum::extract::Extension;
+use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::rejection::QueryRejection;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
@@ -15,6 +22,15 @@ use axum::http::header;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use bc_api::AuthInfo;
+use bc_api::BcError;
+use bc_api::CreatedToken;
+use bc_api::DeviceAnswer;
+use bc_api::DeviceCode;
+use bc_api::DevicePoll;
+use bc_api::DeviceRequest;
+use bc_api::DeviceStart;
+use bc_api::NewToken;
+use bc_api::TokenInfo;
 use bc_config::Token;
 use jiff::Timestamp;
 use percent_encoding::AsciiSet;
@@ -29,9 +45,12 @@ use crate::auth::Auth;
 use crate::auth::Caller;
 use crate::auth::SESSION_DAYS;
 use crate::auth::StoreError;
+use crate::auth::User;
 use crate::auth::caller::caller;
 use crate::auth::caller::unauthorized;
 use crate::auth::caller::unavailable;
+use crate::auth::device::CodeError;
+use crate::auth::device::Outcome;
 use crate::auth::oidc::PENDING_LIFETIME;
 use crate::auth::oidc::PendingSignIn;
 use crate::auth::oidc::ProviderError;
@@ -49,6 +68,12 @@ const SESSION_MAX_AGE: u64 = SESSION_DAYS.unsigned_abs() * 24 * 60 * 60;
 
 /// Longest path to return to after sign-in, in bytes.
 const MAX_RETURN_BYTES: usize = 2 * 1024;
+
+/// Longest name of a token or computer, in characters.
+const MAX_NAME_CHARS: usize = 64;
+
+/// Seconds a computer waits between polls.
+const POLL_INTERVAL_SECS: u32 = 2;
 
 /// What a `Location` header cannot carry. Anything beyond ASCII is always
 /// encoded.
@@ -71,6 +96,13 @@ pub(crate) struct CallbackQuery {
     code: Option<String>,
     /// The error code, when they did not.
     error: Option<String>,
+}
+
+/// The body of `/auth/device/poll`.
+#[derive(serde::Deserialize)]
+pub(crate) struct PollBody {
+    /// The secret from [`DeviceCode`].
+    poll_secret: String,
 }
 
 /// Why nobody was signed in.
@@ -198,36 +230,322 @@ async fn identity(shared: &Shared, headers: &HeaderMap) -> Response {
 
 /// `POST /auth/logout`: ends the session or login token that the request came
 /// with. For a session it also clears the cookie.
-///
-/// A machine token is refused, because it cannot manage tokens.
 pub(crate) async fn logout(
     State(shared): State<Arc<Shared>>,
     Extension(from): Extension<Caller>,
 ) -> Response {
     let Some(auth) = &shared.auth else {
-        return StatusCode::NOT_FOUND.into_response();
+        return guard::no_sign_in();
     };
-    let from_session = matches!(from, Caller::Session { .. });
-    let ended = match from {
-        Caller::Session { session, .. } => auth.store.end_session(session).await,
-        Caller::Login { user, token } => auth.store.revoke(Some(user.id), &token).await.map(|_| ()),
-        Caller::Machine { .. } => {
-            return guard::refuse(
-                StatusCode::FORBIDDEN,
-                "a machine token cannot sign out; revoke it instead",
-            );
+    let ended = match &from {
+        Caller::Session { session, .. } => auth.store.end_session(*session).await,
+        // `guard::signed_in` lets no machine token through.
+        Caller::Login { user, token } | Caller::Machine { user, token } => {
+            auth.store.revoke(Some(user.id), token).await.map(|_| ())
         }
     };
     match ended {
-        Ok(()) if from_session => {
-            let cleared = set_cookie(auth, SESSION_COOKIE, "", 0);
-            (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]).into_response()
-        }
-        // A token says nothing about the browser's session, which stays live.
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => signed_out_by(auth, &from),
         Err(error) => unavailable(error),
     }
 }
+
+/// `POST /auth/everywhere`: ends every session and token of the caller, and
+/// every login they approved whose computer has not collected its token.
+pub(crate) async fn everywhere(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let user = from.user().id;
+    // First, so that no approval becomes a token after the tokens are deleted.
+    auth.devices.cancel_approved(user);
+    match auth.store.revoke_everything(user).await {
+        Ok(_) => signed_out_by(auth, &from),
+        Err(error) => unavailable(error),
+    }
+}
+
+/// The 204 for a caller whose credential has ended.
+fn signed_out_by(auth: &Auth, from: &Caller) -> Response {
+    if matches!(from, Caller::Session { .. }) {
+        let cleared = set_cookie(auth, SESSION_COOKIE, "", 0);
+        (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]).into_response()
+    } else {
+        // A token says nothing about the browser's session, which may be live.
+        StatusCode::NO_CONTENT.into_response()
+    }
+}
+
+// MARK: Tokens
+
+/// `GET /auth/tokens`: lists the caller's tokens.
+pub(crate) async fn tokens(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    match auth.store.tokens(Some(from.user().id)).await {
+        Ok(records) => {
+            let list: Vec<TokenInfo> = records.into_iter().map(TokenInfo::from).collect();
+            private(&list)
+        }
+        Err(error) => unavailable(error),
+    }
+}
+
+/// `POST /auth/tokens`: makes a machine token that the caller owns.
+pub(crate) async fn create_token(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+    body: Result<Json<NewToken>, JsonRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let new = match body {
+        Ok(Json(new)) => new,
+        Err(rejection) => return unreadable(&rejection),
+    };
+    let name = clean_name(&new.name);
+    if name.is_empty() {
+        return fail(BcError::Validation(
+            "a machine token needs a name".to_owned(),
+        ));
+    }
+    let made = auth
+        .store
+        .create_machine(from.user().id, &name, new.expires_at, Timestamp::now())
+        .await;
+    match made {
+        Ok((token, record)) => private(&CreatedToken::new(token.expose(), record.into())),
+        Err(error @ StoreError::NameTaken(_)) => fail(BcError::Conflict(error.to_string())),
+        Err(error @ StoreError::Expired) => fail(BcError::Validation(error.to_string())),
+        Err(error @ StoreError::Database(_)) => unavailable(error),
+    }
+}
+
+/// `DELETE /auth/tokens/{id}`: revokes one of the caller's tokens.
+pub(crate) async fn revoke_token(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    match auth.store.revoke(Some(from.user().id), &id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => fail(BcError::NotFound(
+            "you have no token with this ID".to_owned(),
+        )),
+        Err(error) => unavailable(error),
+    }
+}
+
+// MARK: Device login
+
+/// `POST /auth/device`: starts the login of a computer, which anybody may do.
+pub(crate) async fn start_device(
+    State(shared): State<Arc<Shared>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Result<Json<DeviceStart>, JsonRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let named = match body {
+        Ok(Json(DeviceStart { host, .. })) => clean_name(&host),
+        Err(rejection) => return unreadable(&rejection),
+    };
+    let host = if named.is_empty() {
+        "unnamed computer".to_owned()
+    } else {
+        named
+    };
+    let address = requester(peer.map(|Extension(ConnectInfo(addr))| addr.ip()), &headers);
+    let request = DeviceRequest::new(host, address);
+    let Some((code, poll_secret)) = auth.devices.start(request, Instant::now()) else {
+        return guard::refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many computers are signing in; try again in a few minutes",
+        );
+    };
+    private(
+        &DeviceCode::builder()
+            .user_code(code)
+            .verify_url(format!("{}/activate", auth.origin()))
+            .poll_secret(poll_secret.expose())
+            .interval_secs(POLL_INTERVAL_SECS)
+            .build(),
+    )
+}
+
+/// `POST /auth/device/poll`: tells a computer how its login stands, and gives
+/// it its token once somebody has approved.
+///
+/// The token is made here, so an approval that nobody collects leaves none.
+pub(crate) async fn poll_device(
+    State(shared): State<Arc<Shared>>,
+    body: Result<Json<PollBody>, JsonRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let secret = match body {
+        Ok(Json(PollBody { poll_secret })) => poll_secret,
+        Err(rejection) => return unreadable(&rejection),
+    };
+    let answer = match auth.devices.poll(&secret, Instant::now()) {
+        Outcome::Pending => DevicePoll::Pending,
+        Outcome::Denied => DevicePoll::Denied,
+        Outcome::Expired => DevicePoll::Expired,
+        Outcome::Approved { user, host } => {
+            let made = auth.store.create_login(user.id, &host, Timestamp::now());
+            match made.await {
+                Ok((token, _)) => DevicePoll::Approved {
+                    token: token.expose().to_owned(),
+                    user: user.name,
+                },
+                Err(error) => return unavailable(error),
+            }
+        }
+    };
+    private(&answer)
+}
+
+/// `GET /auth/device/{code}`: describes the computer that waits under a code.
+pub(crate) async fn see_device(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+    Path(code): Path<String>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let Some(user) = in_browser(&from) else {
+        return needs_browser();
+    };
+    match auth.devices.look_up(user.id, &code, Instant::now()) {
+        Ok(request) => private(&request),
+        Err(error) => wrong_code(error),
+    }
+}
+
+/// `POST /auth/device/{code}`: approves or denies the login of the computer
+/// that waits under a code. Once approved, it signs in as the caller.
+pub(crate) async fn answer_device(
+    State(shared): State<Arc<Shared>>,
+    Extension(from): Extension<Caller>,
+    Path(code): Path<String>,
+    body: Result<Json<DeviceAnswer>, JsonRejection>,
+) -> Response {
+    let Some(auth) = &shared.auth else {
+        return guard::no_sign_in();
+    };
+    let Some(user) = in_browser(&from) else {
+        return needs_browser();
+    };
+    let approve = match body {
+        Ok(Json(answer)) => answer.approve,
+        Err(rejection) => return unreadable(&rejection),
+    };
+    match auth.devices.answer(user, &code, approve, Instant::now()) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => wrong_code(error),
+    }
+}
+
+/// The caller, when they are signed in through a browser.
+fn in_browser(from: &Caller) -> Option<&User> {
+    match from {
+        Caller::Session { user, .. } => Some(user),
+        Caller::Login { .. } | Caller::Machine { .. } => None,
+    }
+}
+
+/// The 403 for a token that tries to use a code.
+fn needs_browser() -> Response {
+    guard::refuse(
+        StatusCode::FORBIDDEN,
+        "only a signed-in browser can approve a computer",
+    )
+}
+
+/// The answer to a code that cannot be used, which does not repeat the code.
+fn wrong_code(error: CodeError) -> Response {
+    match error {
+        CodeError::Unknown => fail(BcError::NotFound(
+            "no computer is waiting under this code".to_owned(),
+        )),
+        CodeError::TooMany => guard::refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many wrong codes; try again in 10 minutes",
+        ),
+    }
+}
+
+/// The address a computer asks from, for a person to read.
+///
+/// A proxy on this machine names the computer in `X-Forwarded-For`, whose last
+/// entry is the one that the proxy added. Anybody else can write anything
+/// there, so it counts only from loopback.
+///
+/// # Arguments
+///
+/// * `peer` - The address at the other end of the connection, if known.
+/// * `headers` - The request's headers.
+///
+/// # Returns
+///
+/// The IP address, or `unknown`.
+fn requester(peer: Option<IpAddr>, headers: &HeaderMap) -> String {
+    let Some(direct) = peer.map(|ip| ip.to_canonical()) else {
+        return "unknown".to_owned();
+    };
+    let forwarded = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .filter(|_| direct.is_loopback())
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next())
+        .and_then(|entry| entry.trim().parse::<IpAddr>().ok());
+    forwarded.unwrap_or(direct).to_string()
+}
+
+/// `raw` without control characters or surrounding spaces, and cut to
+/// [`MAX_NAME_CHARS`].
+fn clean_name(raw: &str) -> String {
+    let printable: String = raw.chars().filter(|c| !c.is_control()).collect();
+    printable.trim().chars().take(MAX_NAME_CHARS).collect()
+}
+
+// MARK: Answers
+
+/// A 200 with `value` as JSON, which no cache may keep.
+fn private<T>(value: &T) -> Response
+where
+    T: serde::Serialize,
+{
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+
+/// The response to a request that fails with `error`.
+fn fail(error: BcError) -> Response {
+    (crate::status_for(&error), Json(error)).into_response()
+}
+
+/// The response to a request whose body is not what the route takes.
+fn unreadable(rejection: &JsonRejection) -> Response {
+    guard::refuse(rejection.status(), &rejection.body_text())
+}
+
+// MARK: Sign-in
 
 /// Sends a browser that asked for the page `uri` to sign in, and then back.
 ///
@@ -520,6 +838,27 @@ mod tests {
     #[case::not_ascii(Some("/a?b=\u{e9}"), "/a?b=%C3%A9")]
     fn only_local_paths_are_returned_to(#[case] raw: Option<&str>, #[case] path: &str) {
         assert_eq!(local_path(raw), path);
+    }
+
+    #[rstest]
+    #[case::direct(Some("192.0.2.5"), &["203.0.113.7"], "192.0.2.5")]
+    #[case::proxied(Some("127.0.0.1"), &["198.51.100.1, 203.0.113.7"], "203.0.113.7")]
+    #[case::two_headers(Some("::1"), &["198.51.100.1", "203.0.113.7"], "203.0.113.7")]
+    #[case::mapped_loopback(Some("::ffff:127.0.0.1"), &["203.0.113.7"], "203.0.113.7")]
+    #[case::not_proxied(Some("127.0.0.1"), &[], "127.0.0.1")]
+    #[case::not_an_address(Some("127.0.0.1"), &["my own laptop"], "127.0.0.1")]
+    #[case::no_peer(None, &["203.0.113.7"], "unknown")]
+    fn only_a_local_proxy_names_the_requester(
+        #[case] peer: Option<&str>,
+        #[case] forwarded: &[&'static str],
+        #[case] address: &str,
+    ) {
+        let mut headers = HeaderMap::new();
+        for value in forwarded {
+            headers.append("x-forwarded-for", HeaderValue::from_static(value));
+        }
+        let ip = peer.map(|text| text.parse().expect("an address"));
+        assert_eq!(requester(ip, &headers), address);
     }
 
     #[rstest]

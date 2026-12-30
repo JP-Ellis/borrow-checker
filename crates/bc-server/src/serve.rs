@@ -78,7 +78,7 @@ pub async fn run(
     if !bind.ip().is_loopback() && settings.server().auth().is_none() {
         tracing::warn!(%bind, "listening beyond loopback, and requests need no sign-in");
     }
-    let app = bc_service::AppState::open(settings).await?;
+    let state = bc_service::AppState::open(settings).await?;
     let auth = match settings.server().auth() {
         Some(config) => Some(Auth::open(config, &settings.db_path()).await?),
         None => None,
@@ -87,7 +87,7 @@ pub async fn run(
         tokio::spawn(purge_daily(signing_in.store().clone()));
     }
     let (shared, restart) = Shared::new(
-        app,
+        state,
         settings.server().allowed_hosts().to_vec(),
         settings.server().token().cloned(),
         auth,
@@ -104,7 +104,9 @@ pub async fn run(
         browser::open(addr);
     }
 
-    let served = axum::serve(listener, router(Arc::clone(&shared)))
+    // A person who approves a computer's login sees the address it asked from.
+    let app = router(Arc::clone(&shared)).into_make_service_with_connect_info::<SocketAddr>();
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown(restart))
         .await;
     // A command whose client has gone holds no connection open.

@@ -6,10 +6,18 @@ use std::collections::BTreeMap;
 use bc_api::AuthInfo;
 use bc_api::BcError;
 use bc_api::Command;
+use bc_api::CreatedToken;
+use bc_api::DeviceAnswer;
+use bc_api::DeviceCode;
+use bc_api::DevicePoll;
+use bc_api::DeviceRequest;
+use bc_api::DeviceStart;
 use bc_api::MAX_BODY_MIB;
+use bc_api::NewToken;
 use bc_api::QueryProblem;
 use bc_api::Reply;
 use bc_api::StoredUpload;
+use bc_api::TokenInfo;
 use serde_json::Value;
 use serde_json::json;
 use ts_rs::Config;
@@ -126,8 +134,16 @@ pub(crate) fn contract() -> String {
     types.visit::<Reply<()>>();
     // `PUT /uploads` answers with it, and no command does.
     types.visit::<StoredUpload>();
-    // `GET /auth/me` does too.
+    // The `/auth/` routes take and answer these.
     types.visit::<AuthInfo>();
+    types.visit::<TokenInfo>();
+    types.visit::<NewToken>();
+    types.visit::<CreatedToken>();
+    types.visit::<DeviceStart>();
+    types.visit::<DeviceCode>();
+    types.visit::<DeviceRequest>();
+    types.visit::<DeviceAnswer>();
+    types.visit::<DevicePoll>();
     let entries: String = commands(&mut types).into_values().collect();
 
     let decls: Vec<String> = types.found.into_values().map(|(_, decl)| decl).collect();

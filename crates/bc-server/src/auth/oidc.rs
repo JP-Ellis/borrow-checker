@@ -358,7 +358,7 @@ impl Provider {
 }
 
 /// Locks `mutex`. A panic elsewhere cannot leave its value half-changed.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

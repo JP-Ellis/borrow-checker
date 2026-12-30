@@ -13,7 +13,7 @@
 //! - A public enum carries `#[non_exhaustive]`, or an `#[expect]` that says why
 //!   it does not
 //! - Every type implements `Send + Sync`, `Serialize`, `Deserialize`, `Clone`
-//!   and `Debug`
+//!   and `Debug`, except that one holding a secret has no `Debug`
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -85,6 +85,15 @@ pub use assets::AmortizationSchedule;
 pub use assets::CompoundingFrequency;
 pub use assets::ValuationSource;
 pub use auth::AuthInfo;
+pub use auth::CreatedToken;
+pub use auth::DeviceAnswer;
+pub use auth::DeviceCode;
+pub use auth::DevicePoll;
+pub use auth::DeviceRequest;
+pub use auth::DeviceStart;
+pub use auth::NewToken;
+pub use auth::TokenInfo;
+pub use auth::TokenKind;
 pub use backup::BackupInfo;
 pub use backup::BackupSettings;
 pub use balances::Balances;

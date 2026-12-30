@@ -1,6 +1,7 @@
 //! Sign-in: users, browser sessions and tokens.
 
 pub(crate) mod caller;
+mod device;
 mod oidc;
 pub(crate) mod routes;
 mod secret;
@@ -9,11 +10,14 @@ mod store;
 use std::path::Path;
 
 use bc_api::BcError;
+use bc_api::TokenInfo;
+use bc_api::TokenKind;
 use bc_config::ServerAuth;
 use jiff::Timestamp;
 use openidconnect::ClientSecret;
 use url::Url;
 
+use crate::auth::device::DeviceLogins;
 use crate::auth::oidc::Provider;
 #[expect(
     clippy::module_name_repetitions,
@@ -35,6 +39,8 @@ pub struct Auth {
     store: AuthStore,
     /// The OIDC provider.
     provider: Provider,
+    /// Computers that are signing in.
+    devices: DeviceLogins,
     /// The provider's URL, which identifies a user together with their ID
     /// there.
     issuer: String,
@@ -86,6 +92,7 @@ impl Auth {
         Ok(Self {
             store,
             provider,
+            devices: DeviceLogins::default(),
             issuer: config.issuer().to_owned(),
             group: config.group().to_owned(),
             public_url: config.public_url().clone(),
@@ -104,6 +111,11 @@ impl Auth {
         self.public_url.scheme() == "https"
     }
 
+    /// Where browsers reach the server, without a trailing slash.
+    fn origin(&self) -> String {
+        self.public_url.origin().ascii_serialization()
+    }
+
     /// Whether `host` is the host of the public URL.
     ///
     /// # Arguments
@@ -117,34 +129,6 @@ impl Auth {
         self.public_url
             .host_str()
             .is_some_and(|public| public.trim_end_matches('.') == host)
-    }
-}
-
-/// What a token is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum TokenKind {
-    /// Held by a person's computer. It expires when it goes unused.
-    Login,
-    /// Held by a program. It expires on a fixed date.
-    Machine,
-}
-
-impl TokenKind {
-    /// The kind as the database stores it.
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Login => "login",
-            Self::Machine => "machine",
-        }
-    }
-
-    /// What a secret of this kind starts with.
-    const fn prefix(self) -> &'static str {
-        match self {
-            Self::Login => "bcl_",
-            Self::Machine => "bcm_",
-        }
     }
 }
 
@@ -215,4 +199,18 @@ pub struct TokenRecord {
     /// When it stops working. For a login token this is
     /// [`LOGIN_IDLE_DAYS`] after its last use, or after its creation.
     pub expires_at: Timestamp,
+}
+
+impl From<TokenRecord> for TokenInfo {
+    #[inline]
+    fn from(record: TokenRecord) -> Self {
+        Self::builder()
+            .id(record.id)
+            .kind(record.kind)
+            .name(record.name)
+            .created_at(record.created_at)
+            .maybe_last_used_at(record.last_used_at)
+            .expires_at(record.expires_at)
+            .build()
+    }
 }

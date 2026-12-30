@@ -438,7 +438,11 @@ then keeps users, browser sessions and tokens in the *auth file*, a SQLite
 database at `<db file name>.auth` beside the ledger, readable by its owner
 alone. It holds secrets only as SHA-256 hashes. It is separate from the ledger
 so that a ledger backup does not contain it, and a restore cannot bring back a
-revoked token. Losing it signs everybody out. See `docs/deploy/server.md`.
+revoked token. Losing it signs everybody out. The `/auth/` routes that sign
+people in and manage tokens need the caller's identity, so they are not commands
+of the `bc-api` registry. Their bodies are `bc-api` types. The login of another
+computer waits in memory until a person approves it and the computer collects its
+token. See `docs/deploy/server.md`.
 
 ______________________________________________________________________
 

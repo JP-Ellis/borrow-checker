@@ -1104,6 +1104,14 @@ export type CreatedAccounts = {
   also_created: Array<AccountRef>,
 };
 
+/** The answer to `POST /auth/tokens`, which alone holds the token's secret. */
+export type CreatedToken = {
+  /** The secret, which cannot be read again. */
+  token: string,
+  /** The token. */
+  info: TokenInfo,
+};
+
 /** The result of creating a transaction: its ID. */
 export type CreatedTransaction = {
   /** The ID assigned to the new transaction. */
@@ -1203,6 +1211,61 @@ export type DepreciationPolicyDto =
     /** Annual rate as a fraction, e.g. `0.40` for 40 % a year. */
     annual_rate: DecimalString,
   };
+
+/** The body of `POST /auth/device/{code}`. */
+export type DeviceAnswer = {
+  /** Whether the computer may sign in as the person who answers. */
+  approve: boolean,
+};
+
+/**
+ * The answer to `POST /auth/device`: how to approve the login and collect its
+ * token, within 10 minutes.
+ */
+export type DeviceCode = {
+  /** The code that the person enters, such as `WDJB-MJHT`. */
+  user_code: string,
+  /** The page to enter it on. */
+  verify_url: string,
+  /** The secret that the computer polls with, which nobody else may see. */
+  poll_secret: string,
+  /** Seconds to wait between polls. */
+  interval_secs: number,
+};
+
+/**
+ * The answer to `POST /auth/device/poll`.
+ *
+ * `Denied` and `Approved` are each given once. The login is then over, and a
+ * later poll gets `Expired`.
+ */
+export type DevicePoll =
+  | { "status": "pending" }
+  | { "status": "denied" }
+  | { "status": "expired" }
+  | { "status": "approved",
+    /** The new login token's secret, which cannot be read again. */
+    token: string,
+    /** The display name of who approved it. */
+    user: string,
+  };
+
+/** The answer to `GET /auth/device/{code}`: which computer asks to sign in. */
+export type DeviceRequest = {
+  /** The name the computer gave itself. */
+  host: string,
+  /** The IP address the request came from, or `unknown`. */
+  address: string,
+};
+
+/** The body of `POST /auth/device`, with which a computer asks to sign in. */
+export type DeviceStart = {
+  /**
+   * The computer's name, which becomes its token's. It is cleaned as a
+   * [`NewToken`]'s is, and an empty one becomes `unnamed computer`.
+   */
+  host: string,
+};
 
 /** One leg or row a run cannot persist, and why. */
 export type DiagnosticInfo = {
@@ -2032,6 +2095,17 @@ export type NewPosting = {
   price: Quote | null,
   /** Cost basis (`{}` per unit, `{{}}` total), or `None`. */
   cost: Cost | null,
+};
+
+/** The body of `POST /auth/tokens`, which makes a machine token. */
+export type NewToken = {
+  /**
+   * What to call it, which none of the user's live machine tokens may share.
+   * Control characters are dropped, and so is all after 64 characters.
+   */
+  name: string,
+  /** When it stops working. */
+  expires_at: IsoTimestamp,
 };
 
 /**
@@ -2905,6 +2979,25 @@ export type TagInfo = {
   /** Full colon-joined path (e.g. `person:alice`). */
   path: string,
 };
+
+/** A token, without its secret. */
+export type TokenInfo = {
+  /** The token's ID, which revokes it and is not a secret. */
+  id: string,
+  /** What the token is for. */
+  kind: TokenKind,
+  /** What its owner calls it. For a login token this is the computer's name. */
+  name: string,
+  /** When it was made. */
+  created_at: IsoTimestamp,
+  /** When it was last used, to within an hour; `null` when it never was. */
+  last_used_at: IsoTimestamp | null,
+  /** When it stops working. Each use of a login token moves this on. */
+  expires_at: IsoTimestamp,
+};
+
+/** What a token is for. */
+export type TokenKind = "login" | "machine";
 
 /** A transaction as shown in the register. */
 export type Transaction = {

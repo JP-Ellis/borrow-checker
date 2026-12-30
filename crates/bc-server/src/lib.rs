@@ -22,6 +22,7 @@ use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use axum::routing::put;
@@ -41,6 +42,9 @@ pub use crate::serve::run;
 
 /// Largest request body: a `transaction apply` file or an uploaded statement.
 const MAX_BODY_BYTES: usize = MAX_BODY_MIB * 1024 * 1024;
+
+/// Largest request body of an `/auth/` route, some of which anybody may call.
+const MAX_AUTH_BODY_BYTES: usize = 16 * 1024;
 
 /// State shared by every request.
 #[non_exhaustive]
@@ -109,6 +113,10 @@ impl Shared {
 /// the `/auth/` routes answer 404, except `/auth/me`. `/healthz` and the app's
 /// static files need no sign-in.
 ///
+/// The `/auth/` routes that manage tokens also need a session or a login token
+/// (401, 403). `/auth/device` and `/auth/device/poll` need neither, because a
+/// computer signs in through them.
+///
 /// # Arguments
 ///
 /// * `shared` - Request state.
@@ -126,18 +134,35 @@ pub fn router(shared: Arc<Shared>) -> Router {
         Arc::clone(&shared),
         guard::upload,
     ));
-    let guarded_logout = post(routes::logout).route_layer(middleware::from_fn_with_state(
-        Arc::clone(&shared),
-        guard::signed_in,
-    ));
-    Router::new()
-        .route("/rpc/{cmd}", guarded_rpc)
-        .route("/uploads/{profile}/{filename}", guarded_upload)
+    let signed_in = Router::new()
+        .route("/auth/logout", post(routes::logout))
+        .route("/auth/everywhere", post(routes::everywhere))
+        .route(
+            "/auth/tokens",
+            get(routes::tokens).post(routes::create_token),
+        )
+        .route("/auth/tokens/{id}", delete(routes::revoke_token))
+        .route(
+            "/auth/device/{code}",
+            get(routes::see_device).post(routes::answer_device),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            Arc::clone(&shared),
+            guard::signed_in,
+        ));
+    let auth = Router::new()
         .route("/auth/login", get(routes::login))
         .route("/auth/callback", get(routes::callback))
         .route("/auth/signed-out", get(routes::signed_out))
         .route("/auth/me", get(routes::me))
-        .route("/auth/logout", guarded_logout)
+        .route("/auth/device", post(routes::start_device))
+        .route("/auth/device/poll", post(routes::poll_device))
+        .merge(signed_in)
+        .layer(DefaultBodyLimit::max(MAX_AUTH_BODY_BYTES));
+    Router::new()
+        .route("/rpc/{cmd}", guarded_rpc)
+        .route("/uploads/{profile}/{filename}", guarded_upload)
+        .merge(auth)
         .route("/healthz", get(routes::healthz))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // Only `GET`, so an upload to a mistyped path is not answered 200.
