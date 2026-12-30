@@ -59,6 +59,8 @@ use openidconnect::core::CoreTokenIntrospectionResponse;
 use openidconnect::core::CoreTokenType;
 use url::Url;
 
+use crate::auth::visible;
+
 /// How long the provider may take to answer one request.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -321,10 +323,13 @@ impl Provider {
         };
         let claims = outcome.map_err(|e| verification_error(&e))?;
         let subject = claims.subject().to_string();
+        let name = claims
+            .preferred_username()
+            .map(|sent| visible(sent))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| subject.clone());
         Ok(Person {
-            name: claims
-                .preferred_username()
-                .map_or_else(|| subject.clone(), |name| name.to_string()),
+            name,
             subject,
             groups: claims.additional_claims().groups.clone(),
         })

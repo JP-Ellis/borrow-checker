@@ -132,6 +132,33 @@ impl Auth {
     }
 }
 
+/// `raw` without control or invisible characters or surrounding spaces, so
+/// that two names which look the same are the same.
+pub(crate) fn visible(raw: &str) -> String {
+    let kept: String = raw
+        .chars()
+        .filter(|&c| !c.is_control() && !is_invisible(c))
+        .collect();
+    kept.trim().to_owned()
+}
+
+/// Whether `c` is a soft hyphen, has no width, or changes the direction of the
+/// text around it. With one, a name could read as another.
+const fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{180e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
 /// A person who has signed in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

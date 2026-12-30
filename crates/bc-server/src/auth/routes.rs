@@ -59,6 +59,7 @@ use crate::auth::oidc::PendingSignIn;
 use crate::auth::oidc::ProviderError;
 use crate::auth::oidc::known_code;
 use crate::auth::secret;
+use crate::auth::visible;
 use crate::guard;
 
 /// The cookie that holds a session's secret.
@@ -541,31 +542,9 @@ fn requester(peer: Option<IpAddr>, headers: &HeaderMap) -> String {
     forwarded.unwrap_or(direct).to_string()
 }
 
-/// `raw` without control or invisible characters or surrounding spaces, and cut
-/// to [`MAX_NAME_CHARS`].
+/// [`visible`] `raw`, cut to [`MAX_NAME_CHARS`].
 fn clean_name(raw: &str) -> String {
-    let visible: String = raw
-        .chars()
-        .filter(|&c| !c.is_control() && !is_invisible(c))
-        .collect();
-    visible.trim().chars().take(MAX_NAME_CHARS).collect()
-}
-
-/// Whether `c` is a soft hyphen, has no width, or changes the direction of the
-/// text around it. With one, a name could read as another.
-const fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}'
-            | '\u{61c}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{180e}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}'
-    )
+    visible(raw).chars().take(MAX_NAME_CHARS).collect()
 }
 
 // MARK: Answers
