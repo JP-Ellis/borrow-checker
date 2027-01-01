@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &[\"import\", \"remove\", \"--profile\", \"everyday\", \"june.csv\"])"
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: cannot tell whether the ledger holds postings from 'june.csv', because profile 'everyday' does not import; see `import run --dry-run`

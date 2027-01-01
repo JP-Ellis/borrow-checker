@@ -206,6 +206,113 @@ fn an_upload_dry_run_plans_new_files_with_the_stored_ones_and_stores_nothing() {
 }
 
 #[test]
+fn a_file_is_removable_unless_the_ledger_rests_on_it() {
+    let ctx = TestContext::new();
+    let coffee = "2026-06-30,Coffee,-4.00";
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+    statement(&ctx, "Everyday", "june.csv", &[coffee]);
+    output(&ctx, &["import", "run", "--profile", "everyday"]);
+    // Sorts before the imported file and repeats its row.
+    statement(&ctx, "Everyday", "copy.csv", &[coffee]);
+    statement(&ctx, "Everyday", "broken.csv", &["30/06/2026,Coffee,-4.00"]);
+    statement(&ctx, "Everyday", "notes.txt", &[]);
+    let remove = |file| output(&ctx, &["import", "remove", "--profile", "everyday", file]);
+    let files = || output(&ctx, &["import", "files", "--profile", "everyday"]);
+
+    insta::assert_snapshot!("files_listed", files());
+    insta::assert_snapshot!("remove_unused", remove("copy.csv"));
+    insta::assert_snapshot!("remove_unreadable", remove("broken.csv"));
+    insta::assert_snapshot!("remove_imported", remove("june.csv"));
+    insta::assert_snapshot!("remove_missing", remove("july.csv"));
+    insta::assert_snapshot!("remove_not_a_statement", remove("notes.txt"));
+    insta::assert_snapshot!("files_after_removals", files());
+
+    let batch = batches(&ctx).remove(0);
+    output(&ctx, &["import", "discard", &batch]);
+    insta::assert_snapshot!("remove_after_discard", remove("june.csv"));
+    insta::assert_snapshot!("files_none", files());
+
+    std::fs::remove_dir_all(ctx.home_dir.path().join("docs/Everyday")).expect("remove folder");
+    insta::assert_snapshot!("files_none", files());
+    insta::assert_snapshot!("remove_missing", remove("july.csv"));
+    assert!(!ctx.home_dir.path().join("docs/Everyday").exists());
+}
+
+#[test]
+fn a_file_is_kept_when_the_profile_no_longer_parses_and_has_a_batch() {
+    let ctx = TestContext::new();
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+    statement(&ctx, "Everyday", "june.csv", &["2026-06-30,Coffee,-4.00"]);
+    output(&ctx, &["import", "run", "--profile", "everyday"]);
+    let config = ctx.home_dir.path().join("broken.json");
+    std::fs::write(
+        &config,
+        r#"{"account":"Assets:Everyday","source_dir":"Everyday","source_glob":"*.csv"}"#,
+    )
+    .expect("write config");
+    let config_path = config.to_str().expect("UTF-8 path");
+    output(
+        &ctx,
+        &["profile", "edit", "everyday", "--config", config_path],
+    );
+
+    let remove = ["import", "remove", "--profile", "everyday", "june.csv"];
+    insta::assert_snapshot!(output(&ctx, &remove));
+
+    // A batch forgets a profile that is removed.
+    run_ok(ctx.command(), &["profile", "remove", "everyday"]);
+    let again = [
+        "--name",
+        "everyday",
+        "--importer",
+        "csv",
+        "--config",
+        config_path,
+    ];
+    run_ok(
+        ctx.command(),
+        &[&["profile", "create"], again.as_slice()].concat(),
+    );
+    insta::assert_snapshot!("remove_after_profile_recreated", output(&ctx, &remove));
+}
+
+#[test]
+fn a_file_is_kept_when_its_imported_rows_are_no_longer_recognised() {
+    let ctx = TestContext::new();
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Assets:Other", "Expenses:Food"]);
+    statement(&ctx, "Everyday", "june.csv", &["2026-06-30,Coffee,-4.00"]);
+    output(&ctx, &["import", "run", "--profile", "everyday"]);
+    let original =
+        std::fs::read_to_string(ctx.home_dir.path().join("everyday.json")).expect("read config");
+    let elsewhere = ctx.home_dir.path().join("elsewhere.json");
+    std::fs::write(
+        &elsewhere,
+        original
+            .replace("Assets:Everyday", "Assets:Other")
+            .replace("Expenses:Food", "Assets:Other")
+            .replace(r#":"Everyday""#, r#":"./Everyday""#),
+    )
+    .expect("write config");
+    let config = elsewhere.to_str().expect("UTF-8 path");
+    let remove = |name| output(&ctx, &["import", "remove", "--profile", name, "june.csv"]);
+
+    let second = ["--name", "second", "--importer", "csv", "--config", config];
+    run_ok(
+        ctx.command(),
+        &[&["profile", "create"], second.as_slice()].concat(),
+    );
+    insta::assert_snapshot!("remove_imported_by_another_profile", remove("second"));
+    run_ok(ctx.command(), &["profile", "remove", "second"]);
+
+    output(&ctx, &["profile", "edit", "everyday", "--config", config]);
+    insta::assert_snapshot!("remove_after_profile_edit", remove("everyday"));
+    assert!(ctx.home_dir.path().join("docs/Everyday/june.csv").exists());
+}
+
+#[test]
 fn an_upload_dry_run_follows_the_includes_of_a_ledger() {
     let ctx = TestContext::new();
     let home = ctx.home_dir.path();

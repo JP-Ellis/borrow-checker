@@ -106,7 +106,7 @@ impl<'a> Session<'a> {
             "plugins"
         } else if has(&["export", "apply"]) {
             "beancount"
-        } else if has(&["run", "sync", "profile", "upload"]) {
+        } else if has(&["run", "sync", "profile", "upload", "files", "remove"]) {
             "csv"
         } else {
             "none"
@@ -505,7 +505,14 @@ fn uploads(s: &mut Session<'_>) {
     s.exits(5, &[&["--json"], mixed.as_slice()].concat());
     s.exits(2, &["import", "upload", "--profile", "nosuch", april]);
 
+    s.ok(&["import", "files", "--profile", awkward]);
+    s.ok(&["--json", "import", "files", "--profile", awkward]);
+    s.ok(&["import", "remove", "--profile", awkward, april]);
+    s.exits(2, &["import", "remove", "--profile", awkward, april]);
+    s.ok(&[&upload[..], &[april]].concat());
+
     s.ok(&["import", "run", "--profile", awkward]);
+    s.exits(1, &["import", "remove", "--profile", awkward, april]);
     s.show(&["transaction", "list"]);
 }
 

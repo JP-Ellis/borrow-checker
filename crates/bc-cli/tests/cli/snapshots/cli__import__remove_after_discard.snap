@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "remove(\"june.csv\")"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Removed 'june.csv' from profile 'everyday'.
+----- stderr -----

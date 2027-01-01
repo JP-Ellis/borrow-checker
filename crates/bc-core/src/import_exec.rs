@@ -754,6 +754,18 @@ impl ImportPlan {
         failed_sources(&self.sources)
     }
 
+    /// Returns the references of every leg in the source that the ledger
+    /// already holds a posting for.
+    #[must_use = "returns the references the source accounts for"]
+    #[inline]
+    pub fn stored_references(&self) -> HashSet<SourceRefId> {
+        self.rows
+            .iter()
+            .flat_map(|row| &row.legs)
+            .filter_map(|leg| leg.stored.clone())
+            .collect()
+    }
+
     /// Returns `true` when the run would skip nothing: [`Self::blockers`] is
     /// empty.
     #[must_use = "returns whether the run would skip nothing"]
@@ -885,6 +897,9 @@ pub struct PlannedLeg {
     pub amount: Option<Amount>,
     /// What the run does with the leg.
     pub fate: LegFate,
+    /// The reference an earlier run stored for this leg, while its posting
+    /// still exists.
+    pub stored: Option<SourceRefId>,
     /// The tombstone holding the leg's slot, when the user deleted this leg
     /// from a transaction that still exists. Releasing it lets the next
     /// import reattach the leg.
@@ -940,6 +955,7 @@ impl PlannedRow {
                     .iter()
                     .find(|(at, _)| *at == index)
                     .map_or(LegFate::New, |&(_, cause)| LegFate::Skipped(cause)),
+                stored: None,
                 tombstone: None,
             })
             .collect();
@@ -985,6 +1001,10 @@ impl PlannedRow {
             };
             if let Some(planned) = self.legs.get_mut(leg.index) {
                 planned.fate = leg_fate;
+                planned.stored = slot
+                    .as_ref()
+                    .filter(|stored| matches!(stored.holder, SlotHolder::Live(_)))
+                    .map(|stored| stored.reference.clone());
                 planned.tombstone = slot
                     .as_ref()
                     .filter(|stored| matches!(stored.holder, SlotHolder::Tombstone(_)))

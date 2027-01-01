@@ -76,6 +76,22 @@ pub struct PreviewUploadArgs {
     pub files: Vec<StatementFile>,
 }
 
+/// Arguments for the `list_statements` command.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct ListStatementsArgs {
+    /// The import profile's name.
+    pub profile: String,
+}
+
+/// Arguments for the `remove_statement` command.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct RemoveStatementArgs {
+    /// The import profile's name.
+    pub profile: String,
+    /// The file to delete, as `list_statements` names it.
+    pub file_name: String,
+}
+
 /// A statement's name and content.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct StatementFile {

@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "remove(\"broken.csv\")"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Removed 'broken.csv' from profile 'everyday'.
+----- stderr -----
+ERROR skipping import file plugin="csv" extra_fields=path = Everyday/broken.csv, reason = bad value for field 'Date': row 1: '30/06/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input

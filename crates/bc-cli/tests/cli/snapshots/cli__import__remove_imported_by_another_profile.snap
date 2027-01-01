@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "remove(\"second\")"
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: the ledger holds 2 postings that only 'june.csv' accounts for; discard the import that added them first
