@@ -470,6 +470,11 @@ Uploads need `documents-root` in the `[import]` config, and write access to it:
 - The filesystem must support hard links. On one that does not, every upload
   fails with 500.
 
+When a bank exports the full history each time, set `files_overlap = true` in the
+`csv` profile and upload each export under a new name that `source_glob` matches.
+Rows that several files hold are then imported once. Each file must list every
+row of the days it covers.
+
 A profile that reads one file accepts a new version only after you move the old
 one away.
 

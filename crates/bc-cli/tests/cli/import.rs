@@ -41,13 +41,19 @@ pub(crate) fn statement(ctx: &TestContext, folder: &str, file: &str, rows: &[&st
 
 /// Creates profile `name`, which reads `docs/<folder>` into `Assets:<folder>`
 /// with the opposite leg on `Expenses:Food`.
-#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
 pub(crate) fn profile(ctx: &TestContext, name: &str, folder: &str) {
+    profile_over(ctx, name, folder, false);
+}
+
+/// Creates a [`profile`] whose `files_overlap` is as given.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+fn profile_over(ctx: &TestContext, name: &str, folder: &str, files_overlap: bool) {
     let amount = serde_json::json!({ "style": "single", "column": "Amount" });
     let config = serde_json::json!({
         "account": format!("Assets:{folder}"),
         "source_dir": folder,
         "source_glob": "*.csv",
+        "files_overlap": files_overlap,
         "date_column": "Date",
         "date_format": "%Y-%m-%d",
         "description_column": "Description",
@@ -228,6 +234,26 @@ fn a_run_writes_what_its_dry_run_shows_and_a_rerun_writes_nothing() {
     insta::assert_snapshot!("rerun_with_nothing_new", output(&ctx, &run));
     accounts(&ctx, &["Expenses:Food"]);
     insta::assert_snapshot!("dry_run_that_attaches", output(&ctx, &dry_run));
+}
+
+#[test]
+fn a_newer_full_history_export_adds_only_its_new_rows() {
+    let ctx = TestContext::new();
+    let old = ["2026-10-10,Estimate,-5.00", "2026-09-29,Supermarket,-42.50"];
+    let new = [
+        "2026-11-05,Supermarket,-9.00",
+        "2026-09-30,Corner store,-7.00",
+        "2026-09-29,Supermarket,-42.50",
+    ];
+    profile_over(&ctx, "everyday", "Everyday", true);
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+    let run = ["import", "run", "--profile", "everyday"];
+
+    statement(&ctx, "Everyday", "10102026.csv", &old);
+    output(&ctx, &run);
+    statement(&ctx, "Everyday", "01012027.csv", &new);
+
+    insta::assert_snapshot!(output(&ctx, &run));
 }
 
 #[test]

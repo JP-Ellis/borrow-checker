@@ -579,6 +579,17 @@ pub struct Config {
     /// single `*` wildcard (e.g. `"*.csv"`). Defaults to `"*"` (all files).
     #[serde(default = "default_source_glob")]
     pub source_glob: String,
+    /// Whether the files cover overlapping periods, as successive
+    /// full-history exports do. Defaults to `false`: every row of every file
+    /// counts.
+    ///
+    /// When `true`, a row that several files hold counts as often as it does
+    /// in the file that repeats it most. Two rows are the same when they agree
+    /// on date, description, reference and every posting's account and amount.
+    /// Each file must list all the rows of every day it covers. Otherwise two
+    /// equal purchases on a day split between files count as one.
+    #[serde(default)]
+    pub files_overlap: bool,
     /// How to skip over metadata lines before the data begins.
     #[serde(default)]
     pub preamble: Preamble,
@@ -752,6 +763,7 @@ impl Default for Config {
             account: String::new(),
             source_dir: String::new(),
             source_glob: default_source_glob(),
+            files_overlap: false,
             preamble: Preamble::default(),
             header: Header::default(),
             delimiter: default_delimiter(),
