@@ -1,4 +1,4 @@
-//! `backup` subcommand: snapshot, list, delete and rekey the ledger's backups.
+//! `backup` subcommand: create, list, delete and rekey the ledger's backups.
 
 use std::path::PathBuf;
 
@@ -12,24 +12,35 @@ use crate::output::emit;
 
 /// Arguments for the `backup` subcommand.
 ///
-/// Without a subcommand, takes a manual snapshot.
+/// Without a subcommand, takes a manual snapshot, as `backup create` does.
 #[non_exhaustive]
 #[derive(Debug, clap::Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct Args {
-    /// Write the snapshot to this exact path instead of the managed backup
-    /// directory (and skip rotation).
-    #[arg(long)]
-    pub output: Option<PathBuf>,
-    /// A backup operation other than taking a snapshot.
+    /// Options of the snapshot a bare `backup` takes.
+    #[command(flatten)]
+    pub create: CreateArgs,
+    /// The backup operation, `create` when absent.
     #[command(subcommand)]
     pub command: Option<Command>,
 }
 
-/// Backup operations other than taking a snapshot.
+/// Arguments for taking a manual snapshot.
+#[non_exhaustive]
+#[derive(Debug, clap::Args)]
+pub struct CreateArgs {
+    /// Write the snapshot to this exact path instead of the managed backup
+    /// directory (and skip rotation).
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+/// Backup operations.
 #[derive(Debug, clap::Subcommand)]
 #[non_exhaustive]
 pub enum Command {
+    /// Take a manual snapshot, the default without a subcommand.
+    Create(CreateArgs),
     /// List this ledger's backups, newest first.
     List,
     /// Delete one of this ledger's backups by file name.
@@ -50,11 +61,11 @@ pub enum Command {
 ///
 /// Returns a [`crate::error::CliError`] if the operation fails.
 pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
-    match args.command {
-        None => snapshot(ctx, args.output.as_deref()).await,
-        Some(Command::List) => list(ctx).await,
-        Some(Command::Delete { file_name }) => delete(ctx, file_name).await,
-        Some(Command::Rekey) => rekey(ctx).await,
+    match args.command.unwrap_or(Command::Create(args.create)) {
+        Command::Create(create) => snapshot(ctx, create.output.as_deref()).await,
+        Command::List => list(ctx).await,
+        Command::Delete { file_name } => delete(ctx, file_name).await,
+        Command::Rekey => rekey(ctx).await,
     }
 }
 

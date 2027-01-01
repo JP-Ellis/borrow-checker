@@ -9,12 +9,15 @@ use std::path::Path;
 
 use assert_cmd::Command;
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 
 use crate::cmd_snapshot;
 use crate::common::TestContext;
 
-#[test]
-fn backup_writes_file_to_output_path() {
+#[rstest]
+#[case::bare(&["backup"])]
+#[case::create(&["backup", "create"])]
+fn backup_writes_file_to_output_path(#[case] command: &[&str]) {
     let ctx = TestContext::new();
     let dir = &ctx.home_dir;
     let db = dir.path().join("db.sqlite");
@@ -27,13 +30,9 @@ fn backup_writes_file_to_output_path() {
         .success();
 
     ctx.bare_command()
-        .args([
-            "--db-path",
-            db.to_str().expect("utf8"),
-            "backup",
-            "--output",
-            out.to_str().expect("utf8"),
-        ])
+        .args(["--db-path", db.to_str().expect("utf8")])
+        .args(command)
+        .args(["--output", out.to_str().expect("utf8")])
         .assert()
         .success();
 
@@ -128,6 +127,21 @@ fn list_shows_only_this_ledgers_backups() {
 
     assert_eq!(list(&ctx, &a, &bk).len(), 1);
     assert_eq!(list(&ctx, &b, &bk).len(), 2);
+}
+
+#[test]
+fn create_adds_a_manual_backup_to_the_pool() {
+    let ctx = TestContext::new();
+    let bk = ctx.home_dir.path().join("backups");
+    let db = ctx.home_dir.path().join("db.sqlite");
+    bc(&ctx, &db, &bk)
+        .args(["backup", "create"])
+        .assert()
+        .success();
+
+    let rows = list(&ctx, &db, &bk);
+    let kinds: Vec<_> = rows.iter().map(|row| row.get("kind")).collect();
+    assert_eq!(kinds, [Some(&serde_json::Value::from("manual"))]);
 }
 
 #[test]
