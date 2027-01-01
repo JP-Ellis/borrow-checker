@@ -497,7 +497,8 @@ impl Service {
     ///
     /// Loads every transaction with exactly one concrete posting and pairs them
     /// via `match_transfers`. Already-merged transactions (two or more
-    /// postings) are naturally excluded.
+    /// postings) are naturally excluded. So are a reversal and its original,
+    /// which cancel out.
     ///
     /// Money leaving a liability for an asset is proposed only when the ledger
     /// already holds a transfer in that direction between the same two
@@ -520,6 +521,8 @@ impl Service {
              JOIN accounts a ON a.id = p.account_id \
              WHERE t.id IN (SELECT transaction_id FROM postings GROUP BY transaction_id HAVING COUNT(*) = 1) \
                AND p.amount IS NOT NULL AND p.commodity IS NOT NULL \
+               AND t.reverses IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.reverses = t.id) \
              ORDER BY t.date, t.id",
         )
         .fetch_all(&self.pool)
@@ -2108,6 +2111,22 @@ mod db_tests {
 
         leg(&pool, &card, -700, date(2025, 6, 2)).await;
         leg(&pool, &bank, 700, date(2025, 6, 3)).await;
+
+        assert_eq!(suggested(&transfers).await, vec![]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_reversed_leg_and_its_reversal_are_not_suggested(pool: SqlitePool) {
+        let transfers = Service::new(pool.clone());
+        let savings = account(&pool, "Savings").await;
+        let bank = account(&pool, "Bank").await;
+        let reversed = leg(&pool, &savings, -100, date(2025, 6, 2)).await;
+        crate::TransactionService::new(pool.clone())
+            .reverse(&reversed)
+            .await
+            .expect("reverse");
+        leg(&pool, &bank, 100, date(2025, 6, 2)).await;
+        leg(&pool, &bank, -100, date(2025, 6, 2)).await;
 
         assert_eq!(suggested(&transfers).await, vec![]);
     }
