@@ -150,6 +150,18 @@ export const test = base.extend<{ plugins: boolean; app: App }>({
     { timeout: START_MS + 10_000 },
   ],
 
+  /**
+   * Serves an empty Google Fonts stylesheet, so pages use the fallback fonts. A
+   * stalled font would hold off `load`, `networkidle` and `document.fonts.ready`
+   * past the test timeout.
+   */
+  context: async ({ context }, use) => {
+    await context.route('https://fonts.googleapis.com/**', (route) =>
+      route.fulfill({ contentType: 'text/css', body: '' }),
+    );
+    await use(context);
+  },
+
   baseURL: async ({ app }, use) => {
     await use(app.url);
   },
