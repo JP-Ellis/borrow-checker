@@ -1,4 +1,8 @@
-//! Arguments of the import profile and sync commands.
+//! Arguments of the import profile, upload preview and sync commands.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize as _;
 
 /// Arguments for the `create_import_profile` command.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -61,4 +65,41 @@ pub struct SyncProfilesArgs {
     pub profile: Option<String>,
     /// Plan each profile and write nothing.
     pub dry_run: bool,
+}
+
+/// Arguments for the `preview_upload` command.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct PreviewUploadArgs {
+    /// The import profile's name.
+    pub profile: String,
+    /// The statements, in the order an upload would store them.
+    pub files: Vec<StatementFile>,
+}
+
+/// A statement's name and content.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct StatementFile {
+    /// The name an upload would store it under.
+    pub file_name: String,
+    /// Its bytes, as padded standard base64.
+    #[serde(serialize_with = "to_base64", deserialize_with = "from_base64")]
+    #[ts(type = "string")]
+    pub content: Vec<u8>,
+}
+
+/// Serialises `bytes` as base64 text.
+fn to_base64<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_str(&STANDARD.encode(bytes))
+}
+
+/// Reads bytes from base64 text.
+fn from_base64<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let text = String::deserialize(deserializer)?;
+    STANDARD.decode(text).map_err(serde::de::Error::custom)
 }

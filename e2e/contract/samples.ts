@@ -39,6 +39,7 @@ import type {
   Period,
   PostingAmount,
   PreviewResult,
+  PreviewUploadArgs,
   ProfileDetail,
   RecordTransactionArgs,
   RecordValuationArgs,
@@ -861,6 +862,15 @@ import type { Wire } from './wire.js';
     }
   ]
 }) satisfies Wire<SyncReport>;
+({
+  "profile": "everyday",
+  "files": [
+    {
+      "file_name": "june.csv",
+      "content": "aW52ZW50ZWQ="
+    }
+  ]
+}) satisfies Wire<PreviewUploadArgs>;
 ({
   "kind": "unresolved_account",
   "items": [

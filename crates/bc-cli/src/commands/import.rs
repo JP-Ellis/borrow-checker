@@ -36,6 +36,7 @@ pub enum Command {
     /// The next `import run` or `sync` of the profile imports them. A file that
     /// is already there is accepted, and a different file is never replaced. If
     /// a file is refused, the others are still stored and the command exits 5.
+    /// A stored file stays, so check new ones with `--dry-run` first.
     Upload(upload::Args),
     /// List import runs, newest first.
     List,

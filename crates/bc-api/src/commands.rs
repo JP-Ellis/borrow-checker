@@ -54,6 +54,8 @@ pub use export::ExportLedgerArgs;
 pub use import::CreateImportProfileArgs;
 pub use import::DeleteImportProfileArgs;
 pub use import::GetImportProfileArgs;
+pub use import::PreviewUploadArgs;
+pub use import::StatementFile;
 pub use import::SyncProfilesArgs;
 pub use import::UpdateImportProfileArgs;
 pub use metadata::DeleteMetadataKeyArgs;
@@ -475,6 +477,10 @@ registry! {
 
     /// Dry-runs an import profile and reports each row's fate.
     read PreviewImport = "preview_import", PreviewImportArgs => crate::PreviewResult;
+
+    /// Checks statements as an upload would, then dry-runs the profile as if
+    /// the accepted ones were stored. Stores nothing.
+    read PreviewUpload = "preview_upload", PreviewUploadArgs => crate::UploadPreview;
 
     /// Runs an import profile, refusing a source that changed since
     /// its preview.

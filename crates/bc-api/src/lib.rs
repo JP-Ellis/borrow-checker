@@ -172,6 +172,8 @@ pub use import::StoredUpload;
 pub use import::SyncReport;
 pub use import::UncheckedReasonInfo;
 pub use import::UnresolvedItem;
+pub use import::UploadCheck;
+pub use import::UploadPreview;
 pub use metadata::META_KEY_MAX_BYTES;
 pub use metadata::MetaEntryDto;
 pub use metadata::MetaKeyDefDto;

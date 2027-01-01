@@ -446,6 +446,16 @@ It prints what became of each file. A refused file does not stop the others, and
 the command then exits 5. It stops when the connection or the token fails, and
 lists the files it did not send. Running the same command again is safe.
 
+A stored file cannot be replaced, so check new ones first:
+
+```sh
+borrow-checker import upload --dry-run --profile 'Everyday account' june.csv july.csv
+```
+
+It stores nothing. It prints whether each file would be accepted, and then what
+an import would do with them and the files already there. The files travel in one
+request, which grows them by a third, so together they may hold about 48 MiB.
+
 A client other than the CLI sends the file as the body of
 `PUT /uploads/{profile}/{filename}`. Percent-encode the profile name and the
 file name:

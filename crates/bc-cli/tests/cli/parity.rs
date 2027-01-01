@@ -481,6 +481,24 @@ fn uploads(s: &mut Session<'_>) {
     s.ok(&["profile", "edit", "daily", "--name", awkward]);
 
     let upload = ["import", "upload", "--profile", awkward];
+    let check = [
+        &upload[..],
+        &["--dry-run", "notes.txt", "missing.csv", april],
+    ]
+    .concat();
+    s.exits(5, &check);
+    s.exits(5, &[&["--json"], check.as_slice()].concat());
+    s.exits(
+        2,
+        &[
+            "import",
+            "upload",
+            "--dry-run",
+            "--profile",
+            "nosuch",
+            april,
+        ],
+    );
     s.ok(&[&["--json"], &upload[..], &[april]].concat());
     let mixed = [&upload[..], &["notes.txt", "missing.csv", april]].concat();
     s.exits(5, &mixed);

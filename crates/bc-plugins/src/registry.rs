@@ -358,7 +358,7 @@ fn query_plugin_name(
     component: &wasmtime::component::Component,
     linker: &Linker<HostCtx>,
 ) -> wasmtime::Result<String> {
-    let mut store = Store::new(engine, HostCtx::new("__probe__", None)?);
+    let mut store = Store::new(engine, HostCtx::new("__probe__", None, &[])?);
     let bindings = BcPlugin::instantiate(&mut store, component, linker)?;
     bindings.borrow_checker_sdk_importer().call_name(&mut store)
 }
@@ -375,7 +375,7 @@ fn query_plugin_abi(
     component: &wasmtime::component::Component,
     linker: &Linker<HostCtx>,
 ) -> wasmtime::Result<u32> {
-    let mut store = Store::new(engine, HostCtx::new("__probe__", None)?);
+    let mut store = Store::new(engine, HostCtx::new("__probe__", None, &[])?);
     let bindings = BcPlugin::instantiate(&mut store, component, linker)?;
     bindings
         .borrow_checker_sdk_importer()

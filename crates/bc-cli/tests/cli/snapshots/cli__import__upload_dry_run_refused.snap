@@ -1,0 +1,11 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "check(&[\"other/june.csv\", \"new\"])"
+---
+success: false
+exit_code: 5
+----- stdout -----
+refused        other/june.csv: a different file named 'june.csv' is already there
+refused        new: this is a directory
+----- stderr -----
+error: 2 of 2 files would be refused

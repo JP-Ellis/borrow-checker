@@ -1,0 +1,20 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "check(&[\"new/july.csv\"])"
+---
+success: true
+exit_code: 0
+----- stdout -----
+would store    new/july.csv
+
+dry run — profile 'everyday', importer 'csv'
+nothing was written
+
+warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+
+would create 2 new transactions, attach 0 postings to existing
+
+ACCOUNT          WOULD POST
+Assets:Everyday      -46.50  AUD
+Expenses:Food         46.50  AUD
+----- stderr -----

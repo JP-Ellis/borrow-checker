@@ -1,0 +1,20 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "ctx.run(&mut\nledger(&[\"import\", \"upload\", \"--dry-run\", \"--profile\", \"books\",\n\"new/main.bean\",]))"
+---
+success: true
+exit_code: 0
+----- stdout -----
+would store    new/main.bean
+
+dry run — profile 'books', importer 'beancount'
+nothing was written
+
+warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+
+would create 3 new transactions, attach 0 postings to existing
+
+ACCOUNT        WOULD POST
+Assets:Cash         -3.00  AUD
+Expenses:Food        3.00  AUD
+----- stderr -----

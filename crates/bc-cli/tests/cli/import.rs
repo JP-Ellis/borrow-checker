@@ -154,6 +154,118 @@ fn uploads_go_in_order_past_a_refused_file() {
 }
 
 #[test]
+fn an_upload_dry_run_plans_new_files_with_the_stored_ones_and_stores_nothing() {
+    let ctx = TestContext::new();
+    let home = ctx.home_dir.path();
+    let coffee = "2026-06-30,Coffee,-4.00";
+    statement(&ctx, "Everyday", "june.csv", &[coffee]);
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+    output(&ctx, &["import", "run", "--profile", "everyday"]);
+    for (path, rows) in [
+        // A row equal to a stored one in another file is a second purchase.
+        (
+            "new/july.csv",
+            "2026-06-30,Coffee,-4.00\n2026-07-01,Supermarket,-42.50",
+        ),
+        ("new/broken.csv", "01/07/2026,Supermarket,-1.00"),
+        ("other/june.csv", "2026-06-30,Coffee,-5.00"),
+    ] {
+        let file = home.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("create folder");
+        std::fs::write(file, format!("Date,Description,Amount\n{rows}\n")).expect("write file");
+    }
+    let check = |paths: &[&str]| {
+        ctx.run(
+            command(&ctx)
+                .current_dir(home)
+                .args(["import", "upload", "--dry-run", "--profile", "everyday"])
+                .args(paths),
+        )
+    };
+
+    insta::assert_snapshot!("upload_dry_run_clean", check(&["new/july.csv"]));
+    profile(&ctx, "fresh", "Fresh");
+    let first = ctx.run(
+        command(&ctx)
+            .current_dir(home)
+            .args(["import", "upload", "--dry-run", "--profile", "fresh"])
+            .arg("new/july.csv"),
+    );
+    insta::assert_snapshot!("upload_dry_run_without_a_folder", first);
+    assert!(!home.join("docs/Fresh").exists());
+    insta::assert_snapshot!("upload_dry_run_unreadable", check(&["new/broken.csv"]));
+    insta::assert_snapshot!("upload_dry_run_refused", check(&["other/june.csv", "new"]));
+
+    let stored: Vec<_> = std::fs::read_dir(home.join("docs/Everyday"))
+        .expect("read dir")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert_eq!(stored, ["june.csv"]);
+    assert_eq!(batches(&ctx).len(), 1);
+}
+
+#[test]
+fn an_upload_dry_run_follows_the_includes_of_a_ledger() {
+    let ctx = TestContext::new();
+    let home = ctx.home_dir.path();
+    let entry = |day: u8, payee: &str| {
+        format!(
+            "2026-06-0{day} * \"{payee}\"\n  Assets:Cash  -1.00 AUD\n  Expenses:Food  1.00 AUD\n"
+        )
+    };
+    for (path, text) in [
+        ("docs/books/beside.bean", entry(1, "Beside")),
+        ("docs/books/below/part.bean", entry(2, "Below")),
+        ("docs/above.bean", entry(3, "Above")),
+        (
+            "new/main.bean",
+            "include \"beside.bean\"\ninclude \"below/part.bean\"\ninclude \"../above.bean\"\n"
+                .to_owned(),
+        ),
+        (
+            "books.json",
+            r#"{"source_file":"books/main.bean"}"#.to_owned(),
+        ),
+    ] {
+        let file = home.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("create folder");
+        std::fs::write(file, text).expect("write file");
+    }
+    accounts(&ctx, &["Assets:Cash", "Expenses:Food"]);
+    let ledger = |args: &[&str]| {
+        let mut cmd = export::command(&ctx, &["beancount"]);
+        cmd.env("BC_IMPORT__DOCUMENTS_ROOT", home.join("docs"))
+            .current_dir(home)
+            .args(args);
+        cmd
+    };
+    run_ok(
+        ledger(&[]),
+        &[
+            "profile",
+            "create",
+            "--name",
+            "books",
+            "--importer",
+            "beancount",
+            "--config",
+            "books.json",
+        ],
+    );
+
+    insta::assert_snapshot!(ctx.run(&mut ledger(&[
+        "import",
+        "upload",
+        "--dry-run",
+        "--profile",
+        "books",
+        "new/main.bean",
+    ])));
+    assert!(!home.join("docs/books/main.bean").exists());
+}
+
+#[test]
 fn import_missing_profile_returns_error() {
     let ctx = TestContext::new();
 
