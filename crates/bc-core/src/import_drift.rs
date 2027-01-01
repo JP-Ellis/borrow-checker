@@ -4,6 +4,7 @@
 //! commodity, each with the balance the source printed. [`check_series`]
 //! compares those balances with a ledger balance function at the opening, at
 //! each day boundary and at the close, and reports where the difference moves.
+//! The ledger balance covers the account and its sub-accounts.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -53,7 +54,8 @@ pub(crate) struct SeriesRow {
     pub(crate) date: Date,
     /// Where the row sits in the source, for display.
     pub(crate) location: Option<String>,
-    /// The net of the row's legs on the series account and commodity.
+    /// The net of the row's legs on the series account's subtree, in the series
+    /// commodity.
     pub(crate) movement: Decimal,
     /// The balance the source printed, before orientation.
     pub(crate) reported: Decimal,
@@ -216,33 +218,34 @@ impl Movement {
         totals
     }
 
-    /// Net movement on `path` in `commodity` dated on or before `date`.
+    /// Net movement on `path` and its sub-accounts in `commodity` dated on or
+    /// before `date`.
     ///
-    /// `None` when the sum, or a bucket of `path`, overflowed.
+    /// `None` when the sum, or a bucket in the subtree, overflowed.
     #[cfg(test)]
     pub(crate) fn through(&self, path: &str, commodity: &str, date: Date) -> Option<Decimal> {
         self.days(path, commodity)?
-            .take_while(|&(day, _)| day <= date)
-            .try_fold(Decimal::ZERO, |sum, (_, net)| sum.checked_add(net))
+            .range(..=date)
+            .try_fold(Decimal::ZERO, |sum, (_, net)| sum.checked_add(*net))
     }
 
-    /// `path`'s per-day net movement in `commodity`, in date order.
+    /// The per-day net movement of `path` and its sub-accounts in `commodity`.
     ///
-    /// `None` when a bucket of `path` overflowed.
-    fn days<'s>(
-        &'s self,
-        path: &'s str,
-        commodity: &'s str,
-    ) -> Option<impl Iterator<Item = (Date, Decimal)> + 's> {
-        if self.overflowed.contains(path) {
+    /// `None` when a bucket in the subtree, or a day's net, overflowed.
+    fn days(&self, path: &str, commodity: &str) -> Option<BTreeMap<Date, Decimal>> {
+        if self.overflowed.iter().any(|held| is_within(held, path)) {
             return None;
         }
-        let range = (path.to_owned(), Date::MIN)..=(path.to_owned(), Date::MAX);
-        Some(
-            self.buckets
-                .range(range)
-                .filter_map(move |((_, date), balances)| Some((*date, balances.get(commodity)?))),
-        )
+        let mut days: BTreeMap<Date, Decimal> = BTreeMap::new();
+        for ((held, date), balances) in &self.buckets {
+            if is_within(held, path)
+                && let Some(value) = balances.get(commodity)
+            {
+                let net = days.entry(*date).or_default();
+                *net = net.checked_add(value)?;
+            }
+        }
+        Some(days)
     }
 
     /// The bucket for `path` on `date`, created empty if absent.
@@ -251,10 +254,16 @@ impl Movement {
     }
 }
 
+/// Whether the rendered path `held` is `root` or one of its sub-accounts.
+fn is_within(held: &str, root: &str) -> bool {
+    held.strip_prefix(root)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+}
+
 // MARK: Ledger
 
-/// Per-commodity end-of-day ledger for one account, read once before the write
-/// loop.
+/// Per-commodity end-of-day ledger for one account and its sub-accounts, read
+/// once before the write loop.
 #[derive(Debug, Default)]
 pub(crate) struct DayEnd {
     /// Per-day net, by commodity code and then transaction date.
@@ -264,13 +273,14 @@ pub(crate) struct DayEnd {
 }
 
 impl DayEnd {
-    /// Reads every stored leg on `account`, elided residuals included.
+    /// Reads every stored leg on `account` and its sub-accounts, archived ones
+    /// and elided residuals included.
     ///
     /// # Errors
     ///
     /// Returns [`BcError`] on a query failure or an unreadable stored leg.
     pub(crate) async fn read(pool: &SqlitePool, account: &AccountId) -> BcResult<Self> {
-        let filter = LegFilter::new(LegScope::Accounts(core::slice::from_ref(account)));
+        let filter = LegFilter::new(LegScope::Subtree(account));
         let mut stream = pin!(resolved_transactions(pool, &filter)?);
         let mut day_end = Self::default();
         while let Some(tx) = stream.try_next().await? {
@@ -356,8 +366,8 @@ pub(crate) fn series_of(raws: &[RawTransaction]) -> Vec<(SeriesKey, Vec<usize>)>
 struct Target {
     /// The series account.
     account_id: AccountId,
-    /// The account's stored ledger before this run's writes, shared by every
-    /// series on the account.
+    /// The stored ledger of the account and its sub-accounts before this run's
+    /// writes, shared by every series on the account.
     stored: Arc<DayEnd>,
 }
 
@@ -495,16 +505,17 @@ pub(crate) async fn prepare_series(
 /// How a leg bears on a series.
 #[derive(Debug, Clone, Copy)]
 enum Share {
-    /// The leg sits on another account or moves another registered commodity.
+    /// The leg sits outside the series account's subtree or moves another
+    /// registered commodity.
     Outside,
     /// The leg moves the series by this value.
     Value(Decimal),
-    /// The leg sits on the series account, but its commodity is unregistered
-    /// or its elided amount is undetermined.
+    /// The leg sits in the series account's subtree, but its commodity is
+    /// unregistered or its elided amount is undetermined.
     Unknown,
 }
 
-/// How `posting` moves the series account in the series commodity.
+/// How `posting` moves the series account's subtree in the series commodity.
 ///
 /// # Errors
 ///
@@ -515,7 +526,7 @@ fn leg_share(
     key: &SeriesKey,
     commodities: &CommodityResolver,
 ) -> BcResult<Share> {
-    if rendered(&posting.account).as_deref() != Some(key.account_path.as_str()) {
+    if !rendered(&posting.account).is_some_and(|path| is_within(&path, &key.account_path)) {
         return Ok(Share::Outside);
     }
     let amount = match &posting.amount {
@@ -617,6 +628,7 @@ fn ledger_at(
     let mut stored = target.stored.days(&key.commodity_code)?.peekable();
     let mut booked = movement
         .days(&key.account_path, &key.commodity_code)?
+        .into_iter()
         .peekable();
     let (mut stored_sum, mut booked_sum) = (Decimal::ZERO, Decimal::ZERO);
     let mut ledger = BTreeMap::new();
