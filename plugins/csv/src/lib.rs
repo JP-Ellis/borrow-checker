@@ -26,6 +26,7 @@ mod config;
 mod glob;
 mod header;
 mod number;
+mod overlap;
 mod preamble;
 
 use bc_sdk::Amount;
@@ -92,7 +93,7 @@ impl bc_sdk::Importer for CsvImporter {
         // A file that fails is reported and skipped, so the other files still
         // import. The host turns a failed outcome into a blocker and a
         // non-zero exit, which keeps the dropped rows visible.
-        let mut directives = Vec::new();
+        let mut parsed_files = Vec::with_capacity(files.len());
         let mut sources = Vec::with_capacity(files.len());
         for path in files {
             let display = path.display().to_string();
@@ -105,7 +106,7 @@ impl bc_sdk::Importer for CsvImporter {
             match parsed {
                 Ok(txs) => {
                     sources.push(SourceOutcome::parsed(display, txs.len()));
-                    directives.extend(txs.into_iter().map(Directive::from));
+                    parsed_files.push(txs);
                 }
                 Err(reason) => {
                     bc_sdk::error!("skipping import file"; path = display, reason = reason);
@@ -113,6 +114,14 @@ impl bc_sdk::Importer for CsvImporter {
                 }
             }
         }
+        if cfg.files_overlap {
+            parsed_files = crate::overlap::merge(parsed_files);
+        }
+        let directives = parsed_files
+            .into_iter()
+            .flatten()
+            .map(Directive::from)
+            .collect();
         Ok(ImportOutput::new(directives, sources))
     }
 
@@ -884,6 +893,7 @@ mod tests {
     use bc_sdk::Importer as _;
     use bc_sdk::MetaValue;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
     use rust_decimal_macros::dec;
 
     use super::*;
@@ -1057,6 +1067,85 @@ mod tests {
         assert_eq!(txs.len(), 2, "one row from each matching file");
         assert_eq!(txs[0].date, Date::new(2025, 6, 27));
         assert_eq!(txs[1].date, Date::new(2025, 7, 5));
+    }
+
+    /// An October export, then a full-history one that adds a backdated fee
+    /// and drops the estimate. The newer name sorts first.
+    const GROWING: [(&str, &str); 2] = [
+        ("10102026.csv", "2026-10-10,-5,Estimate\n2026-09-29,7,Pay"),
+        (
+            "01012027.csv",
+            "2026-11-05,9,Pay\n2026-09-30,-1,Fee\n2026-09-29,7,Pay",
+        ),
+    ];
+
+    #[rstest]
+    #[case::separate_by_default(
+        false,
+        &GROWING,
+        &["2026-11-05 Pay", "2026-09-30 Fee", "2026-09-29 Pay", "2026-10-10 Estimate", "2026-09-29 Pay"],
+    )]
+    #[case::shared_rows_count_once(
+        true,
+        &GROWING,
+        &["2026-11-05 Pay", "2026-09-30 Fee", "2026-09-29 Pay", "2026-10-10 Estimate"],
+    )]
+    #[case::repeats_within_a_file_stay(
+        true,
+        &[
+            ("a.csv", "2026-01-02,-4,Coffee"),
+            ("b.csv", "2026-01-02,-4,Coffee\n2026-01-02,-4,Coffee"),
+        ],
+        &["2026-01-02 Coffee", "2026-01-02 Coffee"],
+    )]
+    #[case::the_longest_file_keeps_its_order(
+        true,
+        &[
+            ("a.csv", "2026-01-02,-4,Coffee"),
+            ("b.csv", "2026-01-02,-6,Lunch\n2026-01-02,-4,Coffee"),
+        ],
+        &["2026-01-02 Lunch", "2026-01-02 Coffee"],
+    )]
+    #[case::a_different_amount_is_another_row(
+        true,
+        &[
+            ("a.csv", "2026-01-02,-4,Coffee"),
+            ("b.csv", "2026-01-02,-5,Coffee"),
+        ],
+        &["2026-01-02 Coffee", "2026-01-02 Coffee"],
+    )]
+    fn rows_shared_by_overlapping_files(
+        #[case] files_overlap: bool,
+        #[case] files: &[(&str, &str)],
+        #[case] expected: &[&str],
+    ) {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        for (name, rows) in files {
+            let text = format!("Date,Amount,Description\n{rows}\n");
+            std::fs::write(tmp.path().join(name), text).expect("write statement");
+        }
+        let cfg = serde_json::json!({
+            "account": "Assets:Bank:Checking",
+            "source_dir": tmp.path().to_str().expect("utf8"),
+            "description_column": "Description",
+            "commodity": "AUD",
+            "files_overlap": files_overlap,
+        });
+
+        let output = CsvImporter
+            .import(ImportConfig::from_json_string(cfg.to_string()))
+            .expect("import");
+
+        let rows: Vec<String> = transactions(output)
+            .iter()
+            .map(|tx| {
+                let Date {
+                    year, month, day, ..
+                } = tx.date;
+                format!("{year}-{month:02}-{day:02} {}", tx.description)
+            })
+            .collect();
+        assert_eq!(rows, expected);
     }
 
     #[test]

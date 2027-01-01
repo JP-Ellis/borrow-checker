@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &run)"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Imported 2 transactions, attached 0 postings.
+----- stderr -----
