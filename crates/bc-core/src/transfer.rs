@@ -2091,7 +2091,10 @@ mod db_tests {
         let next_in = leg(&pool, &bank, 700, date(2025, 6, 3)).await;
         assert_eq!(suggested(&transfers).await, vec![]);
 
-        transfers.merge(&first_out, &first_in).await.expect("merge");
+        transfers
+            .merge(&first_out, &first_in, false)
+            .await
+            .expect("merge");
 
         assert_eq!(suggested(&transfers).await, vec![(next_out, next_in)]);
     }
@@ -2103,7 +2106,10 @@ mod db_tests {
         let bank = account(&pool, "Bank").await;
         let paid = leg(&pool, &bank, -500, date(2025, 3, 3)).await;
         let received = leg(&pool, &card, 500, date(2025, 3, 3)).await;
-        transfers.merge(&paid, &received).await.expect("merge");
+        transfers
+            .merge(&paid, &received, false)
+            .await
+            .expect("merge");
         crate::TransactionService::new(pool.clone())
             .reverse(&paid)
             .await
