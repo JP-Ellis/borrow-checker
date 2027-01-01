@@ -1,9 +1,10 @@
 //! The pure series walk behind import balance drift.
 //!
 //! A statement series is the rows of one import that touch one account and
-//! commodity, each with the balance the source printed. [`check_series`]
-//! compares those balances with a ledger balance function at the opening, at
-//! each day boundary and at the close, and reports where the difference moves.
+//! commodity, each with the balance the source printed, if it printed one.
+//! [`check_series`] compares those balances with a ledger balance function at
+//! the opening and at the end of each day whose last row prints a balance, and
+//! reports where the difference moves.
 //! The ledger balance covers the account and its sub-accounts.
 
 use std::collections::BTreeMap;
@@ -57,8 +58,8 @@ pub(crate) struct SeriesRow {
     /// The net of the row's legs on the series account's subtree, in the series
     /// commodity.
     pub(crate) movement: Decimal,
-    /// The balance the source printed, before orientation.
-    pub(crate) reported: Decimal,
+    /// The balance the source printed, before orientation; `None` when blank.
+    pub(crate) reported: Option<Decimal>,
     /// Set when a series leg was neither booked nor stored.
     pub(crate) missing: Option<DriftCause>,
 }
@@ -99,7 +100,7 @@ pub struct BalanceCheck {
     pub commodity_code: String,
     /// The first date of the series.
     pub from: Date,
-    /// The last date of the series.
+    /// The last date compared, or the last date of an unchecked series.
     pub to: Date,
     /// Whether the source and the ledger agreed.
     pub status: BalanceCheckStatus,
@@ -377,7 +378,7 @@ pub(crate) struct Series {
     /// The rendered path and registered code when the series resolves, else
     /// the key as the document states it.
     key: SeriesKey,
-    /// Indices into the run's rows, in document order.
+    /// Indices of the run's rows that print a balance, in document order.
     rows: Vec<usize>,
     /// The resolved target, or why the account or the commodity does not
     /// resolve.
@@ -543,23 +544,37 @@ fn leg_share(
     })
 }
 
-/// Builds the series row for raw row `index`; `None` when its movement
-/// overflowed or it states no balance in the series.
+/// Builds the series row for raw row `index`.
+///
+/// # Returns
+///
+/// `None` when the row neither prints a balance in the series nor states an
+/// amount that moves it.
+///
+/// # Errors
+///
+/// Returns [`BcError::BadData`] when the row's movement overflows.
 fn series_row(
     index: usize,
     raw: &RawTransaction,
     report: Option<&PlannedRow>,
     key: &SeriesKey,
     commodities: &CommodityResolver,
-) -> Option<SeriesRow> {
+) -> BcResult<Option<SeriesRow>> {
     // A conflict row's legs are already stored, under several transactions.
     let conflict = report.is_some_and(|row| matches!(row.fate, RowFate::Conflict { .. }));
     let mut movement = Decimal::ZERO;
+    let mut moves = false;
     let mut missing = None;
     for (leg_index, posting) in raw.postings.iter().enumerate() {
-        match leg_share(raw, posting, key, commodities).ok()? {
+        match leg_share(raw, posting, key, commodities)? {
             Share::Outside => continue,
-            Share::Value(value) => movement = movement.checked_add(value)?,
+            Share::Value(value) => {
+                movement = movement
+                    .checked_add(value)
+                    .ok_or_else(|| BcError::BadData("row movement overflow".into()))?;
+                moves = true;
+            }
             // The leg moves nothing countable, but its fate still names the cause.
             Share::Unknown => {}
         }
@@ -583,8 +598,11 @@ fn series_row(
                         == Some(key.commodity_code.as_str())
             })
             .map(Amount::value)
-    })?;
-    Some(SeriesRow {
+    });
+    if reported.is_none() && !moves {
+        return Ok(None);
+    }
+    Ok(Some(SeriesRow {
         row: index,
         date: raw.date,
         location: raw
@@ -594,7 +612,7 @@ fn series_row(
         movement,
         reported,
         missing,
-    })
+    }))
 }
 
 /// Advances `running` by every net in `days` dated on or before `date`.
@@ -667,19 +685,14 @@ fn walk(
     movement: &Movement,
     commodities: &CommodityResolver,
 ) -> Option<SeriesResult> {
-    let walked = series
-        .rows
+    let walked = raws
         .iter()
-        .map(|&index| {
-            series_row(
-                index,
-                raws.get(index)?,
-                reports.get(index),
-                &series.key,
-                commodities,
-            )
+        .enumerate()
+        .filter_map(|(index, raw)| {
+            series_row(index, raw, reports.get(index), &series.key, commodities).transpose()
         })
-        .collect::<Option<Vec<SeriesRow>>>()?;
+        .collect::<BcResult<Vec<SeriesRow>>>()
+        .ok()?;
     let ledger = ledger_at(&walked, &series.key, target, movement)?;
     Some(check_series(
         &series.key,
@@ -750,8 +763,8 @@ pub(crate) fn drift_checks(
 struct Entry<'a> {
     /// The source row.
     row: &'a SeriesRow,
-    /// The row's printed balance after orientation.
-    signed: Decimal,
+    /// The row's printed balance after orientation; `None` when blank.
+    signed: Option<Decimal>,
 }
 
 /// A comparison of the source and the ledger at the end of a date.
@@ -779,40 +792,92 @@ impl Point {
     }
 }
 
-/// The row's printed balance, negated when `positive` is false.
+/// The row's printed balance, if any, negated when `positive` is false.
 ///
 /// A zero stays positive, so it never displays as `-0`.
-fn oriented(row: &SeriesRow, positive: bool) -> Decimal {
-    let mut balance = row.reported;
+fn oriented(row: &SeriesRow, positive: bool) -> Option<Decimal> {
+    let mut balance = row.reported?;
     if !positive && !balance.is_zero() {
         balance.set_sign_positive(balance.is_sign_negative());
     }
-    balance
+    Some(balance)
 }
 
-/// `true` when `cur - prev` equals the row's movement. An overflow fails.
-fn step_holds(prev: Decimal, cur: Decimal, movement: Decimal) -> bool {
-    cur.checked_sub(prev) == Some(movement)
+/// The printed balance the walk last passed, and what has moved since.
+#[derive(Debug, Clone, Copy)]
+struct Running {
+    /// The last printed balance; `None` before the first.
+    printed: Option<Decimal>,
+    /// The movement of the rows since then; `None` when it overflowed.
+    moved: Option<Decimal>,
 }
 
-/// How many steps of `order` follow from their row's movement under `positive`.
+impl Running {
+    /// The state before the first row.
+    const START: Self = Self {
+        printed: None,
+        moved: Some(Decimal::ZERO),
+    };
+
+    /// Passes a row that moves `movement` and prints `signed`.
+    ///
+    /// # Returns
+    ///
+    /// Whether `signed` follows from the last printed balance and every
+    /// movement since. An overflow fails. `None` when the row prints no
+    /// balance or is the first to print one.
+    fn pass(&mut self, movement: Decimal, signed: Option<Decimal>) -> Option<bool> {
+        let moved = self.moved.and_then(|sum| sum.checked_add(movement));
+        let Some(cur) = signed else {
+            self.moved = moved;
+            return None;
+        };
+        let holds = self
+            .printed
+            .map(|prev| moved.is_some() && cur.checked_sub(prev) == moved);
+        *self = Self {
+            printed: Some(cur),
+            moved: Some(Decimal::ZERO),
+        };
+        holds
+    }
+}
+
+/// How many printed balances of `order` follow from the one before and the
+/// movements between them under `positive`.
 fn votes(order: &[&SeriesRow], positive: bool) -> usize {
+    let mut running = Running::START;
     order
-        .windows(2)
-        .filter(|pair| {
-            matches!(pair, [a, b]
-                if step_holds(oriented(a, positive), oriented(b, positive), b.movement))
-        })
+        .iter()
+        .filter(|row| running.pass(row.movement, oriented(row, positive)) == Some(true))
         .count()
+}
+
+/// The balance before the first of `rows`, each a movement and an oriented
+/// balance.
+///
+/// It is the first printed balance less every movement up to it. `None` when
+/// no row prints a balance or the arithmetic overflows.
+fn implied_opening(rows: impl Iterator<Item = (Decimal, Option<Decimal>)>) -> Option<Decimal> {
+    let mut moved = Decimal::ZERO;
+    for (movement, signed) in rows {
+        moved = moved.checked_add(movement)?;
+        if let Some(balance) = signed {
+            return balance.checked_sub(moved);
+        }
+    }
+    None
 }
 
 /// How far the opening `order` implies under `positive` sits from `ledger`.
 ///
-/// The opening is the first row's oriented balance less its movement. `None`
-/// when the order is empty or the arithmetic overflows.
+/// `None` when [`implied_opening`] has none or the difference overflows.
 fn opening_gap(order: &[&SeriesRow], positive: bool, ledger: Decimal) -> Option<Decimal> {
-    let first = order.first()?;
-    let opening = oriented(first, positive).checked_sub(first.movement)?;
+    let opening = implied_opening(
+        order
+            .iter()
+            .map(|row| (row.movement, oriented(row, positive))),
+    )?;
     Some(opening.checked_sub(ledger)?.abs())
 }
 
@@ -829,8 +894,8 @@ fn closer(gap: Option<Decimal>, best: Option<Decimal>) -> bool {
 ///
 /// A shared vote count, zero included, goes to the candidate whose implied
 /// opening sits closest to `ledger`, the ledger balance before the first date;
-/// a series of one row has no steps to vote on. Any remaining tie goes to the
-/// earliest candidate.
+/// a series that prints one balance has no steps to vote on. Any remaining tie
+/// goes to the earliest candidate.
 fn best_candidate<'a, 'b>(
     candidates: &[(&'b [&'a SeriesRow], bool)],
     ledger: Decimal,
@@ -877,30 +942,28 @@ fn orient(rows: &[SeriesRow], ledger: Decimal) -> Vec<Entry<'_>> {
         .collect()
 }
 
-/// The row, location and cause to name for a day on which the difference moved.
+/// The row, location and cause to name when the difference moved over `span`,
+/// the rows since the last checkpoint.
 fn name_change(
-    day: &[Entry<'_>],
-    before: Option<Entry<'_>>,
+    span: &[Entry<'_>],
+    before: Running,
 ) -> (Option<usize>, Option<String>, Option<DriftCause>) {
-    if let Some(entry) = day.iter().find(|e| e.row.missing.is_some()) {
+    if let Some(entry) = span.iter().find(|e| e.row.missing.is_some()) {
         return (
             Some(entry.row.row),
             entry.row.location.clone(),
             entry.row.missing,
         );
     }
-    let mut prev = before;
-    for &entry in day {
-        if let Some(p) = prev
-            && !step_holds(p.signed, entry.signed, entry.row.movement)
-        {
+    let mut running = before;
+    for entry in span {
+        if running.pass(entry.row.movement, entry.signed) == Some(false) {
             return (
                 Some(entry.row.row),
                 entry.row.location.clone(),
                 Some(DriftCause::SourceStep),
             );
         }
-        prev = Some(entry);
     }
     (None, None, None)
 }
@@ -954,11 +1017,13 @@ fn finish(
 ///
 /// `ledger(d)` is the derived balance at the end of day `d`. The walk orients
 /// the series (direction and sign, a tied vote going to the opening nearest
-/// the ledger), compares the opening, each day boundary
-/// and the close, and raises a warning where the difference is nonzero at the
-/// ends or changes between boundaries. A sum that overflows fails its step or
-/// skips its checkpoint, with a `tracing` warning for the checkpoint; a skipped
-/// checkpoint leaves the series unchecked with no warnings.
+/// the ledger), compares the opening and the end of each day, and raises a
+/// warning where the difference is nonzero at the ends or changes between
+/// checkpoints. A day whose last row prints no balance is no checkpoint, so its
+/// rows count towards the next one and the close is the last day compared. A
+/// sum that overflows fails its step or skips its checkpoint, with a `tracing`
+/// warning for the checkpoint; a skipped checkpoint leaves the series unchecked
+/// with no warnings.
 pub(crate) fn check_series(
     key: &SeriesKey,
     account_id: &AccountId,
@@ -972,16 +1037,12 @@ pub(crate) fn check_series(
     };
     let opening_date = from.yesterday().unwrap_or(from);
     let entries = orient(rows, ledger(opening_date));
-    let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
-        return finish(key, from, from, warnings, false);
-    };
-    let to = last.row.date;
+    let mut to = from;
 
     let mut skipped = false;
-    let mut prev: Option<Point> = first
-        .signed
-        .checked_sub(first.row.movement)
-        .and_then(|reported| Point::new(opening_date, reported, ledger(opening_date)));
+    let mut prev: Option<Point> =
+        implied_opening(entries.iter().map(|e| (e.row.movement, e.signed)))
+            .and_then(|reported| Point::new(opening_date, reported, ledger(opening_date)));
     if prev.is_none() {
         skipped = true;
         tracing::warn!(
@@ -996,15 +1057,25 @@ pub(crate) fn check_series(
         warnings.push((None, drift(key, account_id, DriftKind::Opening, opening)));
     }
 
-    let mut before: Option<Entry<'_>> = None;
+    let mut before = Running::START;
     let mut closing: Option<Point> = None;
+    let mut rest = entries.as_slice();
+    let mut pending = 0_usize;
     for day in entries.chunk_by(|a, b| a.row.date == b.row.date) {
+        pending = pending.saturating_add(day.len());
         let Some(&end) = day.last() else { continue };
-        if let Some(point) = Point::new(end.row.date, end.signed, ledger(end.row.date)) {
+        let Some(printed) = end.signed else { continue };
+        let Some((span, after)) = rest.split_at_checked(pending) else {
+            continue;
+        };
+        rest = after;
+        pending = 0;
+        to = end.row.date;
+        if let Some(point) = Point::new(end.row.date, printed, ledger(end.row.date)) {
             if let Some(p) = &prev
                 && p.diff != point.diff
             {
-                let (row, location, cause) = name_change(day, before);
+                let (row, location, cause) = name_change(span, before);
                 let kind = DriftKind::Changed {
                     before: p.diff,
                     since: p.date,
@@ -1023,7 +1094,10 @@ pub(crate) fn check_series(
                 "balance difference overflowed; checkpoint skipped"
             );
         }
-        before = Some(end);
+        before = Running {
+            printed: Some(printed),
+            moved: Some(Decimal::ZERO),
+        };
     }
 
     if let Some(point) = &closing
@@ -1054,7 +1128,10 @@ mod tests {
         }
     }
 
-    fn rows(spec: &[(Date, Decimal, Decimal)]) -> Vec<SeriesRow> {
+    fn rows<R>(spec: &[(Date, Decimal, R)]) -> Vec<SeriesRow>
+    where
+        R: Into<Option<Decimal>> + Copy,
+    {
         spec.iter()
             .enumerate()
             .map(|(i, &(date, movement, reported))| SeriesRow {
@@ -1062,7 +1139,7 @@ mod tests {
                 date,
                 location: Some(format!("row {}", i.saturating_add(1))),
                 movement,
-                reported,
+                reported: reported.into(),
                 missing: None,
             })
             .collect()
@@ -1522,5 +1599,74 @@ mod tests {
         let result = walk(&r, l);
         assert_eq!(result.warnings, Vec::new());
         assert_eq!(result.check.status, BalanceCheckStatus::Agreed);
+    }
+
+    /// A statement that prints no balance on its debits, newest first.
+    fn blank_debits() -> Vec<SeriesRow> {
+        rows(&[
+            (date(2026, 10, 4), dec!(-45), None),
+            (date(2026, 10, 4), dec!(40), Some(dec!(45))),
+            (date(2026, 10, 3), dec!(5), Some(dec!(5))),
+            (date(2026, 10, 2), dec!(-30), None),
+            (date(2026, 10, 2), dec!(20), Some(dec!(30))),
+            (date(2026, 10, 1), dec!(10), Some(dec!(10))),
+        ])
+    }
+
+    #[test]
+    fn a_day_ending_on_a_blank_balance_is_skipped() {
+        let r = blank_debits();
+        let l = ledger(
+            dec!(0),
+            &[
+                (date(2026, 10, 1), dec!(10)),
+                (date(2026, 10, 2), dec!(-10)),
+                (date(2026, 10, 3), dec!(5)),
+                (date(2026, 10, 4), dec!(-5)),
+            ],
+        );
+        let result = walk(&r, l);
+        assert_eq!(result.warnings, Vec::new());
+        assert_eq!(result.check.status, BalanceCheckStatus::Agreed);
+        assert_eq!(result.check.to, date(2026, 10, 3));
+    }
+
+    #[test]
+    fn a_single_day_ending_on_a_blank_balance_orients_by_the_opening() {
+        let r = rows(&[
+            (date(2026, 10, 4), dec!(-45), None),
+            (date(2026, 10, 4), dec!(40), Some(dec!(45))),
+        ]);
+        let l = ledger(dec!(5), &[(date(2026, 10, 4), dec!(-5))]);
+        let result = walk(&r, l);
+        assert_eq!(result.warnings, Vec::new());
+        assert_eq!(result.check.status, BalanceCheckStatus::Agreed);
+    }
+
+    #[test]
+    fn a_missing_blank_row_is_named_at_the_next_printed_day() {
+        let mut r = blank_debits();
+        let skipped = DriftCause::LegSkipped {
+            cause: SkipCause::UnresolvedCommodity,
+        };
+        r.get_mut(3).expect("the debit on 10-02").missing = Some(skipped);
+        let l = ledger(
+            dec!(0),
+            &[
+                (date(2026, 10, 1), dec!(10)),
+                (date(2026, 10, 2), dec!(20)),
+                (date(2026, 10, 3), dec!(5)),
+                (date(2026, 10, 4), dec!(-5)),
+            ],
+        );
+        let result = walk(&r, l);
+        assert_eq!(
+            kinds(&result),
+            vec![
+                &changed(dec!(0), date(2026, 10, 1), Some(4), Some(skipped)),
+                &DriftKind::Closing
+            ]
+        );
+        assert_eq!(result.warnings.first().and_then(|(row, _)| *row), Some(3));
     }
 }

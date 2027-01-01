@@ -414,7 +414,10 @@ export type BalanceCheckInfo = {
   commodity: string,
   /** The first date of the series, `YYYY-MM-DD`. */
   from: string,
-  /** The last date of the series, `YYYY-MM-DD`. */
+  /**
+   * The last date compared, or the last date of an unchecked series,
+   * `YYYY-MM-DD`.
+   */
   to: string,
   /** Whether the source and the ledger agreed. */
   status: BalanceCheckStatusInfo,

@@ -275,7 +275,8 @@ pub struct BalanceCheckInfo {
     pub commodity: String,
     /// The first date of the series, `YYYY-MM-DD`.
     pub from: String,
-    /// The last date of the series, `YYYY-MM-DD`.
+    /// The last date compared, or the last date of an unchecked series,
+    /// `YYYY-MM-DD`.
     pub to: String,
     /// Whether the source and the ledger agreed.
     pub status: BalanceCheckStatusInfo,
