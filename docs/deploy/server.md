@@ -460,9 +460,9 @@ curl --upload-file june.csv \
 Uploads need `documents-root` in the `[import]` config, and write access to it:
 
 - The file goes to the directory the profile reads: `source_dir` for `csv`, the
-  directory of `source_file` for the other importers. That directory must exist
-  inside the documents root. A symlink that leads out of the root is refused, and
-  so is one with an absolute target.
+  directory of `source_file` for the other importers. It is created inside the
+  documents root if it is missing. A symlink that leads out of the root is
+  refused, and so is one with an absolute target.
 - The profile must read the name: `csv` matches it against `source_glob`, the
   others accept only the name in `source_file`. Any other name gets 422.
 - Nothing is replaced. The same file again gets 200 with

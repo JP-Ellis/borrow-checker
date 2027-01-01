@@ -11,6 +11,7 @@ use core::sync::atomic::Ordering;
 use std::io;
 use std::io::Read as _;
 use std::io::Write as _;
+use std::path::Component;
 use std::path::Path;
 
 use bc_api::BcError;
@@ -44,7 +45,8 @@ impl AppState {
     /// Stores a statement where `profile` reads its files from.
     ///
     /// The name appears only once the whole file is on disk, and an existing
-    /// file is never replaced.
+    /// file is never replaced. The profile's directory is created if it is
+    /// missing.
     ///
     /// # Arguments
     ///
@@ -63,7 +65,7 @@ impl AppState {
     /// Returns [`BcError::Validation`] if the documents root is not set, the
     /// name is not a plain file name or is one the profile does not read, the
     /// profile's importer is not loaded or names no location, or that
-    /// directory does not open inside the documents root.
+    /// directory neither opens nor can be created inside the documents root.
     ///
     /// Returns [`BcError::Conflict`] if the name is taken by other content, or
     /// by a name that differs only in case or Unicode form.
@@ -196,21 +198,56 @@ fn store(
     }
 }
 
-/// Opens a profile's directory without leaving the documents root.
+/// Opens a profile's directory without leaving the documents root, and creates
+/// it if it is missing.
 ///
 /// # Errors
 ///
-/// Returns [`BcError::Validation`] if either directory does not open, or
-/// `directory` leads outside `root`.
+/// Returns [`BcError::Validation`] if the root does not open, `directory` does
+/// not open and cannot be created, or `directory` leads outside `root`.
 fn open_directory(root: &Path, directory: &str) -> Result<Dir, BcError> {
-    Dir::open_ambient_dir(root, ambient_authority())
-        .map_err(|e| BcError::Validation(format!("cannot open the documents root: {e}")))?
-        .open_dir(directory)
-        .map_err(|e| {
+    let documents = Dir::open_ambient_dir(root, ambient_authority())
+        .map_err(|e| BcError::Validation(format!("cannot open the documents root: {e}")))?;
+    match documents.open_dir(directory) {
+        // Creating a path that climbs could leave part of it behind before the
+        // climb is refused.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !climbs(directory) => {
+            create_directory(&documents, directory).map_err(|cause| {
+                BcError::Validation(format!(
+                    "cannot create the profile's directory '{directory}' in the documents root: \
+                     {cause}"
+                ))
+            })
+        }
+        opened => opened.map_err(|e| {
             BcError::Validation(format!(
                 "cannot open the profile's directory '{directory}' in the documents root: {e}"
             ))
-        })
+        }),
+    }
+}
+
+/// Whether `directory` has a `..` in it.
+fn climbs(directory: &str) -> bool {
+    Path::new(directory)
+        .components()
+        .any(|part| part == Component::ParentDir)
+}
+
+/// Creates `directory` and its missing parents in `documents`, and flushes
+/// their names to disk.
+fn create_directory(documents: &Dir, directory: &str) -> io::Result<Dir> {
+    documents.create_dir_all(directory)?;
+    let created = documents.open_dir(directory)?;
+    for parent in Path::new(directory).ancestors().skip(1) {
+        if parent.as_os_str().is_empty() {
+            sync_directory(documents)?;
+        } else {
+            sync_directory(&documents.open_dir(parent)?)?;
+        }
+    }
+    tracing::info!(directory, "created a profile's directory");
+    Ok(created)
 }
 
 /// Whether `name` is in `dir` already with the content `bytes`.
@@ -405,13 +442,35 @@ mod tests {
         let documents = Documents::new();
         let before = documents.tree();
 
-        let refused = documents.store("Bank", name, JUNE);
+        let refused = documents.store("Savings", name, JUNE);
 
         assert!(
             matches!(refused, Err(BcError::Validation(_))),
             "{refused:?}"
         );
         assert_eq!(documents.tree(), before);
+    }
+
+    #[test]
+    fn a_missing_directory_is_created_inside_the_root() {
+        let documents = Documents::new();
+
+        assert_eq!(
+            documents.store("Bank/Trust/Savings", "june.csv", JUNE),
+            Ok(false)
+        );
+
+        assert_eq!(
+            documents.tree(),
+            [
+                "docs",
+                "docs/Bank",
+                "docs/Bank/Trust",
+                "docs/Bank/Trust/Savings",
+                "docs/Bank/Trust/Savings/june.csv",
+                "outside"
+            ]
+        );
     }
 
     #[test]
@@ -436,11 +495,13 @@ mod tests {
     #[rstest]
     #[case::climbing("../outside")]
     #[case::climbing_midway("Bank/../../outside")]
-    #[case::missing("Savings")]
+    #[case::climbing_to_missing("../elsewhere")]
+    #[case::climbing_from_missing("Savings/../../elsewhere")]
     #[case::empty("")]
     #[case::absolute("ROOT/docs/Bank")]
     #[case::absolute_outside("ROOT/outside")]
     #[cfg_attr(unix, case::symlink_out("link-out"))]
+    #[cfg_attr(unix, case::symlink_out_to_missing("link-out/elsewhere"))]
     #[cfg_attr(unix, case::symlink_out_midway("link-up/outside"))]
     fn a_directory_not_inside_the_root_is_refused(#[case] directory: &str) {
         let documents = Documents::new();
