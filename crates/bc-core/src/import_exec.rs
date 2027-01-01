@@ -9185,6 +9185,31 @@ mod tests {
         assert!(planned.rows.iter().all(|row| row.drift.is_none()));
     }
 
+    /// The bank prints no balance on a debit, and the newest day ends on one.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_day_ending_on_a_blank_balance_raises_no_drift(pool: SqlitePool) {
+        bank_only_tree(&pool).await;
+        let svcs = services(&pool).await;
+        let mut debit = raw_on(date(2025, 6, 29), "TRANSFER OUT", -12, 0);
+        for posting in &mut debit.postings {
+            posting.balance = None;
+        }
+        let rows = [
+            debit,
+            raw_on(date(2025, 6, 29), "TRANSFER IN", 7, 12),
+            raw_on(date(2025, 6, 28), "INTEREST", 2, 5),
+            raw_on(date(2025, 6, 27), "DEPOSIT", 3, 3),
+        ];
+
+        let (planned, _) = plan_then_run(&svcs, &rows).await;
+
+        assert_eq!(drifts(&planned.warnings), Vec::new());
+        assert_eq!(
+            planned.balance_checks,
+            vec![bank_check("Assets:Bank", BalanceCheckStatus::Agreed)]
+        );
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn standing_offset_warns_every_import(pool: SqlitePool) {
         let bank = bank_only_tree(&pool).await;
