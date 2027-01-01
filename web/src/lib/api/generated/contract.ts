@@ -1892,6 +1892,8 @@ export type MergeTransactionsArgs = {
   survivor: string,
   /** Transaction merged into the survivor. */
   absorbed: string,
+  /** Mark the survivor `Flagged`, whatever state the two were in. */
+  flag: boolean,
 };
 
 /**
@@ -3225,6 +3227,7 @@ export type WarningKind =
   | "quote_in_own_commodity"
   | "unbalanced"
   | "unbalanced_merge"
+  | "merge_moved_date"
   | "budget_sign_flip"
   | "inverted_spread"
   | "later_valuation_exists"

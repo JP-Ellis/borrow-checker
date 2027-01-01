@@ -745,6 +745,8 @@ pub struct MergeTransactionsArgs {
     pub survivor: String,
     /// Transaction merged into the survivor.
     pub absorbed: String,
+    /// Mark the survivor `Flagged`, whatever state the two were in.
+    pub flag: bool,
 }
 
 /// Arguments for the `unmerge_transaction` command.

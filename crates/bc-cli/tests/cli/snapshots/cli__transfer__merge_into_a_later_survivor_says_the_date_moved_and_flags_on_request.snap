@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/transfer.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Merged [TRANSACTION_ID] into [TRANSACTION_ID].
+----- stderr -----
+warning: merge moved the date from 2026-03-04 to 2026-03-02

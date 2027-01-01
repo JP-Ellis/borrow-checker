@@ -14,6 +14,9 @@ pub struct MergeArgs {
     pub survivor: String,
     /// The transaction to fuse into the survivor.
     pub absorbed: String,
+    /// Mark the merged transaction as flagged, for review.
+    #[arg(long)]
+    pub flag: bool,
 }
 
 /// Arguments for `unmerge`.
@@ -36,12 +39,17 @@ pub struct SuggestArgs;
 /// Returns [`crate::error::CliError`] if an ID is invalid or the merge is rejected.
 #[inline]
 pub async fn merge(args: MergeArgs, ctx: &AppContext) -> CliResult<()> {
-    let MergeArgs { survivor, absorbed } = args;
+    let MergeArgs {
+        survivor,
+        absorbed,
+        flag,
+    } = args;
     let reply = ctx
         .backend
         .call::<commands::MergeTransactions>(commands::MergeTransactionsArgs {
             survivor: survivor.clone(),
             absorbed: absorbed.clone(),
+            flag,
         })
         .await?;
     emit(ctx, &reply, |&()| {

@@ -502,6 +502,10 @@ pub enum Event {
         survivor_metadata_before: Metadata,
         /// Survivor's reconciliation state before the merge (restored on unmerge).
         survivor_reconciliation_before: Reconciliation,
+        /// Whether the merge flagged the survivor. Absent from events stored
+        /// before a merge could, which reads as `false`.
+        #[serde(default)]
+        flagged: bool,
     },
     /// A previous merge on `survivor_id` was reversed, restoring `absorbed_id`.
     TransactionUnmerged {
@@ -1640,6 +1644,7 @@ mod tests {
             survivor_tags_before: Vec::new(),
             survivor_metadata_before: bc_models::Metadata::default(),
             survivor_reconciliation_before: bc_models::Reconciliation::Unreconciled,
+            flagged: true,
         };
 
         assert_eq!(event.kind(), "TransactionsMerged");

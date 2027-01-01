@@ -143,6 +143,8 @@ pub enum WarningKind {
     Unbalanced,
     /// A merged transaction does not balance.
     UnbalancedMerge,
+    /// A merge moved the surviving transaction to an earlier date.
+    MergeMovedDate,
     /// A budget revision's target has the opposite sign to a neighbour's.
     BudgetSignFlip,
     /// A posting's spread ends before it starts.

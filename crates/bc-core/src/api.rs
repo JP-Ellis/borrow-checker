@@ -1063,6 +1063,7 @@ impl From<&Warning> for bc_api::Warning {
             Warning::BalanceDrift(ref drift) => (Kind::BalanceDrift, Some(&drift.account_id)),
             Warning::Unbalanced { .. } => (Kind::Unbalanced, None),
             Warning::UnbalancedMerge { .. } => (Kind::UnbalancedMerge, None),
+            Warning::MergeMovedDate { .. } => (Kind::MergeMovedDate, None),
             Warning::BudgetSignFlip { .. } => (Kind::BudgetSignFlip, None),
         };
         let amounts = if let Warning::Unbalanced { ref surplus } = *warning {
@@ -1387,6 +1388,10 @@ mod tests {
     #[case::unbalanced_merge(crate::Warning::UnbalancedMerge {
         residual: Amount::new(dec!(1.50), CommodityCode::new("AUD")),
     }, WarningKind::UnbalancedMerge, false)]
+    #[case::merge_moved_date(crate::Warning::MergeMovedDate {
+        from: jiff::civil::date(2026, 2, 1),
+        to: jiff::civil::date(2026, 1, 31),
+    }, WarningKind::MergeMovedDate, false)]
     #[case::budget_sign_flip(crate::Warning::BudgetSignFlip {
         budget_id: bc_models::BudgetId::new(),
         effective_from: jiff::civil::date(2026, 1, 1),
