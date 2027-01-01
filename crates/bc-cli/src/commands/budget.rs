@@ -76,12 +76,16 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "reset-to-zero")]
         rollover: RolloverArg,
         /// Date the initial revision takes effect (YYYY-MM-DD); defaults to today.
+        /// Inside a calendar period, the first target counts for the days left.
         #[arg(long)]
         effective: Option<String>,
     },
     /// Change a budget from a date on, keeping its earlier figures.
     ///
-    /// Adds a revision in force from --effective until the next one. A field
+    /// Adds a revision in force from --effective until the next one. Budget
+    /// periods follow the calendar, so a date inside a period splits it: each
+    /// revision's target counts for its share of the days. A change of --period
+    /// starts a new period on that date, as any custom period does. A field
     /// left out keeps its value in the revision in force on that date, or in
     /// the first revision when the date precedes them all. A date that already
     /// starts a revision is refused.

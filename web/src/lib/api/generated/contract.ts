@@ -621,7 +621,7 @@ export type BudgetStatusArgs = {
  * Figures are in `commodity`, except as `mixed` rows note.
  */
 export type BudgetStatusRow = {
-  /** The budget, with the revision governing the window. */
+  /** The budget, with the revision governing the date asked about. */
   budget: BudgetInfo,
   /**
    * First day of the budget's period. Equals `window_end` when no revision
