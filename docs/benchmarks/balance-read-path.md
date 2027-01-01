@@ -11,12 +11,6 @@ The measurement sections name the read-path code as it stood when measured:
 resolved-leg stream (`resolved_transactions` in `crates/bc-core/src/legs.rs`)
 replaces all three.
 
-An earlier run of the same suite against the same fixtures was taken while the
-machine was under other load. **All 15 cells were 39–62% slower in that run**
-(criterion `change` intervals, every one `p < 0.05`), confirming those figures
-were contention-inflated upper bounds. They have been replaced throughout; no
-verdict changed, but every margin narrowed.
-
 **Determinism, precisely.** The generator's *ledger shape* is deterministic
 (seed 42): transaction count, dates, account assignment, elision, and skew
 reproduce exactly across runs, and regenerating the fixtures reproduced the
@@ -136,9 +130,7 @@ separate them cleanly:
   constant is flat to within 1.3%.
 
 So the superlinearity lives on the *history* axis, exactly where an unbounded
-residual load predicts it, and not on the density axis. (The earlier
-contended run showed drift on both steps, +49% then +20%; that upper step's
-drift was contention, not scaling.) T0's lower constant — 7.54 µs against
+residual load predicts it, and not on the density axis. T0's lower constant — 7.54 µs against
 ~10.5 µs at both larger tiers — remains **unexplained**, plausibly cache
 residency at 6 MB of database. Nothing here measures that, so it is left open.
 
@@ -413,9 +405,8 @@ JUSTIFIED** on the first branch.
 its pre-registered inference must be drawn.** `net_worth` / `default_balances`
 is **0.94×** at T1 (257.68 vs 274.15 ms); 0.88× at T0 and 0.98× at T2.
 `net_worth` is *at or below parity* with the set-based pass at every tier,
-nowhere near the 2× that would indict the N+1. The idle-machine numbers put
-the two within 6% of each other at T1 and within 3% at T2 — closer to parity
-than the contended run suggested, and the same conclusion.
+nowhere near the 2× that would indict the N+1. The two are
+within 6% of each other at T1 and within 3% at T2.
 
 **Inference: the N+1 is not the dominant term. The postings scan is.**
 
@@ -452,12 +443,9 @@ per amount, a `Decimal` parse, and `HashMap` churn. A **2.8×**
 constant-factor win in the *existing* pass puts T1 under the 100 ms bar
 (274.15 / 2.8 = 97.9 ms) with no cache and no invalidation surface at all.
 
-**This is the number the quiet re-run moved most, and it moves the argument
-with it.** The contended figures implied a 6.25× win was needed, which is a
-demanding target for constant-factor work. 2.8× is not: borrowed decode and
-avoiding one `String` allocation per posting could plausibly deliver it
-alone. The case for trying remedy 1 before committing to the cache is
-correspondingly stronger.
+A 2.8× win is within reach of constant-factor work: borrowed decode and avoiding
+one `String` allocation per posting could plausibly deliver it alone. That
+favours trying remedy 1 before committing to the cache.
 
 So the honest statement is narrower than the verdict suggests:
 
@@ -516,8 +504,7 @@ as the divergence oracle.
 
 All three issues clear their pre-registered thresholds at T1 by 2.6–3.5×, well
 outside criterion's variance brackets (±0.9% to ±4.4%). No verdict turned on a
-close call. Re-measuring on an idle machine roughly halved every figure and so
-halved every margin, but changed no verdict.
+close call.
 
 But two of the three need their *rationale* corrected:
 

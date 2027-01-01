@@ -98,12 +98,12 @@ The core owns two layers:
 | `events` | Append-only event log — never updated, never deleted |
 | `accounts` | Projected read model |
 | `transactions` | Projected read model |
-| `balances` | Projected read model (table exists in M1 schema as a planned cache; M1 queries the `postings` table live — this cache will be populated in a later milestone for performance) |
-| `budgets` | Projected read model — budget lines anchored to accounts _(delivered in Milestone 5)_ |
-| `asset_valuations` | Projected read model — the history of who assessed a value and when; no balance is read from it _(delivered in Milestone 5A)_ |
-| `asset_depreciations` | Projected read model — depreciation history per asset account _(delivered in Milestone 5A)_ |
-| `loan_terms` | Projected read model — loan terms per asset account _(delivered in Milestone 5A)_ |
-| `import_profiles` | Account-bound importer configurations _(delivered in Milestone 2)_ |
+| `balances` | Unused table in the initial schema. Balances are summed live from `postings` |
+| `budgets` | Projected read model — budget lines anchored to accounts |
+| `asset_valuations` | Projected read model — the history of who assessed a value and when; no balance is read from it |
+| `asset_depreciations` | Projected read model — depreciation history per asset account |
+| `loan_terms` | Projected read model — loan terms per asset account |
+| `import_profiles` | Account-bound importer configurations |
 | `meta` | Schema version, user preferences, last-sync cursor |
 
 **Event vocabulary:**
@@ -170,7 +170,7 @@ An import profile carries a name, an importer identifier and a config blob. It h
 
 The primary hierarchy can only express one grouping at a time. Cross-cutting concerns — ownership (mine / partner / shared), institution grouping across types, liquidity flags — are expressed as tag references on accounts.
 
-Tags are first-class entities stored in a `tags` table with `id`, `name`, `parent_id` (self-referential for tag hierarchy), and `description`. `Account` holds `tag_ids: Vec<TagId>` — stable opaque references that survive renames. Human-readable paths are derived on demand via `TagForest::path_of(id) -> TagPath`: a `TagPath` is an ordered sequence of non-empty segments (`["institution", "commbank"]`) that serialises as a colon-joined string (`institution:commbank`).
+Tags are first-class entities stored in a `tags` table with `id`, `name`, `parent_id` (self-referential for tag hierarchy), and `description`. `Account` holds `tag_ids: Vec<TagId>` — stable opaque references that survive renames. Human-readable paths are derived on demand via `TagForest::path_of(id) -> Option<TagPath>`: a `TagPath` is an ordered sequence of non-empty segments (`["institution", "commbank"]`) that serialises as a colon-joined string (`institution:commbank`).
 
 Across the API every tag is a `TagInfo { id, path }`: reads fill `path` from the forest, and writes read only `id`, so a rename never invalidates what a client holds.
 
@@ -208,9 +208,8 @@ because they carry invariants or drive computation. Beancount draws the same
 line — `cost` and `price` are syntax, metadata is the escape hatch.
 
 **Reconciliation is the only status axis.** `enum Reconciliation { Unreconciled, Flagged, Reconciled }`.
-An earlier `Pending / Cleared / Voided` conflated three separate concerns:
-finalisation is now *structural* (derived balance), voiding is a reversal link,
-and reconciliation is what remains. `Flagged` is an attention marker.
+Finalisation is structural (a derived balance), and voiding is a reversal link.
+`Flagged` is an attention marker.
 
 **Balance is derived, never stored.** `balanced()` sums posting weights to
 zero per commodity after resolving an elided leg. It is false when there are no
@@ -232,7 +231,7 @@ still reports false when more than one commodity remains, so a
 multi-commodity residual is flagged while still counting toward balances —
 warn, don't block.
 
-**Stale edits are refused.** `edit_transaction` carries the base the editor
+**Stale edits are refused.** `edit_if_unchanged` carries the base the editor
 loaded; if the stored transaction has moved on, the save fails with a
 conflict and the draft stays on screen. Stale-base refusals are the only
 blocking checks outside unrepresentable states; `transaction apply` applies
@@ -467,7 +466,6 @@ Formats are importer plugins under `plugins/`, built against `bc-sdk`. Post-v1 f
 ```rust
 pub trait Importer {
     fn name(&self) -> &str;
-    fn detect(&self, bytes: &[u8]) -> bool;  // format / profile-aware sniffing
     fn import(&self, config: &ImportConfig) -> Result<ImportOutput, ImportError>;
     fn validate(&self, config: &ImportConfig) -> Result<(), ImportError>;
     fn source_location(&self, config: &ImportConfig) -> Result<StatementLocation, ImportError>;
@@ -488,7 +486,7 @@ Account **path → id** resolution happens later, in `bc-core` at persistence ti
 
 A commodity code crossing the ABI is **final**. An importer applies its own aliases (Beancount's and CSV's `commodity_aliases`, resolved at the directive's date) before it emits a code, and the host resolves the code as given.
 
-> **Option C factory pattern** — foundations implemented in Milestone 2, full plugin registry deferred to Milestone 6. `ImporterFactory` (in `bc-core`) holds two fn pointers: `fn(&[u8]) -> bool` for stateless format-level detection and `fn() -> Box<dyn Importer>` for instance creation. `ImporterRegistry` stores a list of factories and provides `detect_format`, `create_for_name`, and `create_for_bytes`. Each format crate exposes a free `importer_factory()` function. The `Importer::detect(&self, ...)` method is retained for profile-aware detection after an instance is configured with a specific account's import profile.
+> **Importer factories.** `ImporterFactory` (in `bc-core`) pairs an importer's name with a constructor. `ImporterRegistry` holds the factories, and `create_for_name` returns a fresh importer by name.
 
 ### 5.3 Import Profiles
 
@@ -514,7 +512,7 @@ opaque `config` blob and stamped onto the emitted leg.
 
 **Overlapping exports.** Some banks only export the full history, so each new file repeats the last one. A CSV profile with `files_overlap = true` counts a row that several files hold as often as it occurs in the file that repeats it most. The importer merges the files before the host allocates occurrences, so the rows an earlier run stored keep their slots and only the new ones import. A file may add backdated rows or omit a row an older file held. The omitted row stays in the ledger. Each file must list every row of the days it covers: two equal purchases on a day split between files would count as one.
 
-Multiple profiles can reference the same importer with different configuration. All CLI/TUI/GUI import operations work on profiles, not raw importers.
+Multiple profiles can reference the same importer with different configuration. All CLI and web import operations work on profiles, not raw importers.
 
 > **Deduplication:** Import idempotency is provided by per-**posting** source
 > references (`transaction_sources`), not per-transaction. Every persisted leg
@@ -673,7 +671,7 @@ ______________________________________________________________________
 
 - **`bc-plugins`**: WASM host runtime using [wasmtime](https://wasmtime.dev/) directly, with the guest interface described in WIT and bound via `wit-bindgen`
 - **`bc-sdk`**: Standalone crate published to crates.io. Plugin authors depend on this, compile to `wasm32-wasip2`, and distribute a single `.wasm` file.
-- **Plugin discovery**: `~/.config/borrow-checker/plugins/` (configurable). A `plugins.toml` manifest lists enabled plugins and their configuration.
+- **Plugin discovery**: plugins load from `BORROW_CHECKER_PLUGIN_DIR`, then the directories in the `[plugins] dirs` config key, then `~/.local/share/borrow-checker/plugins/`.
 
 ### 6.2 ABI Versioning
 
@@ -862,17 +860,20 @@ borrow-checker import rejected release <id>...
 borrow-checker sync --profile <name> | --all [--dry-run]
 borrow-checker export --format beancount [--level working|archive] [--period <period> [--date <date>] | [--from <date>] [--until <date>]] [--query <query>] [-o <path>] [--force]
 borrow-checker report [net-worth|summary|categories]
-borrow-checker budget [list|create|archive|status|update]
+borrow-checker budget [list|create|revise|archive|status|update]
 borrow-checker tag [create|rename|delete|list]
 borrow-checker meta [register|list|retype|rename|delete]
 borrow-checker commodity [list|create|update|delete]
 borrow-checker merge <survivor> <absorbed> [--flag]
 borrow-checker unmerge <transaction>
 borrow-checker suggest-transfers
-borrow-checker backup [list|delete|rekey]
+borrow-checker backup [create|list|delete|rekey]
 borrow-checker restore <backup>
 borrow-checker plugin [install|list|remove]
 borrow-checker serve [--bind <addr>] [--open]
+borrow-checker login [<url>] [--with-token]
+borrow-checker logout [<url>] [--everywhere]
+borrow-checker token [create|list|revoke]
 borrow-checker completions <bash|elvish|fish|powershell|zsh>
 ```
 
