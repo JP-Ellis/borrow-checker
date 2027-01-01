@@ -32,7 +32,7 @@ fn json_of(cmd: &mut assert_cmd::Command) -> serde_json::Value {
 /// removing it — `transaction add` requires at least two postings, so a
 /// one-leg transaction is built via `add` then `edit --remove`.
 #[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
-fn one_posting_transaction(ctx: &TestContext, account: &str, amount: i64) -> String {
+fn one_posting_transaction(ctx: &TestContext, account: &str, amount: i64, date: &str) -> String {
     ctx.command()
         .args(["account", "create", account])
         .output()
@@ -49,7 +49,7 @@ fn one_posting_transaction(ctx: &TestContext, account: &str, amount: i64) -> Str
         "transaction",
         "add",
         "--date",
-        "2026-03-01",
+        date,
         "--description",
         "one-leg row",
         "--posting",
@@ -114,11 +114,27 @@ fn unmerge_invalid_id_errors() {
 #[test]
 fn merge_unequal_legs_warns() {
     let ctx = TestContext::new();
-    let debit = one_posting_transaction(&ctx, "Assets:Checking", -100);
-    let credit = one_posting_transaction(&ctx, "Assets:Mortgage", 90);
+    let debit = one_posting_transaction(&ctx, "Assets:Checking", -100, "2026-03-01");
+    let credit = one_posting_transaction(&ctx, "Assets:Mortgage", 90, "2026-03-01");
     let mut cmd = ctx.command();
     cmd.args(["merge", &debit, &credit]);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+#[test]
+fn merge_into_a_later_survivor_says_the_date_moved_and_flags_on_request() {
+    let ctx = TestContext::new();
+    let late = one_posting_transaction(&ctx, "Assets:Checking", -100, "2026-03-04");
+    let early = one_posting_transaction(&ctx, "Assets:Mortgage", 100, "2026-03-02");
+    let mut cmd = ctx.command();
+    cmd.args(["merge", &late, &early, "--flag"]);
+    cmd_snapshot!(ctx, &mut cmd);
+
+    let listed = json_of(ctx.command().args(["--json", "transaction", "list"]));
+    let status = listed
+        .pointer("/value/0/transaction/reconciliation")
+        .and_then(serde_json::Value::as_str);
+    assert_eq!(status, Some("Flagged"), "{listed:?}");
 }
 
 /// The message of each entry in the reply's `warnings`.
@@ -140,8 +156,8 @@ fn warning_strings(merged: &serde_json::Value) -> Vec<&str> {
 #[test]
 fn merge_unequal_legs_json_warnings() {
     let ctx = TestContext::new();
-    let debit = one_posting_transaction(&ctx, "Assets:Checking", -100);
-    let credit = one_posting_transaction(&ctx, "Assets:Mortgage", 90);
+    let debit = one_posting_transaction(&ctx, "Assets:Checking", -100, "2026-03-01");
+    let credit = one_posting_transaction(&ctx, "Assets:Mortgage", 90, "2026-03-01");
     let merged = json_of(ctx.command().args(["--json", "merge", &debit, &credit]));
     let warnings = warning_strings(&merged);
     assert_eq!(warnings.len(), 1, "{merged:?}");

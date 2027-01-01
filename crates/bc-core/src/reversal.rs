@@ -662,13 +662,13 @@ mod tests {
         let reversal = if matches!(write, Write::Merge) {
             let reversal = svc.reverse(original.id()).await.expect("reverse");
             transfers
-                .merge(original.id(), other.id())
+                .merge(original.id(), other.id(), false)
                 .await
                 .expect("merge");
             reversal
         } else {
             transfers
-                .merge(original.id(), other.id())
+                .merge(original.id(), other.id(), false)
                 .await
                 .expect("merge");
             let reversal = svc.reverse(original.id()).await.expect("reverse");
@@ -1170,7 +1170,7 @@ mod tests {
             }
         };
         let result = TransferService::new(pool.clone())
-            .merge(survivor, absorbed)
+            .merge(survivor, absorbed, false)
             .await;
 
         let expected = format!("{named} {reason} and cannot be merged");

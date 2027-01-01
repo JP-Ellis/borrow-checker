@@ -477,8 +477,8 @@ impl WarningKey {
     /// Returns the dedup key for `warning`, or `None` for a variant this
     /// module does not dedup at collection: [`Warning::PostingIntoArchivedAccount`]
     /// is deduped upstream, and [`Warning::Unbalanced`],
-    /// [`Warning::UnbalancedMerge`] and [`Warning::BudgetSignFlip`] never
-    /// arise here. [`Warning::BalanceDrift`]
+    /// [`Warning::UnbalancedMerge`], [`Warning::MergeMovedDate`] and
+    /// [`Warning::BudgetSignFlip`] never arise here. [`Warning::BalanceDrift`]
     /// is never deduped: each drift is a distinct finding.
     fn of(warning: &Warning) -> Option<Self> {
         match *warning {
@@ -517,6 +517,7 @@ impl WarningKey {
             | Warning::DepreciationInOtherCommodity { .. }
             | Warning::Unbalanced { .. }
             | Warning::UnbalancedMerge { .. }
+            | Warning::MergeMovedDate { .. }
             | Warning::BalanceDrift(_)
             | Warning::BudgetSignFlip { .. } => None,
         }
@@ -4819,6 +4820,7 @@ mod tests {
                 | Warning::DepreciationInOtherCommodity { .. }
                 | Warning::Unbalanced { .. }
                 | Warning::UnbalancedMerge { .. }
+                | Warning::MergeMovedDate { .. }
                 | Warning::BalanceDrift(_)
                 | Warning::BudgetSignFlip { .. } => None,
             })

@@ -94,6 +94,14 @@ pub enum Warning {
         /// The survivor's leg plus the absorbed leg, in their shared commodity.
         residual: bc_models::Amount,
     },
+    /// A merge that moved the survivor to the absorbed transaction's earlier
+    /// date.
+    MergeMovedDate {
+        /// The survivor's date before the merge.
+        from: Date,
+        /// The survivor's date after the merge.
+        to: Date,
+    },
     /// A budget revision's target sign differs from an adjacent revision's.
     ///
     /// Usually a sign-convention slip, such as an income target entered as
@@ -405,6 +413,9 @@ impl std::fmt::Display for Warning {
                 residual.value(),
                 residual.commodity()
             ),
+            Self::MergeMovedDate { from, to } => {
+                write!(f, "merge moved the date from {from} to {to}")
+            }
             Self::BudgetSignFlip {
                 effective_from,
                 neighbour_effective_from,

@@ -864,7 +864,7 @@ borrow-checker budget [list|create|archive|status|update]
 borrow-checker tag [create|rename|delete|list]
 borrow-checker meta [register|list|retype|rename|delete]
 borrow-checker commodity [list|create|update|delete]
-borrow-checker merge <survivor> <absorbed>
+borrow-checker merge <survivor> <absorbed> [--flag]
 borrow-checker unmerge <transaction>
 borrow-checker suggest-transfers
 borrow-checker backup [list|delete|rekey]

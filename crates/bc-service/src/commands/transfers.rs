@@ -19,14 +19,21 @@ impl Handle<bc_api::commands::MergeTransactions> for AppState {
         &self,
         args: bc_api::commands::MergeTransactionsArgs,
     ) -> Result<Reply<()>, bc_api::BcError> {
-        let bc_api::commands::MergeTransactionsArgs { survivor, absorbed } = args;
+        let bc_api::commands::MergeTransactionsArgs {
+            survivor,
+            absorbed,
+            flag,
+        } = args;
         let survivor_id = bc_models::TransactionId::from_str(&survivor).map_err(|e| {
             bc_api::BcError::Validation(format!("invalid transaction ID '{survivor}': {e}"))
         })?;
         let absorbed_id = bc_models::TransactionId::from_str(&absorbed).map_err(|e| {
             bc_api::BcError::Validation(format!("invalid transaction ID '{absorbed}': {e}"))
         })?;
-        let warned = self.transfers.merge(&survivor_id, &absorbed_id).await?;
+        let warned = self
+            .transfers
+            .merge(&survivor_id, &absorbed_id, flag)
+            .await?;
         Ok(Reply::with_warnings((), &warned.warnings))
     }
 }

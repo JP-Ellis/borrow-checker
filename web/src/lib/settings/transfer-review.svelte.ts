@@ -104,6 +104,7 @@ export class TransferReview {
       const { warnings } = await call('merge_transactions', {
         survivor: pair.debit,
         absorbed: pair.credit,
+        flag: false,
       });
       this.#list = this.#list?.filter((other) => pairKey(other) !== pairKey(pair));
       const undo = this.#undoAction(pair.debit);

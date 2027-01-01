@@ -33,6 +33,8 @@ struct SurvivorSnapshot {
     metadata: bc_models::Metadata,
     /// Survivor's reconciliation state before the merge.
     reconciliation: bc_models::Reconciliation,
+    /// Whether the merge was asked to flag its result.
+    flagged: bool,
 }
 
 impl Service {
@@ -59,12 +61,20 @@ impl Service {
     /// The two postings need not be equal and opposite: "warn, don't block"
     /// means a pair that leaves a residual still merges, and the residual
     /// comes back as a [`Warning::UnbalancedMerge`] rather than blocking the
-    /// write. A later `transaction edit --add` can balance it.
+    /// write. A later `transaction edit --add` can balance it. A survivor that
+    /// takes the absorbed transaction's earlier date comes back as a
+    /// [`Warning::MergeMovedDate`].
     ///
     /// # Arguments
     ///
     /// * `survivor_id` - The transaction that survives (its ID and user fields persist).
     /// * `absorbed_id` - The transaction fused into the survivor.
+    /// * `flag` - Marks the survivor `Flagged`, whatever state the two were in.
+    ///   Otherwise it keeps the more settled of the two states.
+    ///
+    /// # Returns
+    ///
+    /// The warnings the merge raised.
     ///
     /// # Errors
     ///
@@ -84,6 +94,7 @@ impl Service {
         &self,
         survivor_id: &TransactionId,
         absorbed_id: &TransactionId,
+        flag: bool,
     ) -> BcResult<Warned<()>> {
         if survivor_id == absorbed_id {
             return Err(BcError::NotMergeable {
@@ -95,7 +106,7 @@ impl Service {
 
         let survivor = txs.find_by_id(survivor_id).await?;
         let absorbed = txs.find_by_id(absorbed_id).await?;
-        let warning = check_mergeable(&survivor, &absorbed)?;
+        let unbalanced = check_mergeable(&survivor, &absorbed)?;
 
         let absorbed_posting =
             absorbed
@@ -112,13 +123,12 @@ impl Service {
             absorbed_refs.iter().map(|r| r.id().clone()).collect();
 
         let new_date = survivor.date().min(absorbed.date());
-        let new_reconciliation = if reconciliation_rank(absorbed.reconciliation())
-            > reconciliation_rank(survivor.reconciliation())
-        {
-            absorbed.reconciliation()
-        } else {
-            survivor.reconciliation()
-        };
+        let moved_date = (new_date != survivor.date()).then(|| Warning::MergeMovedDate {
+            from: survivor.date(),
+            to: new_date,
+        });
+        let new_reconciliation =
+            merged_reconciliation(survivor.reconciliation(), absorbed.reconciliation(), flag);
 
         let snapshot = crate::events::AbsorbedTransaction {
             id: absorbed_id.clone(),
@@ -142,6 +152,7 @@ impl Service {
             survivor_tags_before: survivor.tag_ids().to_vec(),
             survivor_metadata_before: survivor.metadata().clone(),
             survivor_reconciliation_before: survivor.reconciliation(),
+            flagged: flag,
         };
 
         let survivor_str = survivor_id.to_string();
@@ -210,7 +221,7 @@ impl Service {
         )
         .await?;
 
-        // Update the survivor header: earliest date, most-settled reconciliation.
+        // Update the survivor header: earliest date, merged reconciliation.
         sqlx::query("UPDATE transactions SET date = ?, reconciliation = ? WHERE id = ?")
             .bind(new_date.to_string())
             .bind(crate::db::to_db_str(new_reconciliation)?)
@@ -239,7 +250,10 @@ impl Service {
 
         crate::reversal::refresh_reversals(&mut db_tx, survivor_id).await?;
         db_tx.commit().await?;
-        Ok(Warned::new((), warning.into_iter().collect()))
+        Ok(Warned::new(
+            (),
+            unbalanced.into_iter().chain(moved_date).collect(),
+        ))
     }
 
     /// Reverses the most recent un-reversed merge on `survivor_id`.
@@ -292,6 +306,7 @@ impl Service {
                         survivor_tags_before,
                         survivor_metadata_before,
                         survivor_reconciliation_before,
+                        flagged,
                         ..
                     } = event
                     {
@@ -302,6 +317,7 @@ impl Service {
                             tags: survivor_tags_before,
                             metadata: survivor_metadata_before,
                             reconciliation: survivor_reconciliation_before,
+                            flagged,
                         });
                     }
                 }
@@ -454,19 +470,17 @@ impl Service {
             .bind(merged_date.to_string())
             .execute(&mut *db_tx)
             .await?;
-        let merged_reconciliation = if reconciliation_rank(absorbed.reconciliation)
-            > reconciliation_rank(snapshot.reconciliation)
-        {
-            absorbed.reconciliation
-        } else {
-            snapshot.reconciliation
-        };
+        let written_reconciliation = merged_reconciliation(
+            snapshot.reconciliation,
+            absorbed.reconciliation,
+            snapshot.flagged,
+        );
         sqlx::query(
             "UPDATE transactions SET reconciliation = ? WHERE id = ? AND reconciliation = ?",
         )
         .bind(crate::db::to_db_str(snapshot.reconciliation)?)
         .bind(&survivor_str)
-        .bind(crate::db::to_db_str(merged_reconciliation)?)
+        .bind(crate::db::to_db_str(written_reconciliation)?)
         .execute(&mut *db_tx)
         .await?;
 
@@ -670,6 +684,31 @@ fn check_mergeable(survivor: &Transaction, absorbed: &Transaction) -> BcResult<O
     Ok(Some(Warning::UnbalancedMerge {
         residual: amount_a.add_unchecked(amount_b),
     }))
+}
+
+/// Returns the reconciliation state a merge writes to the survivor.
+///
+/// # Arguments
+///
+/// * `survivor` - The survivor's state before the merge.
+/// * `absorbed` - The absorbed transaction's state.
+/// * `flag` - Whether the merge was asked to flag its result.
+///
+/// # Returns
+///
+/// `Flagged` if `flag` is set, and the more settled of the two states if not.
+fn merged_reconciliation(
+    survivor: bc_models::Reconciliation,
+    absorbed: bc_models::Reconciliation,
+    flag: bool,
+) -> bc_models::Reconciliation {
+    if flag {
+        bc_models::Reconciliation::Flagged
+    } else if reconciliation_rank(absorbed) > reconciliation_rank(survivor) {
+        absorbed
+    } else {
+        survivor
+    }
 }
 
 /// Ranks reconciliation states so a merge can keep the most-settled one.
@@ -1081,7 +1120,7 @@ mod db_tests {
         let credit = leg(&pool, &mortgage, 100, date(2025, 6, 27)).await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
 
         // Survivor now holds both postings; absorbed is gone.
         assert_eq!(posting_count(&pool, &debit).await, 2);
@@ -1117,7 +1156,10 @@ mod db_tests {
         let b = leg(&pool, &mortgage, 90, date(2025, 6, 27)).await;
         let svc = Service::new(pool.clone());
 
-        let warned = svc.merge(&a, &b).await.expect("unequal pair still merges");
+        let warned = svc
+            .merge(&a, &b, false)
+            .await
+            .expect("unequal pair still merges");
         assert_eq!(
             warned.warnings,
             vec![Warning::UnbalancedMerge {
@@ -1132,6 +1174,78 @@ mod db_tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn a_merge_warns_only_when_it_moves_the_survivors_date(pool: SqlitePool) {
+        let savings = account(&pool, "Savings").await;
+        let mortgage = account(&pool, "Mortgage").await;
+        let (early, late) = (date(2025, 6, 26), date(2025, 6, 27));
+        let svc = Service::new(pool.clone());
+        let txs = crate::TransactionService::new(pool.clone());
+
+        for ((debit, credit), survivor_date, absorbed_date, expected) in [
+            ((-100, 100), early, late, vec![]),
+            ((-200, 200), early, early, vec![]),
+            (
+                (-300, 300),
+                late,
+                early,
+                vec![Warning::MergeMovedDate {
+                    from: late,
+                    to: early,
+                }],
+            ),
+        ] {
+            let survivor = leg(&pool, &savings, debit, survivor_date).await;
+            let absorbed = leg(&pool, &mortgage, credit, absorbed_date).await;
+            let warned = svc.merge(&survivor, &absorbed, false).await.expect("merge");
+            assert_eq!(warned.warnings, expected);
+            let stored = txs.find_by_id(&survivor).await.expect("find survivor");
+            assert_eq!(stored.date(), early);
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_flagged_merge_flags_the_survivor_until_unmerged(pool: SqlitePool) {
+        let savings = account(&pool, "Savings").await;
+        let mortgage = account(&pool, "Mortgage").await;
+        let svc = Service::new(pool.clone());
+        let txs = crate::TransactionService::new(pool.clone());
+
+        for ((debit, credit), before) in [
+            ((-100, 100), Reconciliation::Unreconciled),
+            ((-200, 200), Reconciliation::Reconciled),
+        ] {
+            let mut ids = Vec::new();
+            for (acct, amount) in [(&savings, debit), (&mortgage, credit)] {
+                ids.push(
+                    leg_with(
+                        &pool,
+                        acct,
+                        amount,
+                        date(2025, 6, 26),
+                        before,
+                        vec![],
+                        Metadata::default(),
+                    )
+                    .await,
+                );
+            }
+            let [survivor, absorbed] = ids.as_slice() else {
+                panic!("two legs");
+            };
+
+            svc.merge(survivor, absorbed, true).await.expect("merge");
+            let merged = txs.find_by_id(survivor).await.expect("find survivor");
+            assert_eq!(merged.reconciliation(), Reconciliation::Flagged);
+
+            svc.unmerge(survivor).await.expect("unmerge");
+            for id in [survivor, absorbed] {
+                let restored = txs.find_by_id(id).await.expect("find restored");
+                assert_eq!(restored.reconciliation(), before);
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn unmerge_restores_unequal_merge_exactly(pool: SqlitePool) {
         let savings = account(&pool, "Savings").await;
         let mortgage = account(&pool, "Mortgage").await;
@@ -1139,7 +1253,9 @@ mod db_tests {
         let b = leg(&pool, &mortgage, 90, date(2025, 6, 27)).await;
         let svc = Service::new(pool.clone());
 
-        svc.merge(&a, &b).await.expect("unequal pair still merges");
+        svc.merge(&a, &b, false)
+            .await
+            .expect("unequal pair still merges");
         let restored = svc.unmerge(&a).await.expect("unmerge");
         assert_eq!(restored, b, "the original absorbed id is restored");
 
@@ -1180,7 +1296,7 @@ mod db_tests {
         let debit = leg(&pool, &savings, -100, date(2025, 6, 26)).await;
         let credit = leg(&pool, &mortgage, 100, date(2025, 6, 27)).await;
         Service::new(pool.clone())
-            .merge(&debit, &credit)
+            .merge(&debit, &credit, false)
             .await
             .expect("merge");
 
@@ -1262,7 +1378,7 @@ mod db_tests {
         .await;
 
         Service::new(pool.clone())
-            .merge(&debit, &credit)
+            .merge(&debit, &credit, false)
             .await
             .expect("merge");
 
@@ -1304,7 +1420,7 @@ mod db_tests {
         .await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
 
         let merged_reconciliation: String =
             sqlx::query_scalar("SELECT reconciliation FROM transactions WHERE id = ?")
@@ -1381,7 +1497,7 @@ mod db_tests {
         .await;
 
         Service::new(pool.clone())
-            .merge(&debit, &credit)
+            .merge(&debit, &credit, false)
             .await
             .expect("merge should succeed despite the shared value_date label");
 
@@ -1421,7 +1537,7 @@ mod db_tests {
         let credit = leg(&pool, &mortgage, 100, date(2025, 6, 27)).await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
         let restored = svc.unmerge(&debit).await.expect("unmerge");
         assert_eq!(restored, credit, "the original absorbed id is restored");
 
@@ -1498,7 +1614,7 @@ mod db_tests {
         .await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
         let restored = svc.unmerge(&debit).await.expect("unmerge");
         assert_eq!(restored, credit, "the original absorbed id is restored");
 
@@ -1585,7 +1701,7 @@ mod db_tests {
         .await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
 
         // Simulate the user editing the survivor while it is merged: add a new tag
         // and re-date it (the merge had set the date to the 6-26 debit date).
@@ -1664,7 +1780,7 @@ mod db_tests {
         .await;
 
         let svc = Service::new(pool.clone());
-        svc.merge(&debit, &credit).await.expect("merge");
+        svc.merge(&debit, &credit, false).await.expect("merge");
 
         // Simulate the user annotating the survivor while it is merged.
         sqlx::query("INSERT INTO metadata_keys (key, value_type, created_at) VALUES (?, ?, ?)")
@@ -1739,7 +1855,7 @@ mod db_tests {
         let debit = leg(pool, &savings, -100, date(2025, 6, 26)).await;
         let credit = leg(pool, &mortgage, 100, date(2025, 6, 27)).await;
         Service::new(pool.clone())
-            .merge(&debit, &credit)
+            .merge(&debit, &credit, false)
             .await
             .expect("merge");
         let survivor = crate::TransactionService::new(pool.clone())

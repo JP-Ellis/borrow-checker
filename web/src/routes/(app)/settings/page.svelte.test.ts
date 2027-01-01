@@ -647,7 +647,9 @@ describe('transfers', () => {
     clickTwice(mergeButton(screen).element());
 
     await expect.poll(() => cards(screen).elements().length).toBe(1);
-    expect(sent('merge_transactions')).toEqual([{ survivor: 'debit-1', absorbed: 'credit-1' }]);
+    expect(sent('merge_transactions')).toEqual([
+      { survivor: 'debit-1', absorbed: 'credit-1', flag: false },
+    ]);
     expect(refreshed).toEqual(['catalog']);
     expect(writes.value).toBe(1);
     const [toast] = toasts.items;

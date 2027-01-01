@@ -508,7 +508,7 @@ mod tests {
         let merged: Reply<()> = reply(
             &state,
             commands::MergeTransactions::NAME,
-            json!({ "survivor": ids.first(), "absorbed": ids.last() }),
+            json!({ "survivor": ids.first(), "absorbed": ids.last(), "flag": false }),
         )
         .await;
 
