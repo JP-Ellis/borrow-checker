@@ -422,6 +422,9 @@ pub struct MetadataColumn {
 /// { "date_format": ["%d %b %y", "%d %B %y"] }
 /// ```
 ///
+/// `%b` also reads `Sept`, the one common English abbreviation with four
+/// letters.
+///
 /// Serializes back to a bare string when it holds one format. An empty array
 /// deserializes, and [`Config::validate`] rejects it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,9 +454,10 @@ impl DateFormats {
     /// reason it failed, when no format accepts the cell.
     #[inline]
     pub fn parse(&self, raw: &str) -> Result<jiff::civil::Date, String> {
+        let cell = shorten_sept(raw);
         let mut failures: Vec<String> = Vec::with_capacity(self.0.len());
         for format in &self.0 {
-            match jiff::civil::Date::strptime(format, raw) {
+            match jiff::civil::Date::strptime(format, cell.as_ref()) {
                 Ok(parsed) => return Ok(parsed),
                 Err(e) => failures.push(format!("\"{format}\": {e}")),
             }
@@ -467,6 +471,24 @@ impl DateFormats {
             ),
         })
     }
+}
+
+/// Rewrites the month `Sept` as `Sep`, because jiff's `%b` reads exactly three
+/// letters. `September` and every other cell come back unchanged.
+fn shorten_sept(raw: &str) -> Cow<'_, str> {
+    // ASCII lowercasing keeps every byte offset, so `at` also indexes `raw`.
+    let Some(at) = raw.to_ascii_lowercase().find("sept") else {
+        return Cow::Borrowed(raw);
+    };
+    let (before, rest) = raw.split_at(at);
+    let (month, after) = rest.split_at("sept".len());
+    if before.ends_with(char::is_alphabetic) || after.starts_with(char::is_alphabetic) {
+        return Cow::Borrowed(raw);
+    }
+    Cow::Owned(format!(
+        "{before}{}{after}",
+        month.trim_end_matches(['t', 'T'])
+    ))
 }
 
 impl From<&str> for DateFormats {
@@ -2610,6 +2632,18 @@ mod tests {
         let formats = DateFormats::from(vec!["%d %b %y".to_owned(), "%d %B %y".to_owned()]);
 
         assert_eq!(formats.parse(raw), Ok(expected));
+    }
+
+    #[rstest]
+    #[case::spaced("%d %b %y", "30 Sept 26")]
+    #[case::unseparated("%d%b%y", "30Sept26")]
+    #[case::leading("%b %d, %Y", "Sept 30, 2026")]
+    #[case::uppercase("%d-%b-%Y", "30-SEPT-2026")]
+    #[case::with_a_time("%Y-%b-%dT%H:%M", "2026-Sept-30T09:15")]
+    #[case::three_letters("%d %b %y", "30 Sep 26")]
+    #[case::full_name("%d %B %y", "30 September 26")]
+    fn september_reads_in_each_spelling(#[case] format: &str, #[case] raw: &str) {
+        assert_eq!(DateFormats::from(format).parse(raw), Ok(date(2026, 9, 30)));
     }
 
     #[test]
