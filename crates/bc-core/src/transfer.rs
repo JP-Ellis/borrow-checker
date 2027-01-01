@@ -1,6 +1,10 @@
 //! Transfer resolution: merge/unmerge two single-posting transactions and
 //! suggest candidate transfer pairs.
 
+use std::collections::HashSet;
+
+use bc_models::AccountId;
+use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::SourceRefId;
 use bc_models::Transaction;
@@ -495,6 +499,11 @@ impl Service {
     /// via `match_transfers`. Already-merged transactions (two or more
     /// postings) are naturally excluded.
     ///
+    /// Money leaving a liability for an asset is proposed only when the ledger
+    /// already holds a transfer in that direction between the same two
+    /// accounts. Otherwise it is usually a card purchase that equals an
+    /// unrelated deposit.
+    ///
     /// # Returns
     ///
     /// Proposed transfer pairs for user confirmation.
@@ -504,8 +513,8 @@ impl Service {
     /// Returns [`BcError`] on a database or data-parse failure.
     #[inline]
     pub async fn suggest_transfers(&self) -> BcResult<Vec<TransferSuggestion>> {
-        let rows: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(
-            "SELECT t.id, p.account_id, a.name, t.description, p.amount, p.commodity, t.date \
+        let rows: Vec<CandidateRow> = sqlx::query_as(
+            "SELECT t.id, p.account_id, a.name AS account_name, a.account_type, t.description, p.amount, p.commodity, t.date \
              FROM transactions t \
              JOIN postings p ON p.transaction_id = t.id \
              JOIN accounts a ON a.id = p.account_id \
@@ -517,30 +526,64 @@ impl Service {
         .await?;
 
         let mut candidates = Vec::with_capacity(rows.len());
-        for (raw_id, raw_account, account_name, narration, raw_amount, commodity, raw_date) in rows
-        {
-            let id = raw_id
+        for row in rows {
+            let id = row
+                .id
                 .parse::<TransactionId>()
                 .map_err(|e: bc_models::IdParseError| BcError::BadData(e.to_string()))?;
-            let account = raw_account
-                .parse::<bc_models::AccountId>()
+            let account = row
+                .account_id
+                .parse::<AccountId>()
                 .map_err(|e: bc_models::IdParseError| BcError::BadData(e.to_string()))?;
-            let value = raw_amount
+            let value = row
+                .amount
                 .parse::<rust_decimal::Decimal>()
                 .map_err(|e| BcError::BadData(e.to_string()))?;
-            let date = raw_date
+            let date = row
+                .date
                 .parse::<Date>()
                 .map_err(|e| BcError::BadData(e.to_string()))?;
             candidates.push(Candidate {
                 id,
                 account,
-                account_name,
-                amount: Amount::new(value, bc_models::CommodityCode::new(commodity)),
+                account_name: row.account_name,
+                account_type: crate::db::from_db_str(&row.account_type)?,
+                amount: Amount::new(value, bc_models::CommodityCode::new(row.commodity)),
                 date,
-                narration,
+                narration: row.description,
             });
         }
-        Ok(match_transfers(&candidates))
+        let known_draws = self.known_draws().await?;
+        Ok(match_transfers(&candidates, &known_draws))
+    }
+
+    /// Returns the `(liability, asset)` account pairs that a two-posting
+    /// transaction already moves money between, in that direction.
+    ///
+    /// A reversal does not count: reversing a card payment moves money from the
+    /// card to the bank.
+    async fn known_draws(&self) -> BcResult<HashSet<(AccountId, AccountId)>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT d.account_id, c.account_id \
+             FROM transactions t \
+             JOIN postings d ON d.transaction_id = t.id \
+             JOIN postings c ON c.transaction_id = t.id AND c.id <> d.id \
+             JOIN accounts da ON da.id = d.account_id \
+             JOIN accounts ca ON ca.id = c.account_id \
+             WHERE t.reverses IS NULL \
+               AND da.account_type = ? AND ca.account_type = ? \
+               AND (d.amount IS NULL OR d.amount LIKE '-%') \
+               AND (c.amount IS NULL OR c.amount NOT LIKE '-%') \
+               AND (SELECT COUNT(*) FROM postings p WHERE p.transaction_id = t.id) = 2",
+        )
+        .bind(crate::db::to_db_str(AccountType::Liability)?)
+        .bind(crate::db::to_db_str(AccountType::Asset)?)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(liability, asset)| Ok((liability.parse()?, asset.parse()?)))
+            .collect::<Result<_, bc_models::IdParseError>>()
+            .map_err(|e| BcError::BadData(e.to_string()))
     }
 }
 
@@ -763,15 +806,38 @@ impl TransferSuggestion {
     }
 }
 
+/// A [`Candidate`] as stored.
+#[derive(sqlx::FromRow)]
+struct CandidateRow {
+    /// The transaction ID.
+    id: String,
+    /// The lone posting's account ID.
+    account_id: String,
+    /// The display name of that account.
+    account_name: String,
+    /// The type of that account.
+    account_type: String,
+    /// The transaction's description.
+    description: String,
+    /// The lone posting's signed decimal amount.
+    amount: String,
+    /// The lone posting's commodity code.
+    commodity: String,
+    /// The transaction's value date.
+    date: String,
+}
+
 /// A single-posting transaction considered as a merge candidate.
 #[derive(Debug, Clone)]
 struct Candidate {
     /// The transaction ID.
     id: TransactionId,
     /// The account the lone posting debits or credits.
-    account: bc_models::AccountId,
+    account: AccountId,
     /// The display name of that account.
     account_name: String,
+    /// The type of that account.
+    account_type: AccountType,
     /// The lone posting's signed amount.
     amount: Amount,
     /// The transaction's value date.
@@ -780,87 +846,107 @@ struct Candidate {
     narration: String,
 }
 
+/// The most days between the two legs of a suggested transfer.
+const MAX_DAYS_APART: u32 = 7;
+
 /// Pairs candidates that look like the two legs of one transfer.
 ///
 /// Two candidates pair when they debit and credit **different** accounts; their
-/// amounts are equal in magnitude, opposite in sign, and share a commodity; the
-/// debit (negative) leg is dated on-or-before the credit (positive) leg; and the
-/// two dates are within seven days.
+/// amounts are equal in magnitude, opposite in sign, and share a commodity; and
+/// their dates are within [`MAX_DAYS_APART`] of each other, in either order. A
+/// card often shows a payment before the bank does. A pair that debits a
+/// liability and credits an asset must also be in `known_draws`.
 ///
-/// Matching is greedy and one-to-one: candidates are visited in the caller's
-/// order and each is paired at most once, so a leg never appears in more than one
-/// suggestion (avoiding a combinatorial blow-up when several equal transfers
-/// share a window).
+/// Each candidate is paired at most once, and the pairs with the closest dates
+/// are taken first. Ties go to the debit dated on or before its credit, and then
+/// to the caller's order.
 ///
 /// # Arguments
 ///
 /// * `candidates` - Single-posting transactions to consider, in a stable order.
+/// * `known_draws` - The `(liability, asset)` account pairs to allow.
 ///
 /// # Returns
 ///
-/// One [`TransferSuggestion`] per qualifying pair.
+/// One [`TransferSuggestion`] per chosen pair, in the order of its earliest
+/// candidate.
 #[must_use = "returns the suggested transfer pairs; nothing is linked"]
-fn match_transfers(candidates: &[Candidate]) -> Vec<TransferSuggestion> {
-    let mut out = Vec::new();
-    let mut paired: std::collections::HashSet<&TransactionId> = std::collections::HashSet::new();
+fn match_transfers(
+    candidates: &[Candidate],
+    known_draws: &HashSet<(AccountId, AccountId)>,
+) -> Vec<TransferSuggestion> {
+    let mut possible = Vec::new();
     for (i, a) in candidates.iter().enumerate() {
-        if paired.contains(&a.id) {
-            continue;
-        }
-        for b in candidates.iter().skip(i.saturating_add(1)) {
-            if paired.contains(&b.id) {
-                continue;
-            }
-            // A transfer moves money between two different accounts; an
-            // opposite-sign pair within one account (e.g. a charge and its
-            // refund) is not a transfer.
-            if a.account == b.account {
-                continue;
-            }
-            if a.amount.commodity() != b.amount.commodity() {
-                continue;
-            }
-            if a.amount.value().is_zero() {
-                continue;
-            }
-            #[expect(
-                clippy::arithmetic_side_effects,
-                reason = "financial negation: Decimal is bounded by the type"
-            )]
-            let opposite = a.amount.value() == -b.amount.value();
-            if !opposite {
-                continue;
-            }
+        for (j, b) in candidates.iter().enumerate().skip(i.saturating_add(1)) {
             let (debit, credit) = if a.amount.value().is_sign_negative() {
                 (a, b)
             } else {
                 (b, a)
             };
-            // Debit on-or-before credit, within 7 days.
-            let days = debit
-                .date
-                .until((Unit::Day, credit.date))
-                .map_or(i64::MIN, |span| i64::from(span.get_days()));
-            if !(0..=7).contains(&days) {
-                continue;
+            if let Some(days) = days_apart(debit, credit, known_draws) {
+                possible.push((days.unsigned_abs(), days < 0_i32, i, j, debit, credit));
             }
-            out.push(TransferSuggestion {
-                debit: debit.id.clone(),
-                credit: credit.id.clone(),
-                amount: credit.amount.clone(),
-                date_debit: debit.date,
-                date_credit: credit.date,
-                debit_account: debit.account_name.clone(),
-                credit_account: credit.account_name.clone(),
-                debit_narration: debit.narration.clone(),
-                credit_narration: credit.narration.clone(),
-            });
-            paired.insert(&a.id);
-            paired.insert(&b.id);
-            break;
         }
     }
-    out
+    possible
+        .sort_unstable_by_key(|&(distance, credit_first, i, j, ..)| (distance, credit_first, i, j));
+
+    let mut paired = HashSet::new();
+    let mut chosen = Vec::new();
+    for (_, _, i, j, debit, credit) in possible {
+        if paired.contains(&i) || paired.contains(&j) {
+            continue;
+        }
+        paired.extend([i, j]);
+        chosen.push((i, debit, credit));
+    }
+    chosen.sort_unstable_by_key(|&(i, ..)| i);
+    chosen
+        .into_iter()
+        .map(|(_, debit, credit)| TransferSuggestion {
+            debit: debit.id.clone(),
+            credit: credit.id.clone(),
+            amount: credit.amount.clone(),
+            date_debit: debit.date,
+            date_credit: credit.date,
+            debit_account: debit.account_name.clone(),
+            credit_account: credit.account_name.clone(),
+            debit_narration: debit.narration.clone(),
+            credit_narration: credit.narration.clone(),
+        })
+        .collect()
+}
+
+/// Returns the days from `debit` to `credit`, or `None` if the two cannot be one
+/// transfer. Negative when the credit is dated first.
+fn days_apart(
+    debit: &Candidate,
+    credit: &Candidate,
+    known_draws: &HashSet<(AccountId, AccountId)>,
+) -> Option<i32> {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "financial negation: Decimal is bounded by the type"
+    )]
+    let opposite = debit.amount.value() == -credit.amount.value();
+    // A charge and its refund in one account are opposite, but are no transfer.
+    if !opposite
+        || credit.amount.value().is_zero()
+        || debit.account == credit.account
+        || debit.amount.commodity() != credit.amount.commodity()
+    {
+        return None;
+    }
+    let days = debit.date.until((Unit::Day, credit.date)).ok()?.get_days();
+    if days.unsigned_abs() > MAX_DAYS_APART {
+        return None;
+    }
+    let is_draw =
+        debit.account_type == AccountType::Liability && credit.account_type == AccountType::Asset;
+    if is_draw && !known_draws.contains(&(debit.account.clone(), credit.account.clone())) {
+        return None;
+    }
+    Some(days)
 }
 
 #[cfg(test)]
@@ -1000,10 +1086,14 @@ mod db_tests {
     use crate::RawTransaction;
 
     async fn account(pool: &SqlitePool, name: &str) -> AccountId {
+        account_of(pool, name, AccountType::Asset).await
+    }
+
+    async fn account_of(pool: &SqlitePool, name: &str, account_type: AccountType) -> AccountId {
         crate::AccountService::new(pool.clone())
             .create()
             .name(name)
-            .account_type(AccountType::Asset)
+            .account_type(account_type)
             .call()
             .await
             .expect("create account")
@@ -1986,20 +2076,79 @@ mod db_tests {
         assert_eq!(s.debit_narration, "TRANSFER");
         assert_eq!(s.credit_narration, "TRANSFER");
     }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn suggests_liability_to_asset_once_the_ledger_holds_one(pool: SqlitePool) {
+        let transfers = Service::new(pool.clone());
+        let loan = account_of(&pool, "Loan", AccountType::Liability).await;
+        let bank = account(&pool, "Bank").await;
+        let first_out = leg(&pool, &loan, -500, date(2025, 3, 3)).await;
+        let first_in = leg(&pool, &bank, 500, date(2025, 3, 4)).await;
+        let next_out = leg(&pool, &loan, -700, date(2025, 6, 2)).await;
+        let next_in = leg(&pool, &bank, 700, date(2025, 6, 3)).await;
+        assert_eq!(suggested(&transfers).await, vec![]);
+
+        transfers.merge(&first_out, &first_in).await.expect("merge");
+
+        assert_eq!(suggested(&transfers).await, vec![(next_out, next_in)]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_reversed_card_payment_is_not_a_known_transfer(pool: SqlitePool) {
+        let transfers = Service::new(pool.clone());
+        let card = account_of(&pool, "Card", AccountType::Liability).await;
+        let bank = account(&pool, "Bank").await;
+        let paid = leg(&pool, &bank, -500, date(2025, 3, 3)).await;
+        let received = leg(&pool, &card, 500, date(2025, 3, 3)).await;
+        transfers.merge(&paid, &received).await.expect("merge");
+        crate::TransactionService::new(pool.clone())
+            .reverse(&paid)
+            .await
+            .expect("reverse");
+
+        leg(&pool, &card, -700, date(2025, 6, 2)).await;
+        leg(&pool, &bank, 700, date(2025, 6, 3)).await;
+
+        assert_eq!(suggested(&transfers).await, vec![]);
+    }
+
+    /// The suggested pairs, as `(debit, credit)`.
+    async fn suggested(transfers: &Service) -> Vec<(TransactionId, TransactionId)> {
+        transfers
+            .suggest_transfers()
+            .await
+            .expect("suggest")
+            .iter()
+            .map(|s| (s.debit(), s.credit()))
+            .collect()
+    }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod suggest_tests {
+    use std::collections::HashSet;
+
+    use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::CommodityCode;
     use bc_models::TransactionId;
+    use jiff::civil::Date;
     use jiff::civil::date;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
     use rust_decimal::Decimal;
 
     use super::Candidate;
     use super::match_transfers;
+
+    /// The matched pairs, as `(debit, credit)`.
+    fn matched(candidates: &[Candidate]) -> Vec<(TransactionId, TransactionId)> {
+        match_transfers(candidates, &HashSet::new())
+            .iter()
+            .map(|s| (s.debit(), s.credit()))
+            .collect()
+    }
 
     fn cand(amount: i64, when: (i16, i8, i8)) -> Candidate {
         // Each candidate lands in its own account so opposite-sign pairs are
@@ -2012,42 +2161,52 @@ mod suggest_tests {
             id: TransactionId::new(),
             account,
             account_name: "Account".to_owned(),
+            account_type: AccountType::Asset,
             amount: Amount::new(Decimal::from(amount), CommodityCode::new("AUD")),
             date: date(when.0, when.1, when.2),
             narration: "TRANSFER".to_owned(),
         }
     }
 
-    #[test]
-    #[expect(clippy::indexing_slicing, reason = "test with known length")]
-    fn pairs_equal_opposite_within_window() {
-        let debit = cand(-100, (2025, 6, 26));
-        let credit = cand(100, (2025, 6, 27));
-        let out = match_transfers(&[debit.clone(), credit.clone()]);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].debit(), debit.id);
-        assert_eq!(out[0].credit(), credit.id);
+    #[rstest]
+    #[case::credit_eight_days_before(date(2025, 6, 7), false)]
+    #[case::credit_seven_days_before(date(2025, 6, 8), true)]
+    #[case::same_day(date(2025, 6, 15), true)]
+    #[case::credit_seven_days_after(date(2025, 6, 22), true)]
+    #[case::credit_eight_days_after(date(2025, 6, 23), false)]
+    fn pairs_within_seven_days_either_way(#[case] credited: Date, #[case] pairs: bool) {
+        let debit = cand(-100, (2025, 6, 15));
+        let credit = Candidate {
+            date: credited,
+            ..cand(100, (2025, 6, 15))
+        };
+        let expected = if pairs {
+            vec![(debit.id.clone(), credit.id.clone())]
+        } else {
+            vec![]
+        };
+        assert_eq!(matched(&[debit, credit]), expected);
     }
 
     #[test]
-    fn skips_when_debit_after_credit() {
-        // Negative (debit) dated AFTER the positive (credit) — violates ordering.
-        let out = match_transfers(&[cand(-100, (2025, 6, 28)), cand(100, (2025, 6, 27))]);
-        assert!(out.is_empty());
-    }
-
-    #[test]
-    fn skips_beyond_seven_days() {
-        let out = match_transfers(&[cand(-100, (2025, 6, 1)), cand(100, (2025, 6, 20))]);
-        assert!(out.is_empty());
+    fn prefers_the_closest_dates() {
+        let unrelated = cand(-100, (2025, 6, 10));
+        let debit = cand(-100, (2025, 6, 14));
+        let credit = cand(100, (2025, 6, 15));
+        let expected = vec![(debit.id.clone(), credit.id.clone())];
+        assert_eq!(matched(&[unrelated, debit, credit]), expected);
     }
 
     #[test]
     fn skips_same_sign_or_unequal() {
-        assert!(
-            match_transfers(&[cand(-100, (2025, 6, 26)), cand(-100, (2025, 6, 27))]).is_empty()
+        assert_eq!(
+            matched(&[cand(-100, (2025, 6, 26)), cand(-100, (2025, 6, 27))]),
+            vec![]
         );
-        assert!(match_transfers(&[cand(-100, (2025, 6, 26)), cand(90, (2025, 6, 27))]).is_empty());
+        assert_eq!(
+            matched(&[cand(-100, (2025, 6, 26)), cand(90, (2025, 6, 27))]),
+            vec![]
+        );
     }
 
     #[test]
@@ -2055,11 +2214,11 @@ mod suggest_tests {
         // A charge and its refund within one account are equal-and-opposite but
         // are not a transfer between accounts.
         let account = bc_models::AccountId::new();
-        let out = match_transfers(&[
+        let out = matched(&[
             cand_in(-100, (2025, 6, 26), account.clone()),
             cand_in(100, (2025, 6, 27), account),
         ]);
-        assert!(out.is_empty());
+        assert_eq!(out, vec![]);
     }
 
     #[test]
@@ -2067,17 +2226,15 @@ mod suggest_tests {
         // Two identical debits and two identical credits, all in-window: greedy
         // one-to-one matching yields two suggestions, not the four an all-pairs
         // matcher would emit.
-        let out = match_transfers(&[
+        let out = matched(&[
             cand(-100, (2025, 6, 26)),
             cand(-100, (2025, 6, 26)),
             cand(100, (2025, 6, 27)),
             cand(100, (2025, 6, 27)),
         ]);
         assert_eq!(out.len(), 2);
-        let debits: std::collections::HashSet<_> =
-            out.iter().map(super::TransferSuggestion::debit).collect();
-        let credits: std::collections::HashSet<_> =
-            out.iter().map(super::TransferSuggestion::credit).collect();
+        let debits: HashSet<_> = out.iter().map(|(debit, _)| debit).collect();
+        let credits: HashSet<_> = out.iter().map(|(_, credit)| credit).collect();
         assert_eq!(debits.len(), 2, "each debit used once");
         assert_eq!(credits.len(), 2, "each credit used once");
     }

@@ -912,7 +912,7 @@ Layout: **a top bar over one page**. The top bar holds the page tabs, the filter
   - Currencies: edit the commodity registry behind a save bar
   - Accounts: edit every account, archived included, in tree order behind a save bar; add accounts as draft rows; close, reopen, archive and unarchive with an inline preview of what cascades
   - Backup: edit backup settings, trigger a manual backup, and restore from or delete an existing snapshot (see §4.6)
-  - Transfers: merge or dismiss pairs of transactions that look like one transfer
+  - Transfers: merge or dismiss pairs of transactions that look like one transfer. Money leaving a liability for an asset is suggested only once the ledger holds such a transfer between the same two accounts, because it is usually a card purchase that equals an unrelated deposit
 
 ______________________________________________________________________
 
