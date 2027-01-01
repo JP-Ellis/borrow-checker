@@ -26,8 +26,8 @@ Wasmtime inside the server, on `wasm32-wasip2`.
    native targets only.
 1. `bc-service` holds all command logic, and is where `bc-core` meets
    `bc-api`. `bc-cli` calls it and imports `bc-core` in tests only. `bc-core`,
-   `bc-config` and `bc-plugins` each import `bc-api` under an optional `api`
-   feature for their own DTO conversion, never for command logic.
+   `bc-config`, `bc-plugins` and `bc-query` each import `bc-api` under an optional
+   `api` feature for their own DTO conversion, never for command logic.
 1. All commands return `Result<Reply<T>, BcError>` where `T` is a `bc-api` type.
 1. A monetary amount is a `rust_decimal::Decimal`, never an `f64`.
 1. An ID is a `String`, the text form of its `mti` newtype.

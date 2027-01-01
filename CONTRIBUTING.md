@@ -13,13 +13,14 @@ Thank you for your interest in contributing!
 
 ## Development Setup
 
-**Prerequisites:** Rust stable + nightly (for `cargo fmt`), [`prek`](https://github.com/j178/prek) (`cargo install prek`), `cargo-nextest`
+**Prerequisites:** Rust stable + nightly (for `cargo fmt`), [`prek`](https://github.com/j178/prek) (`cargo install prek`), `cargo-nextest`, [`mise`](https://mise.jdx.dev/)
 
 ```bash
 git clone https://github.com/JP-Ellis/borrow-checker
 cd borrow-checker
 prek install           # install git hooks
 cargo build --workspace
+mise run build-plugins  # the plugin-loading tests need these
 cargo nextest run --workspace
 ```
 
@@ -29,6 +30,7 @@ cargo nextest run --workspace
 cargo build --workspace                          # compile
 cargo clippy --workspace --all-targets --all-features -- -D warnings  # lint
 cargo +nightly fmt --check                       # format
+mise run build-plugins                           # plugins that the tests load
 cargo nextest run --workspace                    # test
 ```
 
