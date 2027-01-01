@@ -639,6 +639,7 @@ mod tests {
             account: account.to_owned(),
             amount,
             fate,
+            stored: None,
             tombstone: None,
         }
     }
@@ -779,6 +780,7 @@ mod tests {
                     vec![
                         leg("Checking", Some(aud(dec!(-5.00))), LegFate::Stored),
                         PlannedLeg {
+                            stored: None,
                             tombstone: Some(tombstone()),
                             ..leg("Groceries", Some(aud(dec!(5.00))), LegFate::Rejected)
                         },

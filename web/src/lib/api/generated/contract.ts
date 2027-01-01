@@ -1889,6 +1889,12 @@ export type ListRejectedSourcesArgs = {
   account?: string | null,
 };
 
+/** Arguments for the `list_statements` command. */
+export type ListStatementsArgs = {
+  /** The import profile's name. */
+  profile: string,
+};
+
 /** Arguments for the `merge_transactions` command. */
 export type MergeTransactionsArgs = {
   /** Transaction that keeps both legs. */
@@ -2702,6 +2708,14 @@ export type RemoveBudgetRevisionArgs = {
   revision_id: string,
 };
 
+/** Arguments for the `remove_statement` command. */
+export type RemoveStatementArgs = {
+  /** The import profile's name. */
+  profile: string,
+  /** The file to delete, as `list_statements` names it. */
+  file_name: string,
+};
+
 /** Arguments for the `rename_metadata_key` command. */
 export type RenameMetadataKeyArgs = {
   /** The key's current name. */
@@ -2956,6 +2970,14 @@ export type StatementFile = {
   file_name: string,
   /** Its bytes, as padded standard base64. */
   content: string,
+};
+
+/** A statement file that an import profile reads. */
+export type StatementInfo = {
+  /** Its name in the profile's directory. */
+  file_name: string,
+  /** Its size in bytes. */
+  bytes: number,
 };
 
 /** A statement stored where its import profile reads. */
@@ -3502,6 +3524,8 @@ export interface Commands {
   list_plugins: { args: NoArgs; output: Array<PluginInfo> };
   /** Lists rejected statement rows. */
   list_rejected_sources: { args: ListRejectedSourcesArgs; output: Array<RejectedRow> };
+  /** Lists the statement files an import profile reads, by name. */
+  list_statements: { args: ListStatementsArgs; output: Array<StatementInfo> };
   /** Lists all tags as id/path pairs. */
   list_tags: { args: NoArgs; output: Array<TagInfo> };
   /** Merges two single-posting transactions into one. */
@@ -3565,6 +3589,13 @@ export interface Commands {
   release_rejected_sources: { args: ReleaseRejectedSourcesArgs; output: number };
   /** Removes a budget revision. */
   remove_budget_revision: { args: RemoveBudgetRevisionArgs; output: null };
+  /**
+   * Deletes a statement file that an import profile reads.
+   *
+   * A file is refused while the ledger holds postings that no other
+   * statement of the profile accounts for.
+   */
+  remove_statement: { args: RemoveStatementArgs; output: null };
   /** Renames a metadata key, returning how many entries moved with it. */
   rename_metadata_key: { args: RenameMetadataKeyArgs; output: number };
   /** Renames a tag, keeping its subtree. */

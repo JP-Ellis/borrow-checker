@@ -446,7 +446,7 @@ It prints what became of each file. A refused file does not stop the others, and
 the command then exits 5. It stops when the connection or the token fails, and
 lists the files it did not send. Running the same command again is safe.
 
-A stored file cannot be replaced, so check new ones first:
+An upload never replaces a file, so check new ones first:
 
 ```sh
 borrow-checker import upload --dry-run --profile 'Everyday account' june.csv july.csv
@@ -455,6 +455,18 @@ borrow-checker import upload --dry-run --profile 'Everyday account' june.csv jul
 It stores nothing. It prints whether each file would be accepted, and then what
 an import would do with them and the files already there. The files travel in one
 request, which grows them by a third, so together they may hold about 48 MiB.
+
+To replace a stored file, remove it and upload the new one:
+
+```sh
+borrow-checker import files --profile 'Everyday account'
+borrow-checker import remove --profile 'Everyday account' june.csv
+```
+
+This deletes the file on the server. It is refused while the ledger holds
+postings that no other file accounts for. `import discard` the run that added
+them first. After you edit the profile or rename one of its accounts, it can
+also be refused for a file that was never imported.
 
 A client other than the CLI sends the file as the body of
 `PUT /uploads/{profile}/{filename}`. Percent-encode the profile name and the
@@ -486,7 +498,7 @@ Rows that several files hold are then imported once. Each file must list every
 row of the days it covers.
 
 A profile that reads one file accepts a new version only after you move the old
-one away.
+one away. `import remove` does so once its imports are discarded.
 
 A reverse proxy often has a lower body limit than the server. nginx allows 1 MiB
 by default, so set `client_max_body_size 64m;` for the server's location. Caddy

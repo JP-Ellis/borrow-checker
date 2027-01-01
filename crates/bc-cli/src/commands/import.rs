@@ -36,8 +36,16 @@ pub enum Command {
     /// The next `import run` or `sync` of the profile imports them. A file that
     /// is already there is accepted, and a different file is never replaced. If
     /// a file is refused, the others are still stored and the command exits 5.
-    /// A stored file stays, so check new ones with `--dry-run` first.
+    /// Check new files with `--dry-run` first.
     Upload(upload::Args),
+    /// List the statement files an import profile reads.
+    Files(FilesArgs),
+    /// Delete a statement file that an import profile reads.
+    ///
+    /// The ledger does not change. A file is refused while the ledger holds
+    /// postings that no other file accounts for. Discard the import that added
+    /// them first.
+    Remove(RemoveArgs),
     /// List import runs, newest first.
     List,
     /// Discard an import run, undoing what it created.
@@ -79,6 +87,8 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
     match args.command {
         Command::Run(run) => execute_run(run, ctx).await,
         Command::Upload(upload) => upload::execute(upload, ctx).await,
+        Command::Files(files) => execute_files(files, ctx).await,
+        Command::Remove(remove) => execute_remove(remove, ctx).await,
         Command::List => execute_list(ctx).await,
         Command::Discard(discard) => execute_discard(discard, ctx).await,
         Command::Rejected(rejected) => execute_rejected(rejected, ctx).await,
@@ -135,6 +145,88 @@ fn print_run(run: &bc_api::ProfileRun) {
     {
         print!("{text}");
     }
+}
+
+/// Arguments for `import files`.
+#[non_exhaustive]
+#[derive(Debug, clap::Args)]
+pub struct FilesArgs {
+    /// Name of the import profile that reads the files.
+    #[arg(long, value_name = "NAME")]
+    pub profile: String,
+}
+
+/// Arguments for `import remove`.
+#[non_exhaustive]
+#[derive(Debug, clap::Args)]
+pub struct RemoveArgs {
+    /// Name of the import profile that reads the file.
+    #[arg(long, value_name = "NAME")]
+    pub profile: String,
+
+    /// The file to delete, as `import files` names it.
+    #[arg(value_name = "FILE")]
+    pub file: String,
+}
+
+/// Executes `import files`.
+///
+/// # Arguments
+///
+/// * `args` - The parsed arguments, naming the profile.
+/// * `ctx` - The shared application context.
+///
+/// # Errors
+///
+/// Returns [`CliError`] if no profile has the name or its directory cannot be
+/// read.
+async fn execute_files(args: FilesArgs, ctx: &AppContext) -> CliResult<()> {
+    let profile = args.profile.clone();
+    let reply = ctx
+        .backend
+        .call::<commands::ListStatements>(commands::ListStatementsArgs {
+            profile: args.profile,
+        })
+        .await?;
+    emit(ctx, &reply, |files| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        if files.is_empty() {
+            println!("Profile '{profile}' has no statement files.");
+        } else {
+            println!("{:>12}  FILE", "BYTES");
+            for file in files {
+                println!("{:>12}  {}", file.bytes, file.file_name);
+            }
+        }
+    })
+}
+
+/// Executes `import remove`.
+///
+/// # Arguments
+///
+/// * `args` - The parsed arguments, naming the profile and the file.
+/// * `ctx` - The shared application context.
+///
+/// # Errors
+///
+/// Returns [`CliError`] if the profile or the file does not exist, the ledger
+/// holds postings that only the file accounts for, or the delete fails.
+async fn execute_remove(args: RemoveArgs, ctx: &AppContext) -> CliResult<()> {
+    let RemoveArgs { profile, file } = args;
+    let reply = ctx
+        .backend
+        .call::<commands::RemoveStatement>(commands::RemoveStatementArgs {
+            profile: profile.clone(),
+            file_name: file.clone(),
+        })
+        .await?;
+    emit(ctx, &reply, |&()| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            println!("Removed '{file}' from profile '{profile}'.");
+        }
+    })
 }
 
 /// Names the batch a stopped run left open, and the command that undoes it.

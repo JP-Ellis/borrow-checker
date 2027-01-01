@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: files()
+---
+success: true
+exit_code: 0
+----- stdout -----
+Profile 'everyday' has no statement files.
+----- stderr -----

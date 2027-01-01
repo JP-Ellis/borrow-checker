@@ -1,0 +1,12 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: files()
+---
+success: true
+exit_code: 0
+----- stdout -----
+       BYTES  FILE
+          48  broken.csv
+          48  copy.csv
+          48  june.csv
+----- stderr -----

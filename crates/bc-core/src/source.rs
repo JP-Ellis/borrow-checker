@@ -1,11 +1,13 @@
 //! Source reference (import provenance) persistence and matching queries.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use bc_models::AccountId;
 use bc_models::Amount;
 use bc_models::CommodityCode;
 use bc_models::PostingId;
+use bc_models::ProfileId;
 use bc_models::SourceRef;
 use bc_models::SourceRefId;
 use bc_models::TransactionId;
@@ -406,6 +408,29 @@ impl Service {
             }
         }
         Ok(map)
+    }
+
+    /// Returns the references that runs of `profile` wrote and whose postings
+    /// still exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `profile` - The import profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::BcError`] on query failure or a malformed stored id.
+    #[inline]
+    pub async fn imported_by(&self, profile: &ProfileId) -> BcResult<HashSet<SourceRefId>> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT transaction_sources.id FROM transaction_sources \
+             JOIN import_batches ON import_batches.id = transaction_sources.import_batch_id \
+             WHERE import_batches.profile_id = ? AND transaction_sources.posting_id IS NOT NULL",
+        )
+        .bind(profile.to_string())
+        .fetch_all(&self.pool)
+        .await?;
+        ids.iter().map(|id| parse_id(id)).collect()
     }
 
     /// Returns the provenance of each posting of `transaction_id` that has any,

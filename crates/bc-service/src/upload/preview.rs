@@ -87,13 +87,13 @@ impl Handle<commands::PreviewUpload> for AppState {
 }
 
 /// A profile's directory as an upload would leave it.
-struct Staged {
+pub(super) struct Staged {
     /// What an upload would do with each statement.
-    checks: Vec<UploadCheck>,
+    pub checks: Vec<UploadCheck>,
     /// Shows the importer the copy in place of the directory.
-    overlays: Vec<Overlay>,
+    pub overlays: Vec<Overlay>,
     /// Holds the copy; removed on drop.
-    _copy: TempDir,
+    pub copy: TempDir,
 }
 
 /// Copies the directory at `location` and adds `files` to the copy.
@@ -110,7 +110,7 @@ struct Staged {
 ///
 /// Returns [`BcError::Validation`] if the directory does not open inside the
 /// root, or [`BcError::Internal`] if the copy cannot be made.
-fn stage(
+pub(super) fn stage(
     root: &Path,
     location: &StatementLocation,
     files: &[StatementFile],
@@ -163,7 +163,7 @@ fn stage(
     Ok(Staged {
         checks,
         overlays,
-        _copy: copy,
+        copy,
     })
 }
 

@@ -54,7 +54,9 @@ pub use export::ExportLedgerArgs;
 pub use import::CreateImportProfileArgs;
 pub use import::DeleteImportProfileArgs;
 pub use import::GetImportProfileArgs;
+pub use import::ListStatementsArgs;
 pub use import::PreviewUploadArgs;
+pub use import::RemoveStatementArgs;
 pub use import::StatementFile;
 pub use import::SyncProfilesArgs;
 pub use import::UpdateImportProfileArgs;
@@ -481,6 +483,15 @@ registry! {
     /// Checks statements as an upload would, then dry-runs the profile as if
     /// the accepted ones were stored. Stores nothing.
     read PreviewUpload = "preview_upload", PreviewUploadArgs => crate::UploadPreview;
+
+    /// Lists the statement files an import profile reads, by name.
+    read ListStatements = "list_statements", ListStatementsArgs => Vec<crate::StatementInfo>;
+
+    /// Deletes a statement file that an import profile reads.
+    ///
+    /// A file is refused while the ledger holds postings that no other
+    /// statement of the profile accounts for.
+    write RemoveStatement = "remove_statement", RemoveStatementArgs => ();
 
     /// Runs an import profile, refusing a source that changed since
     /// its preview.

@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "remove(\"everyday\")"
+---
+success: false
+exit_code: 1
+----- stdout -----
+----- stderr -----
+error: the ledger holds 2 postings that no statement file accounts for, so they may come from 'june.csv'; undo the change to the profile or its accounts, or discard the import that added them

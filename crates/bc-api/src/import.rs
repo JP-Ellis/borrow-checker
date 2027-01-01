@@ -98,6 +98,16 @@ impl StoredUpload {
     }
 }
 
+/// A statement file that an import profile reads.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct StatementInfo {
+    /// Its name in the profile's directory.
+    pub file_name: String,
+    /// Its size in bytes.
+    pub bytes: u64,
+}
+
 /// What uploading a set of statements would do, computed without storing one.
 #[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
