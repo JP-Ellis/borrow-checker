@@ -5,7 +5,7 @@ expression: ctx.run(&mut status)
 success: true
 exit_code: 0
 ----- stdout -----
- BUDGET           | PERIOD                  | ALLOCATED | ACTUALS | USED | AVAILABLE | UNVALUED
-================================================================================================
- Groceries Budget | 2026-07-01 – 2026-07-07 | 150 AUD   | 0 AUD   | 0%   | 150 AUD   | —
+ BUDGET           | PERIOD                  | ALLOCATED  | ACTUALS | USED | AVAILABLE  | UNVALUED
+==================================================================================================
+ Groceries Budget | 2026-07-01 – 2026-07-05 | 107.14 AUD | 0 AUD   | 0%   | 107.14 AUD | —
 ----- stderr -----

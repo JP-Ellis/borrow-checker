@@ -121,17 +121,24 @@ fn a_nonexistent_budget_is_not_found(#[case] subcommand: &str, #[case] extra: &[
     insta::assert_snapshot!("nonexistent_budget", ctx.run(&mut cmd));
 }
 
-/// The revision of the only budget in force on `date`, as `budget status`
-/// gives it.
+/// The `budget status` row of the only budget on `date`.
 #[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
-fn governing(ctx: &TestContext, date: &str) -> serde_json::Value {
+fn status_on(ctx: &TestContext, date: &str) -> serde_json::Value {
     let out = ctx
         .command()
         .args(["--json", "budget", "status", "--as-of", date])
         .output()
         .expect("budget status executed");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    json.pointer("/value/0/budget/governing")
+    json.pointer("/value/0").cloned().expect("a budget status")
+}
+
+/// The revision of the only budget in force on `date`, as `budget status`
+/// gives it.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+fn governing(ctx: &TestContext, date: &str) -> serde_json::Value {
+    status_on(ctx, date)
+        .pointer("/budget/governing")
         .cloned()
         .expect("a governing revision")
 }
@@ -166,6 +173,56 @@ fn a_revision_changes_a_budget_from_its_date_on() {
         insta::assert_snapshot!(name, ctx.run(&mut status));
     }
     insta::assert_snapshot!("revise_the_same_date", ctx.run(&mut revise));
+}
+
+/// The whole year counts on either side of a December revision, and its whole
+/// surplus carries into the next one.
+#[rstest]
+#[case::before_the_revision("2026-06-30", "2026-01-01", "2027-01-01", "396.00", "30.00", "0")]
+#[case::after_the_revision("2026-12-31", "2026-01-01", "2027-01-01", "396.00", "30.00", "0")]
+#[case::the_next_year("2027-02-01", "2027-01-01", "2028-01-01", "730", "0", "366.00")]
+fn a_revision_within_a_year_keeps_its_window(
+    #[case] as_of: &str,
+    #[case] start: &str,
+    #[case] end: &str,
+    #[case] allocated: &str,
+    #[case] actuals: &str,
+    #[case] rollover: &str,
+) {
+    let ctx = TestContext::new();
+    let acc_id = create_expense_account(&ctx);
+    ctx.command()
+        .args(["budget", "create", "--account", &acc_id])
+        .args(["--target", "365", "--commodity", "AUD"])
+        .args(["--period", "calendar-year", "--effective", "2026-01-01"])
+        .assert()
+        .success();
+    let listed = status_on(&ctx, "2026-01-01");
+    let budget_id = listed
+        .pointer("/budget/id")
+        .and_then(serde_json::Value::as_str)
+        .expect("budget id");
+    add_spend(&ctx, &acc_id, "2026-03-10", "30.00", "AUD");
+    ctx.command()
+        .args(["budget", "revise", budget_id, "--effective", "2026-12-01"])
+        .args(["--target", "730", "--commodity", "AUD"])
+        .args(["--rollover", "carry-forward"])
+        .assert()
+        .success();
+
+    let status = status_on(&ctx, as_of);
+
+    let field = |name: &str| {
+        status
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    assert_eq!(field("window_start").as_deref(), Some(start));
+    assert_eq!(field("window_end").as_deref(), Some(end));
+    assert_eq!(field("allocated").as_deref(), Some(allocated));
+    assert_eq!(field("actuals").as_deref(), Some(actuals));
+    assert_eq!(field("rollover").as_deref(), Some(rollover));
 }
 
 #[rstest]

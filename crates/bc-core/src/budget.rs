@@ -673,7 +673,9 @@ pub struct BudgetStatus {
     pub budget: bc_models::Budget,
     /// The viewing window.
     pub window: bc_models::BudgetWindow,
-    /// Revision governing the window start (config the consumer should display).
+    /// Revision whose settings the consumer should display: the one governing
+    /// the window start, or the queried date for
+    /// [`BudgetStatusEngine::status_for`].
     pub governing: Option<bc_models::BudgetRevision>,
     /// Sum of revision targets across the window's resolved periods
     /// (pro-rated to overlap). Zero when [`Self::mixed`].
@@ -683,8 +685,8 @@ pub struct BudgetStatus {
     pub commodity: Option<bc_models::CommodityCode>,
     /// Sum of matched postings in the window. Zero when [`Self::mixed`].
     pub actuals: bc_models::Decimal,
-    /// Rollover into the first resolved period in the window, in that
-    /// period's commodity. It belongs to that one period, so it stays set on
+    /// Rollover into the budget period holding the window's first resolved
+    /// stretch, in that period's commodity. It belongs to that one period, so it stays set on
     /// a [`Self::mixed`] status.
     pub rollover: bc_models::Decimal,
     /// `allocated + rollover - actuals`. Zero when [`Self::mixed`].
@@ -861,8 +863,8 @@ struct Load<'a> {
 /// # Arguments
 ///
 /// * `revisions` - Revisions sorted ascending by `effective_from`.
-/// * `chain` - `[chain_start, first_window_period_start)`, or `None` when no
-///   carry reaches the window.
+/// * `chain` - `[chain_start, start of the window's first budget period)`, or
+///   `None` when no carry reaches the window.
 /// * `window` - `[window.start, window.end)`.
 /// * `has_query` - Whether a user query narrows the window loads.
 ///
@@ -1103,7 +1105,10 @@ impl BudgetStatusEngine {
             .await?;
 
         let periods = bc_models::periods_overlapping(&revisions, window.start, window.end);
-        let first_start = periods.first().map(|p| p.start);
+        let first_start = periods
+            .first()
+            .and_then(|p| bc_models::budget_period_containing(&revisions, p.start))
+            .map(|(start, _)| start);
         let chain_start = first_start.and_then(|fs| bc_models::carry_chain_start(&revisions, fs));
         let chain_periods = match (chain_start, first_start) {
             (Some(cs), Some(fs)) => bc_models::periods_overlapping(&revisions, cs, fs),
@@ -1193,8 +1198,9 @@ impl BudgetStatusEngine {
 
     /// Computes the budget status for `budget` as of `as_of`.
     ///
-    /// Builds the natural period containing `as_of` under the governing revision at that date,
-    /// then delegates to [`Self::status_for_window`]. If no revision governs `as_of` (date
+    /// The window is the budget period containing `as_of`, which spans the revisions that keep
+    /// it (see [`bc_models::budget_period_containing`]). The status names the revision governing
+    /// `as_of`. If no revision governs `as_of` (date
     /// precedes all revisions), returns an empty status with all fields zero.
     ///
     /// # Errors
@@ -1208,40 +1214,32 @@ impl BudgetStatusEngine {
     ) -> crate::BcResult<BudgetStatus> {
         let svc = BudgetService::new(self.pool.clone());
         let revisions = svc.revisions(budget.id()).await?;
-        let (start, end) = match bc_models::governing_revision(&revisions, as_of) {
-            Some(rev) => {
-                // Re-anchored period containing as_of within this reign.
-                let mut s = rev.effective_from();
-                loop {
-                    let e = rev.period().advance(s);
-                    if e > as_of {
-                        break (s, e);
-                    }
-                    s = e;
-                }
-            }
-            None => {
-                return Ok(BudgetStatus {
-                    budget: budget.clone(),
-                    window: bc_models::BudgetWindow::custom(as_of, as_of, "n/a"),
-                    governing: None,
-                    allocated: bc_models::Decimal::ZERO,
-                    commodity: None,
-                    actuals: bc_models::Decimal::ZERO,
-                    rollover: bc_models::Decimal::ZERO,
-                    available: bc_models::Decimal::ZERO,
-                    unvalued: bc_models::Balances::new(),
-                    mixed: false,
-                });
-            }
+        let Some((start, end)) = bc_models::budget_period_containing(&revisions, as_of) else {
+            return Ok(BudgetStatus {
+                budget: budget.clone(),
+                window: bc_models::BudgetWindow::custom(as_of, as_of, "n/a"),
+                governing: None,
+                allocated: bc_models::Decimal::ZERO,
+                commodity: None,
+                actuals: bc_models::Decimal::ZERO,
+                rollover: bc_models::Decimal::ZERO,
+                available: bc_models::Decimal::ZERO,
+                unvalued: bc_models::Balances::new(),
+                mixed: false,
+            });
         };
         let label = format!("{start} \u{2013} {end}");
-        self.status_for_window(
-            budget,
-            bc_models::BudgetWindow::custom(start, end, label),
-            None,
-        )
-        .await
+        let status = self
+            .status_for_window(
+                budget,
+                bc_models::BudgetWindow::custom(start, end, label),
+                None,
+            )
+            .await?;
+        Ok(BudgetStatus {
+            governing: bc_models::governing_revision(&revisions, as_of).cloned(),
+            ..status
+        })
     }
 
     /// Computes budget status for multiple budgets as of `as_of`.
@@ -1813,8 +1811,9 @@ impl BudgetStatusEngine {
     /// received, passes through the next period's policy. Carry occurs only
     /// when BOTH sides of a boundary carry; `carry_chain_start` has already
     /// cut the chain where that fails, so the fold only applies the
-    /// destination policy at each step. `CapAtTarget` clamps on the
-    /// destination side. Stub periods are pro-rated by day count.
+    /// destination policy at each step. Between two revisions of one budget
+    /// period the surplus passes whole. `CapAtTarget` clamps on the
+    /// destination side. Partial periods are pro-rated by day count.
     ///
     /// # Errors
     ///
@@ -1836,8 +1835,11 @@ impl BudgetStatusEngine {
             merge_unvalued(&mut unvalued, &spent.unvalued)?;
             #[expect(clippy::arithmetic_side_effects, reason = "decimal budget arithmetic")]
             let surplus = allocated + carry - spent.total;
-            let next = chain.get(k.saturating_add(1)).map_or(dst, |n| n.revision);
-            carry = apply_rollover_policy(next, surplus);
+            carry = match chain.get(k.saturating_add(1)) {
+                Some(next) if next.continues => surplus,
+                Some(next) => apply_rollover_policy(next.revision, surplus),
+                None => apply_rollover_policy(dst, surplus),
+            };
         }
         Ok((carry, unvalued))
     }
@@ -1845,9 +1847,8 @@ impl BudgetStatusEngine {
 
 /// Target pro-rated to the day count of `[seg_start, seg_end)`.
 ///
-/// The denominator is the revision's natural period length anchored at
-/// `period_start` (the period's true start), so the ratio stays correct when
-/// the segment is clipped to a window edge or truncated to a boundary stub.
+/// The denominator is the length of the full period holding `period_start`, so
+/// the ratio stays correct when a window edge or a revision cuts the segment.
 /// `period_start` must be the resolved period's start; `seg_start`/`seg_end`
 /// the (possibly clipped) portion being measured.
 #[inline]
@@ -1860,12 +1861,13 @@ fn period_share(
     let Some(target) = rev.target() else {
         return bc_models::Decimal::ZERO;
     };
-    let natural_end = rev.period().advance(period_start);
+    // `range_containing` starts a `Custom` period on the date it is given.
+    let (natural_start, natural_end) = rev.period().range_containing(period_start);
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "Date - Date Span; realistic ranges"
     )]
-    let period_days = i64::from((natural_end - period_start).get_days());
+    let period_days = i64::from((natural_end - natural_start).get_days());
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "Date - Date Span; realistic ranges"

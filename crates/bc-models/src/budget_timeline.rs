@@ -6,11 +6,11 @@ use crate::BudgetRevision;
 use crate::Period;
 use crate::RolloverPolicy;
 
-/// A budget period resolved against a revision timeline.
+/// A stretch of one budget period governed by one revision.
 ///
-/// `start` is inclusive, `end` exclusive. `is_stub` is `true` when the period
-/// was truncated by the next revision's `effective_from` (i.e. shorter than the
-/// revision's natural period).
+/// `start` is inclusive, `end` exclusive. Periods follow the calendar of the
+/// revision's [`Period`], so a stretch is shorter than the full period when a
+/// revision starts or ends inside it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ResolvedPeriod<'a> {
@@ -18,10 +18,11 @@ pub struct ResolvedPeriod<'a> {
     pub start: Date,
     /// Exclusive end.
     pub end: Date,
-    /// Revision governing this period.
+    /// Revision governing this stretch.
     pub revision: &'a BudgetRevision,
-    /// `true` when truncated by the next revision boundary.
-    pub is_stub: bool,
+    /// `true` when this stretch belongs to the same budget period as the one
+    /// before it, which an earlier revision governs.
+    pub continues: bool,
 }
 
 /// Returns the revision governing `date` (greatest `effective_from <= date`).
@@ -40,13 +41,126 @@ pub fn governing_revision(revisions: &[BudgetRevision], date: Date) -> Option<&B
     revisions.iter().rev().find(|r| r.effective_from() <= date)
 }
 
+/// The full period of `rev` holding `date`, ignoring every other revision.
+///
+/// A [`Period::Custom`] has no calendar, so its periods count from the
+/// revision's `effective_from`.
+///
+/// # Arguments
+///
+/// * `rev` - The revision whose period to find.
+/// * `date` - A date on or after the revision's `effective_from`.
+///
+/// # Returns
+///
+/// The period's inclusive start and exclusive end.
+fn full_period(rev: &BudgetRevision, date: Date) -> (Date, Date) {
+    let period = rev.period();
+    if !matches!(period, Period::Custom { .. }) {
+        return period.range_containing(date);
+    }
+    let mut start = rev.effective_from();
+    loop {
+        let end = period.advance(start);
+        if end > date {
+            return (start, end);
+        }
+        start = end;
+    }
+}
+
+/// Whether `rev` starts a new budget period on its `effective_from`.
+///
+/// # Arguments
+///
+/// * `prev` - The revision before `rev`.
+/// * `rev` - The revision to test.
+///
+/// # Returns
+///
+/// `false` when `rev` keeps the calendar period of `prev` and takes effect
+/// partway through it.
+fn opens_period(prev: &BudgetRevision, rev: &BudgetRevision) -> bool {
+    prev.period() != rev.period()
+        || full_period(rev, rev.effective_from()).0 == rev.effective_from()
+}
+
+/// Returns the budget period holding `date`.
+///
+/// The period runs across every revision that keeps the same [`Period`]. A
+/// revision to another one, or to a [`Period::Custom`], ends the period and
+/// starts its own. The first revision's period keeps its calendar start, even
+/// when the revision takes effect later.
+///
+/// # Arguments
+///
+/// * `revisions` - Revisions sorted ascending by `effective_from`.
+/// * `date` - The date to resolve.
+///
+/// # Returns
+///
+/// The period's inclusive start and exclusive end, or `None` if `date`
+/// precedes the earliest revision.
+///
+/// # Example
+///
+/// ```
+/// use bc_models::{BudgetId, BudgetIntent, BudgetRevision, Period, RolloverPolicy, budget_period_containing};
+/// use jiff::Timestamp;
+/// use jiff::civil::date;
+///
+/// let rev = BudgetRevision::builder()
+///     .budget_id(BudgetId::new())
+///     .effective_from(date(2026, 3, 1))
+///     .period(Period::CalendarYear)
+///     .rollover(RolloverPolicy::ResetToZero)
+///     .intent(BudgetIntent::Limit)
+///     .created_at(Timestamp::now())
+///     .build();
+/// assert_eq!(
+///     budget_period_containing(&[rev], date(2026, 6, 1)),
+///     Some((date(2026, 1, 1), date(2027, 1, 1))),
+/// );
+/// ```
+#[must_use = "returns the period's bounds; nothing is stored"]
+#[inline]
+pub fn budget_period_containing(revisions: &[BudgetRevision], date: Date) -> Option<(Date, Date)> {
+    let started = revisions.partition_point(|r| r.effective_from() <= date);
+    let (past, later) = revisions.split_at(started);
+    let governing = past.last()?;
+    let (mut start, mut end) = full_period(governing, date);
+
+    for (prev, rev) in past.iter().zip(past.iter().skip(1)).rev() {
+        if rev.effective_from() <= start {
+            break;
+        }
+        if opens_period(prev, rev) {
+            start = rev.effective_from();
+            break;
+        }
+    }
+    let mut prev = governing;
+    for rev in later {
+        if rev.effective_from() >= end {
+            break;
+        }
+        if opens_period(prev, rev) {
+            end = rev.effective_from();
+            break;
+        }
+        prev = rev;
+    }
+    Some((start, end))
+}
+
 /// Snaps `date` forward to the next period-grid boundary of the revision that
 /// governs it, leaving it unchanged when no revision precedes it.
 ///
 /// The "relevant grid" is the revision with the greatest `effective_from <= date`
 /// (ignoring `exclude`, so a revision being re-dated does not anchor on itself).
-/// Boundaries are `effective_from`, `advance(effective_from)`, `advance²(..)`, …;
-/// the result is the smallest such boundary `>= date`.
+/// Boundaries are the starts of its calendar periods, or for a
+/// [`Period::Custom`] the steps from its `effective_from`. The result is the
+/// smallest such boundary `>= date`.
 ///
 /// # Arguments
 ///
@@ -92,19 +206,16 @@ pub fn snap_to_grid_boundary(
     let Some(rev) = governing else {
         return date;
     };
-    let mut cursor = rev.effective_from();
-    while cursor < date {
-        cursor = rev.period().advance(cursor);
-    }
-    cursor
+    let (start, end) = full_period(rev, date);
+    if start == date { date } else { end }
 }
 
-/// Enumerates the revision-defined periods overlapping `[from, to)`.
+/// Enumerates the revision-governed stretches of periods overlapping
+/// `[from, to)`.
 ///
-/// Each revision tiles its own grid from its `effective_from`, stepping by the
-/// revision's period. The final period of a reign is truncated to a stub at the
-/// next revision's `effective_from`. Only periods overlapping `[from, to)` are
-/// returned.
+/// Each revision's periods follow its calendar. A period is cut where a
+/// revision takes effect, and [`ResolvedPeriod::continues`] marks the later
+/// part when both parts belong to one budget period.
 ///
 /// # Arguments
 ///
@@ -144,19 +255,20 @@ pub fn periods_overlapping<'a>(
         {
             continue;
         }
+        let continues = i
+            .checked_sub(1)
+            .and_then(|before| revisions.get(before))
+            .is_some_and(|prev| !opens_period(prev, rev));
         let mut cursor = reign_start;
+        let mut natural_end = full_period(rev, cursor).1;
         loop {
-            let natural_end = rev.period().advance(cursor);
-            let (p_end, is_stub) = match reign_end {
-                Some(re) if re < natural_end => (re, true),
-                _ => (natural_end, false),
-            };
+            let p_end = reign_end.map_or(natural_end, |re| re.min(natural_end));
             if cursor < to && p_end > from {
                 out.push(ResolvedPeriod {
                     start: cursor,
                     end: p_end,
                     revision: rev,
-                    is_stub,
+                    continues: continues && cursor == reign_start,
                 });
             }
             if p_end >= to {
@@ -168,6 +280,7 @@ pub fn periods_overlapping<'a>(
                 break;
             }
             cursor = p_end;
+            natural_end = rev.period().advance(cursor);
         }
     }
     out
@@ -176,19 +289,21 @@ pub fn periods_overlapping<'a>(
 /// Returns the start of the earliest period whose surplus can carry into the
 /// period beginning at `period_start`.
 ///
-/// Walks resolved periods backward from `period_start`. A prior period joins
-/// the chain while the period it feeds neither resets nor has a
-/// [`Period::Custom`] grid, while its own revision does not reset, and while
-/// both periods name the same target commodity. A revision boundary where
-/// either side is tracking-only counts as a commodity change, including one
-/// between two tracking-only revisions, whose dominant commodities may
-/// differ. Consecutive periods of one tracking-only revision still chain. The
-/// walk ends at the first period that fails any rule.
+/// Walks resolved periods backward from `period_start`. Between two budget
+/// periods, a surplus passes when neither side resets and the later one is not
+/// a [`Period::Custom`]. Between two revisions of one budget period it always
+/// passes, because the policy applies only where a period starts. In both
+/// cases the two sides must name the same target commodity. A revision
+/// boundary where either side is tracking-only counts as a commodity change,
+/// including one between two tracking-only revisions, whose dominant
+/// commodities may differ. Consecutive periods of one tracking-only revision
+/// still chain. The walk ends at the first boundary that fails any rule.
 ///
 /// # Arguments
 ///
 /// * `revisions` - Revisions sorted ascending by `effective_from`.
-/// * `period_start` - Start of the destination period.
+/// * `period_start` - Start of the destination budget period, as
+///   [`budget_period_containing`] returns it.
 ///
 /// # Returns
 ///
@@ -198,32 +313,35 @@ pub fn periods_overlapping<'a>(
 #[must_use = "returns where the carry chain starts; no surplus is calculated"]
 #[inline]
 pub fn carry_chain_start(revisions: &[BudgetRevision], period_start: Date) -> Option<Date> {
-    let dst = governing_revision(revisions, period_start)?;
-    if !carries(dst) || matches!(dst.period(), Period::Custom { .. }) {
+    let mut fed = governing_revision(revisions, period_start)?;
+    if !accepts_carry(fed) {
         return None;
     }
     let earliest = revisions.first()?.effective_from();
     let prior = periods_overlapping(revisions, earliest, period_start);
     let mut chain_start = None;
-    let mut fed = dst;
+    let mut fed_continues = false;
     for prev in prior.iter().rev().filter(|p| p.end <= period_start) {
         let tracking_boundary = target_commodity(fed).is_none()
             && target_commodity(prev.revision).is_none()
             && !core::ptr::eq(prev.revision, fed);
-        if !carries(prev.revision)
+        let policy_passes = fed_continues || (accepts_carry(fed) && carries(prev.revision));
+        if !policy_passes
             || target_commodity(prev.revision) != target_commodity(fed)
             || tracking_boundary
         {
             break;
         }
         fed = prev.revision;
+        fed_continues = prev.continues;
         chain_start = Some(prev.start);
-        // A Custom period accepts no carry, so nothing before it reaches here.
-        if matches!(prev.revision.period(), Period::Custom { .. }) {
-            break;
-        }
     }
     chain_start
+}
+
+/// Whether a period under `rev` takes a surplus from the period before it.
+fn accepts_carry(rev: &BudgetRevision) -> bool {
+    carries(rev) && !matches!(rev.period(), Period::Custom { .. })
 }
 
 /// The commodity of `rev`'s target, or `None` when it is tracking-only.
@@ -324,42 +442,130 @@ mod tests {
         clippy::indexing_slicing,
         reason = "indices 0 and 2 are valid: we assert ps.len() == 3 immediately before"
     )]
-    fn single_revision_tiles_from_effective_from() {
+    fn a_revision_within_a_week_starts_with_the_rest_of_it() {
+        // 1 January 2026 is a Thursday.
         let revs = vec![rev(date(2026, 1, 1), Period::Weekly)];
-        let ps = periods_overlapping(&revs, date(2026, 1, 1), date(2026, 1, 22));
+        let ps = periods_overlapping(&revs, date(2026, 1, 1), date(2026, 1, 19));
         assert_eq!(ps.len(), 3);
         assert_eq!(
             (ps[0].start, ps[0].end),
-            (date(2026, 1, 1), date(2026, 1, 8))
+            (date(2026, 1, 1), date(2026, 1, 5))
         );
         assert_eq!(
             (ps[2].start, ps[2].end),
-            (date(2026, 1, 15), date(2026, 1, 22))
+            (date(2026, 1, 12), date(2026, 1, 19))
         );
-        assert!(ps.iter().all(|p| !p.is_stub));
+    }
+
+    #[rstest]
+    #[case::same_period_continues(
+        Period::CalendarYear,
+        Period::CalendarYear,
+        &[(date(2026, 1, 1), date(2026, 12, 1), false), (date(2026, 12, 1), date(2027, 1, 1), true)]
+    )]
+    #[case::other_period_starts_anew(
+        Period::CalendarYear,
+        Period::Quarterly,
+        &[(date(2026, 1, 1), date(2026, 12, 1), false), (date(2026, 12, 1), date(2027, 1, 1), false)]
+    )]
+    #[case::custom_counts_from_its_revision(
+        Period::CalendarYear,
+        Period::custom(Some(20), None, None).expect("twenty days is a valid custom period"),
+        &[
+            (date(2026, 1, 1), date(2026, 12, 1), false),
+            (date(2026, 12, 1), date(2026, 12, 21), false),
+            (date(2026, 12, 21), date(2027, 1, 10), false),
+        ]
+    )]
+    fn a_revision_cuts_the_period_it_takes_effect_in(
+        #[case] before: Period,
+        #[case] after: Period,
+        #[case] expected: &[(Date, Date, bool)],
+    ) {
+        let revs = vec![rev(date(2026, 1, 1), before), rev(date(2026, 12, 1), after)];
+        let stretches: Vec<_> = periods_overlapping(&revs, date(2026, 1, 1), date(2027, 1, 1))
+            .iter()
+            .map(|p| (p.start, p.end, p.continues))
+            .collect();
+        assert_eq!(stretches, expected);
+    }
+
+    #[rstest]
+    #[case::before_the_revision(
+        Period::CalendarYear,
+        date(2026, 6, 1),
+        date(2026, 1, 1),
+        date(2027, 1, 1)
+    )]
+    #[case::after_the_revision(
+        Period::CalendarYear,
+        date(2026, 12, 5),
+        date(2026, 1, 1),
+        date(2027, 1, 1)
+    )]
+    #[case::before_a_period_change(
+        Period::Quarterly,
+        date(2026, 6, 1),
+        date(2026, 1, 1),
+        date(2026, 12, 1)
+    )]
+    #[case::after_a_period_change(
+        Period::Quarterly,
+        date(2026, 12, 5),
+        date(2026, 12, 1),
+        date(2027, 1, 1)
+    )]
+    fn a_period_spans_the_revisions_that_keep_it(
+        #[case] after: Period,
+        #[case] at: Date,
+        #[case] start: Date,
+        #[case] end: Date,
+    ) {
+        let revs = vec![
+            rev(date(2025, 3, 1), Period::CalendarYear),
+            rev(date(2026, 12, 1), after),
+        ];
+        assert_eq!(budget_period_containing(&revs, at), Some((start, end)));
     }
 
     #[test]
-    #[expect(
-        clippy::unwrap_used,
-        reason = "unwrap in tests is acceptable to assert the expected Some state"
+    fn no_period_precedes_the_first_revision() {
+        let revs = vec![rev(date(2026, 3, 1), Period::CalendarYear)];
+        assert_eq!(budget_period_containing(&revs, date(2026, 2, 1)), None);
+    }
+
+    #[rstest]
+    #[case::into_the_next_year(
+        RolloverPolicy::ResetToZero,
+        RolloverPolicy::CarryForward,
+        Some(date(2026, 1, 1))
     )]
-    fn boundary_truncates_prior_reign_to_stub() {
-        // Weekly from Jan 1; switch Jan 10 (mid-week). The week [Jan 8, Jan 15)
-        // is cut to a stub [Jan 8, Jan 10); a fresh grid starts at Jan 10.
+    #[case::not_out_of_a_resetting_end(
+        RolloverPolicy::CarryForward,
+        RolloverPolicy::ResetToZero,
+        None
+    )]
+    fn a_policy_applies_only_where_a_period_starts(
+        #[case] before: RolloverPolicy,
+        #[case] after: RolloverPolicy,
+        #[case] expected: Option<Date>,
+    ) {
+        let revision = |eff, rollover| {
+            BudgetRevision::builder()
+                .budget_id(BudgetId::new())
+                .effective_from(eff)
+                .target(Amount::new(dec!(365), CommodityCode::new("AUD")))
+                .period(Period::CalendarYear)
+                .rollover(rollover)
+                .intent(crate::BudgetIntent::Limit)
+                .created_at(Timestamp::now())
+                .build()
+        };
         let revs = vec![
-            rev(date(2026, 1, 1), Period::Weekly),
-            rev(date(2026, 1, 10), Period::Weekly),
+            revision(date(2025, 1, 1), before),
+            revision(date(2026, 12, 1), after),
         ];
-        let ps = periods_overlapping(&revs, date(2026, 1, 1), date(2026, 1, 17));
-        // Reign 1 periods: [1,8) full, [8,10) stub.
-        let stub = ps.iter().find(|p| p.start == date(2026, 1, 8)).unwrap();
-        assert_eq!(stub.end, date(2026, 1, 10));
-        assert!(stub.is_stub);
-        // Reign 2 re-anchors at Jan 10: [10,17) full.
-        let reanchored = ps.iter().find(|p| p.start == date(2026, 1, 10)).unwrap();
-        assert_eq!(reanchored.end, date(2026, 1, 17));
-        assert!(!reanchored.is_stub);
+        assert_eq!(carry_chain_start(&revs, date(2027, 1, 1)), expected);
     }
 
     #[test]
@@ -369,12 +575,12 @@ mod tests {
     )]
     fn only_periods_overlapping_window_returned() {
         let revs = vec![rev(date(2026, 1, 1), Period::Weekly)];
-        let ps = periods_overlapping(&revs, date(2026, 1, 9), date(2026, 1, 13));
-        // window overlaps [8,15) only.
+        let ps = periods_overlapping(&revs, date(2026, 1, 13), date(2026, 1, 16));
+        // window overlaps [12,19) only.
         assert_eq!(ps.len(), 1);
         assert_eq!(
             (ps[0].start, ps[0].end),
-            (date(2026, 1, 8), date(2026, 1, 15))
+            (date(2026, 1, 12), date(2026, 1, 19))
         );
     }
 

@@ -674,9 +674,9 @@ impl BudgetTreeService {
             .window_postings(budget, &window, query)
             .await?;
 
-        // `bc_models::periods_overlapping` tiles each revision's grid from its `effective_from`,
-        // returning the natural period boundaries (`rp.start..rp.end`), which are clipped to
-        // `[display_start, display_end)` to get the overlap span.
+        // `bc_models::periods_overlapping` cuts each period where a revision takes effect. The
+        // stretches (`rp.start..rp.end`) are clipped to `[display_start, display_end)` to get the
+        // overlap span.
         let mut result = Vec::new();
         for rp in bc_models::periods_overlapping(&revs, display_start, display_end) {
             let overlap = crate::period_overlap::PeriodOverlap {

@@ -808,7 +808,7 @@ Conflict detection beyond double-counting is a UI concern. The event log records
 | Period | Notes |
 | ------------------ | ------------------------------------------------ |
 | Daily | Calendar day |
-| Weekly | Anchor: day of week |
+| Weekly | Monday to Sunday |
 | Fortnightly | Anchor: specific date, 14-day stride |
 | Monthly | Calendar month |
 | Quarterly | Jan/Apr/Jul/Oct or custom start month |
@@ -816,6 +816,8 @@ Conflict detection beyond double-counting is a UI concern. The event log records
 | Financial Year | Configurable start month/day, carried by each budget's period |
 | Calendar Year | January 1 |
 | Custom | N days / N weeks / N months |
+
+**Periods follow the calendar.** A revision starts on any date and does not move the periods. A period with a revision inside it stays one period: its target adds each revision's target times its share of the period's days, and `budget status` reports the whole period under the name and intent of the revision in force on the date asked about. The rollover policy applies only where a period starts, under the revision in force there. A budget that starts partway through a period has a share of its target for that first period. Two revisions do start a new period on their own date: one that changes the period, which cuts the old one short, and any one with a `Custom` period, which has no calendar and counts from the revision's `effective_from`.
 
 **Fortnightly anchor:** a specific date (e.g. "my pay cycle starts 3 March 2026"). Every fortnight is derived as a 14-day stride from this anchor — no ambiguity. Each budget's period carries its own anchor. The configured anchor seeds the budget forms' defaults and drives the GUI period navigation and the CLI.
 

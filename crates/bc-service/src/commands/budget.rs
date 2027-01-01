@@ -1409,10 +1409,10 @@ mod tests {
             "account_id": food.to_string(),
             "effective_from": "2026-01-15",
             "name": null,
-            "target": "310",
+            "target": "900",
             "target_currency": "AUD",
             "intent": null,
-            "period": { "type": "monthly" },
+            "period": { "type": "quarterly" },
             "rollover": "reset_to_zero",
             "tag_filter": null,
         }))
@@ -1460,16 +1460,14 @@ mod tests {
 
         assert_eq!(
             (row.window_start, row.window_end),
-            (
-                jiff::civil::date(2026, 1, 15),
-                jiff::civil::date(2026, 2, 15)
-            )
+            (jiff::civil::date(2026, 1, 1), jiff::civil::date(2026, 4, 1))
         );
+        // The budget runs for 76 of the quarter's 90 days.
         assert_eq!(
             (row.allocated, row.actuals, row.available),
-            (dec!(310), dec!(60), dec!(250))
+            (dec!(760), dec!(60), dec!(700))
         );
-        // 17 of the period's 31 days fall in January.
+        // 17 of those days fall in January.
         assert_eq!(node.target, Some(bc_api::Amount::new(dec!(170), "AUD")));
         assert_eq!(
             node.actual,

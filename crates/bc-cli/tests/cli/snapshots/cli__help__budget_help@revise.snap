@@ -7,7 +7,7 @@ exit_code: 0
 ----- stdout -----
 Change a budget from a date on, keeping its earlier figures.
 
-Adds a revision in force from --effective until the next one. A field left out keeps its value in the revision in force on that date, or in the first revision when the date precedes them all. A date that already starts a revision is refused.
+Adds a revision in force from --effective until the next one. Budget periods follow the calendar, so a date inside a period splits it: each revision's target counts for its share of the days. A change of --period starts a new period on that date, as any custom period does. A field left out keeps its value in the revision in force on that date, or in the first revision when the date precedes them all. A date that already starts a revision is refused.
 
 Usage: borrow-checker budget revise [OPTIONS] --effective <EFFECTIVE> <ID>
 

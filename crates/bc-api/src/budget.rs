@@ -233,7 +233,7 @@ pub struct BudgetInfo {
 #[derive(bon::Builder, Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[non_exhaustive]
 pub struct BudgetStatusRow {
-    /// The budget, with the revision governing the window.
+    /// The budget, with the revision governing the date asked about.
     pub budget: BudgetInfo,
     /// First day of the budget's period. Equals `window_end` when no revision
     /// governs the date asked about.
