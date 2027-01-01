@@ -219,8 +219,8 @@ impl std::fmt::Display for DeclaredField {
 /// A statement's running balance that disagrees with the ledger's.
 ///
 /// `reported` is the source's balance and `derived` is the ledger's balance
-/// for the series account at the end of `date`; the difference is
-/// `reported - derived`.
+/// for the series account and its sub-accounts at the end of `date`; the
+/// difference is `reported - derived`.
 #[derive(Debug, Clone, PartialEq, Eq, bon::Builder, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct BalanceDrift {

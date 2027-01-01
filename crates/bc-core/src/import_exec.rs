@@ -9222,6 +9222,61 @@ mod tests {
         );
     }
 
+    /// A statement on a split account covers its sub-accounts, in the stored
+    /// ledger and in the rows themselves, and leaves its siblings out.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_parent_statement_covers_its_subtree(pool: SqlitePool) {
+        let bank = bank_only_tree(&pool).await;
+        let mine = crate::AccountService::new(pool.clone())
+            .create()
+            .name("Mine")
+            .account_type(AccountType::Asset)
+            .parent_id(&bank)
+            .call()
+            .await
+            .expect("Mine");
+        let sibling = sibling_of(&pool, &bank, "Bank Two", AccountType::Asset).await;
+        let svcs = services(&pool).await;
+        let posting = |account: &AccountId, value: i64| {
+            Posting::builder()
+                .id(PostingId::new())
+                .account_id(account.clone())
+                .amount(aud(value))
+                .build()
+        };
+        svcs.transactions
+            .create(
+                Transaction::builder()
+                    .id(TransactionId::new())
+                    .date(date(2025, 6, 1))
+                    .description("OPENING")
+                    .postings(vec![posting(&mine, 50), posting(&sibling, 1000)])
+                    .reconciliation(Reconciliation::Unreconciled)
+                    .created_at(Timestamp::now())
+                    .build(),
+            )
+            .await
+            .expect("hand-write the opening balances");
+        let mut rows = vec![
+            raw_on(date(2025, 6, 27), "COFFEE", -3, 45),
+            raw_on(date(2025, 6, 28), "TRANSFER", -7, 38),
+        ];
+        for (row, split) in rows.iter_mut().zip([
+            leg("Assets:Bank:Mine", Some(-2)),
+            leg("Assets:Bank Two", Some(7)),
+        ]) {
+            row.postings.push(split);
+        }
+
+        let (planned, _) = plan_then_run(&svcs, &rows).await;
+
+        assert_eq!(drifts(&planned.warnings), Vec::new());
+        assert_eq!(
+            planned.balance_checks,
+            vec![bank_check("Assets:Bank", BalanceCheckStatus::Agreed)]
+        );
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn reimport_of_the_same_file_agrees(pool: SqlitePool) {
         bank_only_tree(&pool).await;
