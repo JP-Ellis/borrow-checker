@@ -1,0 +1,22 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "check(&[\"new/broken.csv\"])"
+---
+success: false
+exit_code: 1
+----- stdout -----
+would store    new/broken.csv
+
+dry run — profile 'everyday', importer 'csv'
+nothing was written
+
+1 of 2 files failed:
+  Everyday/broken.csv: bad value for field 'Date': row 1: '01/07/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input
+their rows are missing from everything below
+
+warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+
+would create 0 new transactions, attach 0 postings to existing
+----- stderr -----
+ERROR skipping import file plugin="csv" extra_fields=path = Everyday/broken.csv, reason = bad value for field 'Date': row 1: '01/07/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input
+error: 1 profile blocked

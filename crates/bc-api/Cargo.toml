@@ -16,6 +16,7 @@ publish = false
 models = ["dep:bc-models"]
 
 [dependencies]
+base64 = "0.22"
 bc-models = { workspace = true, optional = true }
 bc-period = { workspace = true }
 bon = { workspace = true }

@@ -183,7 +183,7 @@ fn parse_upload(
     plugin: &PluginImporter,
     contents: &str,
 ) -> std::io::Result<Result<ImportOutput, bc_core::ImportError>> {
-    let dir = private_dir(&std::env::temp_dir())?;
+    let dir = private_dir(&std::env::temp_dir(), "bc-apply-")?;
     std::fs::write(dir.path().join(UPLOAD), contents)?;
     let config = ImportConfig::from_value(serde_json::json!({ "source_file": UPLOAD }));
     let parsed = plugin
@@ -197,6 +197,11 @@ fn parse_upload(
 
 /// Creates an empty directory under `parent` that only this user can open.
 ///
+/// # Arguments
+///
+/// * `parent` - Where to create it.
+/// * `prefix` - Start of its name.
+///
 /// # Returns
 ///
 /// The directory, which is removed when the value is dropped.
@@ -204,9 +209,9 @@ fn parse_upload(
 /// # Errors
 ///
 /// Returns the I/O error if it cannot be created.
-fn private_dir(parent: &Path) -> std::io::Result<TempDir> {
+pub(crate) fn private_dir(parent: &Path, prefix: &str) -> std::io::Result<TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("bc-apply-");
+    builder.prefix(prefix);
     #[cfg(unix)]
     builder.permissions(Permissions::from_mode(0o700));
     builder.tempdir_in(parent)
@@ -707,7 +712,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let parent = tempfile::tempdir().expect("tempdir");
-        let dir = super::private_dir(parent.path()).expect("directory");
+        let dir = super::private_dir(parent.path(), "bc-apply-").expect("directory");
         let mode = std::fs::metadata(dir.path())
             .expect("metadata")
             .permissions()

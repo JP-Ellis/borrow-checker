@@ -429,7 +429,14 @@ impl ImportEngine {
                     ),
                 )
             })?;
+        Self::parse(profile, importer).await
+    }
 
+    /// Parses a profile's files with `importer`, writing nothing.
+    async fn parse(
+        profile: &ImportProfile,
+        importer: Box<dyn crate::Importer>,
+    ) -> Result<Prepared<'_>, ProfileFailure> {
         // The importer is a synchronous Wasmtime call over the profile's
         // files; run inline it would stall the caller's runtime for the
         // whole parse.
@@ -511,6 +518,40 @@ impl ImportEngine {
                 })
             })
             .map_err(ProfileFailure::from),
+        }
+    }
+
+    /// Dry-runs one profile with the given importer in place of the one
+    /// registered under its name.
+    ///
+    /// # Arguments
+    ///
+    /// * `profile` - The profile to plan.
+    /// * `importer` - Reads the profile's files.
+    ///
+    /// # Returns
+    ///
+    /// A report holding the profile's plan or failure.
+    #[inline]
+    pub async fn plan_with(
+        &self,
+        profile: &ImportProfile,
+        importer: Box<dyn crate::Importer>,
+    ) -> SyncReport {
+        let (fingerprint, result) = match Self::parse(profile, importer).await {
+            Ok(prepared) => (
+                Some(prepared.fingerprint),
+                self.finish(prepared, Mode::DryRun).await,
+            ),
+            Err(failure) => (None, Err(failure)),
+        };
+        SyncReport {
+            snapshot: None,
+            profiles: vec![ProfileResult {
+                profile: ProfileRef::from(profile),
+                fingerprint,
+                result,
+            }],
         }
     }
 

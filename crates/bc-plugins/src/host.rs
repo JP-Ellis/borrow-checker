@@ -24,6 +24,39 @@ use wasmtime_wasi::WasiCtxBuilder;
 use wasmtime_wasi::WasiCtxView;
 use wasmtime_wasi::WasiView;
 
+/// A host directory a plugin sees in place of one below its filesystem root.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Overlay {
+    /// The directory the plugin sees, relative to the root and in plain
+    /// `a/b` form.
+    pub guest: String,
+    /// The host directory that stands in for it.
+    pub host: std::path::PathBuf,
+}
+
+impl Overlay {
+    /// Shows `host` to a plugin as `guest`.
+    ///
+    /// # Arguments
+    ///
+    /// * `guest` - The directory the plugin sees, relative to the root, with
+    ///   no `.` or `..` in it.
+    /// * `host` - The host directory that stands in for it.
+    ///
+    /// # Returns
+    ///
+    /// The overlay.
+    #[inline]
+    #[must_use = "describes an overlay without applying it"]
+    pub fn new(guest: impl Into<String>, host: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            guest: guest.into(),
+            host: host.into(),
+        }
+    }
+}
+
 /// Context provided to the WASM host, implementing `WasiView`.
 pub(crate) struct HostCtx {
     /// The resource table used by WASI.
@@ -42,19 +75,25 @@ impl HostCtx {
     /// * `plugin_name` - Name attached to the plugin's log entries.
     /// * `documents_root` - Host directory exposed read-only to the plugin as
     ///   its filesystem root, or `None` for metadata-only contexts (probes).
+    /// * `overlays` - Directories shown in place of those below the root.
     ///
     /// # Errors
     ///
-    /// Returns a wasmtime error if the preopen cannot be established (e.g. the
+    /// Returns a wasmtime error if a preopen cannot be established (e.g. the
     /// root does not exist).
     #[inline]
     pub(crate) fn new(
         plugin_name: impl Into<String>,
         documents_root: Option<&std::path::Path>,
+        overlays: &[Overlay],
     ) -> wasmtime::Result<Self> {
         let mut wasi = WasiCtxBuilder::new();
         if let Some(root) = documents_root {
             wasi.preopened_dir(root, ".", FsPerms::ReadOnly)?;
+        }
+        // The guest resolves a path against the longest preopen that holds it.
+        for overlay in overlays {
+            wasi.preopened_dir(&overlay.host, &overlay.guest, FsPerms::ReadOnly)?;
         }
         Ok(Self {
             table: ResourceTable::new(),

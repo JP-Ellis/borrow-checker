@@ -6,6 +6,8 @@
 //! and swapping a directory afterwards does not move the write. Plugins read
 //! their files under the same rules.
 
+mod preview;
+
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
 use std::io;
@@ -17,6 +19,7 @@ use std::path::Path;
 use bc_api::BcError;
 use bc_api::Reply;
 use bc_api::StoredUpload;
+use bc_core::ImportError;
 use bc_core::SourceName;
 use bc_core::StatementLocation;
 use cap_std::ambient_authority;
@@ -80,31 +83,22 @@ impl AppState {
     where
         B: AsRef<[u8]> + Send + 'static,
     {
-        let root = self.documents_root.clone().ok_or_else(|| {
-            BcError::Validation("import.documents-root is not set, so no import reads files".into())
-        })?;
+        let root = self.documents_root.clone().ok_or_else(no_root)?;
         check_name(file_name)?;
         let stored = self.profiles.find_by_name(profile).await?;
         let importer = self
             .importers
             .create_for_name(&stored.importer)
-            .ok_or_else(|| {
-                BcError::Validation(format!(
-                    "profile '{profile}' needs the importer '{}', which is not loaded",
-                    stored.importer
-                ))
-            })?;
+            .ok_or_else(|| not_loaded(profile, &stored.importer))?;
 
         let name = file_name.to_owned();
         let owner = profile.to_owned();
         // The importer is a WASM plugin that runs synchronously, and so is the
         // file work.
         let (already_present, len) = tokio::task::spawn_blocking(move || {
-            let location = importer.source_location(&stored.config).map_err(|e| {
-                BcError::Validation(format!(
-                    "profile '{owner}' does not say where its files are: {e}"
-                ))
-            })?;
+            let location = importer
+                .source_location(&stored.config)
+                .map_err(|e| no_location(&owner, &e))?;
             let content = bytes.as_ref();
             store(&root, &location, &name, content).map(|present| (present, content.len()))
         })
@@ -114,6 +108,25 @@ impl AppState {
         tracing::info!(profile, file_name, len, already_present, "statement upload");
         Ok(Reply::new(StoredUpload::new(file_name, already_present)))
     }
+}
+
+/// The error when `import.documents-root` is unset.
+fn no_root() -> BcError {
+    BcError::Validation("import.documents-root is not set, so no import reads files".into())
+}
+
+/// The error when no importer called `importer` is loaded for `profile`.
+fn not_loaded(profile: &str, importer: &str) -> BcError {
+    BcError::Validation(format!(
+        "profile '{profile}' needs the importer '{importer}', which is not loaded"
+    ))
+}
+
+/// The error when the config of `profile` names no location.
+fn no_location(profile: &str, error: &ImportError) -> BcError {
+    BcError::Validation(format!(
+        "profile '{profile}' does not say where its files are: {error}"
+    ))
 }
 
 /// Refuses a name that is not one plain file name on every platform.
@@ -155,20 +168,7 @@ fn store(
     name: &str,
     bytes: &[u8],
 ) -> Result<bool, BcError> {
-    let (accepted, reads) = match &location.accepts {
-        SourceName::Exact(only) => (only == name, format!("only '{only}'")),
-        SourceName::Glob(pattern) => (
-            bc_sdk::glob::matches(pattern, name),
-            format!("only names that match '{pattern}'"),
-        ),
-        other => (false, format!("{other:?}")),
-    };
-    if !accepted {
-        return Err(BcError::Validation(format!(
-            "the profile would not import '{name}': it reads {reads}"
-        )));
-    }
-
+    check_read(location, name)?;
     let dir = open_directory(root, &location.directory)?;
     if is_present(&dir, name, bytes)? {
         return Ok(true);
@@ -198,6 +198,29 @@ fn store(
     }
 }
 
+/// Refuses a name that a profile reading `location` would skip.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] naming what the profile reads.
+fn check_read(location: &StatementLocation, name: &str) -> Result<(), BcError> {
+    let (accepted, reads) = match &location.accepts {
+        SourceName::Exact(only) => (only == name, format!("only '{only}'")),
+        SourceName::Glob(pattern) => (
+            bc_sdk::glob::matches(pattern, name),
+            format!("only names that match '{pattern}'"),
+        ),
+        other => (false, format!("{other:?}")),
+    };
+    if accepted {
+        Ok(())
+    } else {
+        Err(BcError::Validation(format!(
+            "the profile would not import '{name}': it reads {reads}"
+        )))
+    }
+}
+
 /// Opens a profile's directory without leaving the documents root, and creates
 /// it if it is missing.
 ///
@@ -206,25 +229,47 @@ fn store(
 /// Returns [`BcError::Validation`] if the root does not open, `directory` does
 /// not open and cannot be created, or `directory` leads outside `root`.
 fn open_directory(root: &Path, directory: &str) -> Result<Dir, BcError> {
-    let documents = Dir::open_ambient_dir(root, ambient_authority())
-        .map_err(|e| BcError::Validation(format!("cannot open the documents root: {e}")))?;
-    match documents.open_dir(directory) {
+    if let Some(found) = find_directory(root, directory)? {
+        return Ok(found);
+    }
+    create_directory(&open_root(root)?, directory).map_err(|cause| {
+        BcError::Validation(format!(
+            "cannot create the profile's directory '{directory}' in the documents root: {cause}"
+        ))
+    })
+}
+
+/// Opens a profile's directory without leaving the documents root, and creates
+/// nothing.
+///
+/// # Returns
+///
+/// The directory, or `None` if it is missing and an upload would create it.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] if the root does not open, `directory` does
+/// not open for another reason, or it leads outside `root`.
+fn find_directory(root: &Path, directory: &str) -> Result<Option<Dir>, BcError> {
+    match open_root(root)?.open_dir(directory) {
+        Ok(found) => Ok(Some(found)),
         // Creating a path that climbs could leave part of it behind before the
         // climb is refused.
-        Err(e) if e.kind() == io::ErrorKind::NotFound && !climbs(directory) => {
-            create_directory(&documents, directory).map_err(|cause| {
-                BcError::Validation(format!(
-                    "cannot create the profile's directory '{directory}' in the documents root: \
-                     {cause}"
-                ))
-            })
-        }
-        opened => opened.map_err(|e| {
-            BcError::Validation(format!(
-                "cannot open the profile's directory '{directory}' in the documents root: {e}"
-            ))
-        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !climbs(directory) => Ok(None),
+        Err(e) => Err(BcError::Validation(format!(
+            "cannot open the profile's directory '{directory}' in the documents root: {e}"
+        ))),
     }
+}
+
+/// Opens the documents root.
+///
+/// # Errors
+///
+/// Returns [`BcError::Validation`] if it does not open.
+fn open_root(root: &Path) -> Result<Dir, BcError> {
+    Dir::open_ambient_dir(root, ambient_authority())
+        .map_err(|e| BcError::Validation(format!("cannot open the documents root: {e}")))
 }
 
 /// Whether `directory` has a `..` in it.

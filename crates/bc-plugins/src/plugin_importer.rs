@@ -13,6 +13,7 @@ use wasmtime::component::Linker;
 
 use crate::host::BcPlugin;
 use crate::host::HostCtx;
+use crate::host::Overlay;
 use crate::host::bindings::exports::borrow_checker::sdk::exporter::ExportSnapshot;
 
 /// Wraps a loaded WASM plugin component and implements [`bc_core::Importer`].
@@ -41,6 +42,8 @@ pub struct PluginImporter {
     /// Host directory preopened read-only as the plugin's filesystem root,
     /// or `None` for metadata-only contexts (probes).
     documents_root: Option<std::path::PathBuf>,
+    /// Host directories shown in place of those below the root.
+    overlays: Vec<Overlay>,
 }
 
 impl core::fmt::Debug for PluginImporter {
@@ -89,6 +92,7 @@ impl PluginImporter {
             component: Arc::new(component),
             linker: Arc::new(linker),
             documents_root,
+            overlays: Vec::new(),
         }
     }
 
@@ -163,6 +167,34 @@ impl PluginImporter {
             component: Arc::clone(&self.component),
             linker: Arc::clone(&self.linker),
             documents_root: Some(root),
+            overlays: Vec::new(),
+        }
+    }
+
+    /// Returns a copy of this plugin that sees `overlays` in place of the
+    /// directories they name.
+    ///
+    /// Everything else below its root stays as it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `overlays` - The directories to replace.
+    ///
+    /// # Returns
+    ///
+    /// A [`PluginImporter`] identical to this one except for its overlays.
+    #[inline]
+    #[must_use = "returns a copy with the overlays; the original keeps its own view"]
+    pub fn with_overlays(&self, overlays: Vec<Overlay>) -> PluginImporter {
+        PluginImporter {
+            name: self.name.clone(),
+            sdk_abi: self.sdk_abi,
+            source_path: self.source_path.clone(),
+            engine: self.engine.clone(),
+            component: Arc::clone(&self.component),
+            linker: Arc::clone(&self.linker),
+            documents_root: self.documents_root.clone(),
+            overlays,
         }
     }
 
@@ -177,7 +209,7 @@ impl PluginImporter {
     /// Returns a wasmtime error if instantiation fails.
     #[inline]
     fn instantiate(&self) -> wasmtime::Result<(BcPlugin, Store<HostCtx>)> {
-        let ctx = HostCtx::new(&self.name, self.documents_root.as_deref())?;
+        let ctx = HostCtx::new(&self.name, self.documents_root.as_deref(), &self.overlays)?;
         let mut store = Store::new(&self.engine, ctx);
         let bindings = BcPlugin::instantiate(&mut store, &self.component, &self.linker)?;
         Ok((bindings, store))

@@ -2402,6 +2402,14 @@ export type PreviewRow = {
   drift: string | null,
 };
 
+/** Arguments for the `preview_upload` command. */
+export type PreviewUploadArgs = {
+  /** The import profile's name. */
+  profile: string,
+  /** The statements, in the order an upload would store them. */
+  files: Array<StatementFile>,
+};
+
 /** One import profile with its configuration. */
 export type ProfileDetail = {
   /** The profile's ID. */
@@ -2942,6 +2950,14 @@ export type Spread = {
   until: IsoDate,
 };
 
+/** A statement's name and content. */
+export type StatementFile = {
+  /** The name an upload would store it under. */
+  file_name: string,
+  /** Its bytes, as padded standard base64. */
+  content: string,
+};
+
 /** A statement stored where its import profile reads. */
 export type StoredUpload = {
   /** The name the statement is stored under. */
@@ -3181,6 +3197,28 @@ export type UpdateImportProfileArgs = {
    * same values as in `create_import_profile`.
    */
   config?: Record<string, unknown> | null,
+};
+
+/** Whether an upload would take one statement. */
+export type UploadCheck =
+  | { "status": "accepted",
+    /** Whether the same file is there already. */
+    already_present: boolean,
+  }
+  | { "status": "refused",
+    /** Why. */
+    error: BcError,
+  };
+
+/** What uploading a set of statements would do, computed without storing one. */
+export type UploadPreview = {
+  /** What an upload would do with each statement, in the order sent. */
+  files: Array<UploadCheck>,
+  /**
+   * A dry run of the profile over its stored statements and the accepted
+   * ones. `None` when no statement was accepted.
+   */
+  run: ProfileRun | null,
 };
 
 /**
@@ -3492,6 +3530,11 @@ export interface Commands {
   preview_discard: { args: BatchArgs; output: DiscardPreview };
   /** Dry-runs an import profile and reports each row's fate. */
   preview_import: { args: PreviewImportArgs; output: PreviewResult };
+  /**
+   * Checks statements as an upload would, then dry-runs the profile as if
+   * the accepted ones were stored. Stores nothing.
+   */
+  preview_upload: { args: PreviewUploadArgs; output: UploadPreview };
   /** Fetches every fact query text resolves against. */
   query_catalog: { args: NoArgs; output: QueryCatalog };
   /**

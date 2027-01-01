@@ -660,6 +660,13 @@ fn import(samples: &mut Samples) {
             ])
             .build(),
     );
+    samples.add(&commands::PreviewUploadArgs {
+        profile: "everyday".to_owned(),
+        files: vec![commands::StatementFile {
+            file_name: "june.csv".to_owned(),
+            content: b"invented".to_vec(),
+        }],
+    });
     samples.add(
         &ImportBlocker::builder()
             .kind(ImportBlockerKind::UnresolvedAccount)

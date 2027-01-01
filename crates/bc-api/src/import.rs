@@ -98,6 +98,34 @@ impl StoredUpload {
     }
 }
 
+/// What uploading a set of statements would do, computed without storing one.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct UploadPreview {
+    /// What an upload would do with each statement, in the order sent.
+    pub files: Vec<UploadCheck>,
+    /// A dry run of the profile over its stored statements and the accepted
+    /// ones. `None` when no statement was accepted.
+    pub run: Option<ProfileRun>,
+}
+
+/// Whether an upload would take one statement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UploadCheck {
+    /// It would be stored.
+    Accepted {
+        /// Whether the same file is there already.
+        already_present: bool,
+    },
+    /// It would be refused, so the dry run leaves it out.
+    Refused {
+        /// Why.
+        error: BcError,
+    },
+}
+
 // MARK: Preview
 
 /// What committing a profile would write, computed without writing.
