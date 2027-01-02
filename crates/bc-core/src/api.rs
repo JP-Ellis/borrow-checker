@@ -15,9 +15,10 @@
 //! `bc_api::AccountDetail::from_model`,
 //! `bc_api::Transaction::from_model_with_accounts`,
 //! `bc_api::ImportPreview::from_plan`, `bc_api::ImportResult::from_outcome`,
-//! `bc_api::ImportBatchInfo::from_batch`) cannot be expressed as
-//! `From`, so they are exposed as extension traits instead; callers bring the
-//! trait into scope to use the named constructor.
+//! `bc_api::ImportBatchInfo::from_batch`,
+//! `bc_api::ReportDocument::from_document`) cannot be expressed as `From`, so
+//! they are exposed as extension traits instead; callers bring the trait into
+//! scope to use the named constructor.
 //!
 //! Domain-walking presentation helpers (account-path building, tag resolution)
 //! live here rather than in `bc-api`, so that crate stays a thin serde contract
@@ -39,6 +40,7 @@ use crate::NativePeriodStatus;
 use crate::Warning;
 use crate::budget_tree::BudgetTreeSummary;
 use crate::metadata::registry::entry_noun;
+pub use crate::report_plugin::api::ReportDocumentExt;
 use crate::search::DbCatalog;
 use crate::search::TransactionQuery;
 
@@ -609,12 +611,12 @@ fn build_account_path(
     }
 }
 
-/// Joins account names, root first, into a `" :: "` display path.
+/// Joins the segments of a path, root first, into a `" :: "` display path.
 ///
 /// # Arguments
 ///
-/// * `segments` - The names from the root ancestor down to the account.
-fn display_path(segments: &[&str]) -> String {
+/// * `segments` - The names from the root down.
+pub(crate) fn display_path(segments: &[&str]) -> String {
     segments.join(" :: ")
 }
 

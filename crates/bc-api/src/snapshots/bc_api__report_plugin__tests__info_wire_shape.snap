@@ -1,0 +1,45 @@
+---
+source: crates/bc-api/src/report_plugin.rs
+expression: round_trip(&dto)
+---
+{
+  "description": "Who owes what on the card.",
+  "params": [
+    {
+      "default": {
+        "choice": "alex"
+      },
+      "key": "owner",
+      "kind": {
+        "choice": [
+          {
+            "label": "Alex",
+            "value": "alex"
+          }
+        ]
+      },
+      "label": "owner",
+      "required": true
+    },
+    {
+      "default": {
+        "range": {
+          "from": "2026-07-01",
+          "until": "2026-08-01"
+        }
+      },
+      "key": "period",
+      "kind": "range",
+      "label": "period",
+      "required": true
+    },
+    {
+      "default": null,
+      "key": "card",
+      "kind": "account",
+      "label": "card",
+      "required": true
+    }
+  ],
+  "title": "Card split"
+}
