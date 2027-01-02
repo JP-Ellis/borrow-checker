@@ -766,12 +766,33 @@ Example processors: merchant normalisation, auto-categorisation, auto-split, FX 
 
 **Phase 3 — Report Generators (Milestone 9)**
 
-```rust
-fn generate(query: ReportQuery, data: ReportData) -> ReportOutput
-// ReportOutput = { title, series: Vec<DataSeries>, chart_hint: ChartType }
+A report plugin implements the `Reporter` trait of `bc_sdk::report`, marked `#[bc_sdk::reporter]`. It targets the `report` world in `crates/bc-sdk/wit/report.wit`. Importers target the `borrow-checker` world, which has no `ledger` import, so an importer cannot read the ledger. A component implements one of the two worlds, and two loaded plugins never share a name, whatever their kinds.
+
+```wit
+world report {
+    import logger;
+    import ledger;
+    export reporter;
+}
 ```
 
-The host provides data; the plugin aggregates and shapes it. Chart rendering stays in the frontend — plugins return data, not pixels.
+- **`reporter`**: `validate` checks a config without reading the ledger. `describe` returns a title, a description and the parameters a run takes. `run` returns the document. A parameter is a text, date, range, account, tag, boolean or choice. The host checks every value against the description before it calls `run`.
+- **`ledger`** only reads: `transactions` matching a query (see §4.5), `accounts`, `balances` of an account on a list of dates, `tags` and `settings`. The settings include today's date on the ledger's machine. The plugin gets no files and no network.
+- **The document** is a title, sections and warnings. A section holds blocks of five kinds: `stats`, `table`, `chart`, `transactions` and `note`. A block holds data, never markup: amounts, dates, accounts and tags are typed, and each frontend formats them. The plugin names transactions by ID, and the host replaces each ID with the whole transaction. The host refuses a document that breaks a rule, such as an unknown ID or a row with a missing cell.
+
+| Limit | Value |
+| ----- | ----- |
+| Time per call | 10 s of wall clock, ledger reads included |
+| Memory per call | 256 MiB |
+| Dates per `balances` call | 4,096 |
+| Query per `transactions` call | 64 KiB |
+| Account path per `balances` call | 4 KiB |
+
+A call over the time or memory limit fails with an error that names the plugin. An oversized ledger request returns an error to the plugin. A ledger read in progress is not interrupted, so a call can outlast its 10 s by the length of one read.
+
+A **report definition** is a unique name, a report plugin and its config, stored in `report_definitions`. The name takes letters, digits, `_` and `-`, at most 64, starting with a letter or digit. Saving one whose plugin is not loaded is a warning. Running it is an error. `list_report_definitions`, `create_report_definition`, `get_report_definition`, `update_report_definition` and `delete_report_definition` manage definitions. `describe_report` and `run_report` call the plugin. A run stores nothing.
+
+The ledger reads of a run share the connection pool and no transaction. A write in the middle of a run can leave a report whose parts disagree, and running it again corrects it.
 
 **Phase 4 — UI Extensions (Milestone 10, web UI only)**
 
@@ -921,6 +942,9 @@ borrow-checker import rejected release <id>...
 borrow-checker sync --profile <name> | --all [--dry-run]
 borrow-checker export --format beancount [--level working|archive] [--period <period> [--date <date>] | [--from <date>] [--until <date>]] [--query <query>] [-o <path>] [--force]
 borrow-checker report [net-worth|summary|categories]
+borrow-checker report definition [create|list|show|edit|remove]
+borrow-checker report describe <name>
+borrow-checker report run <name> [--param <key>=<value>]...
 borrow-checker budget [list|create|revise|archive|status|update]
 borrow-checker tag [create|rename|delete|list]
 borrow-checker meta [register|list|retype|rename|delete]
@@ -959,6 +983,8 @@ ABI continue to see a single JSON blob. Profile names are unique and are the
 identifier every surface uses. An unrecognised `--importer` is a warning, not
 an error: the plugin may not be installed yet, and `import` errors at the point
 of use.
+
+`report definition` manages the saved definitions of report plugins (see §6.3) as `profile` manages import profiles, with the same config files. `report run` reads each `--param` by the kind that `describe_report` gives, with a range as `FROM..UNTIL`, and refuses an undeclared key before the run. It prints the document as text: a chart as a table of its series, a collapsed section in full, and a `!` beside a row or note whose tone is `warn` or `bad`. The document's warnings go to stderr. Control characters in a plugin's text are dropped.
 
 `csv` and `json` native export are post-v1 additions (see §5.1 format compatibility table) and will extend the `--format` option when implemented.
 

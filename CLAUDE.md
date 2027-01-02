@@ -72,6 +72,15 @@ after a rebase conflict. `ts-rs` cannot see serde's `from`, `into` or
 `#[ts(…)]` attribute and a sample in
 `crates/bc-api/src/bin/export-api/samples.rs`.
 
+**A report plugin targets the `report` world**, in `crates/bc-sdk/wit/report.wit`.
+It reads the ledger through the `ledger` interface, which has no write function,
+and returns a document of typed blocks. An importer targets the `borrow-checker`
+world, which cannot read the ledger. `bc-core` checks the document, `bc-plugins`
+hosts the plugin and `bc-service` runs it. The reporter the tests run is
+`crates/bc-plugins/tests/fixtures/report/`, and the `mode` in its config picks
+what a run does. It is staged in `target/plugin-fixtures/`, which no shipped
+build reads.
+
 Only scalar, enum and `Commodity` conversions belong in `bc-api`. Presentation
 logic that walks the domain (account paths, tag resolution, `Transaction` and
 `AccountNode` assembly) is a `bc-core` extension trait (`AccountNodeExt`,
@@ -140,17 +149,19 @@ financial behaviour.
 ## Gotchas
 
 **Plugin-loading tests need built plugins.** The `bc-plugins` integration
-tests, the `bc-cli` export, apply, import, sync, parity and remote tests and the
-`bc-server` upload tests load the `wasm32-wasip2` artifacts that
-`mise run build-plugins` stages in `target/plugins/`. They fail in a checkout
-that has not built them. To verify unrelated work, exclude them:
+tests, the `bc-cli` export, apply, import, sync, parity and remote tests, its
+plugin install and plugin report tests, and the `bc-server` upload tests load
+`wasm32-wasip2` artifacts. `mise run build-plugins` stages them: the format
+plugins in `target/plugins/` and the fixture reporter in
+`target/plugin-fixtures/`. The tests fail in a checkout that has not built them.
+To verify unrelated work, exclude them:
 
 ```sh
 cargo nextest run --workspace \
   -E 'not package(bc-plugins)
     and not (binary_id(bc-cli::cli)
-      and test(/^(export|apply|import|sync|parity|remote)::/))
-    and not (binary_id(bc-server::http) and test(/upload/))'
+      and test(/^((export|apply|import|sync|parity|remote)::|plugin::installing|report::report_(definition|run))/))
+    and not (binary_id(/^bc-server::(http|auth)$/) and test(/upload/))'
 ```
 
 Plugin *unit* tests run natively, where `usize` is 64-bit; only the integration
