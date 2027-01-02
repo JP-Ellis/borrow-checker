@@ -15,6 +15,11 @@ use bc_sdk::report::Reporter;
 
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "the report that places rows is not built")
+)]
+mod calendar;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the report that reads the config is not built")
 )]
 mod config;
