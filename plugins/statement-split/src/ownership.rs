@@ -21,7 +21,7 @@ pub enum OwnerRef {
 /// Something a reader should know about how a purchase was attributed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnershipNote {
-    /// The purchase was divided by its tagged postings.
+    /// The purchase was divided between owners by its tagged postings.
     Shared,
     /// Some posting names an owner, but the postings do not divide the card
     /// amount or only some card legs name one. The default owner takes all of
@@ -92,7 +92,9 @@ pub fn owners_of(purchase: &Classified<'_>, config: &Config, commodity: &str) ->
     } else if on_card.is_empty()
         && let Some(shares) = divide(card_amount, &others, default, commodity)
     {
-        notes.push(OwnershipNote::Shared);
+        if shares.len() > 1 {
+            notes.push(OwnershipNote::Shared);
+        }
         shares
     } else {
         notes.push(OwnershipNote::NotDivisible);
@@ -230,12 +232,12 @@ mod tests {
         &[("Alex", "-20.00"), ("Joint", "-30.00")],
         &[OwnershipNote::Shared]
     )]
-    #[case::shared_with_a_zero_leg(
+    #[case::one_owner_beside_a_zero_leg(
         "30.00",
         &[],
         &[("Expenses:Hair", "30.00", "alex"), ("Expenses:Fees", "0.00", "")],
         &[("Alex", "30.00")],
-        &[OwnershipNote::Shared]
+        &[]
     )]
     #[case::part_paid_elsewhere(
         "60.00",
@@ -332,7 +334,7 @@ mod tests {
             attributed(purchase),
             (
                 shares(&[("Alex", "30.00")]),
-                vec![OwnershipNote::TouchesFunding, OwnershipNote::Shared]
+                vec![OwnershipNote::TouchesFunding]
             )
         );
     }

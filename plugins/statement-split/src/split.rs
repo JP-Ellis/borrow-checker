@@ -82,7 +82,7 @@ pub struct PurchaseLine {
     pub amount: Decimal,
     /// What placed the purchase on the statement.
     pub placed_by: PlacedBy,
-    /// The purchase was divided by its tagged postings.
+    /// The purchase was divided between owners by its tagged postings.
     pub shared: bool,
 }
 
