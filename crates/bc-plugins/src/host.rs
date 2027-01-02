@@ -12,11 +12,13 @@ pub(crate) mod bindings {
     wasmtime::component::bindgen!({
         path: "../bc-sdk/wit",
         world: "borrow-checker",
+        additional_derives: [PartialEq],
     });
 }
 
 /// Type alias for the wasmtime-generated `BorrowChecker` world bindings.
 pub(crate) type BcPlugin = bindings::BorrowChecker;
+use bindings::borrow_checker::sdk::logger;
 use wasmtime_wasi::FsPerms;
 use wasmtime_wasi::ResourceTable;
 use wasmtime_wasi::WasiCtx;
@@ -113,44 +115,52 @@ impl WasiView for HostCtx {
     }
 }
 
-impl bindings::borrow_checker::sdk::logger::Host for HostCtx {
-    /// Re-emits a plugin log entry through the host's `tracing` subscriber.
-    ///
-    /// The entry is attributed to `target = "bc::plugin"` with a `plugin` field
-    /// identifying the calling plugin and an `extra_fields` field containing all
-    /// structured key-value pairs the plugin attached.
+impl logger::Host for HostCtx {
     #[inline]
-    fn log(
-        &mut self,
-        level: bindings::borrow_checker::sdk::logger::LogLevel,
-        message: String,
-        fields: Vec<bindings::borrow_checker::sdk::logger::LogField>,
-    ) {
-        use bindings::borrow_checker::sdk::logger::LogLevel;
+    fn log(&mut self, level: logger::LogLevel, message: String, fields: Vec<logger::LogField>) {
+        emit_log(&self.plugin_name, level, &message, &fields);
+    }
+}
 
-        let plugin = self.plugin_name.as_str();
-        let extra: String = fields
-            .iter()
-            .map(|f| format!("{} = {}", f.key, f.value))
-            .collect::<Vec<_>>()
-            .join(", ");
+/// Re-emits a plugin log entry through the host's `tracing` subscriber.
+///
+/// The entry is attributed to `target = "bc::plugin"` with a `plugin` field
+/// identifying the calling plugin and an `extra_fields` field containing all
+/// structured key-value pairs the plugin attached.
+///
+/// # Arguments
+///
+/// * `plugin` - The plugin that logged the entry.
+/// * `level` - The severity of the entry.
+/// * `message` - The text of the entry.
+/// * `fields` - The key-value pairs the plugin attached.
+pub(crate) fn emit_log(
+    plugin: &str,
+    level: logger::LogLevel,
+    message: &str,
+    fields: &[logger::LogField],
+) {
+    let extra: String = fields
+        .iter()
+        .map(|f| format!("{} = {}", f.key, f.value))
+        .collect::<Vec<_>>()
+        .join(", ");
 
-        match level {
-            LogLevel::Trace => {
-                tracing::trace!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
-            }
-            LogLevel::Debug => {
-                tracing::debug!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
-            }
-            LogLevel::Info => {
-                tracing::info!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
-            }
-            LogLevel::Warn => {
-                tracing::warn!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
-            }
-            LogLevel::Error => {
-                tracing::error!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
-            }
+    match level {
+        logger::LogLevel::Trace => {
+            tracing::trace!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+        }
+        logger::LogLevel::Debug => {
+            tracing::debug!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+        }
+        logger::LogLevel::Info => {
+            tracing::info!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+        }
+        logger::LogLevel::Warn => {
+            tracing::warn!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+        }
+        logger::LogLevel::Error => {
+            tracing::error!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
         }
     }
 }

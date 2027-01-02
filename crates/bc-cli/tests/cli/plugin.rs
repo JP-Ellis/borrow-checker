@@ -6,7 +6,7 @@ use rstest::rstest;
 use crate::common::TestContext;
 
 /// What stderr says about the file [`stage_broken`] writes.
-pub(crate) const BROKEN: &str = "plugin compilation failed, skipping";
+pub(crate) const BROKEN: &str = "cannot load plugin, skipping";
 
 /// Puts a file that is not a WASM component in the `plugins` directory of
 /// `ctx`'s home, and returns the directory.

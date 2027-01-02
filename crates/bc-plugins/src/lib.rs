@@ -3,7 +3,8 @@
 //! Loads `.wasm` plugin files via the WASM Component Model (wasmtime),
 //! probes their metadata via exported `name()` / `sdk_abi()` functions,
 //! and bridges them into `bc-core`'s
-//! [`ImporterRegistry`](bc_core::ImporterRegistry).
+//! [`ImporterRegistry`](bc_core::ImporterRegistry) and
+//! [`ReporterRegistry`](bc_core::ReporterRegistry).
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -11,8 +12,21 @@
 mod api;
 pub(crate) mod host;
 pub(crate) mod plugin_importer;
+pub(crate) mod plugin_reporter;
 pub(crate) mod registry;
+pub(crate) mod report_host;
+pub(crate) mod report_translate;
 pub(crate) mod translate;
+
+/// What a plugin does.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginKind {
+    /// Reads statements, and may export the ledger.
+    Importer,
+    /// Builds a report from the ledger.
+    Reporter,
+}
 
 /// Lightweight metadata queried from a plugin WASM component.
 ///
@@ -25,10 +39,13 @@ pub struct PluginMetadata {
     pub name: String,
     /// The SDK ABI version the plugin was compiled against.
     pub sdk_abi: u32,
+    /// What the plugin does.
+    pub kind: PluginKind,
 }
 
 pub use host::Overlay;
 pub use plugin_importer::PluginImporter;
+pub use plugin_reporter::PluginReporter;
 pub use registry::PluginRegistry;
 pub use registry::RegistryError;
 pub use registry::query_metadata;

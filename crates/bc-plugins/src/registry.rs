@@ -1,8 +1,9 @@
-//! [`PluginRegistry`]: discovers and loads WASM importer plugins from directories.
+//! [`PluginRegistry`]: discovers and loads WASM plugins from directories.
 //!
 //! Call [`PluginRegistry::load`] with a list of search paths, then call
 //! [`PluginRegistry::into_importer_registry`] to produce a
-//! [`bc_core::ImporterRegistry`] pre-populated with all loaded plugins.
+//! [`bc_core::ImporterRegistry`] pre-populated with all loaded importers.
+//! [`PluginRegistry::build_reporter_registry`] does the same for the reporters.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -11,12 +12,18 @@ use std::sync::Arc;
 
 use bc_core::Importer as _;
 use wasmtime::Store;
+use wasmtime::component::Component;
 use wasmtime::component::Linker;
 
+use crate::PluginKind;
 use crate::host::BcPlugin;
 use crate::host::HostCtx;
 use crate::host::bindings;
 use crate::plugin_importer::PluginImporter;
+use crate::plugin_reporter;
+use crate::plugin_reporter::PluginReporter;
+use crate::report_host;
+use crate::report_host::ReportHostCtx;
 
 /// Current ABI version supported by this host.
 ///
@@ -34,6 +41,9 @@ pub const HOST_ABI_MIN: u32 = 0;
 /// in a future release. It equals [`HOST_ABI_MIN`] today (no grace window
 /// exists yet), but the three-tier validation logic is wired up and ready.
 pub const HOST_ABI_DEPRECATED_MIN: u32 = 0;
+
+/// The longest name of a report plugin. Every error about the plugin repeats it.
+const MAX_REPORTER_NAME_BYTES: usize = 128;
 
 /// Errors that can occur during plugin registry initialisation.
 #[non_exhaustive]
@@ -67,6 +77,17 @@ pub enum RegistryError {
         /// The error message from the probe instantiation.
         message: String,
     },
+    /// The name a report plugin gives itself is empty or too long.
+    #[error(
+        "the name of the report plugin {path} has {length} bytes; \
+         it must have from 1 to {MAX_REPORTER_NAME_BYTES}"
+    )]
+    NameLength {
+        /// Path to the WASM file.
+        path: String,
+        /// The length of the name in bytes.
+        length: usize,
+    },
     /// The plugin's ABI version is not supported by this host.
     #[error(
         "plugin '{name}' requires ABI v{sdk_abi}, host supports \
@@ -81,18 +102,22 @@ pub enum RegistryError {
     },
 }
 
-/// Discovers and loads WASM importer plugins from one or more directories.
+/// Discovers and loads WASM plugins from one or more directories.
 ///
 /// Call [`PluginRegistry::load`] with a list of search paths, then call
 /// [`build_importer_registry`](Self::build_importer_registry) to produce a
-/// [`bc_core::ImporterRegistry`] pre-populated with all loaded plugins.
-/// Individual plugin metadata is accessible via [`plugins`](Self::plugins).
+/// [`bc_core::ImporterRegistry`] pre-populated with all loaded importers, and
+/// [`build_reporter_registry`](Self::build_reporter_registry) for the reporters.
+/// Individual plugin metadata is accessible via [`plugins`](Self::plugins) and
+/// [`reporters`](Self::reporters).
 /// A clone shares the loaded plugins.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct PluginRegistry {
     /// Successfully loaded plugin importers, wrapped in `Arc` for sharing.
     importers: Vec<Arc<PluginImporter>>,
+    /// Successfully loaded report plugins, wrapped in `Arc` for sharing.
+    reporters: Vec<Arc<PluginReporter>>,
 }
 
 impl PluginRegistry {
@@ -100,7 +125,7 @@ impl PluginRegistry {
     ///
     /// Paths are searched in order. Within each directory, plugins are loaded
     /// in filesystem order. A plugin in an earlier path takes precedence over
-    /// a plugin with the same name in a later path.
+    /// a plugin with the same name in a later path, whatever their kinds.
     ///
     /// Failures to load individual plugins are logged as warnings and skipped
     /// rather than aborting the entire load.
@@ -109,7 +134,8 @@ impl PluginRegistry {
     ///
     /// * `paths` - Directories to scan for plugin files.
     /// * `documents_root` - Host directory preopened read-only as each
-    ///   plugin's filesystem root, or `None` for metadata-only contexts.
+    ///   importer's filesystem root, or `None` for metadata-only contexts. A
+    ///   report plugin sees no files.
     ///
     /// # Returns
     ///
@@ -120,25 +146,98 @@ impl PluginRegistry {
     /// Returns [`RegistryError`] if the wasmtime engine cannot be created.
     #[inline]
     pub fn load(paths: &[PathBuf], documents_root: Option<&Path>) -> Result<Self, RegistryError> {
-        let engine = wasmtime::Engine::new(&wasmtime::Config::default())
-            .map_err(|e| RegistryError::Engine(e.to_string()))?;
-        let linker = build_linker(&engine)?;
-
-        let mut importers = Vec::new();
+        let hosts = Hosts::new()?;
+        let mut registry = Self {
+            importers: Vec::new(),
+            reporters: Vec::new(),
+        };
         let mut seen_names: HashSet<String> = HashSet::new();
 
         for dir in paths {
-            load_from_dir(
-                dir,
-                &engine,
-                &linker,
-                documents_root,
-                &mut importers,
-                &mut seen_names,
-            );
+            registry.load_dir(dir, &hosts, documents_root, &mut seen_names);
         }
 
-        Ok(Self { importers })
+        Ok(registry)
+    }
+
+    /// Loads each `*.wasm` file of one directory.
+    fn load_dir(
+        &mut self,
+        dir: &Path,
+        hosts: &Hosts,
+        documents_root: Option<&Path>,
+        seen_names: &mut HashSet<String>,
+    ) {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) => {
+                tracing::debug!(dir = %dir.display(), error = %e, "plugin dir not accessible, skipping");
+                return;
+            }
+        };
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("wasm") {
+                self.load_file(path, hosts, documents_root, seen_names);
+            }
+        }
+    }
+
+    /// Loads one plugin file, or logs a warning and skips it.
+    fn load_file(
+        &mut self,
+        path: PathBuf,
+        hosts: &Hosts,
+        documents_root: Option<&Path>,
+        seen_names: &mut HashSet<String>,
+    ) {
+        let (
+            crate::PluginMetadata {
+                name,
+                sdk_abi,
+                kind,
+            },
+            component,
+        ) = match hosts.probe(&path) {
+            Ok(probed) => probed,
+            Err(e) => {
+                tracing::warn!(wasm = %path.display(), error = %e, "cannot load plugin, skipping");
+                return;
+            }
+        };
+        if seen_names.contains(&name) {
+            tracing::warn!(
+                wasm = %path.display(),
+                name,
+                "duplicate plugin name, the plugin loaded first takes precedence"
+            );
+            return;
+        }
+        if !validate_abi(&path, &name, sdk_abi) {
+            return;
+        }
+
+        seen_names.insert(name.clone());
+        tracing::info!(name, sdk_abi, ?kind, "loaded plugin");
+        match kind {
+            PluginKind::Importer => self.importers.push(Arc::new(PluginImporter::new(
+                name,
+                sdk_abi,
+                path,
+                hosts.importer.engine().clone(),
+                component,
+                hosts.importer.clone(),
+                documents_root.map(Path::to_owned),
+            ))),
+            PluginKind::Reporter => self.reporters.push(Arc::new(PluginReporter::new(
+                name,
+                sdk_abi,
+                path,
+                component,
+                hosts.reporter.clone(),
+            ))),
+        }
     }
 
     /// Returns the number of successfully loaded plugins.
@@ -149,7 +248,7 @@ impl PluginRegistry {
     #[inline]
     #[must_use = "returns the number of loaded plugins and changes nothing"]
     pub fn len(&self) -> usize {
-        self.importers.len()
+        self.importers.len().saturating_add(self.reporters.len())
     }
 
     /// Returns `true` if no plugins were loaded.
@@ -160,7 +259,7 @@ impl PluginRegistry {
     #[inline]
     #[must_use = "returns whether no plugins were loaded and changes nothing"]
     pub fn is_empty(&self) -> bool {
-        self.importers.is_empty()
+        self.importers.is_empty() && self.reporters.is_empty()
     }
 
     /// Returns an iterator over the loaded `PluginImporter` instances.
@@ -174,6 +273,12 @@ impl PluginRegistry {
     #[inline]
     pub fn plugins(&self) -> impl Iterator<Item = &Arc<PluginImporter>> {
         self.importers.iter()
+    }
+
+    /// Returns an iterator over the loaded report plugins.
+    #[inline]
+    pub fn reporters(&self) -> impl Iterator<Item = &Arc<PluginReporter>> {
+        self.reporters.iter()
     }
 
     /// Returns the loaded plugin called `name`, to use as an exporter.
@@ -219,6 +324,17 @@ impl PluginRegistry {
         registry
     }
 
+    /// Builds a [`bc_core::ReporterRegistry`] of the loaded report plugins.
+    #[inline]
+    #[must_use = "returns a new reporter registry holding the loaded plugins"]
+    pub fn build_reporter_registry(&self) -> bc_core::ReporterRegistry {
+        let mut registry = bc_core::ReporterRegistry::new();
+        for reporter in &self.reporters {
+            registry.register(Arc::<PluginReporter>::clone(reporter));
+        }
+        registry
+    }
+
     /// Consumes this registry and returns a [`bc_core::ImporterRegistry`]
     /// pre-populated with all loaded plugin importers.
     ///
@@ -237,7 +353,7 @@ impl PluginRegistry {
 
 /// Queries lightweight metadata from a plugin WASM component without registering it.
 ///
-/// Creates a temporary engine and linker, compiles the WASM, and calls the
+/// Creates temporary engines and linkers, compiles the WASM, and calls the
 /// component's exported `name()` and `sdk_abi()` functions to extract identity
 /// information. Useful for install/validation workflows that need plugin identity
 /// before placing the file in the plugin directory.
@@ -248,42 +364,18 @@ impl PluginRegistry {
 ///
 /// # Returns
 ///
-/// A [`crate::PluginMetadata`] containing the plugin's name and ABI version.
+/// A [`crate::PluginMetadata`] containing the plugin's name, ABI version and
+/// kind.
 ///
 /// # Errors
 ///
 /// Returns [`RegistryError`] if the engine cannot be created, the file cannot
-/// be read, the WASM fails to compile, or the probe instantiation fails.
+/// be read, the WASM fails to compile, the file is neither an importer nor a
+/// report plugin, or a report plugin's name is empty or longer than 128 bytes.
 pub fn query_metadata(wasm_path: &std::path::Path) -> Result<crate::PluginMetadata, RegistryError> {
-    let engine = wasmtime::Engine::new(&wasmtime::Config::default())
-        .map_err(|e| RegistryError::Engine(e.to_string()))?;
-    let linker = build_linker(&engine)?;
-
-    let bytes = std::fs::read(wasm_path).map_err(|source| RegistryError::Io {
-        path: wasm_path.display().to_string(),
-        source,
-    })?;
-
-    let component = wasmtime::component::Component::new(&engine, &bytes).map_err(|e| {
-        RegistryError::Compile {
-            path: wasm_path.display().to_string(),
-            message: e.to_string(),
-        }
-    })?;
-
-    let name =
-        query_plugin_name(&engine, &component, &linker).map_err(|e| RegistryError::Probe {
-            path: wasm_path.display().to_string(),
-            message: e.to_string(),
-        })?;
-
-    let sdk_abi =
-        query_plugin_abi(&engine, &component, &linker).map_err(|e| RegistryError::Probe {
-            path: wasm_path.display().to_string(),
-            message: e.to_string(),
-        })?;
-
-    Ok(crate::PluginMetadata { name, sdk_abi })
+    Hosts::new()?
+        .probe(wasm_path)
+        .map(|(metadata, _component)| metadata)
 }
 
 /// Thin newtype that delegates [`bc_core::Importer`] to an `Arc<PluginImporter>`.
@@ -346,72 +438,129 @@ fn build_linker(engine: &wasmtime::Engine) -> Result<Linker<HostCtx>, RegistryEr
     Ok(linker)
 }
 
-/// Instantiates a component briefly to call its exported `name()` function.
+/// Instantiates a component that may be an importer to ask for its name and
+/// ABI version.
 ///
-/// A temporary `Store` is created and discarded after the call.
-///
-/// # Errors
-///
-/// Returns a wasmtime error if instantiation or the `name()` call fails.
-fn query_plugin_name(
-    engine: &wasmtime::Engine,
-    component: &wasmtime::component::Component,
-    linker: &Linker<HostCtx>,
-) -> wasmtime::Result<String> {
-    let mut store = Store::new(engine, HostCtx::new("__probe__", None, &[])?);
-    let bindings = BcPlugin::instantiate(&mut store, component, linker)?;
-    bindings.borrow_checker_sdk_importer().call_name(&mut store)
-}
-
-/// Instantiates a component briefly to call its exported `sdk_abi()` function.
-///
-/// A temporary `Store` is created and discarded after the call.
+/// A temporary `Store` is created and discarded after the calls.
 ///
 /// # Errors
 ///
-/// Returns a wasmtime error if instantiation or the `sdk_abi()` call fails.
-fn query_plugin_abi(
-    engine: &wasmtime::Engine,
-    component: &wasmtime::component::Component,
+/// Returns a wasmtime error if instantiation or a call fails.
+fn probe_importer(
+    component: &Component,
     linker: &Linker<HostCtx>,
-) -> wasmtime::Result<u32> {
-    let mut store = Store::new(engine, HostCtx::new("__probe__", None, &[])?);
-    let bindings = BcPlugin::instantiate(&mut store, component, linker)?;
-    bindings
-        .borrow_checker_sdk_importer()
-        .call_sdk_abi(&mut store)
+) -> wasmtime::Result<(String, u32)> {
+    let mut store = Store::new(linker.engine(), HostCtx::new("__probe__", None, &[])?);
+    let plugin = BcPlugin::instantiate(&mut store, component, linker)?;
+    let importer = plugin.borrow_checker_sdk_importer();
+    Ok((
+        importer.call_name(&mut store)?,
+        importer.call_sdk_abi(&mut store)?,
+    ))
 }
 
-/// Scans a single directory for `*.wasm` files and appends loaded plugins.
-fn load_from_dir(
-    dir: &Path,
-    engine: &wasmtime::Engine,
-    linker: &Linker<HostCtx>,
-    documents_root: Option<&Path>,
-    importers: &mut Vec<Arc<PluginImporter>>,
-    seen_names: &mut HashSet<String>,
-) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) => {
-            tracing::debug!(dir = %dir.display(), error = %e, "plugin dir not accessible, skipping");
-            return;
-        }
-    };
+/// The linkers of both plugin worlds, each on an engine of its own.
+struct Hosts {
+    /// Resolves the imports of an importer.
+    importer: Linker<HostCtx>,
+    /// Resolves the imports of a report plugin. Its engine interrupts guests.
+    reporter: Linker<ReportHostCtx>,
+}
 
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("wasm") {
-            continue;
-        }
-        if let Some(imp) = try_load_plugin(&path, engine, linker, documents_root, seen_names) {
-            let name = imp.name().to_owned();
-            let sdk_abi = imp.sdk_abi();
-            seen_names.insert(name.clone());
-            importers.push(Arc::new(imp));
-            tracing::info!(name, sdk_abi, "loaded plugin");
+impl Hosts {
+    /// Creates the engines and linkers.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RegistryError::Engine`] if an engine or linker cannot be
+    /// created.
+    fn new() -> Result<Self, RegistryError> {
+        let engine = wasmtime::Engine::new(&wasmtime::Config::default())
+            .map_err(|e| RegistryError::Engine(e.to_string()))?;
+        let reporter = report_host::engine()
+            .and_then(|e| report_host::linker(&e))
+            .map_err(|e| RegistryError::Engine(format!("report plugins: {e:#}")))?;
+        Ok(Self {
+            importer: build_linker(&engine)?,
+            reporter,
+        })
+    }
+
+    /// Reads and compiles a plugin file, and asks it what it is.
+    ///
+    /// # Returns
+    ///
+    /// The plugin's metadata, and the component compiled for the engine of
+    /// its kind.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RegistryError`] if the file cannot be read or compiled, or
+    /// answers neither as an importer nor as a report plugin, or if a report
+    /// plugin's name is empty or too long.
+    fn probe(&self, path: &Path) -> Result<(crate::PluginMetadata, Component), RegistryError> {
+        let bytes = std::fs::read(path).map_err(|source| RegistryError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let compile = |engine: &wasmtime::Engine| {
+            Component::new(engine, &bytes).map_err(|e| RegistryError::Compile {
+                path: path.display().to_string(),
+                message: e.to_string(),
+            })
+        };
+
+        let importer = compile(self.importer.engine())?;
+        let not_importer = match probe_importer(&importer, &self.importer) {
+            Ok((name, sdk_abi)) => {
+                let kind = PluginKind::Importer;
+                return Ok((
+                    crate::PluginMetadata {
+                        name,
+                        sdk_abi,
+                        kind,
+                    },
+                    importer,
+                ));
+            }
+            Err(e) => e,
+        };
+
+        let reporter = compile(self.reporter.engine())?;
+        match plugin_reporter::probe(&reporter, &self.reporter) {
+            Ok((name, sdk_abi)) => Ok((reporter_metadata(path, name, sdk_abi)?, reporter)),
+            Err(not_reporter) => Err(RegistryError::Probe {
+                path: path.display().to_string(),
+                message: format!(
+                    "as an importer: {not_importer:#}; as a reporter: {not_reporter:#}"
+                ),
+            }),
         }
     }
+}
+
+/// Describes a report plugin from its answers to a probe.
+///
+/// # Errors
+///
+/// Returns [`RegistryError::NameLength`] if `name` is empty or longer than
+/// [`MAX_REPORTER_NAME_BYTES`].
+fn reporter_metadata(
+    path: &Path,
+    name: String,
+    sdk_abi: u32,
+) -> Result<crate::PluginMetadata, RegistryError> {
+    if name.is_empty() || name.len() > MAX_REPORTER_NAME_BYTES {
+        return Err(RegistryError::NameLength {
+            path: path.display().to_string(),
+            length: name.len(),
+        });
+    }
+    Ok(crate::PluginMetadata {
+        name,
+        sdk_abi,
+        kind: PluginKind::Reporter,
+    })
 }
 
 /// Validates the ABI version queried from the WASM component.
@@ -448,65 +597,37 @@ fn validate_abi(path: &Path, name: &str, sdk_abi: u32) -> bool {
     true
 }
 
-/// Attempts to load a single `*.wasm` plugin, returning `None` (with a warning) on failure.
-///
-/// The flow is: read bytes → compile component → query `name()` → check for
-/// duplicates → query `sdk_abi()` → validate ABI → build [`PluginImporter`].
-fn try_load_plugin(
-    path: &Path,
-    engine: &wasmtime::Engine,
-    linker: &Linker<HostCtx>,
-    documents_root: Option<&Path>,
-    seen_names: &HashSet<String>,
-) -> Option<PluginImporter> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            tracing::warn!(wasm = %path.display(), error = %e, "cannot read plugin file, skipping");
-            return None;
-        }
-    };
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
-    let component = match wasmtime::component::Component::new(engine, &bytes) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(wasm = %path.display(), error = %e, "plugin compilation failed, skipping");
-            return None;
-        }
-    };
+    use super::*;
 
-    let name = match query_plugin_name(engine, &component, linker) {
-        Ok(n) => n,
-        Err(e) => {
-            tracing::warn!(wasm = %path.display(), error = %e, "plugin name() failed at load, skipping");
-            return None;
-        }
-    };
+    #[rstest]
+    #[case::empty(0, false)]
+    #[case::longest(128, true)]
+    #[case::too_long(129, false)]
+    fn a_report_plugin_is_refused_for_the_length_of_its_name(
+        #[case] length: usize,
+        #[case] accepted: bool,
+    ) {
+        let probed = reporter_metadata(Path::new("demo.wasm"), "n".repeat(length), 0);
 
-    if seen_names.contains(&name) {
-        tracing::debug!(name, "duplicate plugin name, earlier path takes precedence");
-        return None;
+        let expected = if accepted {
+            Ok("n".repeat(length))
+        } else {
+            Err(format!(
+                "the name of the report plugin demo.wasm has {length} bytes; \
+                 it must have from 1 to 128"
+            ))
+        };
+        assert_eq!(
+            probed
+                .map(|metadata| metadata.name)
+                .map_err(|e| e.to_string()),
+            expected
+        );
     }
-
-    let sdk_abi = match query_plugin_abi(engine, &component, linker) {
-        Ok(abi) => abi,
-        Err(e) => {
-            tracing::warn!(wasm = %path.display(), error = %e, "plugin sdk_abi() failed at load, skipping");
-            return None;
-        }
-    };
-
-    if !validate_abi(path, &name, sdk_abi) {
-        return None;
-    }
-
-    Some(PluginImporter::new(
-        name,
-        sdk_abi,
-        path.to_owned(),
-        engine.clone(),
-        component,
-        linker.clone(),
-        documents_root.map(Path::to_owned),
-    ))
 }
