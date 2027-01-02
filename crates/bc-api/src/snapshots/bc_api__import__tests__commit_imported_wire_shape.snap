@@ -58,6 +58,21 @@ expression: "round_trip(&CommitResult::Imported(import_result()))"
     }
   ],
   "kind": "imported",
+  "metadata_fill": {
+    "keys": [
+      {
+        "added": 3,
+        "ambiguous": 5,
+        "differing": 2,
+        "key": "card",
+        "merged": 6,
+        "present": 4,
+        "reserved": 0
+      }
+    ],
+    "reconciled": 1,
+    "transactions": 3
+  },
   "new_transactions": 42,
   "other_skipped_postings": 1,
   "skipped_postings": 7,

@@ -68,6 +68,7 @@ expression: "round_trip(&PreviewResult::Ready(preview()))"
   ],
   "fingerprint": "00000000000000ff",
   "kind": "ready",
+  "metadata_fill": null,
   "new_transactions": 1,
   "other_diagnostics": [
     {

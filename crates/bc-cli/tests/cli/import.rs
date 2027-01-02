@@ -46,14 +46,41 @@ pub(crate) fn profile(ctx: &TestContext, name: &str, folder: &str) {
 }
 
 /// Creates a [`profile`] whose `files_overlap` is as given.
-#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
 fn profile_over(ctx: &TestContext, name: &str, folder: &str, files_overlap: bool) {
+    create_profile(
+        ctx,
+        name,
+        folder,
+        &serde_json::json!({ "files_overlap": files_overlap }),
+    );
+}
+
+/// Creates a [`profile`] whose config has the fields of `extra` too.
+fn create_profile(ctx: &TestContext, name: &str, folder: &str, extra: &serde_json::Value) {
+    let path = config(ctx, name, folder, extra);
+    run_ok(
+        ctx.command(),
+        &[
+            "profile",
+            "create",
+            "--name",
+            name,
+            "--importer",
+            "csv",
+            "--config",
+            &path,
+        ],
+    );
+}
+
+/// Writes the config of a [`create_profile`] profile, and returns its path.
+#[expect(clippy::expect_used, reason = "test helper panics on setup failure")]
+fn config(ctx: &TestContext, name: &str, folder: &str, extra: &serde_json::Value) -> String {
     let amount = serde_json::json!({ "style": "single", "column": "Amount" });
-    let config = serde_json::json!({
+    let mut config = serde_json::json!({
         "account": format!("Assets:{folder}"),
         "source_dir": folder,
         "source_glob": "*.csv",
-        "files_overlap": files_overlap,
         "date_column": "Date",
         "date_format": "%Y-%m-%d",
         "description_column": "Description",
@@ -66,22 +93,13 @@ fn profile_over(ctx: &TestContext, name: &str, folder: &str, files_overlap: bool
             "negate": true,
         }],
     });
+    config
+        .as_object_mut()
+        .expect("an object")
+        .extend(extra.as_object().expect("an object").clone());
     let path = ctx.home_dir.path().join(format!("{name}.json"));
     std::fs::write(&path, config.to_string()).expect("write config");
-    let config_path = path.to_str().expect("UTF-8 path");
-    run_ok(
-        ctx.command(),
-        &[
-            "profile",
-            "create",
-            "--name",
-            name,
-            "--importer",
-            "csv",
-            "--config",
-            config_path,
-        ],
-    );
+    path.to_str().expect("UTF-8 path").to_owned()
 }
 
 /// Creates each account in `paths`.
@@ -453,6 +471,44 @@ fn a_run_writes_what_its_dry_run_shows_and_a_rerun_writes_nothing() {
     insta::assert_snapshot!("rerun_with_nothing_new", output(&ctx, &run));
     accounts(&ctx, &["Expenses:Food"]);
     insta::assert_snapshot!("dry_run_that_attaches", output(&ctx, &dry_run));
+}
+
+#[test]
+fn a_column_mapped_later_fills_the_rows_already_imported() {
+    let ctx = TestContext::new();
+    statement(
+        &ctx,
+        "Everyday",
+        "2026-01.csv",
+        &[
+            "2026-01-05,Supermarket,-42.50",
+            "2026-01-06,Corner store,-7.00",
+        ],
+    );
+    profile(&ctx, "everyday", "Everyday");
+    accounts(&ctx, &["Assets:Everyday", "Expenses:Food"]);
+    let run = ["import", "run", "--profile", "everyday"];
+    run_ok(command(&ctx), &run);
+    let mapped = config(
+        &ctx,
+        "mapped",
+        "Everyday",
+        &serde_json::json!({
+            "metadata_columns": [{ "key": "payee", "column": "Description" }],
+        }),
+    );
+    run_ok(
+        ctx.command(),
+        &["profile", "edit", "everyday", "--config", &mapped],
+    );
+    let fill = [run.as_slice(), &["--fill-metadata"]].concat();
+
+    insta::assert_snapshot!(
+        "fill_dry_run",
+        output(&ctx, &[fill.as_slice(), &["--dry-run"]].concat())
+    );
+    insta::assert_snapshot!("fill", output(&ctx, &fill));
+    insta::assert_snapshot!("fill_again", output(&ctx, &fill));
 }
 
 #[test]

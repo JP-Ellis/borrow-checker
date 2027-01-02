@@ -1,0 +1,9 @@
+---
+source: crates/bc-cli/src/commands/import.rs
+expression: "render_result(&filled, &[])"
+---
+Imported 0 transactions, attached 0 postings.
+
+Added metadata to 3 transactions imported earlier (1 reconciled)
+  bc: 9 skipped, reserved key
+  card: 3 added; 4 already there; 5 kept with another value; 6 skipped, identical rows; 7 skipped, merged

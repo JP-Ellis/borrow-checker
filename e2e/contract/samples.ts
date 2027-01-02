@@ -810,6 +810,7 @@ import type { Wire } from './wire.js';
   "created_accounts": [],
   "declared": [],
   "balance_checks": [],
+  "metadata_fill": null,
   "snapshot": null
 }) satisfies Wire<CommitResult>;
 ({
@@ -837,6 +838,7 @@ import type { Wire } from './wire.js';
           "created_accounts": [],
           "declared": [],
           "balance_checks": [],
+          "metadata_fill": null,
           "snapshot": null
         },
         "warnings": []

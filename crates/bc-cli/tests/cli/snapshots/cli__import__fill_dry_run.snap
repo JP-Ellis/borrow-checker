@@ -1,0 +1,17 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &[fill.as_slice(), &[\"--dry-run\"]].concat())"
+---
+success: true
+exit_code: 0
+----- stdout -----
+dry run — profile 'everyday', importer 'csv'
+nothing was written
+
+warnings (0) — lower bound: a dry run does not check postings against the dates and commodities of their accounts; a real run may report more
+
+would create 0 new transactions, attach 0 postings to existing
+
+would add metadata to 2 transactions imported earlier
+  payee: 2 added
+----- stderr -----

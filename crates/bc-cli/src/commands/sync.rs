@@ -64,6 +64,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
         .call::<commands::SyncProfiles>(commands::SyncProfilesArgs {
             profile: args.profile,
             dry_run,
+            fill_metadata: false,
         })
         .await?;
     emit(ctx, &reply, |report| {

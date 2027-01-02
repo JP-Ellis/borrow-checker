@@ -34,6 +34,7 @@ export function preview(patch: Partial<ImportPreview> = {}): ImportPreview {
     rows: [],
     balance_checks: [],
     other_diagnostics: [],
+    metadata_fill: null,
     ...patch,
   };
 }
@@ -84,6 +85,7 @@ export function importResult(patch: Partial<ImportResult> = {}): ImportResult {
     created_accounts: [],
     declared: [],
     balance_checks: [],
+    metadata_fill: null,
     snapshot: null,
     ...patch,
   };

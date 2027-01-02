@@ -68,6 +68,7 @@ expression: "round_trip(&CommitResult::Changed(preview()))"
   ],
   "fingerprint": "00000000000000ff",
   "kind": "changed",
+  "metadata_fill": null,
   "new_transactions": 1,
   "other_diagnostics": [
     {

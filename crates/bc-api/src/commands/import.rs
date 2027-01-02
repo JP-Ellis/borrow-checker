@@ -65,6 +65,10 @@ pub struct SyncProfilesArgs {
     pub profile: Option<String>,
     /// Plan each profile and write nothing.
     pub dry_run: bool,
+    /// Add the metadata keys that rows already imported state and their
+    /// transactions lack. Nothing stored changes or goes.
+    #[serde(default)]
+    pub fill_metadata: bool,
 }
 
 /// Arguments for the `preview_upload` command.

@@ -70,6 +70,18 @@ pub struct RunArgs {
     /// the plan has a blocker, as `sync --dry-run` does.
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Also add missing metadata to transactions imported earlier.
+    ///
+    /// Use it after you map another column to a metadata key. It adds each key
+    /// that a row states and its transaction or posting lacks. It never
+    /// changes or removes an entry, and touches nothing but metadata. A key
+    /// you deleted comes back. Identical rows with different values are
+    /// skipped, and so is the absorbed side of a merge. `import discard` of
+    /// the run removes what it added. It keeps an entry that was changed or
+    /// typed again since, or that a merge joined with an equal one.
+    #[arg(long)]
+    pub fill_metadata: bool,
 }
 
 /// Executes the `import` subcommand.
@@ -112,6 +124,7 @@ async fn execute_run(args: RunArgs, ctx: &AppContext) -> CliResult<()> {
         .call::<commands::SyncProfiles>(commands::SyncProfilesArgs {
             profile: Some(args.profile),
             dry_run: args.dry_run,
+            fill_metadata: args.fill_metadata,
         })
         .await?;
     emit(ctx, &reply, |report| {
@@ -722,6 +735,11 @@ fn render_result(result: &bc_api::ImportResult, warnings: &[bc_api::Warning]) ->
         plural(result.attached_postings, "posting"),
     ));
 
+    if let Some(fill) = &result.metadata_fill {
+        lines.push(String::new());
+        lines.extend(render_fill(fill, "Added"));
+    }
+
     if !result.unresolved_accounts.is_empty() {
         lines.push(String::new());
         lines.push(format!(
@@ -827,6 +845,44 @@ fn render_result(result: &bc_api::ImportResult, warnings: &[bc_api::Warning]) ->
 
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Renders what a run did with the metadata of rows already imported: how many
+/// transactions gained some, then one line per key.
+///
+/// # Arguments
+///
+/// * `fill` - The counts.
+/// * `verb` - What the run did, or would do, such as `Added`.
+///
+/// # Returns
+///
+/// The block's lines.
+fn render_fill(fill: &bc_api::MetadataFillInfo, verb: &str) -> Vec<String> {
+    let reconciled = match fill.reconciled {
+        0 => String::new(),
+        n => format!(" ({n} reconciled)"),
+    };
+    let mut lines = vec![format!(
+        "{verb} metadata to {} imported earlier{reconciled}",
+        plural(fill.transactions, "transaction"),
+    )];
+    lines.extend(fill.keys.iter().map(|key| {
+        let parts: Vec<String> = [
+            (key.added, "added"),
+            (key.present, "already there"),
+            (key.differing, "kept with another value"),
+            (key.ambiguous, "skipped, identical rows"),
+            (key.merged, "skipped, merged"),
+            (key.reserved, "skipped, reserved key"),
+        ]
+        .into_iter()
+        .filter(|&(count, _)| count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+        format!("  {}: {}", key.key, parts.join("; "))
+    }));
+    lines
 }
 
 /// How many locations a skip-cause group prints before it truncates.
@@ -1110,6 +1166,9 @@ fn render_plan(plan: &bc_api::ImportPreview, importer: &str) -> String {
         ));
     }
     blocks.push(totals);
+    if let Some(fill) = &plan.metadata_fill {
+        blocks.push(render_fill(fill, "would add"));
+    }
 
     if !plan.account_totals.is_empty() {
         blocks.push(render_account_totals(plan));
@@ -1478,6 +1537,27 @@ mod tests {
             &result(json!({ "new_transactions": 3_u64 })),
             &[]
         ));
+    }
+
+    #[test]
+    fn report_for_a_fill_names_why_each_key_was_left_out() {
+        let filled = result(json!({
+            "metadata_fill": {
+                "transactions": 3_u64,
+                "reconciled": 1_u64,
+                "keys": [
+                    {
+                        "key": "bc", "added": 0_u64, "present": 0_u64, "differing": 0_u64,
+                        "ambiguous": 0_u64, "merged": 0_u64, "reserved": 9_u64,
+                    },
+                    {
+                        "key": "card", "added": 3_u64, "present": 4_u64, "differing": 5_u64,
+                        "ambiguous": 6_u64, "merged": 7_u64, "reserved": 0_u64,
+                    },
+                ],
+            },
+        }));
+        insta::assert_snapshot!(render_result(&filled, &[]));
     }
 
     #[test]
