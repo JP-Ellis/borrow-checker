@@ -1,4 +1,6 @@
 <script lang="ts">
+import AttentionMark from './AttentionMark.svelte';
+
 interface Props {
   /** The eyebrow above the value, such as `inflow (30d)`. */
   label: string;
@@ -7,15 +9,21 @@ interface Props {
   sub?: string;
   /** The value's colour. */
   tone?: 'good' | 'bad' | 'warn' | 'neutral';
+  /** Whether a `!` follows the value. */
+  marked?: boolean;
   testid?: string;
 }
 
-const { label, value, sub, tone = 'neutral', testid }: Props = $props();
+const { label, value, sub, tone = 'neutral', marked = false, testid }: Props = $props();
 </script>
 
 <div class="card" data-testid={testid}>
   <span class="label">{label}</span>
-  <span class={['value', tone]}>{value}</span>
+  <span class={['value', tone]}
+    >{value}{#if marked}
+      {' '}<AttentionMark />
+    {/if}</span
+  >
   {#if sub !== undefined}
     <span class="sub">{sub}</span>
   {/if}
@@ -43,6 +51,7 @@ const { label, value, sub, tone = 'neutral', testid }: Props = $props();
   color: var(--bc-ink-dim);
   text-transform: uppercase;
   letter-spacing: 0.07em;
+  overflow-wrap: anywhere;
 }
 
 .value {
@@ -51,6 +60,7 @@ const { label, value, sub, tone = 'neutral', testid }: Props = $props();
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
+  overflow-wrap: anywhere;
 }
 
 .sub {
