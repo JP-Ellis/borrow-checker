@@ -5,6 +5,10 @@ use std::collections::HashSet;
 use bc_sdk::report::ReportError;
 use serde::Deserialize;
 
+/// The names the report gives its own rows and groups, which an owner's label
+/// would collide with.
+const RESERVED_LABELS: [&str; 3] = ["Conflict", "Payment", "Total"];
+
 /// One person or purpose that takes a share of the card.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +58,12 @@ fn is_within(path: &str, ancestor: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
+/// `tag` in the form that equal tags share. The ledger ignores the case of a
+/// tag, by Rust's per-character lowercase mapping.
+fn fold(tag: &str) -> String {
+    tag.chars().flat_map(char::to_lowercase).collect()
+}
+
 impl Config {
     /// Reads and checks a saved config.
     ///
@@ -79,13 +89,14 @@ impl Config {
             .expect("parse requires a default owner")
     }
 
-    /// The owner whose tag is `tag` or an ancestor of it.
+    /// The owner whose tag is `tag` or an ancestor of it, ignoring case.
     pub fn owner_of_tag(&self, tag: &str) -> Option<&Owner> {
+        let tag = fold(tag);
         self.owners.iter().find(|owner| {
             owner
                 .tag
                 .as_deref()
-                .is_some_and(|owned| is_within(tag, owned))
+                .is_some_and(|owned| is_within(&tag, &fold(owned)))
         })
     }
 
@@ -103,6 +114,29 @@ impl Config {
     fn validate(&self) -> Result<(), ReportError> {
         let refuse = |message: String| Err(ReportError::InvalidConfig(message));
 
+        for (field, value) in [
+            ("account", &self.account),
+            ("funding", &self.funding),
+            ("processed_key", &self.processed_key),
+            ("statement_key", &self.statement_key),
+        ] {
+            if value.is_empty() {
+                return refuse(format!("{field}: must not be empty"));
+            }
+        }
+        // The ledger lowercases metadata keys.
+        if self.statement_key.eq_ignore_ascii_case(&self.processed_key) {
+            return refuse(format!(
+                "statement_key: `{}` is also the processed_key",
+                self.statement_key
+            ));
+        }
+        if self.in_funding(&self.account) {
+            return refuse(format!(
+                "account: `{}` is within the funding account `{}`",
+                self.account, self.funding
+            ));
+        }
         if !(1..=31).contains(&self.close_day) {
             return refuse(format!("close_day: {} is outside 1 to 31", self.close_day));
         }
@@ -125,15 +159,37 @@ impl Config {
             }
         }
 
+        let mut labels = HashSet::new();
         let mut tags = HashSet::new();
         let mut envelopes = HashSet::new();
         for owner in &self.owners {
-            if let Some(tag) = owner.tag.as_deref()
-                && !tags.insert(tag)
-            {
-                return refuse(format!("owners: the tag `{tag}` appears twice"));
+            let label = owner.label.as_str();
+            if label.is_empty() {
+                return refuse("owners: a label is empty".to_owned());
+            }
+            if RESERVED_LABELS.contains(&label) {
+                return refuse(format!(
+                    "owners: the label `{label}` is one the report uses"
+                ));
+            }
+            if !labels.insert(label) {
+                return refuse(format!("owners: the label `{label}` appears twice"));
+            }
+            if let Some(tag) = owner.tag.as_deref() {
+                if tag.split(':').any(str::is_empty) {
+                    return refuse(format!("owners: the tag `{tag}` has an empty segment"));
+                }
+                if tag.starts_with('#') {
+                    return refuse(format!("owners: the tag `{tag}` starts with `#`"));
+                }
+                if !tags.insert(fold(tag)) {
+                    return refuse(format!("owners: the tag `{tag}` appears twice"));
+                }
             }
             let envelope = owner.envelope.as_str();
+            if envelope.is_empty() {
+                return refuse(format!("owners: the envelope of `{label}` is empty"));
+            }
             if !envelopes.insert(envelope) {
                 return refuse(format!("owners: the envelope `{envelope}` appears twice"));
             }
@@ -146,11 +202,13 @@ impl Config {
         }
 
         // A tag beneath two owners would have no single owner.
-        for &tag in &tags {
-            if let Some(ancestor) = tags
-                .iter()
-                .find(|&&other| other != tag && is_within(tag, other))
-            {
+        let owned = || self.owners.iter().filter_map(|owner| owner.tag.as_deref());
+        for tag in owned() {
+            let folded = fold(tag);
+            if let Some(ancestor) = owned().find(|other| {
+                let other = fold(other);
+                other != folded && is_within(&folded, &other)
+            }) {
                 return refuse(format!(
                     "owners: the tag `{tag}` lies beneath the tag `{ancestor}`"
                 ));
@@ -241,6 +299,84 @@ mod tests {
         edited(r#""close_day""#, r#""colour": "red", "close_day""#),
         "unknown field `colour`"
     )]
+    #[case::repeated_tag_in_another_case(
+        edited(r#""tag": "sam""#, r#""tag": "Alex""#),
+        "owners: the tag `Alex` appears twice"
+    )]
+    #[case::nested_owner_tags_in_another_case(
+        edited(r#""tag": "sam""#, r#""tag": "ALEX:gift""#),
+        "owners: the tag `ALEX:gift` lies beneath the tag `alex`"
+    )]
+    #[case::first_nested_tag_in_config_order(
+        edited(r#""tag": "sam""#, r#""tag": "alex:gift""#)
+            .replacen(r#""tag": "holiday""#, r#""tag": "alex:trip""#, 1),
+        "owners: the tag `alex:gift` lies beneath the tag `alex`"
+    )]
+    #[case::repeated_label(
+        edited(r#""label": "Sam""#, r#""label": "Alex""#),
+        "owners: the label `Alex` appears twice"
+    )]
+    #[case::empty_label(
+        edited(r#""label": "Sam""#, r#""label": """#),
+        "owners: a label is empty"
+    )]
+    #[case::label_conflict(
+        edited(r#""label": "Sam""#, r#""label": "Conflict""#),
+        "owners: the label `Conflict` is one the report uses"
+    )]
+    #[case::label_payment(
+        edited(r#""label": "Sam""#, r#""label": "Payment""#),
+        "owners: the label `Payment` is one the report uses"
+    )]
+    #[case::label_total(
+        edited(r#""label": "Sam""#, r#""label": "Total""#),
+        "owners: the label `Total` is one the report uses"
+    )]
+    #[case::card_is_funding(
+        edited(r#""Liabilities:Card""#, r#""Assets:Bank:Offset""#),
+        "account: `Assets:Bank:Offset` is within the funding account `Assets:Bank:Offset`"
+    )]
+    #[case::card_beneath_funding(
+        edited(r#""Liabilities:Card""#, r#""Assets:Bank:Offset:Card""#),
+        "account: `Assets:Bank:Offset:Card` is within the funding account `Assets:Bank:Offset`"
+    )]
+    #[case::empty_tag(
+        edited(r#""tag": "sam""#, r#""tag": """#),
+        "owners: the tag `` has an empty segment"
+    )]
+    #[case::empty_tag_segment(
+        edited(r#""tag": "sam""#, r#""tag": "sam::gift""#),
+        "owners: the tag `sam::gift` has an empty segment"
+    )]
+    #[case::tag_with_hash(
+        edited(r#""tag": "sam""#, r##""tag": "#sam""##),
+        "owners: the tag `#sam` starts with `#`"
+    )]
+    #[case::empty_account(edited(r#""Liabilities:Card""#, r#""""#), "account: must not be empty")]
+    #[case::empty_funding(
+        edited(r#""funding": "Assets:Bank:Offset""#, r#""funding": """#),
+        "funding: must not be empty"
+    )]
+    #[case::empty_envelope(
+        edited(r#""Assets:Bank:Offset:Sam""#, r#""""#),
+        "owners: the envelope of `Sam` is empty"
+    )]
+    #[case::empty_processed_key(
+        edited(r#""close_day""#, r#""processed_key": "", "close_day""#),
+        "processed_key: must not be empty"
+    )]
+    #[case::empty_statement_key(
+        edited(r#""close_day""#, r#""statement_key": "", "close_day""#),
+        "statement_key: must not be empty"
+    )]
+    #[case::one_key_for_both(
+        edited(r#""close_day""#, r#""statement_key": "processed", "close_day""#),
+        "statement_key: `processed` is also the processed_key"
+    )]
+    #[case::one_key_in_two_cases(
+        edited(r#""close_day""#, r#""statement_key": "Processed", "close_day""#),
+        "statement_key: `Processed` is also the processed_key"
+    )]
     fn validate_refuses(#[case] config: String, #[case] message: &str) {
         let refusal = StatementSplit.validate(&config);
 
@@ -251,15 +387,23 @@ mod tests {
     }
 
     #[rstest]
-    #[case("alex", Some("Alex"))]
-    #[case("alex:gift", Some("Alex"))]
-    #[case("alexander", None)]
-    #[case("food", None)]
+    #[case::itself("alex", "alex", Some("Alex"))]
+    #[case::a_child("alex", "alex:gift", Some("Alex"))]
+    #[case::a_longer_name("alex", "alexander", None)]
+    #[case::another_tag("alex", "food", None)]
+    #[case::ledger_tag_in_another_case("alex", "Alex:Gift", Some("Alex"))]
+    #[case::config_tag_in_another_case("ALEX", "alex:gift", Some("Alex"))]
+    #[case::beyond_ascii("Émile", "émile", Some("Alex"))]
     fn owner_of_tag_matches_the_tag_and_its_children(
+        #[case] configured: &str,
         #[case] tag: &str,
         #[case] owner: Option<&str>,
     ) {
-        let config = Config::parse(EXAMPLE).expect("the example is valid");
+        let config = Config::parse(&edited(
+            r#""tag": "alex""#,
+            &format!(r#""tag": "{configured}""#),
+        ))
+        .expect("the config is valid");
 
         assert_eq!(label(config.owner_of_tag(tag)), owner);
     }

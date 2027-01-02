@@ -131,6 +131,7 @@ mod tests {
     #[case::close_31_in_leap_february((2028, 2, 10), 31, (2028, 2, 29))]
     #[case::close_30_last_day_of_february((2027, 2, 28), 30, (2027, 2, 28))]
     #[case::close_30_first_of_march((2027, 3, 1), 30, (2027, 3, 30))]
+    #[case::close_31_in_february_2100((2100, 2, 10), 31, (2100, 2, 28))]
     fn containing_finds_the_first_close_on_or_after(
         #[case] on: (i32, u8, u8),
         #[case] close_day: u8,
