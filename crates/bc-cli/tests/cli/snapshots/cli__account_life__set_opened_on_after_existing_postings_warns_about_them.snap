@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/account_life.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Set opening date for account [ACCOUNT_ID]: 2024-01-01
+----- stderr -----
+warning: Assets:BankA:Checking has 2 postings dated before it opened on 2024-01-01, the earliest on 2023-03-01

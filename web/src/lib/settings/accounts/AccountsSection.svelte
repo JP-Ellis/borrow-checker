@@ -67,6 +67,10 @@ const drafts = new AccountDrafts(
     failed: (message) => {
       if (!mounted) toasts.pushSticky('error', message);
     },
+    warned: (warnings) => {
+      const lines = warnings.map(({ message }) => message);
+      toasts.pushSticky('warn', ['Account saved with warnings', ...lines].join('\n'));
+    },
   },
 );
 

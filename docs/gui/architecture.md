@@ -164,7 +164,8 @@ opening date, a closing date on a closed account, and the acquisition record on 
 `+ add account` appends a draft row, whose parent picker offers only open, active accounts of the
 chosen type. Edits and drafts are staged; a dirty-gated save/discard bar counts them and appears
 only while one exists. Save sends each changed row as a patch against the event count it was
-loaded with. A failed re-read of the list shows
+loaded with. A toast lists the warnings of a saved edit until dismissed, such as postings dated
+before a new opening date. A failed re-read of the list shows
 `// reload failed` with a retry, disabled while a save runs, and a failed tag load shows its own
 notice with a retry.
 

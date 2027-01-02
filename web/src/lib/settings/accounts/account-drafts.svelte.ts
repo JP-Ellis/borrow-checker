@@ -5,6 +5,7 @@ import {
   type ApiError,
   type CreateAccountArgs,
   call,
+  type Warning,
 } from '#lib/api/generated/contract.ts';
 import { asApiError } from '#lib/resource.svelte.ts';
 import { type AccountEdit, isDirty, type RowError, rebased } from './edits.ts';
@@ -33,6 +34,8 @@ interface Effects {
   written: () => void;
   /** Runs for each write that failed. */
   failed: (message: string) => void;
+  /** Runs for each edit that was saved with warnings. */
+  warned: (warnings: readonly Warning[]) => void;
 }
 
 type Edits = Readonly<Record<string, AccountEdit>>;
@@ -244,10 +247,11 @@ export class AccountDrafts {
   async #update({ base, fields: sent }: AccountEdit, patch: AccountPatchDto): Promise<void> {
     const { id, event_count: expected_events } = base;
     await call('update_account', { id, expected_events, patch }).then(
-      ({ value }) => {
+      ({ value, warnings }) => {
         const now = this.#staged[id]?.fields ?? {};
         this.#replace(value);
         this.#keepLater(value, sent, now);
+        if (warnings.length > 0) this.#effects.warned(warnings);
       },
       (cause: unknown) => {
         const error = asApiError(cause);

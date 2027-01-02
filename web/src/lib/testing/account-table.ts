@@ -14,7 +14,7 @@ export function draftsOf(accounts: AccountDetail[]): AccountDrafts {
   return new AccountDrafts(
     () => accounts,
     () => ({ currencies: COMMODITIES, display: 'AUD' }),
-    { written: () => {}, failed: () => {} },
+    { written: () => {}, failed: () => {}, warned: () => {} },
   );
 }
 

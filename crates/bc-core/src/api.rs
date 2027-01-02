@@ -1030,7 +1030,8 @@ impl From<&Warning> for bc_api::Warning {
             Warning::CommodityOutsideAccountList { ref account_id, .. } => {
                 (Kind::CommodityOutsideAccountList, Some(account_id))
             }
-            Warning::PostingBeforeAccountOpened { ref account_id, .. } => {
+            Warning::PostingBeforeAccountOpened { ref account_id, .. }
+            | Warning::PostingsBeforeNewOpeningDate { ref account_id, .. } => {
                 (Kind::PostingBeforeAccountOpened, Some(account_id))
             }
             Warning::PostingAfterAccountClosed { ref account_id, .. } => {
@@ -1330,6 +1331,13 @@ mod tests {
         account_id: some_account(),
         account_path: "Assets:Cash".to_owned(),
         date: jiff::civil::date(2026, 1, 1),
+        opened_on: jiff::civil::date(2026, 2, 1),
+    }, WarningKind::PostingBeforeAccountOpened, true)]
+    #[case::before_new_opening_date(crate::Warning::PostingsBeforeNewOpeningDate {
+        account_id: some_account(),
+        account_path: "Assets:Cash".to_owned(),
+        count: 2,
+        earliest: jiff::civil::date(2026, 1, 1),
         opened_on: jiff::civil::date(2026, 2, 1),
     }, WarningKind::PostingBeforeAccountOpened, true)]
     #[case::after_closed(crate::Warning::PostingAfterAccountClosed {

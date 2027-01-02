@@ -245,6 +245,45 @@ fn set_opened_on_updates_the_account() {
 }
 
 #[test]
+fn set_opened_on_after_existing_postings_warns_about_them() {
+    let ctx = TestContext::new();
+    let checking = create_asset(&ctx, "Assets:BankA:Checking");
+    create_asset(&ctx, "Assets:BankA:Checking:Jar");
+    create_asset(&ctx, "Assets:Wallet");
+    let add = |account: &str, date: &str| {
+        let added = ctx
+            .command()
+            .args(["--json", "transaction", "add", "--date", date])
+            .args(["--description", "Pocket money"])
+            .args(["--posting", account, "5", "AUD"])
+            .args(["--posting", "Assets:Wallet", "-5", "AUD"])
+            .output()
+            .expect("add transaction");
+        let reply: serde_json::Value = serde_json::from_slice(&added.stdout).expect("valid JSON");
+        reply
+            .pointer("/value/transaction/id")
+            .and_then(serde_json::Value::as_str)
+            .expect("id field")
+            .to_owned()
+    };
+    for date in ["2023-05-01", "2023-03-01", "2024-01-01"] {
+        add("Assets:BankA:Checking", date);
+    }
+    add("Assets:BankA:Checking:Jar", "2023-01-01");
+    let deleted = add("Assets:BankA:Checking", "2023-02-01");
+    ctx.command()
+        .args(["transaction", "delete", &deleted])
+        .assert()
+        .success();
+
+    for on in ["2024-01-01", "2023-03-01"] {
+        let mut cmd = ctx.command();
+        cmd.args(["account", "set-opened-on", &checking, "--on", on]);
+        cmd_snapshot!(ctx, &mut cmd);
+    }
+}
+
+#[test]
 fn set_opened_on_clears_when_omitted() {
     let ctx = TestContext::new();
     let account_id = create_asset(&ctx, "Assets:BankA:Checking");
