@@ -165,9 +165,10 @@ fn render_chart(chart: &ReportChart, decimals: Decimals<'_>) -> String {
             }
         })
         .collect();
+    let right: Vec<usize> = (1..headers.len()).collect();
     under(
         chart.title.as_deref().map(printable_line),
-        grid(&headers, rows, &[]).join("\n"),
+        grid(&headers, rows, &right).join("\n"),
     )
 }
 
