@@ -4,11 +4,17 @@ import Page from './+page.svelte';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const PLUGIN = { name: 'acme', sdk_abi: 1, file_name: 'acme-bank.wasm', is_deprecated: false };
+const PLUGIN = {
+  name: 'acme',
+  kind: 'reporter',
+  sdk_abi: 1,
+  file_name: 'acme-bank.wasm',
+  is_deprecated: false,
+};
 const success = (value: unknown) => ({ value, warnings: [] });
 
 test.each<[string, number, unknown, string | RegExp, number]>([
-  ['a plugin', 200, success([PLUGIN]), 'acme-bank.wasm', 2],
+  ['a plugin', 200, success([PLUGIN]), 'reporter', 2],
   ['no plugins', 200, success([]), /^No plugins installed/, 0],
   [
     'a failure',

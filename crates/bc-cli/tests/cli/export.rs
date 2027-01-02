@@ -22,7 +22,8 @@ use crate::cmd_snapshot;
 use crate::common::TestContext;
 use crate::config::write_user_config;
 
-/// Stages the named built plugins in a directory of their own.
+/// Stages the named built plugins in a directory of their own. `fixture` is the
+/// report plugin of the `bc-plugins` tests.
 ///
 /// # Panics
 ///
@@ -32,12 +33,16 @@ pub(crate) fn stage_plugins(ctx: &TestContext, names: &[&str]) -> PathBuf {
     let built = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
-        .join("target")
-        .join("plugins");
+        .join("target");
     let dir = ctx.home_dir.path().join("plugins");
     std::fs::create_dir_all(&dir).expect("create plugin dir");
     for name in names {
-        let source = built.join(format!("{name}.wasm"));
+        let staged = if *name == "fixture" {
+            "plugin-fixtures"
+        } else {
+            "plugins"
+        };
+        let source = built.join(staged).join(format!("{name}.wasm"));
         assert!(
             source.is_file(),
             "the {name} plugin is not built at {}: run `mise run build-plugins`",

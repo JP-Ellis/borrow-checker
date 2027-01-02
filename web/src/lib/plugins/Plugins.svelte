@@ -5,11 +5,11 @@ import SkeletonBar from '#lib/components/SkeletonBar.svelte';
 import StatusPill from '#lib/components/StatusPill.svelte';
 import type { Resource } from '#lib/resource.svelte.ts';
 
-/** The installed importers, or the state of loading them. */
+/** The installed plugins, or the state of loading them. */
 const { plugins }: { plugins: Pick<Resource<unknown, PluginInfo[]>, 'value' | 'error'> } = $props();
 
 const SKELETON_ROWS = [0, 1, 2];
-const SKELETON_WIDTHS = ['8rem', '2rem', '10rem', '4rem'];
+const SKELETON_WIDTHS = ['8rem', '5rem', '2rem', '10rem', '4rem'];
 </script>
 
 <div class="page plugins">
@@ -20,13 +20,14 @@ const SKELETON_WIDTHS = ['8rem', '2rem', '10rem', '4rem'];
   {:else if plugins.value?.length === 0}
     <p class="empty">
       No plugins installed — drop <code>.wasm</code> files into your plugins directory to add
-      importers.
+      importers and reports.
     </p>
   {:else}
     <table>
       <thead>
         <tr>
           <th>Name</th>
+          <th>Kind</th>
           <th>ABI</th>
           <th>File</th>
           <th>Status</th>
@@ -42,9 +43,10 @@ const SKELETON_WIDTHS = ['8rem', '2rem', '10rem', '4rem'];
             </tr>
           {/each}
         {:else}
-          {#each plugins.value as { name, sdk_abi, file_name, is_deprecated } (name)}
+          {#each plugins.value as { name, kind, sdk_abi, file_name, is_deprecated } (name)}
             <tr>
               <td class="name">{name}</td>
+              <td>{kind}</td>
               <td><code class="abi">{sdk_abi}</code></td>
               <td><code class="file">{file_name}</code></td>
               <td>

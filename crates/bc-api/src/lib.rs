@@ -191,6 +191,7 @@ pub use metadata::validate_meta_key;
 pub use money::Amount;
 pub use money::AmountError;
 pub use plugins::PluginInfo;
+pub use plugins::PluginKind;
 pub use query::CatalogCommodity;
 pub use query::CatalogKey;
 pub use query::CatalogPath;

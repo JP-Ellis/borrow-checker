@@ -74,12 +74,18 @@ pub(crate) fn lazy_plugins(settings: &bc_config::Settings) -> LazyPlugins {
 ///
 /// # Returns
 ///
-/// One [`bc_api::PluginInfo`] per loaded plugin, empty without a registry.
+/// One [`bc_api::PluginInfo`] per loaded plugin, importers first, each kind in
+/// load order. Empty without a registry.
 pub(crate) fn collect_plugin_info(registry: Option<&PluginRegistry>) -> Vec<bc_api::PluginInfo> {
     registry.map_or_else(Vec::new, |loaded| {
         loaded
             .plugins()
             .map(|p| bc_api::PluginInfo::from(p.as_ref()))
+            .chain(
+                loaded
+                    .reporters()
+                    .map(|p| bc_api::PluginInfo::from(p.as_ref())),
+            )
             .collect()
     })
 }

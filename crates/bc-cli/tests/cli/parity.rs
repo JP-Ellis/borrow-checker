@@ -5,7 +5,7 @@
 //! compiles them all, which takes most of the time. Each group of commands is a
 //! test of its own, so that they run side by side.
 //!
-//! The sessions load the importer and exporter plugins, which come from
+//! The sessions load the importer, exporter and report plugins, which come from
 //! `mise run build-plugins`.
 
 use core::fmt::Write as _;
@@ -448,7 +448,13 @@ fn profiles(s: &mut Session<'_>) {
         "everyday.toml",
     ]);
     s.ok(&["profile", "remove", "mixed"]);
-    s.ok(&["plugin", "list"]);
+    let listed = s.ok(&["plugin", "list"]);
+    for plugin in [
+        "csv  [importer]  (ABI v0)  ",
+        "fixture  [reporter]  (ABI v0)  ",
+    ] {
+        assert!(listed.contains(plugin), "no `{plugin}` in:\n{listed}");
+    }
 }
 
 /// `import` and `sync`.
@@ -601,7 +607,7 @@ fn machine(plugins: &[&str]) -> TestContext {
 #[case::names(names, &[])]
 #[case::transactions(transactions, &[])]
 #[case::reports_and_budgets(reports_and_budgets, &[])]
-#[case::profiles(profiles, &["beancount", "csv"])]
+#[case::profiles(profiles, &["beancount", "csv", "fixture"])]
 #[case::imports(imports, &["csv"])]
 #[case::uploads(uploads, &["csv"])]
 #[case::export_and_apply(export_and_apply, &["beancount"])]

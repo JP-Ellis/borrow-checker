@@ -10,7 +10,7 @@ const CARDS = [
   {
     title: 'Plugins (full)',
     path: '/__test/page/plugins/full',
-    description: 'Populated table — one current plugin and one deprecated plugin.',
+    description: 'Populated table — two importers, one of them deprecated, and a report plugin.',
   },
   {
     title: 'Plugins (error)',

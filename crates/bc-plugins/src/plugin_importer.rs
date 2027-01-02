@@ -15,6 +15,7 @@ use crate::host::BcPlugin;
 use crate::host::HostCtx;
 use crate::host::Overlay;
 use crate::host::bindings::exports::borrow_checker::sdk::exporter::ExportSnapshot;
+use crate::registry::is_deprecated_abi;
 
 /// Wraps a loaded WASM plugin component and implements [`bc_core::Importer`].
 ///
@@ -129,17 +130,8 @@ impl PluginImporter {
     /// `true` when `sdk_abi >= HOST_ABI_DEPRECATED_MIN && sdk_abi < HOST_ABI_MIN`.
     #[inline]
     #[must_use = "returns whether the plugin's ABI is deprecated; emits no warning"]
-    #[expect(
-        clippy::absurd_extreme_comparisons,
-        clippy::impossible_comparisons,
-        reason = "ABI 0 is the u32 floor, so HOST_ABI_MIN == HOST_ABI_DEPRECATED_MIN == 0 and the grace \
-                  window is empty; the expectation goes unfulfilled, and the build fails, once the floor rises"
-    )]
     pub fn is_deprecated(&self) -> bool {
-        use crate::registry::HOST_ABI_DEPRECATED_MIN;
-        use crate::registry::HOST_ABI_MIN;
-
-        self.sdk_abi >= HOST_ABI_DEPRECATED_MIN && self.sdk_abi < HOST_ABI_MIN
+        is_deprecated_abi(self.sdk_abi)
     }
 
     /// Returns a copy of this plugin that reads from `root` instead.

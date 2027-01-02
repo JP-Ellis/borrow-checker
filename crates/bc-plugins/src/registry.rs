@@ -563,6 +563,20 @@ fn reporter_metadata(
     })
 }
 
+/// Whether a plugin of this ABI version loads only until the grace window
+/// closes, at the next breaking ABI bump.
+///
+/// The window is `HOST_ABI_DEPRECATED_MIN ..< HOST_ABI_MIN`.
+#[expect(
+    clippy::absurd_extreme_comparisons,
+    clippy::impossible_comparisons,
+    reason = "ABI 0 is the u32 floor, so HOST_ABI_MIN == HOST_ABI_DEPRECATED_MIN == 0 and the grace \
+              window is empty; the expectation goes unfulfilled, and the build fails, once the floor rises"
+)]
+pub(crate) fn is_deprecated_abi(sdk_abi: u32) -> bool {
+    sdk_abi >= HOST_ABI_DEPRECATED_MIN && sdk_abi < HOST_ABI_MIN
+}
+
 /// Validates the ABI version queried from the WASM component.
 ///
 /// Returns `true` if the ABI is within the supported range (emitting a warning
