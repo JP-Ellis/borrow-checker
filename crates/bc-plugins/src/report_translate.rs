@@ -4,6 +4,7 @@
 //! message that names it, which the caller attributes to the plugin.
 
 use core::str::FromStr as _;
+use std::borrow::Cow;
 
 use bc_core::ReportLedgerError;
 use bc_core::ReporterError;
@@ -25,6 +26,9 @@ use crate::translate::date_to_wit;
 use crate::translate::metadata_to_wit;
 use crate::translate::quote_to_wit;
 use crate::translate::reconciliation_to_wit;
+
+/// How many characters of a plugin's value a message quotes.
+const MAX_QUOTED_CHARS: usize = 64;
 
 // MARK: Ledger, to the plugin
 
@@ -260,15 +264,24 @@ pub(crate) fn date_from_wit(date: wt::Date) -> Result<Date, String> {
     parse().ok_or_else(|| format!("`{year:04}-{month:02}-{day:02}` is not a date"))
 }
 
+/// Shortens a plugin's value to what a message can quote.
+fn excerpt(value: &str) -> Cow<'_, str> {
+    match value.char_indices().nth(MAX_QUOTED_CHARS) {
+        Some((end, _)) => Cow::Owned(format!("{}…", value.split_at(end).0)),
+        None => Cow::Borrowed(value),
+    }
+}
+
 /// Parses a decimal, keeping its stated scale.
 fn decimal(text: &str) -> Result<Decimal, String> {
-    Decimal::from_str_exact(text).map_err(|error| format!("`{text}` is not a decimal: {error}"))
+    Decimal::from_str_exact(text)
+        .map_err(|error| format!("`{}` is not a decimal: {error}", excerpt(text)))
 }
 
 /// Parses a commodity code, which the ledger requires to be non-blank.
 fn commodity(code: String) -> Result<CommodityCode, String> {
     if code.trim().is_empty() {
-        return Err(format!("`{code}` is not a commodity code"));
+        return Err(format!("`{}` is not a commodity code", excerpt(&code)));
     }
     Ok(CommodityCode::new(code))
 }
@@ -283,12 +296,14 @@ fn amount(amount: wt::Amount) -> Result<Amount, String> {
 
 /// Parses a transaction id. One that does not parse is in no ledger.
 fn transaction_id(id: &str) -> Result<TransactionId, String> {
-    TransactionId::from_str(id).map_err(|_error| format!("transaction `{id}` is not in the ledger"))
+    TransactionId::from_str(id)
+        .map_err(|_error| format!("transaction `{}` is not in the ledger", excerpt(id)))
 }
 
 /// Parses a posting id. One that does not parse is in no ledger.
 fn posting_id(id: &str) -> Result<PostingId, String> {
-    PostingId::from_str(id).map_err(|_error| format!("posting `{id}` is not in the ledger"))
+    PostingId::from_str(id)
+        .map_err(|_error| format!("posting `{}` is not in the ledger", excerpt(id)))
 }
 
 // MARK: Document, from the plugin
@@ -555,6 +570,10 @@ mod tests {
     )]
     #[case::point(wit_chart("NaN", "AUD"), "`NaN` is not a decimal")]
     #[case::unit(wit_chart("1", ""), "`` is not a commodity code")]
+    #[case::long_value(
+        wit_stat(wr::Cell::Number("é".repeat(65))),
+        &format!("`{}…` is not a decimal", "é".repeat(64))
+    )]
     #[case::transaction(
         wit_item("transaction_missing", &[]),
         "transaction `transaction_missing` is not in the ledger"

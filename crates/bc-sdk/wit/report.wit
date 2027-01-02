@@ -295,7 +295,7 @@ interface ledger {
     }
 
     /// Transactions matching a query in the transaction query language, oldest
-    /// first.
+    /// first. A query of more than 64 KiB is refused.
     transactions: func(query: string) -> result<list<transaction>, ledger-error>;
     /// Every account, archived and closed included.
     accounts: func() -> result<list<account>, ledger-error>;
@@ -304,7 +304,8 @@ interface ledger {
     ///
     /// Each date has one amount, zero included, per commodity the account or
     /// any descendant included lists, then one, by code, per other commodity
-    /// with a posting there on or before the latest date.
+    /// with a posting there on or before the latest date. More than 4,096
+    /// dates are refused.
     balances: func(account: string, dates: list<date>, subtree: bool)
         -> result<list<dated-balance>, ledger-error>;
     /// Every tag path.

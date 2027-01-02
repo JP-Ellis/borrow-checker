@@ -181,12 +181,13 @@ pub trait Ledger {
     ///
     /// # Arguments
     ///
-    /// * `query` - A query in the transaction query language.
+    /// * `query` - A query in the transaction query language, of at most
+    ///   64 KiB.
     ///
     /// # Errors
     ///
     /// Returns [`LedgerError::InvalidQuery`] when `query` does not parse, and
-    /// [`LedgerError::Other`] when the read fails.
+    /// [`LedgerError::Other`] when it is too long or the read fails.
     fn transactions(&self, query: &str) -> Result<Vec<Transaction>, LedgerError>;
 
     /// Every account, archived and closed included.
@@ -206,13 +207,13 @@ pub trait Ledger {
     /// # Arguments
     ///
     /// * `account` - The account path.
-    /// * `dates` - The days to report.
+    /// * `dates` - The days to report, at most 4,096.
     /// * `subtree` - Adds every descendant of the account.
     ///
     /// # Errors
     ///
     /// Returns [`LedgerError::UnknownAccount`] when no account has the path,
-    /// and [`LedgerError::Other`] when the read fails.
+    /// and [`LedgerError::Other`] when `dates` is too long or the read fails.
     fn balances(
         &self,
         account: &str,

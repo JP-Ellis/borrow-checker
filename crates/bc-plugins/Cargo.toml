@@ -35,6 +35,7 @@ serde = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
+wat = { workspace = true }
 
 [lints]
 workspace = true
