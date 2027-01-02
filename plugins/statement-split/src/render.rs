@@ -1,5 +1,6 @@
 //! The split of a statement as a report document.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use bc_sdk::Amount;
@@ -205,6 +206,17 @@ impl Figures<'_> {
         } else {
             Tone::Neutral
         }
+    }
+
+    /// The difference of greatest magnitude among the rows of the statement's
+    /// table, the first of them on a tie.
+    fn largest_difference(self) -> Decimal {
+        let shares = self.split.owners.iter().chain(&self.split.conflict);
+        shares
+            .map(|share| share.recorded - share.expected)
+            .chain(self.split.other.iter().map(|row| row.recorded))
+            .min_by_key(|difference| Reverse(difference.abs()))
+            .unwrap_or_default()
     }
 
     /// The headline figures.
@@ -510,6 +522,153 @@ fn remark(line: &PurchaseLine) -> Option<String> {
     (!remarks.is_empty()).then(|| remarks.join("; "))
 }
 
+// MARK: Overview
+
+/// Lays out every statement the description offers.
+///
+/// # Arguments
+///
+/// * `history` - The card's transactions.
+/// * `config` - The config the history was built with.
+/// * `commodity` - The commodity of every figure in the history.
+/// * `today` - The host's date.
+///
+/// # Returns
+///
+/// The document, which holds a note alone when there is no statement.
+pub fn overview_report(history: &History, config: &Config, commodity: &str, today: Date) -> Report {
+    let splits: Vec<StatementSplit> = history
+        .statements(today, config)
+        .into_iter()
+        .map(|statement| history.split(statement, config))
+        .collect();
+    // Every split lists the same rows out of reach.
+    let warnings = splits.first().map(causes).unwrap_or_default();
+    let warnings = warnings
+        .iter()
+        .filter(|cause| cause.wording == OUT_OF_REACH)
+        .map(Cause::counted)
+        .collect();
+
+    let blocks = if splits.is_empty() {
+        let text = format!("No transactions on {}.", config.account);
+        vec![Block::Note(Note::builder().text(text).build())]
+    } else {
+        vec![
+            overview_chart(&splits, config, commodity),
+            overview_table(&splits, commodity),
+        ]
+    };
+
+    Report::builder()
+        .title("Card split: every statement")
+        .sections(vec![Section::builder().blocks(blocks).build()])
+        .warnings(warnings)
+        .build()
+}
+
+/// Charts what each owner was expected to pay of each statement.
+///
+/// # Arguments
+///
+/// * `splits` - The statements, oldest first.
+/// * `config` - The config the splits were computed with.
+/// * `commodity` - The commodity of every figure in the splits.
+///
+/// # Returns
+///
+/// A series per owner, then one for the conflicts when any statement has one.
+/// Every series has a point per statement.
+fn overview_chart(splits: &[StatementSplit], config: &Config, commodity: &str) -> Block {
+    let series = |label: &str, expected: &dyn Fn(&StatementSplit) -> Decimal| {
+        let points = splits.iter().map(|split| {
+            Point::builder()
+                .x(Cell::Text(split.statement.label()))
+                .y(expected(split))
+                .build()
+        });
+        Series::builder()
+            .label(label)
+            .points(points.collect())
+            .build()
+    };
+    let owners = config
+        .owners
+        .iter()
+        .enumerate()
+        .map(|(index, owner)| series(&owner.label, &|split| split.owners[index].expected));
+    let conflict = splits
+        .iter()
+        .find_map(|split| split.conflict.as_ref())
+        .map(|found| {
+            series(&found.label, &|split| {
+                split
+                    .conflict
+                    .as_ref()
+                    .map_or(Decimal::ZERO, |share| share.expected)
+            })
+        });
+    Block::Chart(
+        Chart::builder()
+            .kind(ChartKind::StackedBar)
+            .series(owners.chain(conflict).collect())
+            .unit(commodity)
+            .build(),
+    )
+}
+
+/// Tables how each statement was paid.
+///
+/// # Arguments
+///
+/// * `splits` - The statements, oldest first.
+/// * `commodity` - The commodity of every figure in the splits.
+///
+/// # Returns
+///
+/// The table, latest statement first.
+fn overview_table(splits: &[StatementSplit], commodity: &str) -> Block {
+    let column = |label: &str, align| Column::builder().label(label).align(align).build();
+    let rows = splits.iter().rev().map(|split| {
+        let figures = Figures { split, commodity };
+        let largest = figures.largest_difference();
+        let (status, tone) = if !split.paid() {
+            ("Not yet paid", Tone::Neutral)
+        } else if !largest.is_zero() {
+            ("Differs", Tone::Bad)
+        } else if !split.attention.is_empty() {
+            ("Needs attention", Tone::Warn)
+        } else {
+            ("Matches", Tone::Good)
+        };
+        let paid = split.payments.first();
+        Row::builder()
+            .cells(vec![
+                Cell::Text(split.statement.label()),
+                paid.map_or(Cell::Empty, |(_, date)| Cell::Date(*date)),
+                figures.money(split.expected_total()),
+                figures.when_paid(split.recorded_total()),
+                figures.when_paid(largest),
+                Cell::Text(status.to_owned()),
+            ])
+            .tone(tone)
+            .build()
+    });
+    Block::Table(
+        Table::builder()
+            .columns(vec![
+                column("Statement", Align::Start),
+                column("Paid", Align::Start),
+                column("Expected", Align::End),
+                column("Recorded", Align::End),
+                column("Largest difference", Align::End),
+                column("Status", Align::Start),
+            ])
+            .rows(rows.collect())
+            .build(),
+    )
+}
+
 // MARK: Causes
 
 /// One reason to look at some transactions.
@@ -683,6 +842,7 @@ mod tests {
     use bc_sdk::report::Cell;
     use bc_sdk::report::ChartKind;
     use bc_sdk::report::Group;
+    use bc_sdk::report::Note;
     use bc_sdk::report::ParamKind;
     use bc_sdk::report::ParamValue;
     use bc_sdk::report::Params;
@@ -1292,6 +1452,242 @@ mod tests {
             assert_eq!(listed[0].transaction, "transaction_far");
             assert!(report.warnings.contains(&format!("{cause}: 1")));
         }
+    }
+
+    // MARK: Overview
+
+    /// A November statement of 20, paid in full.
+    fn november() -> [Tx; 2] {
+        [
+            buying(processed((2026, 11, 3), "earlier"), "20.00"),
+            processed((2026, 11, 28), "earlier_payment")
+                .leg(CARD, "20.00")
+                .leg(JOINT, "-20.00"),
+        ]
+    }
+
+    /// A payment of the December statement that draws what each owner bought.
+    fn matching_payment() -> Tx {
+        processed((2026, 12, 29), "payment")
+            .leg(CARD, "475.00")
+            .leg(ALEX, "-55.00")
+            .leg(SAM, "-60.00")
+            .leg(JOINT, "-360.00")
+    }
+
+    fn text(label: &str) -> Cell {
+        Cell::Text(label.to_owned())
+    }
+
+    #[test]
+    fn the_overview_lists_statements_latest_first_with_a_status() {
+        let open = buying(processed((2026, 12, 20), "later"), "15.00");
+
+        let report = report(
+            november()
+                .into_iter()
+                .chain(december())
+                .chain([mismatched_payment(), open]),
+            "overview",
+        );
+
+        assert_eq!(report.title, "Card split: every statement");
+        let table = table(&report);
+        let columns: Vec<&str> = table.columns.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(
+            columns,
+            [
+                "Statement",
+                "Paid",
+                "Expected",
+                "Recorded",
+                "Largest difference",
+                "Status"
+            ]
+        );
+        let rows: Vec<(&[Cell], Tone)> = table
+            .rows
+            .iter()
+            .map(|row| (row.cells.as_slice(), row.tone))
+            .collect();
+        let paid = |month, day| Cell::Date(Date::new(2026, month, day));
+        let expected: [(&[Cell], Tone); 3] = [
+            (
+                &[
+                    text("2027-01"),
+                    Cell::Empty,
+                    money("15.00"),
+                    Cell::Empty,
+                    Cell::Empty,
+                    text("Not yet paid"),
+                ],
+                Tone::Neutral,
+            ),
+            (
+                // Sam is short by what Joint is over, and Sam comes first.
+                &[
+                    text("2026-12"),
+                    paid(12, 29),
+                    money("475.00"),
+                    money("475.00"),
+                    money("-10.00"),
+                    text("Differs"),
+                ],
+                Tone::Bad,
+            ),
+            (
+                &[
+                    text("2026-11"),
+                    paid(11, 28),
+                    money("20.00"),
+                    money("20.00"),
+                    money("0"),
+                    text("Matches"),
+                ],
+                Tone::Good,
+            ),
+        ];
+        assert_eq!(rows, expected);
+        assert!(table.rows.iter().all(|row| row.target.is_none()));
+    }
+
+    #[rstest]
+    #[case::owners_only(december(), &[
+        ("Alex", ["0", "55.00", "0"]),
+        ("Sam", ["0", "60.00", "0"]),
+        ("Joint", ["20.00", "360.00", "0"]),
+    ])]
+    #[case::with_a_conflict(
+        december()
+            .into_iter()
+            .chain([buying(processed((2026, 12, 3), "disputed"), "50.00").tag("alex").tag("sam")]),
+        &[
+            ("Alex", ["0", "55.00", "0"]),
+            ("Sam", ["0", "60.00", "0"]),
+            ("Joint", ["20.00", "360.00", "0"]),
+            ("Conflict", ["0", "50.00", "0"]),
+        ]
+    )]
+    #[case::an_owner_with_only_a_refund(
+        [
+            buying(processed((2026, 12, 3), "haircut"), "30.00").tag("alex"),
+            processed((2026, 12, 5), "refund")
+                .tag("sam")
+                .leg(CARD, "15.00")
+                .leg("Expenses:Shopping", "-15.00"),
+        ],
+        &[
+            ("Alex", ["0", "30.00", "0"]),
+            ("Sam", ["0", "-15.00", "0"]),
+            ("Joint", ["20.00", "0", "0"]),
+        ]
+    )]
+    fn the_overview_chart_has_one_series_per_owner_and_one_point_per_statement(
+        #[case] december: impl IntoIterator<Item = Tx>,
+        #[case] expected: &[(&str, [&str; 3])],
+    ) {
+        let transactions = november().into_iter().chain(december);
+
+        let report = report(transactions, "overview");
+
+        let chart = blocks(&report)
+            .find_map(|block| match block {
+                Block::Chart(chart) => Some(chart),
+                _ => None,
+            })
+            .expect("the overview has a chart");
+        assert_eq!(
+            (chart.kind, chart.unit.as_deref()),
+            (ChartKind::StackedBar, Some("AUD"))
+        );
+        let series: Vec<(&str, Vec<(Cell, Decimal)>)> = chart
+            .series
+            .iter()
+            .map(|series| {
+                let points = series.points.iter();
+                let points = points.map(|point| (point.x.clone(), point.y));
+                (series.label.as_str(), points.collect())
+            })
+            .collect();
+        let expected: Vec<(&str, Vec<(Cell, Decimal)>)> = expected
+            .iter()
+            .map(|(owner, shares)| {
+                let points = ["2026-11", "2026-12", "2027-01"].into_iter().zip(shares);
+                let points = points
+                    .map(|(statement, share)| (text(statement), share.parse().expect("a decimal")));
+                (*owner, points.collect())
+            })
+            .collect();
+        assert_eq!(series, expected);
+    }
+
+    #[test]
+    fn a_statement_that_matches_but_has_a_fallback_row_needs_attention() {
+        let mut transactions = december();
+        transactions.pop();
+        transactions.extend([
+            buying(tx((2026, 12, 14), "cinema"), "60.00"),
+            matching_payment(),
+        ]);
+
+        let report = report(transactions, "overview");
+
+        let row = row(&report, "2026-12");
+        assert_eq!(
+            (&row.cells[4], &row.cells[5], row.tone),
+            (&money("0"), &text("Needs attention"), Tone::Warn)
+        );
+    }
+
+    #[rstest]
+    #[case::the_conflict_row(
+        Some(buying(processed((2026, 12, 3), "disputed"), "500.00").tag("alex").tag("sam")),
+        matching_payment(),
+        "-500.00"
+    )]
+    #[case::another_account(
+        None,
+        matching_payment().leg(CARD, "80.00").leg("Assets:Total", "-80.00"),
+        "80.00"
+    )]
+    fn the_largest_difference_considers_every_row(
+        #[case] purchase: Option<Tx>,
+        #[case] payment: Tx,
+        #[case] largest: &str,
+    ) {
+        let transactions = december().into_iter().chain(purchase).chain([payment]);
+
+        let report = report(transactions, "overview");
+
+        let row = row(&report, "2026-12");
+        assert_eq!(
+            (&row.cells[4], &row.cells[5]),
+            (&money(largest), &text("Differs"))
+        );
+    }
+
+    #[test]
+    fn the_overview_warns_once_about_rows_no_statement_can_show() {
+        let far = buying(processed((9999, 12, 20), "far"), "8.00");
+
+        let report = report(november().into_iter().chain([far]), "overview");
+
+        assert_eq!(
+            report.warnings,
+            ["on a statement outside the years 0000 to 9999, which no report shows: 1"]
+        );
+        let november = table(&report).rows.last().expect("November has a row");
+        assert_eq!(november.cells[5], text("Matches"));
+    }
+
+    #[test]
+    fn the_overview_with_no_transactions_is_a_note() {
+        let report = run(&ledger([]), "overview").expect("the overview renders");
+
+        let note = Note::builder()
+            .text("No transactions on Liabilities:Card.")
+            .build();
+        assert_eq!(blocks(&report).collect::<Vec<_>>(), [&Block::Note(note)]);
     }
 
     // MARK: Parameters and config

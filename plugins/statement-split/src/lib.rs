@@ -122,7 +122,12 @@ impl Reporter for StatementSplitReport {
         let card = Card::read(ledger, config)?;
         let chosen = params.choice(render::STATEMENT)?;
         if chosen == render::OVERVIEW {
-            return Err(ReportError::Other("not built".to_owned()));
+            return Ok(render::overview_report(
+                &card.history,
+                &card.config,
+                &card.commodity,
+                ledger.settings().today,
+            ));
         }
         let statement = card
             .history
