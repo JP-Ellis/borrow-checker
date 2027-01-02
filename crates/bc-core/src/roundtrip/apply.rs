@@ -47,7 +47,7 @@ use crate::import::batch::record_edit_in_tx;
 /// The importer an apply batch records, and the reference on every source
 /// row apply writes. A bank row carries its own reference or none, so its
 /// fingerprint never equals an apply leg's.
-const APPLY: &str = "bc-apply";
+pub(crate) const APPLY: &str = "bc-apply";
 
 /// What an apply run wrote, skipped and refused.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1347,6 +1347,7 @@ mod tests {
             "csv",
             &[],
             &[statement_row],
+            false,
         )
         .await
         .expect("import");
@@ -1983,6 +1984,7 @@ mod tests {
             "csv",
             &[],
             &[statement_row],
+            false,
         )
         .await
         .expect("import");
@@ -2608,6 +2610,7 @@ mod tests {
             "csv",
             &[],
             &[statement_row],
+            false,
         )
         .await
         .expect("import")

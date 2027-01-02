@@ -35,8 +35,14 @@
 //! left it in, reconciliation included; one changed, reconciled or deleted
 //! since is left as it is, and so are the legs the run added to it, which
 //! merely lose their provenance. A transaction it deleted is restored with its
-//! own IDs, and its source references reattach. A later run that edited a
+//! own IDs, and its source references reattach. A later apply that edited a
 //! transaction this batch created or edited is a dependant too.
+//!
+//! An import run edits only by filling metadata (see
+//! [`crate::import::fill`]). Its discard removes the entries it added that are
+//! certainly still there, whatever else has changed since. Such a fill
+//! therefore blocks nothing but the discard of an apply that edited the
+//! same transaction, which restores that transaction whole.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -55,6 +61,8 @@ use crate::BcResult;
 use crate::DeleteMode;
 use crate::TransactionService;
 use crate::events::insert_event;
+use crate::import::fill;
+use crate::roundtrip::apply::APPLY;
 use crate::roundtrip::plan::unchanged_since;
 use crate::transaction::parse_stored_id;
 
@@ -323,6 +331,7 @@ async fn undo(
         .execute(&mut *conn)
         .await?;
 
+    let reverted_fills = recorded.fills.iter().filter(|fill| fill.complete).count();
     Ok(Outcome {
         batch_id: id.clone(),
         removed_postings: plan.owned_postings.len(),
@@ -339,8 +348,12 @@ async fn undo(
         removed_accounts: accounts.removed,
         kept_accounts: accounts.kept,
         reverted_fields: accounts.reverted_fields,
-        reverted_edits: recorded.revert.len(),
-        kept_edits: recorded.kept.len(),
+        reverted_edits: recorded.revert.len().saturating_add(reverted_fills),
+        kept_edits: recorded
+            .kept
+            .len()
+            .saturating_add(recorded.fills.len().saturating_sub(reverted_fills))
+            .saturating_add(recorded.gone_fills),
         kept_added_postings: detached.added,
         restored_transactions: recorded.deleted.len(),
     })
@@ -402,6 +415,10 @@ pub(crate) async fn ensure_discardable(
 /// live legs on transactions this batch owns live legs on, and those that
 /// edited or deleted a transaction this batch created or edited.
 ///
+/// A later import that filled metadata counts only against an apply that
+/// edited the same transaction, whose discard needs it as that apply left it.
+/// Every other discard works around a fill.
+///
 /// A transaction this batch created is one it owns a leg on, live or not;
 /// a leg's transaction may since have been deleted, leaving the reference
 /// an orphan.
@@ -460,14 +477,18 @@ async fn dependants(
          FROM import_batch_edits e \
          JOIN import_batches b ON b.id = e.import_batch_id \
          WHERE e.import_batch_id <> ?1 AND b.discarded_at IS NULL \
-           AND e.transaction_id IN ( \
-               SELECT COALESCE(transaction_id, deleted_transaction_id) \
-               FROM transaction_sources \
-               WHERE import_batch_id = ?1 AND owns_posting = 1 \
-             UNION \
-               SELECT transaction_id FROM import_batch_edits WHERE import_batch_id = ?1)",
+           AND ((b.importer = ?2 AND e.transaction_id IN ( \
+                   SELECT COALESCE(transaction_id, deleted_transaction_id) \
+                   FROM transaction_sources \
+                   WHERE import_batch_id = ?1 AND owns_posting = 1)) \
+                OR ((b.importer = ?2 \
+                     OR (SELECT importer FROM import_batches WHERE id = ?1) = ?2) \
+                    AND e.transaction_id IN ( \
+                        SELECT transaction_id FROM import_batch_edits \
+                        WHERE import_batch_id = ?1)))",
     )
     .bind(id_str)
+    .bind(APPLY)
     .fetch_all(conn)
     .await?;
 
@@ -634,14 +655,20 @@ struct Recorded {
     /// Deleted transactions as they stood before the run, with each source
     /// reference and the posting it named then.
     deleted: Vec<(Transaction, Links)>,
+    /// The metadata an import run filled, to take back.
+    fills: Vec<fill::Reversal>,
+    /// Filled transactions that no longer exist.
+    gone_fills: usize,
 }
 
 impl Recorded {
     /// Reads a batch's `import_batch_edits` rows and sorts them against the
     /// transactions as now stored.
     ///
-    /// An edit is reverted only while the stored transaction equals the
-    /// state the run left it in: content, posting IDs and reconciliation.
+    /// An apply's edit is reverted only while the stored transaction equals
+    /// the state the run left it in: content, posting IDs and reconciliation.
+    /// An import's fill is taken back entry by entry, where the event log
+    /// shows that the entry is still the one it added.
     ///
     /// # Arguments
     ///
@@ -666,11 +693,21 @@ impl Recorded {
         .fetch_all(&mut *conn)
         .await?;
 
+        let importer: Option<String> =
+            sqlx::query_scalar("SELECT importer FROM import_batches WHERE id = ?")
+                .bind(id_str)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let applied = importer.as_deref() == Some(APPLY);
+
         let mut out = Self {
             revert: Vec::new(),
             kept: Vec::new(),
             deleted: Vec::new(),
+            fills: Vec::new(),
+            gone_fills: 0,
         };
+        let renamed = fill::renamed_keys(&mut *conn).await?;
         for (raw_before, raw_after, raw_links) in rows {
             let before: Transaction = serde_json::from_str(&raw_before)?;
             let links: Links = serde_json::from_str(&raw_links)?;
@@ -680,6 +717,15 @@ impl Recorded {
             };
             let after: Transaction = serde_json::from_str(&after_json)?;
             match TransactionService::find_in(&mut *conn, before.id()).await {
+                Ok(current) if !applied => {
+                    out.fills.push(
+                        fill::Reversal::read(&mut *conn, &renamed, current, &before, &after_json)
+                            .await?,
+                    );
+                }
+                Err(BcError::NotFound(_)) if !applied => {
+                    out.gone_fills = out.gone_fills.saturating_add(1);
+                }
                 Ok(current) if unchanged_since(&current, &after) => {
                     out.revert.push((current, before, links));
                 }
@@ -718,9 +764,9 @@ impl Recorded {
         Ok(out)
     }
 
-    /// Writes each reverted edit's state before the run, and re-inserts each
-    /// deleted transaction with its source references reattached. A deleted
-    /// reversal goes back after its original and is then rebuilt from it, as
+    /// Takes back each fill, writes each reverted edit's state before the run,
+    /// and re-inserts each deleted transaction with its source references
+    /// reattached. A deleted reversal goes back after its original and is then rebuilt from it, as
     /// the original may have changed since the run.
     ///
     /// A revert replaces the projection with the earlier postings and IDs,
@@ -745,6 +791,9 @@ impl Recorded {
         db_tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         transactions: &TransactionService,
     ) -> BcResult<()> {
+        for fill in &self.fills {
+            fill.write(db_tx).await?;
+        }
         for (current, before, links) in &self.revert {
             // The warnings are advisory checks on `before`, a state the
             // ledger already held; the discard reports none of them.
@@ -3373,6 +3422,7 @@ mod tests {
                 "test",
                 decls,
                 raws,
+                false,
             )
             .await
             .expect("import")

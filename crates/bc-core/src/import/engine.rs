@@ -396,7 +396,7 @@ impl ImportEngine {
             Ok(prepared) => {
                 let fingerprint = Some(prepared.fingerprint);
                 let result = match Self::check_source(&prepared, mode) {
-                    Ok(()) => self.finish(prepared, mode).await,
+                    Ok(()) => self.finish(prepared, mode, false).await,
                     Err(failure) => Err(failure),
                 };
                 (fingerprint, result)
@@ -464,11 +464,13 @@ impl ImportEngine {
     }
 
     /// The writing half of a run: plans the parsed rows, or imports them
-    /// under one batch, by `mode`.
+    /// under one batch, by `mode`. `fill_metadata` also fills the rows already
+    /// imported; see [`crate::MetadataFill`].
     async fn finish(
         &self,
         prepared: Prepared<'_>,
         mode: Mode,
+        fill_metadata: bool,
     ) -> Result<ProfileRun, ProfileFailure> {
         let Prepared {
             profile,
@@ -489,6 +491,7 @@ impl ImportEngine {
                 &profile.importer,
                 &declarations,
                 &raws,
+                fill_metadata,
             )
             .await
             .map(|plan| {
@@ -509,6 +512,7 @@ impl ImportEngine {
                 &profile.importer,
                 &declarations,
                 &raws,
+                fill_metadata,
             )
             .await
             .map(|outcome| {
@@ -541,7 +545,7 @@ impl ImportEngine {
         let (fingerprint, result) = match Self::parse(profile, importer).await {
             Ok(prepared) => (
                 Some(prepared.fingerprint),
-                self.finish(prepared, Mode::DryRun).await,
+                self.finish(prepared, Mode::DryRun, false).await,
             ),
             Err(failure) => (None, Err(failure)),
         };
@@ -610,6 +614,42 @@ impl ImportEngine {
     /// it is carried in its [`ProfileResult`].
     #[inline]
     pub async fn sync(&self, selection: Selection, mode: Mode) -> BcResult<SyncReport> {
+        self.sweep(selection, mode, false).await
+    }
+
+    /// Runs a selection as [`Self::sync`] does, and also adds the metadata
+    /// that rows already imported state and their transactions lack.
+    ///
+    /// # Arguments
+    ///
+    /// * `selection` - One profile by name, or every profile.
+    /// * `mode` - Whether to write.
+    ///
+    /// # Returns
+    ///
+    /// As [`Self::sync`]. Each plan or outcome carries a
+    /// [`crate::MetadataFill`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::sync`].
+    #[inline]
+    pub async fn sync_filling_metadata(
+        &self,
+        selection: Selection,
+        mode: Mode,
+    ) -> BcResult<SyncReport> {
+        self.sweep(selection, mode, true).await
+    }
+
+    /// The body of [`Self::sync`] and [`Self::sync_filling_metadata`], which
+    /// `fill_metadata` tells apart.
+    async fn sweep(
+        &self,
+        selection: Selection,
+        mode: Mode,
+        fill_metadata: bool,
+    ) -> BcResult<SyncReport> {
         let profiles = match selection {
             Selection::One(name) => vec![self.profiles.find_by_name(&name).await?],
             Selection::All => {
@@ -640,7 +680,7 @@ impl ImportEngine {
                             tracing::info!(path = %record.path.display(), "pre-import snapshot taken");
                             snapshot = Some(record.path);
                         }
-                        self.finish(prepared, mode).await
+                        self.finish(prepared, mode, fill_metadata).await
                     };
                     (fingerprint, result)
                 }

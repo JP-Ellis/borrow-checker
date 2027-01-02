@@ -624,6 +624,38 @@ fn active_merges(records: &[crate::EventRecord]) -> BcResult<Vec<ActiveMerge>> {
     Ok(merges)
 }
 
+/// Returns the postings that standing merges moved onto `survivor`.
+///
+/// # Arguments
+///
+/// * `conn` - The connection to read through.
+/// * `survivor` - The transaction to look up.
+///
+/// # Returns
+///
+/// The absorbed postings; empty for a transaction that no merge fused into.
+///
+/// # Errors
+///
+/// Returns [`BcError`] on database failure or an unreadable merge event.
+pub(crate) async fn absorbed_postings(
+    conn: &mut sqlx::SqliteConnection,
+    survivor: &TransactionId,
+) -> BcResult<HashSet<bc_models::PostingId>> {
+    let records: Vec<crate::EventRecord> = sqlx::query_as(
+        "SELECT id, kind, aggregate_id, payload, created_at FROM events \
+         WHERE aggregate_id = ? AND kind IN ('TransactionsMerged', 'TransactionUnmerged') \
+         ORDER BY seq",
+    )
+    .bind(survivor.to_string())
+    .fetch_all(conn)
+    .await?;
+    Ok(active_merges(&records)?
+        .into_iter()
+        .map(|merge| merge.absorbed.posting_id)
+        .collect())
+}
+
 /// Returns the kind of the first posting event naming `posting_id` after
 /// `records[merge_index]`, or `None` if the posting is untouched since.
 ///
@@ -1496,6 +1528,7 @@ mod db_tests {
             "test",
             &[],
             &[raw],
+            false,
         )
         .await
         .expect("reimport");

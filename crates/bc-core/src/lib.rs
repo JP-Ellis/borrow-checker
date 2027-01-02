@@ -158,6 +158,8 @@ pub use import::engine::ProfileRun;
 pub use import::engine::Selection as ImportSelection;
 pub use import::engine::SourceFingerprint;
 pub use import::engine::SyncReport;
+pub use import::fill::KeyFill;
+pub use import::fill::MetadataFill;
 pub use import::profile::ImportProfile;
 pub use import::profile::Service as ImportProfileService;
 pub use import::registry::Factory as ImporterFactory;

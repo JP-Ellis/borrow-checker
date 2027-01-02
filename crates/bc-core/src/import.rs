@@ -12,6 +12,7 @@ pub(crate) mod commodity;
 pub(crate) mod declare;
 pub(crate) mod discard;
 pub(crate) mod engine;
+pub(crate) mod fill;
 pub(crate) mod profile;
 pub(crate) mod registry;
 

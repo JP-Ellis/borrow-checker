@@ -349,6 +349,50 @@ pub(crate) async fn insert(
     owner_id: &str,
     metadata: &Metadata,
 ) -> BcResult<()> {
+    insert_from(db_tx, owner, owner_id, metadata, 0).await
+}
+
+/// Writes every entry of `metadata` after the ones `owner_id` already holds,
+/// whose rows stay as they are. Each value is fitted to its key as [`insert`]
+/// fits it.
+///
+/// # Arguments
+///
+/// * `db_tx` - An open SQLite transaction to write within.
+/// * `owner` - Which metadata table to write.
+/// * `owner_id` - The owning transaction or posting id.
+/// * `metadata` - The entries to add, in display order.
+///
+/// # Errors
+///
+/// As [`insert`].
+pub(crate) async fn append(
+    db_tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    owner: Owner,
+    owner_id: &str,
+    metadata: &Metadata,
+) -> BcResult<()> {
+    let statement = format!(
+        "SELECT COALESCE(MAX(position) + 1, 0) FROM {} WHERE {} = ?",
+        owner.table(),
+        owner.id_column()
+    );
+    let first: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(statement))
+        .bind(owner_id)
+        .fetch_one(&mut **db_tx)
+        .await?;
+    insert_from(db_tx, owner, owner_id, metadata, first).await
+}
+
+/// The body of [`insert`] and [`append`]: writes `metadata` at consecutive
+/// positions from `first`.
+async fn insert_from(
+    db_tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    owner: Owner,
+    owner_id: &str,
+    metadata: &Metadata,
+    first: i64,
+) -> BcResult<()> {
     let statement = format!(
         "INSERT INTO {} ({}, key, position, value_text, value_num, value_commodity, \
          value_account, mismatched) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -363,7 +407,9 @@ pub(crate) async fn insert(
             .await?
             .ty;
         let position = i64::try_from(index)
-            .map_err(|_err| BcError::BadData("metadata position exceeds i64::MAX".into()))?;
+            .ok()
+            .and_then(|offset| first.checked_add(offset))
+            .ok_or_else(|| BcError::BadData("metadata position exceeds i64::MAX".into()))?;
         // `entry.mismatched()` is deliberately not read. The flag is derived
         // from the value against the key's current registered type, so an
         // entry repaired by the caller stops being flagged on the next write.
