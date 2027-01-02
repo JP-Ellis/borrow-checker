@@ -61,10 +61,9 @@ async function change({ currentTarget: input }: { currentTarget: HTMLInputElemen
 
 input {
   @include field.field;
-  width: 15ch;
+  /* The padding and the calendar icon need this much at phone width. */
+  width: 17ch;
 
-  /* The padding and the calendar icon need the rest at phone width. */
-  &.outlined { width: 17ch; }
   &.outlined:not(:focus) { border-color: var(--bc-border); }
 }
 </style>
