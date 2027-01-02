@@ -160,7 +160,8 @@ To verify unrelated work, exclude them:
 cargo nextest run --workspace \
   -E 'not package(bc-plugins)
     and not (binary_id(bc-cli::cli)
-      and test(/^((export|apply|import|sync|parity|remote)::|plugin::(installing|listing)|report::report_(definition|run))/))
+      and test(/^((export|apply|import|sync|parity|remote)::|plugin::listing|report::report_(definition|run))/))
+    and not (package(bc-cli) and test(/^commands::plugin::tests::installing/))
     and not (binary_id(/^bc-server::(http|auth)$/) and test(/upload/))'
 ```
 
