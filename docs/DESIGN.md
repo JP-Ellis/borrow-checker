@@ -787,8 +787,9 @@ world report {
 | Dates per `balances` call | 4,096 |
 | Query per `transactions` call | 64 KiB |
 | Account path per `balances` call | 4 KiB |
+| Items per document, all groups together | 100,000 |
 
-A call over the time or memory limit fails with an error that names the plugin. An oversized ledger request returns an error to the plugin. A ledger read in progress is not interrupted, so a call can outlast its 10 s by the length of one read.
+A call over the time or memory limit, or a document with too many items, fails with an error that names the plugin. An oversized ledger request returns an error to the plugin. A ledger read in progress is not interrupted, so a call can outlast its 10 s by the length of one read.
 
 A **report definition** is a unique name, a report plugin and its config, stored in `report_definitions`. The name takes letters, digits, `_` and `-`, at most 64, starting with a letter or digit. Saving one whose plugin is not loaded is a warning. Running it is an error. `list_report_definitions`, `create_report_definition`, `get_report_definition`, `update_report_definition` and `delete_report_definition` manage definitions. `describe_report` and `run_report` call the plugin. A run stores nothing.
 

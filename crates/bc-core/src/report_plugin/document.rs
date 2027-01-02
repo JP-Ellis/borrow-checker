@@ -1,6 +1,7 @@
 //! The report document and the checks the host runs on it.
 
 use core::hash::BuildHasher;
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use bc_models::Amount;
@@ -11,6 +12,13 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 
 use super::Error;
+
+/// How many items the groups of a document may list together. Each item shows
+/// its whole transaction, so the reply can be far larger than the document.
+const MAX_ITEMS: usize = 100_000;
+
+/// How many characters of a plugin's text a message quotes.
+const MAX_QUOTED_CHARS: usize = 64;
 
 /// The document a report returns.
 #[non_exhaustive]
@@ -292,10 +300,10 @@ pub struct Note {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Plugin`], naming `plugin`, when a transaction id is not in
-/// `known`, two transaction groups share a key, a row targets no group, a row
-/// or footer does not have one cell per column, or a chart's series break the
-/// rules of its kind.
+/// Returns [`Error::Plugin`], naming `plugin`, when the groups list more than
+/// 100,000 items together, a transaction id is not in `known`, two transaction
+/// groups share a key, a row targets no group, a row or footer does not have
+/// one cell per column, or a chart's series break the rules of its kind.
 #[inline]
 pub fn validate_document<S>(
     plugin: &str,
@@ -323,6 +331,24 @@ pub fn transaction_ids(document: &Document) -> Vec<TransactionId> {
         .collect()
 }
 
+/// Shortens a plugin's text to what a message can quote.
+///
+/// # Arguments
+///
+/// * `text` - The text, of any length.
+///
+/// # Returns
+///
+/// The first 64 characters and a `…`, or all of a text that is no longer.
+#[inline]
+#[must_use = "returns the shortened text and changes nothing"]
+pub fn excerpt(text: &str) -> Cow<'_, str> {
+    text.char_indices()
+        .nth(MAX_QUOTED_CHARS)
+        .and_then(|(end, _)| text.get(..end))
+        .map_or(Cow::Borrowed(text), |kept| Cow::Owned(format!("{kept}…")))
+}
+
 /// Every block of the document, in order.
 fn blocks(document: &Document) -> impl Iterator<Item = &Block> {
     document.sections.iter().flat_map(|section| &section.blocks)
@@ -343,12 +369,18 @@ fn check_document<S>(document: &Document, known: &HashSet<TransactionId, S>) -> 
 where
     S: BuildHasher,
 {
+    let items: usize = groups(document).map(|group| group.items.len()).sum();
+    if items > MAX_ITEMS {
+        return Err(format!(
+            "the document lists {items} items, and the limit is {MAX_ITEMS}"
+        ));
+    }
     let mut keys = HashSet::new();
     for group in groups(document) {
         if !keys.insert(group.key.as_str()) {
             return Err(format!(
                 "two transaction groups share the key `{}`",
-                group.key
+                excerpt(&group.key)
             ));
         }
     }
@@ -383,7 +415,8 @@ fn check_table(table: &Table, keys: &HashSet<&str>) -> Result<(), String> {
             && !keys.contains(target.as_str())
         {
             return Err(format!(
-                "table {kind} targets `{target}`, which names no transaction group"
+                "table {kind} targets `{}`, which names no transaction group",
+                excerpt(target)
             ));
         }
     }
@@ -539,6 +572,10 @@ mod tests {
         table(vec![Row::builder().cells(vec![Cell::Empty; 3]).target("ghost").build()], None),
         "plugin `demo`: table row targets `ghost`, which names no transaction group"
     )]
+    #[case::long_target(
+        table(vec![Row::builder().cells(vec![Cell::Empty; 3]).target("é".repeat(65)).build()], None),
+        &format!("plugin `demo`: table row targets `{}…`, which names no transaction group", "é".repeat(64))
+    )]
     #[case::ragged_row(
         table(vec![row(2)], None),
         "plugin `demo`: a table row has 2 cells for 3 columns"
@@ -575,11 +612,45 @@ mod tests {
         groups(&["alex", "alex"], &known_id()),
         "plugin `demo`: two transaction groups share the key `alex`"
     )]
+    #[case::long_duplicate_group_key(
+        groups(&["é".repeat(65).as_str(); 2], &known_id()),
+        &format!("plugin `demo`: two transaction groups share the key `{}…`", "é".repeat(64))
+    )]
     fn validate_document_refuses(#[case] block: Block, #[case] message: &str) {
         let known = HashSet::from([known_id()]);
         let error =
             validate_document("demo", &document(vec![block]), &known).expect_err("a faulty block");
         assert_eq!(error.to_string(), message);
+    }
+
+    #[rstest]
+    #[case::at_the_limit(50_000, Ok(()))]
+    #[case::over_the_limit(
+        50_001,
+        Err("plugin `demo`: the document lists 100001 items, and the limit is 100000".to_owned())
+    )]
+    fn the_items_of_all_groups_count_towards_the_limit(
+        #[case] second: usize,
+        #[case] expected: Result<(), String>,
+    ) {
+        let group = |key: &str, count: usize| {
+            let item = Item::builder().transaction(known_id()).build();
+            Group::builder()
+                .key(key)
+                .label(key)
+                .items(vec![item; count])
+                .build()
+        };
+        let block =
+            |listed| Block::Transactions(TransactionGroups::builder().groups(vec![listed]).build());
+        let crowded = document(vec![
+            block(group("alex", 50_000)),
+            block(group("sam", second)),
+        ]);
+
+        let checked = validate_document("demo", &crowded, &HashSet::from([known_id()]));
+
+        assert_eq!(checked.map_err(|e| e.to_string()), expected);
     }
 
     #[test]
