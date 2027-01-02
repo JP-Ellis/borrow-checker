@@ -1187,6 +1187,23 @@ impl Service {
         })
     }
 
+    /// Lists the ID of every stored transaction, in no particular order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database or data parse failure.
+    pub(crate) async fn ids(&self) -> BcResult<Vec<TransactionId>> {
+        let rows: Vec<String> = sqlx::query_scalar("SELECT id FROM transactions")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|id| {
+                id.parse::<TransactionId>()
+                    .map_err(|e| BcError::BadData(format!("invalid transaction id '{id}': {e}")))
+            })
+            .collect()
+    }
+
     /// Lists all transactions ordered by date descending, including postings.
     ///
     /// Postings, tags, and cost data are loaded via separate queries to avoid N+1
