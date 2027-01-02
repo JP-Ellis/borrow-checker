@@ -3,13 +3,13 @@ import { onDestroy } from 'svelte';
 import type { AccountNode, BudgetRowTransaction, IsoDate } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import StatusPill from '#lib/components/StatusPill.svelte';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { useToasts } from '#lib/stores/toasts.svelte.ts';
 import type { Saved } from '#lib/transactions/editor.svelte.ts';
 import { isTyping } from '#lib/transactions/keys.ts';
 import { warningsText } from '#lib/transactions/save-text.ts';
 import TransactionRow from '#lib/transactions/TransactionRow.svelte';
-import type { Loaded } from './requests.svelte.ts';
 import { sharedYear, spreadNote } from './row-transactions.ts';
 import { unvaluedLabel, valueText } from './text.ts';
 

@@ -8,10 +8,10 @@ import {
 } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import { today } from '#lib/period.ts';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import { useNewTransaction } from '#lib/stores/new-transaction.svelte.ts';
 import RevisionCard from './RevisionCard.svelte';
 import RevisionForm from './RevisionForm.svelte';
-import type { Loaded } from './requests.svelte.ts';
 import { addSeed, isStale } from './revision-draft.ts';
 import { removalEffect } from './text.ts';
 import type { BudgetWrite, WritePlace } from './write.svelte.ts';

@@ -1,6 +1,6 @@
 <script lang="ts">
+import { allAccounts, allTags } from '#lib/requests.svelte.ts';
 import NewBudget from './NewBudget.svelte';
-import { allAccounts, allTags } from './requests.svelte.ts';
 import { budgetWrite } from './write.svelte.ts';
 
 /** Loads what the new-budget form offers, and shows the form. */

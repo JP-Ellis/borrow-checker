@@ -1,8 +1,9 @@
 <script lang="ts">
 import type { BudgetTreeNode } from '#lib/api/generated/contract.ts';
+import { allAccounts } from '#lib/requests.svelte.ts';
 import BudgetTransactions from './BudgetTransactions.svelte';
 import RevisionTimeline from './RevisionTimeline.svelte';
-import { allAccounts, rowTransactions } from './requests.svelte.ts';
+import { rowTransactions } from './requests.svelte.ts';
 import { useBudgetView } from './view.svelte.ts';
 
 interface Props {
