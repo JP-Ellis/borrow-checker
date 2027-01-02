@@ -121,30 +121,27 @@ impl Reporter for StatementSplitReport {
     ) -> Result<Report, ReportError> {
         let card = Card::read(ledger, config)?;
         let chosen = params.choice(render::STATEMENT)?;
-        if chosen == render::OVERVIEW {
-            return Ok(render::overview_report(
-                &card.history,
-                &card.config,
-                &card.commodity,
-                ledger.settings().today,
-            ));
-        }
-        let statement = card
-            .history
-            .statements(ledger.settings().today, &card.config)
-            .into_iter()
-            .find(|statement| statement.label() == chosen)
-            .ok_or_else(|| {
-                ReportError::InvalidParam(format!(
-                    "{}: `{chosen}` is not a statement of the card",
-                    render::STATEMENT
-                ))
-            })?;
-        let split = card.history.split(statement, &card.config);
-        Ok(render::statement_report(
-            &split,
-            &card.config,
-            &card.commodity,
-        ))
+        let today = ledger.settings().today;
+        let mut report = if chosen == render::OVERVIEW {
+            render::overview_report(&card.history, &card.config, &card.commodity, today)
+        } else {
+            let statement = card
+                .history
+                .statements(today, &card.config)
+                .into_iter()
+                .find(|statement| statement.label() == chosen)
+                .ok_or_else(|| {
+                    ReportError::InvalidParam(format!(
+                        "{}: `{chosen}` is not a statement of the card",
+                        render::STATEMENT
+                    ))
+                })?;
+            let split = card.history.split(statement, &card.config);
+            render::statement_report(&split, &card.config, &card.commodity)
+        };
+        report
+            .warnings
+            .extend(render::unmatched_tags(&card.config, &ledger.tags()?));
+        Ok(report)
     }
 }
