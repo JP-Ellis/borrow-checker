@@ -28,6 +28,16 @@ pub enum PluginKind {
     Reporter,
 }
 
+impl core::fmt::Display for PluginKind {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Importer => "importer",
+            Self::Reporter => "reporter",
+        })
+    }
+}
+
 /// Lightweight metadata queried from a plugin WASM component.
 ///
 /// Returned by [`query_metadata`] for use by install/validation workflows

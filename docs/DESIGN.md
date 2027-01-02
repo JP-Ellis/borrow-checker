@@ -766,7 +766,7 @@ Example processors: merchant normalisation, auto-categorisation, auto-split, FX 
 
 **Phase 3 — Report Generators (Milestone 9)**
 
-A report plugin implements the `Reporter` trait of `bc_sdk::report`, marked `#[bc_sdk::reporter]`. It targets the `report` world in `crates/bc-sdk/wit/report.wit`. Importers target the `borrow-checker` world, which has no `ledger` import, so an importer cannot read the ledger. A component implements one of the two worlds, and two loaded plugins never share a name, whatever their kinds.
+A report plugin implements the `Reporter` trait of `bc_sdk::report`, marked `#[bc_sdk::reporter]`. It targets the `report` world in `crates/bc-sdk/wit/report.wit`. Importers target the `borrow-checker` world, which has no `ledger` import, so an importer cannot read the ledger. A component implements one of the two worlds, and two loaded plugins never share a name, whatever their kinds. `plugin install` replaces an installed plugin of the same name and kind, and refuses to replace one of the other kind.
 
 ```wit
 world report {
