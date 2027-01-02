@@ -5,13 +5,17 @@ use std::collections::HashMap;
 use bc_models::TransactionId;
 
 /// The fewest characters a handle ever has.
-const MIN_LEN: usize = 3;
+///
+/// A handle is only unique among the IDs that existed when it was written. Each
+/// later ID matches a four-character handle with odds of one in `32^4`, so ten
+/// thousand new transactions make about one old handle in a hundred ambiguous.
+const MIN_LEN: usize = 4;
 
 /// Assigns each transaction the shortest handle no other ID in `ids` shares.
 ///
 /// A handle is a suffix of the ID's `TypeID` suffix. The leading characters of
 /// a `UUIDv7` encode its timestamp and are shared by IDs created together, so
-/// handles come from the random tail. Each handle has at least three
+/// handles come from the random tail. Each handle has at least four
 /// characters.
 ///
 /// # Arguments
@@ -83,17 +87,17 @@ mod tests {
     }
 
     #[test]
-    fn one_id_gets_three_characters() {
+    fn one_id_gets_four_characters() {
         let a = id("01h455vb4pex5vsknk084sn02q");
         let handles = abbreviate(std::slice::from_ref(&a));
-        assert_eq!(handles.get(&a).map(String::as_str), Some("02q"));
+        assert_eq!(handles.get(&a).map(String::as_str), Some("n02q"));
     }
 
     #[rstest]
-    #[case::one_id_shares_nothing(&["01h455vb4pex5vsknk084sn02q"], 3)]
+    #[case::one_id_shares_nothing(&["01h455vb4pex5vsknk084sn02q"], 4)]
     #[case::two_share_two(
         &["01h455vb4pex5vsknk084sna2q", "01h455vb4pex5vsknk084snb2q"],
-        3
+        4
     )]
     #[case::two_share_four(
         &["01h455vb4pex5vsknk084xs02q", "01h455vb4pex5vsknk084ys02q"],
@@ -115,7 +119,7 @@ mod tests {
             .collect();
         let handles = abbreviate(&ids);
         assert_eq!(handles.len(), 1000);
-        assert!(handles.values().all(|h| h.len() >= 3));
+        assert!(handles.values().all(|h| h.len() >= 4));
         let unique: HashSet<&String> = handles.values().collect();
         assert_eq!(unique.len(), 1000);
     }

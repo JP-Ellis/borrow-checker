@@ -1156,9 +1156,19 @@ mod tests {
 
     /// Stores a 50 grocery purchase from the bank.
     async fn purchase(pool: &SqlitePool, l: &Ledger) -> TransactionId {
+        purchase_as(pool, l, TransactionId::new(), day()).await
+    }
+
+    /// Stores a [`purchase`] under `id` on `on`.
+    async fn purchase_as(
+        pool: &SqlitePool,
+        l: &Ledger,
+        id: TransactionId,
+        on: Date,
+    ) -> TransactionId {
         let tx = Transaction::builder()
-            .id(TransactionId::new())
-            .date(day())
+            .id(id)
+            .date(on)
             .description("Woolworths")
             .postings(vec![leg(&l.bank, dec!(-50.00)), leg(&l.food, dec!(50.00))])
             .reconciliation(Reconciliation::Unreconciled)
@@ -3272,5 +3282,49 @@ mod tests {
             (1, 1, 1, 1)
         );
         assert_eq!(count(&pool, "transactions").await, 3);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_handle_names_one_transaction_in_the_whole_ledger(pool: SqlitePool) {
+        let l = ledger(&pool).await;
+        let march: TransactionId = "transaction_01h455vb4pex5vsknk084xs02q"
+            .parse()
+            .expect("id");
+        let april: TransactionId = "transaction_01h455vb4pex5vsknk084ys02q"
+            .parse()
+            .expect("id");
+        purchase_as(&pool, &l, march.clone(), day()).await;
+        purchase_as(&pool, &l, april, date(2026, 4, 4)).await;
+
+        let march_only = RoundTripService::new(pool.clone())
+            .export(
+                &TransactionQuery {
+                    date_until: Some(date(2026, 3, 31)),
+                    ..TransactionQuery::default()
+                },
+                Level::Working,
+            )
+            .await
+            .expect("export")
+            .sidecar
+            .expect("a working export has a sidecar");
+
+        assert_eq!(march_only.entries.len(), 1);
+        assert_eq!(handle(&march_only, &march), "xs02q");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_file_with_a_shorter_handle_than_exports_write_still_applies(pool: SqlitePool) {
+        let l = ledger(&pool).await;
+        let id = purchase(&pool, &l).await;
+        let mut sidecar = sidecar(&pool).await;
+        for entry in &mut sidecar.entries {
+            entry.handle = "02q".to_owned();
+        }
+
+        let outcome = run(&pool, vec![split_fee("02q")], &sidecar).await;
+
+        assert_eq!(outcome.edited, 1);
+        assert_eq!(find(&pool, &id).await.postings().len(), 3);
     }
 }

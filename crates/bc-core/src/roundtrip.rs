@@ -86,7 +86,8 @@ impl RoundTripService {
     /// Exports the transactions `query` selects at `level`.
     ///
     /// A working export holds the selected transactions, the accounts and
-    /// commodities they reference, short handles and no posting handles, plus
+    /// commodities they reference, short handles unique across the whole
+    /// ledger and no posting handles, plus
     /// a sidecar recording every selected transaction. An archive export holds
     /// every account, commodity and budget, archived included, the selected transactions
     /// under their full IDs with posting IDs as posting handles, and month-end
@@ -127,7 +128,11 @@ impl RoundTripService {
 
         match level {
             Level::Working => {
-                let ids: Vec<_> = transactions.iter().map(|tx| tx.id().clone()).collect();
+                // Handles are unique across the ledger, so that two exports
+                // never give one handle to two transactions. The selected IDs
+                // are added in case one was deleted after the search.
+                let mut ids = self.transactions.ids().await?;
+                ids.extend(transactions.iter().map(|tx| tx.id().clone()));
                 let handles = abbreviate(&ids);
                 let snapshot = snapshot::working(&transactions, &handles, &catalog, narrowed)?;
                 let entries = transactions
