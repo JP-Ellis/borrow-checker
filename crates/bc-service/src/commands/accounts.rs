@@ -1326,6 +1326,18 @@ impl Handle<bc_api::commands::GetAccountStats> for AppState {
     }
 }
 
+/// The ids of the `matched` legs of `tx`, in posting order.
+fn in_posting_order(
+    tx: &bc_models::Transaction,
+    matched: &HashSet<bc_models::PostingId>,
+) -> Vec<String> {
+    tx.postings()
+        .iter()
+        .filter(|posting| matched.contains(posting.id()))
+        .map(|posting| posting.id().to_string())
+        .collect()
+}
+
 /// Runs a structured transaction search.
 ///
 /// # Arguments
@@ -1355,7 +1367,7 @@ impl Handle<bc_api::commands::SearchTransactions> for AppState {
                 .map(|m| {
                     bc_api::FilteredTransaction::new(
                         to_api(&m.transaction),
-                        m.matched_postings.iter().map(ToString::to_string).collect(),
+                        in_posting_order(&m.transaction, &m.matched_postings),
                     )
                 })
                 .collect(),
@@ -1414,7 +1426,7 @@ impl Handle<bc_api::commands::RegisterPage> for AppState {
                 .map(|r| {
                     bc_api::RegisterRow::new(
                         to_api(&r.transaction),
-                        r.matched_postings.iter().map(ToString::to_string).collect(),
+                        in_posting_order(&r.transaction, &r.matched_postings),
                         r.headline
                             .amounts
                             .iter()
