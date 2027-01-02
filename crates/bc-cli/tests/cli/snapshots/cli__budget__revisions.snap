@@ -1,0 +1,26 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut list)
+---
+success: true
+exit_code: 0
+----- stdout -----
+2026-01-01  [BUDGET_REVISION_ID]
+  name:     Groceries Budget
+  target:   500 AUD
+  intent:   limit
+  period:   Monthly
+  rollover: reset-to-zero
+2026-07-15  [BUDGET_REVISION_ID]  (in force)
+  name:     Groceries Budget
+  target:   75 AUD
+  intent:   estimate
+  period:   Weekly
+  rollover: carry-forward
+2999-01-01  [BUDGET_REVISION_ID]
+  name:     Groceries Budget
+  target:   (tracking-only)
+  intent:   estimate
+  period:   Weekly
+  rollover: reset-to-zero
+----- stderr -----

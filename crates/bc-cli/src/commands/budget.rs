@@ -1,4 +1,5 @@
-//! Budget management sub-commands: list, create, revise, archive, status.
+//! Budget management sub-commands: list, create, revise, revisions, archive,
+//! status.
 
 use bc_api::BudgetIntent;
 use bc_api::BudgetPatch;
@@ -90,6 +91,14 @@ pub enum Command {
     /// the first revision when the date precedes them all. A date that already
     /// starts a revision is refused.
     Revise(ReviseArgs),
+    /// List every revision of a budget, oldest first.
+    ///
+    /// Each target is the stored figure for one period of its revision. The
+    /// revision in force today is marked.
+    Revisions {
+        /// Budget ID to list.
+        id: String,
+    },
     /// Archive a budget (hides it; data is preserved).
     Archive {
         /// Budget ID to archive.
@@ -271,6 +280,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             .await
         }
         Command::Revise(revise_args) => revise(ctx, revise_args).await,
+        Command::Revisions { id } => revisions(ctx, id).await,
         Command::Archive { id } => archive(ctx, id).await,
         Command::Update {
             id,
@@ -526,10 +536,42 @@ async fn revise(ctx: &AppContext, args: ReviseArgs) -> CliResult<()> {
             tag_filter: base.tag_filter,
         })
         .await?;
-    emit(ctx, &reply, |&()| {
+    emit(ctx, &reply, |budget| {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
             println!("Revised budget {id} from {effective}");
+        }
+        if let Some(revision) = &budget.governing {
+            print_revision(revision);
+        }
+    })
+}
+
+/// Lists every revision of a budget, marking the one in force today.
+async fn revisions(ctx: &AppContext, id: String) -> CliResult<()> {
+    let today = today();
+    // An empty window: the reply carries no overlap with one.
+    let reply = ctx
+        .backend
+        .call::<commands::ListBudgetRevisions>(commands::ListBudgetRevisionsArgs {
+            budget_id: id.clone(),
+            display_start: today,
+            display_end: today,
+        })
+        .await?;
+    if reply.value.is_empty() {
+        return Err(bc_api::BcError::NotFound(id).into());
+    }
+    emit(ctx, &reply, |revisions| {
+        for revision in revisions {
+            let in_force = revision.effective_from <= today
+                && revision.reign_end.is_none_or(|end| today < end);
+            let mark = if in_force { "  (in force)" } else { "" };
+            #[expect(clippy::print_stdout, reason = "CLI output")]
+            {
+                println!("{}  {}{mark}", revision.effective_from, revision.id);
+            }
+            print_revision(revision);
         }
     })
 }
@@ -725,18 +767,20 @@ async fn update_budget(
     })
 }
 
-/// Prints the fields of `revision` that `budget update` can change.
+/// Prints the fields of `revision`, indented under a heading line.
 fn print_revision(revision: &BudgetRevisionView) {
     #[expect(clippy::print_stdout, reason = "CLI output")]
     {
         if let Some(name) = &revision.name {
-            println!("  name:    {name}");
+            println!("  name:     {name}");
         }
         if let Some(target) = &revision.target {
-            println!("  target:  {} {}", target.value, target.currency_code);
+            println!("  target:   {} {}", target.value, target.currency_code);
         } else {
-            println!("  target:  (tracking-only)");
+            println!("  target:   (tracking-only)");
         }
+        println!("  intent:   {}", revision.intent);
+        println!("  period:   {}", period_display(&revision.period));
         println!("  rollover: {}", rollover_flag(revision.rollover));
     }
 }

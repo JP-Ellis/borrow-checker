@@ -388,6 +388,15 @@ fn reports_and_budgets(s: &mut Session<'_>) {
         "2026-04-01",
         "--clear-target",
     ]);
+    s.show(&["budget", "revisions", &budget]);
+    s.ok(&[
+        "--json",
+        "budget",
+        "revise",
+        &budget,
+        "--effective",
+        "2026-05-01",
+    ]);
     s.show(&["budget", "status", "--as-of", "2026-04-20"]);
     s.ok(&["budget", "archive", &budget]);
 }

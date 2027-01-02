@@ -555,7 +555,8 @@ impl Handle<bc_api::commands::ResolveEffectiveDate> for AppState {
 /// the revision with that id. `effective_from` must already be exact (the UI
 /// resolves snap beforehand). `target` is the text as typed and
 /// `target_currency` must be set exactly when it is. `intent = None` keeps the
-/// amended revision's intent, else uses the account type's default.
+/// amended revision's intent, else uses the account type's default. Returns the
+/// budget with the revision written.
 ///
 /// # Errors
 ///
@@ -566,7 +567,7 @@ impl Handle<bc_api::commands::ReviseBudget> for AppState {
     async fn handle(
         &self,
         args: bc_api::commands::ReviseBudgetArgs,
-    ) -> Result<Reply<()>, bc_api::BcError> {
+    ) -> Result<Reply<bc_api::BudgetInfo>, bc_api::BcError> {
         let bc_api::commands::ReviseBudgetArgs {
             budget_id,
             revision_id,
@@ -612,11 +613,22 @@ impl Handle<bc_api::commands::ReviseBudget> for AppState {
             .created_at(jiff::Timestamp::now())
             .build();
 
-        self.budgets
+        // Loaded before the write, so a failed load cannot hide a stored change.
+        let budget = self.budgets.get(&bid).await?;
+        let mut revisions = self.budgets.revisions(&bid).await?;
+        let names = BudgetNames::load(self).await?;
+
+        let revised = self
+            .budgets
             .revise(&bid, revision)
             .await
-            .map(|warned| Reply::with_warnings((), &warned.warnings))
-            .map_err(write_error)
+            .map_err(write_error)?;
+        let written = revised.value;
+        revisions.retain(|r| r.id() != written.id());
+        let at = revisions.partition_point(|r| r.effective_from() < written.effective_from());
+        revisions.insert(at, written.clone());
+        let info = names.describe()(&budget, &revisions, Some(&written));
+        Ok(Reply::with_warnings(info, &revised.warnings))
     }
 }
 

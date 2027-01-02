@@ -112,6 +112,7 @@ fn archive_budget() {
 
 #[rstest]
 #[case::archive("archive", &[])]
+#[case::revisions("revisions", &[])]
 #[case::revise("revise", &["--effective", "2026-07-01"])]
 fn a_nonexistent_budget_is_not_found(#[case] subcommand: &str, #[case] extra: &[&str]) {
     let ctx = TestContext::new();
@@ -173,6 +174,36 @@ fn a_revision_changes_a_budget_from_its_date_on() {
         insta::assert_snapshot!(name, ctx.run(&mut status));
     }
     insta::assert_snapshot!("revise_the_same_date", ctx.run(&mut revise));
+}
+
+/// The listing marks the revision in force today, so the last one is dated
+/// far ahead of any run.
+#[test]
+fn revisions_are_listed_as_stored_and_the_one_in_force_is_marked() {
+    let ctx = TestContext::new();
+    let acc_id = create_expense_account(&ctx);
+    let budget_id = create_budget(&ctx, &acc_id);
+
+    let mut revise = ctx.command();
+    revise
+        .args(["--json", "budget", "revise", &budget_id])
+        .args(["--effective", "2026-07-15", "--period", "weekly"])
+        .args(["--target", "(300 / 4)", "--commodity", "AUD"])
+        .args(["--rollover", "carry-forward", "--intent", "estimate"]);
+    insta::assert_snapshot!("revise_json", ctx.run(&mut revise));
+    ctx.command()
+        .args(["budget", "revise", &budget_id])
+        .args(["--effective", "2999-01-01", "--clear-target"])
+        .args(["--rollover", "reset-to-zero"])
+        .assert()
+        .success();
+
+    let mut list = ctx.command();
+    list.args(["budget", "revisions", &budget_id]);
+    insta::assert_snapshot!("revisions", ctx.run(&mut list));
+    let mut json = ctx.command();
+    json.args(["--json", "budget", "revisions", &budget_id]);
+    insta::assert_snapshot!("revisions_json", ctx.run(&mut json));
 }
 
 /// The whole year counts on either side of a December revision, and its whole
