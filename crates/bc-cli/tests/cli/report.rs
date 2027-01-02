@@ -5,10 +5,12 @@
     reason = "integration test file — tests/ directory is implicitly cfg(test)"
 )]
 
+use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use crate::cmd_snapshot;
 use crate::common::TestContext;
+use crate::export::run_ok;
 use crate::set_snapshot_suffix;
 
 #[test]
@@ -650,4 +652,131 @@ fn a_report_in_an_unusual_currency_code(#[case] name: &str, #[case] args: &[&str
     let mut cmd = ctx.command();
     cmd.arg("report").args(args);
     cmd_snapshot!(ctx, &mut cmd);
+}
+
+// MARK: Plugin reports
+
+/// A command in the home directory of `ctx` that loads the fixture report
+/// plugin.
+fn with_fixture(ctx: &TestContext) -> assert_cmd::Command {
+    let mut cmd = crate::export::command(ctx, &["fixture"]);
+    cmd.current_dir(ctx.home_dir.path());
+    cmd
+}
+
+/// Saves the definition `demo`, whose config tells the fixture plugin to do
+/// `mode`. The plugin is not loaded, which saves the time to compile it.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn define(ctx: &TestContext, mode: &str) {
+    let config = ctx.home_dir.path().join("demo.toml");
+    std::fs::write(&config, format!("mode = \"{mode}\"\n")).expect("write config");
+    let config_path = config.to_str().expect("UTF-8 path");
+    run_ok(
+        ctx.command(),
+        &[
+            "report",
+            "definition",
+            "create",
+            "--name",
+            "demo",
+            "--reporter",
+            "fixture",
+            "--config",
+            config_path,
+        ],
+    );
+}
+
+#[test]
+fn report_definition_create_list_show_edit_remove() {
+    let ctx = TestContext::new();
+    let write = |name: &str, text: &str| {
+        std::fs::write(ctx.home_dir.path().join(name), text).expect("write config");
+    };
+    write("all.toml", "mode = \"all\"\n");
+    write("refused.json", r#"{"mode": "\u001b[31mred"}"#);
+    let step = |mut cmd: assert_cmd::Command, name: &str, args: &str| {
+        set_snapshot_suffix!("{name}");
+        cmd.args(["report", "definition"]).args(args.split(' '));
+        cmd_snapshot!(ctx, &mut cmd);
+    };
+
+    step(
+        with_fixture(&ctx),
+        "1-create",
+        "create --name demo --reporter fixture --config all.toml",
+    );
+    step(with_fixture(&ctx), "2-list", "list");
+    step(ctx.command(), "3-show", "show demo");
+    step(
+        with_fixture(&ctx),
+        "4-edit-refused",
+        "edit demo --config refused.json",
+    );
+    step(ctx.command(), "5-edit-nothing", "edit demo");
+    step(
+        ctx.command(),
+        "6-edit",
+        "edit demo --name other --reporter absent",
+    );
+    step(ctx.command(), "7-list-not-installed", "list");
+    step(ctx.command(), "8-remove", "remove other");
+    step(ctx.command(), "9-list-empty", "list");
+}
+
+#[test]
+fn report_run_prints_the_fixture_document() {
+    let ctx = TestContext::new();
+    for path in ["Assets", "Expenses"] {
+        run_ok(ctx.command(), &["account", "create", path]);
+    }
+    for (date, description, out, back) in [
+        ("2026-06-02", "Supermarket", "-50.00", "50.00"),
+        ("2026-07-15", "Cinema", "-18.00", "18.00"),
+    ] {
+        let posted = ["--posting", "Assets", out, "AUD"];
+        let counter = ["--posting", "Expenses", back, "AUD"];
+        let add = ["transaction", "add", "--tag", "leisure", "--date", date];
+        let named = ["--description", description];
+        run_ok(
+            ctx.command(),
+            &[&add[..], &named, &posted, &counter].concat(),
+        );
+    }
+    define(&ctx, "all");
+
+    let mut cmd = with_fixture(&ctx);
+    cmd.args(["report", "run", "demo", "--param", "title=Hello"]);
+
+    // The plugin prints the date of the run.
+    let today = (r"Today \d{4}-\d{2}-\d{2}", "Today [DATE]");
+    insta::with_settings!({ filters => vec![today] }, {
+        cmd_snapshot!(ctx, &mut cmd);
+    });
+}
+
+#[rstest]
+#[case::undeclared_param("all", &["demo", "--param", "colour=red"], 1_i32, &["'colour'", "title, period"])]
+#[case::missing_definition("all", &["absent"], 2_i32, &["absent"])]
+#[case::spinning_plugin("spin", &["demo"], 1_i32, &["fixture", "time"])]
+fn report_run_that_fails_says_why(
+    #[case] mode: &str,
+    #[case] args: &[&str],
+    #[case] code: i32,
+    #[case] reasons: &[&str],
+) {
+    let ctx = TestContext::new();
+    define(&ctx, mode);
+
+    let output = with_fixture(&ctx)
+        .args(["report", "run"])
+        .args(args)
+        .output()
+        .expect("command ran");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(code), "{stderr}");
+    for reason in reasons {
+        assert!(stderr.contains(reason), "no `{reason}` in: {stderr}");
+    }
 }

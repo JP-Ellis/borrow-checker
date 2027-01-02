@@ -9,6 +9,7 @@ mod auth_client;
 mod backend;
 mod cli;
 mod commands;
+mod config_file;
 mod context;
 mod credentials;
 mod error;
@@ -26,6 +27,7 @@ use crate::credentials::Credentials;
 use crate::error::CliError;
 use crate::error::CliResult;
 use crate::error::exit_code;
+use crate::output::printable_text;
 use crate::remote::Remote;
 use crate::remote::RemoteClient;
 
@@ -39,7 +41,7 @@ async fn main() {
         Ok(0_i32) => {}
         Ok(status) => std::process::exit(status),
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {}", printable_text(&e.to_string()));
             std::process::exit(exit_code(&e));
         }
     }

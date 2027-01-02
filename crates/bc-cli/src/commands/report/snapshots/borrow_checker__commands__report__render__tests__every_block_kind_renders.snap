@@ -1,0 +1,39 @@
+---
+source: crates/bc-cli/src/commands/report/render.rs
+expression: "render(&document, &decimals)"
+---
+Card split
+July 2026
+
+Summary
+-------
+Share 12.5%   Since 2026-07-01
+
+Owed
+ Person | Account       | Owes       
+=====================================
+ 山田   | Expenses:Food | 1235 JPY   
+--------+---------------+------------
+ Alex   |               | -55.00 AUD   !
+=====================================
+ Total  | trip:example  | 2.50       
+
+Detail
+------
+Spending
+            | Food      | Travel   
+===================================
+ 2026-07-01 | 12.50 AUD | 3.00 AUD 
+------------+-----------+----------
+ 2026-08-01 | 0.00 AUD  | 4.01 AUD 
+
+Transactions
+Alex (2)  27.50 AUD
+  2026-07-15  Haircut  27.50 AUD  Half each
+  2026-07-15  Cinema
+Nobody (0)
+
+Settled monthly.
+Ask Alex.
+
+! One has no tag.

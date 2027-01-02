@@ -1,0 +1,12 @@
+---
+source: crates/bc-cli/src/commands/report/render.rs
+expression: render_info(&info)
+---
+Card split
+Who owes what on the card.
+
+--param owner=<choice>  The owner  [default: alex]
+  alex  Alex
+  sam  Sam
+--param period=<range>  The period  [default: 2026-07-01..2026-08-01]
+--param card=<account>  The card

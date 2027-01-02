@@ -1,4 +1,8 @@
-//! Report generation sub-commands.
+//! Report generation sub-commands: the built-in reports, and those that report
+//! plugins build.
+
+mod definition;
+mod render;
 
 use core::fmt::Write as _;
 
@@ -8,8 +12,11 @@ use clap::Subcommand;
 
 use crate::commands::transaction::sort_newest_first;
 use crate::context::AppContext;
+use crate::error::CliError;
 use crate::error::CliResult;
 use crate::output::emit;
+use crate::output::printable_line;
+use crate::output::warn_all;
 use crate::period::PeriodArg;
 
 /// Arguments for the `report` subcommand.
@@ -67,6 +74,24 @@ pub enum Command {
         #[arg(long)]
         commodity: Option<String>,
     },
+    /// Manage the saved definitions of plugin reports.
+    Definition(definition::Args),
+    /// Show what a plugin report is and the parameters it takes.
+    Describe {
+        /// Name of the report definition.
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+    /// Run a plugin report and print it.
+    Run {
+        /// Name of the report definition.
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Value for a parameter that `report describe` lists. Repeatable. A
+        /// range is FROM..UNTIL, and a parameter left out takes its default.
+        #[arg(long = "param", value_name = "KEY=VALUE")]
+        params: Vec<String>,
+    },
 }
 
 /// Executes the `report` subcommand.
@@ -87,6 +112,9 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
             tag,
             commodity,
         } => categories(ctx, period, date, fy, account, tag, commodity).await,
+        Command::Definition(definition) => definition::execute(definition, ctx).await,
+        Command::Describe { name } => describe(ctx, name).await,
+        Command::Run { name, params } => run(ctx, name, &params).await,
     }
 }
 
@@ -254,6 +282,114 @@ async fn categories(
         {
             print!("{}", render_categories(report, decimals));
         }
+    })
+}
+
+// MARK: Plugin reports
+
+/// Prints what a plugin report is and the parameters it takes.
+///
+/// # Errors
+///
+/// Returns [`CliError::Service`] if no definition has the name, its plugin is
+/// not loaded or the plugin fails.
+async fn describe(ctx: &AppContext, name: String) -> CliResult<()> {
+    let args = commands::ReportNameArgs { name };
+    let reply = ctx.backend.call::<commands::DescribeReport>(args).await?;
+    emit(ctx, &reply, |info| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            print!("{}", render::render_info(info));
+        }
+    })
+}
+
+/// Runs a plugin report and prints its document.
+///
+/// # Arguments
+///
+/// * `ctx` - Shared application context.
+/// * `name` - Name of the report definition.
+/// * `params` - The `--param` arguments, each `KEY=VALUE`.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if a parameter is not one the report declares or
+/// its value does not parse, or [`CliError::Service`] if no definition has the
+/// name, its plugin is not loaded or the plugin fails.
+async fn run(ctx: &AppContext, name: String, params: &[String]) -> CliResult<()> {
+    let about = commands::ReportNameArgs { name: name.clone() };
+    let info = ctx
+        .backend
+        .call::<commands::DescribeReport>(about)
+        .await?
+        .value;
+    let given = params
+        .iter()
+        .map(|param| read_param(&info, param))
+        .collect::<CliResult<_>>()?;
+    let args = commands::RunReportArgs {
+        name,
+        params: given,
+    };
+    let reply = ctx.backend.call::<commands::RunReport>(args).await?;
+    // JSON does not round.
+    let currencies = if ctx.json {
+        Vec::new()
+    } else {
+        ctx.backend
+            .call::<commands::ListCurrencies>(commands::NoArgs {})
+            .await?
+            .value
+    };
+    let decimals = |code: &str| {
+        currencies
+            .iter()
+            .find(|currency| currency.code == code)
+            .map_or(2, |currency| currency.decimals)
+    };
+
+    let warnings: Vec<String> = reply
+        .value
+        .warnings
+        .iter()
+        .map(|warning| printable_line(warning))
+        .collect();
+    warn_all(&warnings);
+    emit(ctx, &reply, |document| {
+        #[expect(clippy::print_stdout, reason = "CLI output")]
+        {
+            print!("{}", render::render(document, &decimals));
+        }
+    })
+}
+
+/// Reads one `--param` argument by the kind of the parameter it names.
+///
+/// # Errors
+///
+/// Returns [`CliError::Arg`] if `param` has no `=`, its key is not declared in
+/// `info` or its value does not parse.
+fn read_param(info: &bc_api::ReportInfo, param: &str) -> CliResult<commands::ReportParam> {
+    let (key, raw) = param
+        .split_once('=')
+        .ok_or_else(|| CliError::Arg(format!("--param takes KEY=VALUE, not '{param}'")))?;
+    let Some(spec) = info.params.iter().find(|spec| spec.key == key) else {
+        let keys: Vec<&str> = info.params.iter().map(|spec| spec.key.as_str()).collect();
+        let takes = if keys.is_empty() {
+            "none".to_owned()
+        } else {
+            keys.join(", ")
+        };
+        return Err(CliError::Arg(format!(
+            "the report has no parameter '{key}' (parameters: {takes})"
+        )));
+    };
+    let value = render::parse_param(spec, raw)
+        .map_err(|problem| CliError::Arg(format!("--param {key}: {problem}, not '{raw}'")))?;
+    Ok(commands::ReportParam {
+        key: key.to_owned(),
+        value,
     })
 }
 
