@@ -779,6 +779,7 @@ fn wording(cause: &Attention) -> &'static str {
         Attention::Conflict => "names more than one owner",
         Attention::NotDivisible => "tags do not account for the card amount",
         Attention::TouchesFunding => "has a leg in the funding account",
+        Attention::NoExpenseLeg => "no expense leg: a transfer or an opening balance",
         Attention::BareCredit => "uncategorised credit",
         Attention::ForeignCardLeg => {
             "has figures left out: in another commodity, without an amount or too large to add"
@@ -928,6 +929,7 @@ mod tests {
 
     fn accounts() -> Vec<Account> {
         let asset = |path| account(path, AccountType::Asset, &["AUD"]);
+        let expense = |path| account(path, AccountType::Expense, &["AUD"]);
         vec![
             account(CARD, AccountType::Liability, &["AUD", "USD"]),
             asset("Assets:Bank:Offset"),
@@ -935,6 +937,9 @@ mod tests {
             asset(SAM),
             asset(JOINT),
             asset("Assets:Total"),
+            expense("Expenses:Food"),
+            expense("Expenses:Hair"),
+            expense("Expenses:Shopping"),
         ]
     }
 
@@ -1413,6 +1418,10 @@ mod tests {
     )]
     #[case::touches_funding(
         odd().leg(CARD, "-30.00").leg(SAM, "30.00"), Some("30.00"), None, &["has a leg in the funding account"]
+    )]
+    #[case::no_expense_leg(
+        odd().leg(CARD, "-30.00").leg("Assets:Total", "30.00"), Some("30.00"), None,
+        &["no expense leg: a transfer or an opening balance"]
     )]
     #[case::bare_credit(odd().leg(CARD, "30.00"), Some("-30.00"), None, &["uncategorised credit"])]
     #[case::foreign_card_leg(

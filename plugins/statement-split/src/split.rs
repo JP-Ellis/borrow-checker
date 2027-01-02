@@ -44,6 +44,9 @@ pub enum Attention {
     NotDivisible,
     /// It is a purchase with a posting in the funding account.
     TouchesFunding,
+    /// It is a purchase whose postings off the card are all outside income and
+    /// expenses, and outside the funding account.
+    NoExpenseLeg,
     /// It is a credit with no posting off the card.
     BareCredit,
     /// The split leaves out a card leg: one in another commodity, without an
@@ -474,6 +477,10 @@ fn row(
             let ownership = owners_of(purchase, config, commodity);
             if purchase.bare_credit {
                 attention.push(Attention::BareCredit);
+            }
+            if purchase.no_expense_leg && !ownership.notes.contains(&OwnershipNote::TouchesFunding)
+            {
+                attention.push(Attention::NoExpenseLeg);
             }
             if ownership
                 .shares

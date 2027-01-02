@@ -36,6 +36,9 @@ pub struct Classified<'a> {
     pub foreign_card_legs: Vec<&'a Posting>,
     /// A purchase that reduces the debt and has no posting off the card.
     pub bare_credit: bool,
+    /// A purchase that adds to the debt and has postings off the card, none of
+    /// them on an income or expense account.
+    pub no_expense_leg: bool,
 }
 
 /// Works out what `transaction` does to the card, or `None` when it has no
@@ -89,6 +92,15 @@ pub fn classify<'a>(
         Kind::Purchase
     };
 
+    let no_expense_leg = card_amount > Decimal::ZERO
+        && !off_card.is_empty()
+        && !off_card.iter().any(|posting| {
+            matches!(
+                account_types.get(posting.account.as_str()),
+                Some(AccountType::Income | AccountType::Expense)
+            )
+        });
+
     Some(Classified {
         transaction,
         kind,
@@ -96,6 +108,7 @@ pub fn classify<'a>(
         card_legs,
         foreign_card_legs,
         bare_credit,
+        no_expense_leg,
     })
 }
 
@@ -180,6 +193,32 @@ mod tests {
         let found = classified(&transaction).expect("the transaction has a card leg");
 
         assert_eq!((found.kind, found.bare_credit), (Kind::Purchase, true));
+    }
+
+    #[rstest]
+    #[case::transfer(&[("Liabilities:Card", "-30.00"), ("Assets:Cash", "30.00")], true)]
+    #[case::opening_balance(&[("Liabilities:Card", "-30.00"), ("Equity:Opening", "30.00")], true)]
+    #[case::partly_from_elsewhere(
+        &[("Liabilities:Card", "-30.00"), ("Assets:Cash", "-10.00"), ("Expenses:Hair", "40.00")],
+        false
+    )]
+    #[case::against_income(&[("Liabilities:Card", "-30.00"), ("Income:Rewards", "30.00")], false)]
+    #[case::uncategorised(&[("Liabilities:Card", "-30.00")], false)]
+    #[case::repayment(&[("Liabilities:Card", "30.00"), ("Assets:Cash", "-30.00")], false)]
+    fn a_debit_with_legs_but_none_of_expense_or_income_is_marked(
+        #[case] legs: &[(&str, &str)],
+        #[case] marked: bool,
+    ) {
+        let transaction = legs
+            .iter()
+            .fold(bought(), |built, (account, amount)| {
+                built.leg(account, amount)
+            })
+            .build();
+
+        let found = classified(&transaction).expect("the transaction has a card leg");
+
+        assert_eq!(found.no_expense_leg, marked);
     }
 
     #[rstest]
