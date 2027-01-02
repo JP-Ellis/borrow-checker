@@ -1,0 +1,47 @@
+---
+source: crates/bc-cli/tests/cli/statement_split.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Card split: statement 16 Nov to 15 Dec
+Paid 29 Dec
+
+Expected 475.00 AUD   Recorded 475.00 AUD   Difference 0.00 AUD
+
+       |   Expected
+====================
+ Alex  |  55.00 AUD
+-------+------------
+ Sam   |  60.00 AUD
+-------+------------
+ Joint | 360.00 AUD
+
+ Owner | Purchases |   Expected |   Recorded | Difference
+==========================================================
+ Alex  |         2 |  55.00 AUD |  55.00 AUD |   0.00 AUD
+-------+-----------+------------+------------+------------
+ Sam   |         1 |  60.00 AUD |  60.00 AUD |   0.00 AUD
+-------+-----------+------------+------------+------------
+ Joint |         3 | 360.00 AUD | 360.00 AUD |   0.00 AUD
+==========================================================
+ Total |         6 | 475.00 AUD | 475.00 AUD |   0.00 AUD
+
+Purchases
+---------
+Alex (2)  55.00 AUD
+  2026-12-02  Haircut  30.00 AUD
+  2026-12-08  Cinema for Alex  25.00 AUD
+Sam (1)  60.00 AUD
+  2026-12-04  Wax  60.00 AUD
+Joint (3)  360.00 AUD
+  2026-12-04  Groceries  200.00 AUD
+  2026-12-05  Restaurant  100.00 AUD
+  2026-12-08  Cinema  60.00 AUD
+
+Payment
+-------
+Payment (1)  475.00 AUD
+  2026-12-29  Card payment
+----- stderr -----

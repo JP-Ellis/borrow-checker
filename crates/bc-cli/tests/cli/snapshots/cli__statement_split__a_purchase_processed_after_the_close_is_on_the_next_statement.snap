@@ -1,0 +1,33 @@
+---
+source: crates/bc-cli/tests/cli/statement_split.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Card split: statement 16 Dec 2026 to 15 Jan 2027
+Not yet paid
+
+Expected 12.00 AUD   Recorded    Difference
+
+       |  Expected
+===================
+ Joint | 12.00 AUD
+
+ Owner | Purchases |  Expected | Recorded | Difference
+=======================================================
+ Alex  |         0 |  0.00 AUD |          |
+-------+-----------+-----------+----------+------------
+ Sam   |         0 |  0.00 AUD |          |
+-------+-----------+-----------+----------+------------
+ Joint |         1 | 12.00 AUD |          |
+=======================================================
+ Total |         1 | 12.00 AUD |          |
+
+Purchases
+---------
+Alex (0)  0.00 AUD
+Sam (0)  0.00 AUD
+Joint (1)  12.00 AUD
+  2026-12-14  Bookshop  12.00 AUD
+----- stderr -----

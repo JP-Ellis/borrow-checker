@@ -28,6 +28,7 @@ mod report;
 mod restore;
 mod serve;
 mod sign_in;
+mod statement_split;
 mod sync;
 mod tag;
 mod token;
