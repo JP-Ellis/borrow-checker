@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 
 /// A calendar date.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Date {
     /// Full year, e.g. 2025.
     pub year: i32,

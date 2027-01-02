@@ -312,7 +312,7 @@ impl Ledger for HostLedger {
         dates: &[Date],
         subtree: bool,
     ) -> Result<Vec<DatedBalance>, LedgerError> {
-        let days: Vec<_> = dates.iter().cloned().map(Into::into).collect();
+        let days: Vec<_> = dates.iter().copied().map(Into::into).collect();
         host::balances(account, &days, subtree)
             .map_err(wire::error)?
             .into_iter()

@@ -147,7 +147,7 @@ fn everything(ledger: &dyn Ledger, params: &Params) -> Result<Report, ReportErro
     let account = accounts
         .first()
         .ok_or_else(|| ReportError::Other("the ledger has no accounts".to_owned()))?;
-    let balances = ledger.balances(&account.path, &[from.clone(), until.clone()], true)?;
+    let balances = ledger.balances(&account.path, &[*from, *until], true)?;
     let transactions = ledger.transactions(&format!("account:=\"{}\"", account.path))?;
 
     let closing = balances.last().and_then(|balance| balance.amounts.first());
@@ -157,7 +157,7 @@ fn everything(ledger: &dyn Ledger, params: &Params) -> Result<Report, ReportErro
             let amount = balance.amounts.first()?;
             Some(
                 Point::builder()
-                    .x(Cell::Date(balance.date.clone()))
+                    .x(Cell::Date(balance.date))
                     .y(amount.value)
                     .build(),
             )
@@ -189,8 +189,8 @@ fn everything(ledger: &dyn Ledger, params: &Params) -> Result<Report, ReportErro
                                 Column::builder().label("Value").align(Align::End).build(),
                             ])
                             .rows(vec![
-                                row("From", Cell::Date(from.clone())),
-                                row("Until", Cell::Date(until.clone())),
+                                row("From", Cell::Date(*from)),
+                                row("Until", Cell::Date(*until)),
                                 row("Account", Cell::Account(account.path.clone())),
                                 row("Tag", tags.first().cloned().map_or(Cell::Empty, Cell::Tag)),
                                 row("Nothing", Cell::Empty),

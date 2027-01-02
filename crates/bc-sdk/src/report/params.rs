@@ -251,13 +251,7 @@ mod tests {
     fn params_range_returns_the_start_then_the_end() {
         let from = Date::new(2026, 7, 1);
         let until = Date::new(2027, 7, 1);
-        let params = Params::new(vec![(
-            "period".into(),
-            ParamValue::Range {
-                from: from.clone(),
-                until: until.clone(),
-            },
-        )]);
+        let params = Params::new(vec![("period".into(), ParamValue::Range { from, until })]);
         assert_eq!(params.range("period"), Ok((&from, &until)));
     }
 }
