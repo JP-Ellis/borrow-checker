@@ -40,6 +40,11 @@ const CARDS = [
     description: 'The new-transaction dialog: blank, seeded, loading, refused and failed.',
   },
   {
+    title: 'ReportSeries',
+    path: '/__test/component/report-series',
+    description: 'The chart series colours as swatches, touching segments and lines.',
+  },
+  {
     title: 'Sparkline',
     path: '/__test/component/sparkline',
     description: 'SVG cash-flow sparkline: inflow vs outflow over time.',

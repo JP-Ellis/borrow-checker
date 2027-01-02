@@ -6,6 +6,8 @@
 
 **Syntax for context.** Colour carries meaning, not decoration. Good/warn/bad semantic roles map directly to financial outcomes. Syntax colour roles (keyword, string, number, type, fn, comment) apply to code-like output (log lines, tag paths, CLI output).
 
+**Series for identity.** `--bc-series-1` to `--bc-series-6` tell the series of a report chart apart, and mean nothing else. Use them for fills and lines in a chart, with text in the ink tokens beside them. Assign them through `seriesTokens` (`web/src/lib/reports/chart/colours.ts`), which gives a label one colour across the whole report. A seventh label takes the first colour again, so a chart also names its series in text.
+
 **Mono for chrome, sans for sentences.** Fira Code renders all data, labels, and navigation chrome. Inter Tight appears only for narrative text (page titles, descriptions, help copy).
 
 ______________________________________________________________________
@@ -13,8 +15,8 @@ ______________________________________________________________________
 ## Where to Find Things
 
 | Concern | File |
-| ---------------------------------------------------- | -------------------------------------------------- |
-| Colour tokens (light + dark + syntax + semantic) | `web/src/styles/tokens/_colors.scss` |
+| --------------------------------------------------------- | -------------------------------------------------- |
+| Colour tokens (light + dark + syntax + semantic + series) | `web/src/styles/tokens/_colors.scss` |
 | Spacing scale | `web/src/styles/tokens/_spacing.scss` |
 | Type ramp + radius | `web/src/styles/tokens/_typography.scss` |
 | Breakpoint variables | `web/src/styles/tokens/_breakpoints.scss` |
