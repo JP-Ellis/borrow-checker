@@ -39,6 +39,12 @@ impl Statement {
         format!("{:04}-{:02}", self.close.year, self.close.month)
     }
 
+    /// Whether [`Statement::from_label`] reads the label back, which holds four
+    /// digits for the year.
+    pub fn has_label(&self) -> bool {
+        (0..=9999).contains(&self.close.year)
+    }
+
     /// The first day the statement covers.
     pub fn open(&self, close_day: u8) -> Date {
         next_day(self.previous(close_day).close)

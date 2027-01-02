@@ -15,20 +15,20 @@ use crate::config::Config;
 
 /// A card closing on the 15th, shared by Alex, Sam and the default owner,
 /// Joint.
+pub const CONFIG: &str = r#"{
+    "account": "Liabilities:Card",
+    "close_day": 15,
+    "funding": "Assets:Bank:Offset",
+    "owners": [
+        { "label": "Alex", "tag": "alex", "envelope": "Assets:Bank:Offset:Alex" },
+        { "label": "Sam",  "tag": "sam",  "envelope": "Assets:Bank:Offset:Sam" },
+        { "label": "Joint",               "envelope": "Assets:Bank:Offset:Joint" }
+    ]
+}"#;
+
+/// [`CONFIG`], parsed.
 pub fn config() -> Config {
-    Config::parse(
-        r#"{
-            "account": "Liabilities:Card",
-            "close_day": 15,
-            "funding": "Assets:Bank:Offset",
-            "owners": [
-                { "label": "Alex", "tag": "alex", "envelope": "Assets:Bank:Offset:Alex" },
-                { "label": "Sam",  "tag": "sam",  "envelope": "Assets:Bank:Offset:Sam" },
-                { "label": "Joint",               "envelope": "Assets:Bank:Offset:Joint" }
-            ]
-        }"#,
-    )
-    .expect("the config is valid")
+    Config::parse(CONFIG).expect("the config is valid")
 }
 
 /// The type of each account in `transaction`, from the first segment of its

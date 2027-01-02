@@ -17,6 +17,7 @@ use crate::classify::Classified;
 use crate::classify::Kind;
 use crate::classify::classify;
 use crate::config::Config;
+use crate::config::RESERVED_LABELS;
 use crate::ownership::OwnerRef;
 use crate::ownership::OwnershipNote;
 use crate::ownership::owners_of;
@@ -113,7 +114,7 @@ impl OwnerShare {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OtherRow {
     /// The last segment of the account, or its whole path when another row or
-    /// an owner has that name.
+    /// an owner has that name or the report uses it.
     pub label: String,
     /// What the payments drew from it.
     pub recorded: Decimal,
@@ -138,6 +139,9 @@ pub struct StatementSplit {
     pub carried: Decimal,
     /// The id of each transaction to look at with each cause, in date order.
     pub attention: Vec<(String, Attention)>,
+    /// The id of each transaction on a statement that has no label, in date
+    /// order. Every split lists them all, since nobody can ask for theirs.
+    pub out_of_reach: Vec<String>,
 }
 
 impl StatementSplit {
@@ -253,25 +257,19 @@ impl History {
         Self { rows }
     }
 
-    /// The earliest and the latest statement that holds a row, or `None` when
-    /// there are no rows.
-    pub fn first_and_last(&self) -> Option<(Statement, Statement)> {
-        let held = || self.rows.iter().map(|row| row.statement);
-        held().min().zip(held().max())
-    }
-
     /// The statements to offer, oldest first: every one from the earliest by
     /// transaction date to the one holding `today`, and any other that holds a
     /// row. Metadata can place a row centuries away, so the statements between
-    /// it and the rest are not offered.
+    /// it and the rest are not offered. Nor is a statement without a label.
     pub fn statements(&self, today: Date, config: &Config) -> Vec<Statement> {
-        let earliest = self.rows.iter().map(|row| row.dated).min();
+        let earliest = self.rows.iter().map(|row| row.dated.close).min();
         let mut offered: BTreeSet<Statement> = earliest
-            .map(|first| statements_between(first.close, today, config.close_day))
+            .map(|first| statements_between(first.min(today), today, config.close_day))
             .unwrap_or_default()
             .into_iter()
             .collect();
         offered.extend(self.rows.iter().map(|row| row.statement));
+        offered.retain(Statement::has_label);
         offered.into_iter().collect()
     }
 
@@ -294,6 +292,12 @@ impl History {
                 .map(|row| row.figures.card_amount())
                 .sum(),
             attention: Vec::new(),
+            out_of_reach: self
+                .rows
+                .iter()
+                .filter(|row| !row.statement.has_label())
+                .map(|row| row.transaction.clone())
+                .collect(),
         };
         let mut drawn_from: Vec<(&str, Decimal)> = Vec::new();
 
@@ -535,14 +539,16 @@ fn drawn(payment: &Classified<'_>, config: &Config, commodity: &str) -> Vec<(Str
         .collect()
 }
 
-/// A row per account, none of them named like another or like an owner.
+/// A row per account, none of them named like another, like an owner or like
+/// a row of the report's own.
 fn other_rows(drawn_from: &[(&str, Decimal)], config: &Config) -> Vec<OtherRow> {
     let leaf = |account: &str| account.rsplit(':').next().unwrap_or(account).to_owned();
     drawn_from
         .iter()
         .map(|(account, recorded)| {
             let name = leaf(account);
-            let taken = config.owners.iter().any(|owner| owner.label == name)
+            let taken = RESERVED_LABELS.contains(&name.as_str())
+                || config.owners.iter().any(|owner| owner.label == name)
                 || drawn_from
                     .iter()
                     .any(|(other, _)| other != account && leaf(other) == name);
@@ -1157,10 +1163,6 @@ mod tests {
                 "1926-12", "2026-10", "2026-11", "2026-12", "2027-01", "2062-12"
             ]
         );
-        assert_eq!(
-            history.history.first_and_last(),
-            Some((statement("1926-12"), statement("2062-12")))
-        );
         for label in history.offered() {
             history.split(&label);
         }
@@ -1180,6 +1182,5 @@ mod tests {
         let history = history([]);
 
         assert_eq!(history.offered(), Vec::<String>::new());
-        assert_eq!(history.history.first_and_last(), None);
     }
 }

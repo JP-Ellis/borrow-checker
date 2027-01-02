@@ -541,6 +541,7 @@ name = "bc-plugin-statement-split"
 version = "0.1.0"
 dependencies = [
  "bc-sdk",
+ "insta",
  "pretty_assertions",
  "rstest",
  "serde",
