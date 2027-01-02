@@ -1,0 +1,65 @@
+---
+source: crates/bc-cli/tests/cli/statement_split.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Card split: statement 16 Nov to 15 Dec
+Paid 29 Dec
+
+Expected 523.00 AUD   Recorded 523.00 AUD   Difference 0.00 AUD
+
+       |   Expected
+====================
+ Alex  |  55.00 AUD
+-------+------------
+ Sam   |  60.00 AUD
+-------+------------
+ Joint | 368.00 AUD
+
+ Owner    | Purchases |   Expected |   Recorded | Difference
+=============================================================
+ Alex     |         2 |  55.00 AUD |  55.00 AUD |   0.00 AUD
+----------+-----------+------------+------------+------------
+ Sam      |         1 |  60.00 AUD |  60.00 AUD |   0.00 AUD
+----------+-----------+------------+------------+------------
+ Joint    |         4 | 368.00 AUD | 408.00 AUD |  40.00 AUD   !
+----------+-----------+------------+------------+------------
+ Conflict |         1 |  40.00 AUD |   0.00 AUD | -40.00 AUD   !
+=============================================================
+ Total    |         8 | 523.00 AUD | 523.00 AUD |   0.00 AUD
+
+Purchases
+---------
+Alex (2)  55.00 AUD
+  2026-12-02  Haircut  30.00 AUD
+  2026-12-08  Cinema for Alex  25.00 AUD
+Sam (1)  60.00 AUD
+  2026-12-04  Wax  60.00 AUD
+Joint (4)  368.00 AUD
+  2026-12-04  Groceries  200.00 AUD
+  2026-12-05  Restaurant  100.00 AUD
+  2026-12-08  Cinema  60.00 AUD
+  2026-12-12  Bakery  8.00 AUD  no usable processed date
+Conflict (1)  40.00 AUD
+  2026-12-10  Concert  40.00 AUD
+
+Payment
+-------
+Payment (1)  523.00 AUD
+  2026-12-29  Card payment
+
+Needs attention
+---------------
+! names more than one owner: 1
+
+! no usable processed date, placed by transaction date: 1
+
+names more than one owner (1)
+  2026-12-10  Concert  40.00 AUD
+no usable processed date, placed by transaction date (1)
+  2026-12-12  Bakery  8.00 AUD
+----- stderr -----
+warning: names more than one owner: 1
+warning: no usable processed date, placed by transaction date: 1

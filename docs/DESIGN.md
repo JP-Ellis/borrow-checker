@@ -67,7 +67,7 @@ borrow-checker/
 │   ├── bc-service/             # every command's body, for the CLI and the web server
 │   ├── bc-wasm/                # browser logic that must match the server: money, periods, queries, palette
 │   └── bc-server/              # web server library: the web app and the RPC commands over HTTP
-├── plugins/                    # first-party format plugins: beancount, csv, ledger, ofx
+├── plugins/                    # first-party plugins: beancount, csv, ledger and ofx (formats), statement-split (report)
 └── web/                        # Svelte web app that bc-server serves, with its generated TypeScript client
 ```
 
@@ -793,6 +793,8 @@ world report {
 A call over the time or memory limit, or a document with too many items, fails with an error that names the plugin. An oversized ledger request returns an error to the plugin. A ledger read in progress is not interrupted, so a call can outlast its 10 s by the length of one read.
 
 A **report definition** is a unique name, a report plugin and its config, stored in `report_definitions`. The name takes letters, digits, `_` and `-`, at most 64, starting with a letter or digit. Saving one whose plugin is not loaded is a warning. Running it is an error. `list_report_definitions`, `create_report_definition`, `get_report_definition`, `update_report_definition` and `delete_report_definition` manage definitions. `describe_report` and `run_report` call the plugin. A run stores nothing.
+
+**`statement-split`** is the first-party report plugin. It divides each statement of a credit card between the people who share the card, and compares each share with what the payment drew from their envelope. Its config names the card (`account`), the last day of a statement (`close_day`), the account the payment is drawn from (`funding`) and the `owners`. The card's first listed commodity is the report's. An owner has a `label`, an `envelope` within `funding`, and the `tag` that gives them a purchase. Exactly one owner has no `tag` and takes every purchase that names no owner. A purchase is on the statement that holds its processed date, which an import files as transaction metadata under `processed_key` (default `processed`). Metadata under `statement_key` (default `statement`) overrides that with a month, `YYYY-MM`. A purchase with neither is placed by its transaction date and listed under "Needs attention". The report's one parameter, `statement`, takes a month or `overview`.
 
 The ledger reads of a run share the connection pool and no transaction. A write in the middle of a run can leave a report whose parts disagree, and running it again corrects it.
 

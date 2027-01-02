@@ -582,7 +582,7 @@ commit is published as
 branch points at the newest published commit. Only the newest 100 images are
 kept.
 
-The image holds `borrow-checker` and the importer plugins, and runs
+The image holds `borrow-checker` and the first-party plugins, and runs
 `borrow-checker serve` by default. It sets these variables:
 
 | Variable | Value |
