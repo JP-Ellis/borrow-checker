@@ -79,30 +79,41 @@ const SECTIONS: readonly { title: string; subtitle: string; rows: readonly Row[]
     ],
   },
 ];
+
+const PLAIN: readonly Row[] = [
+  ['positive', '1284.56', 'USD'],
+  ['zero', '0.00', 'USD'],
+  ['negative', '-1284.56', 'USD'],
+];
 </script>
+
+{#snippet section(title: string, subtitle: string, rows: readonly Row[], plain = false)}
+  <section>
+    <p><strong>{title}</strong> — {subtitle}</p>
+    <table>
+      <thead>
+        <tr>
+          <th>label</th>
+          <th>rendered (right-aligned → decimal aligns)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows as [label, value, code] (label)}
+          <tr>
+            <td>{label}</td>
+            <td><Num money={{ value: value as DecimalString, currency_code: code }} {plain} /></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
+{/snippet}
 
 <div class="showcase">
   {#each SECTIONS as { title, subtitle, rows } (title)}
-    <section>
-      <p><strong>{title}</strong> — {subtitle}</p>
-      <table>
-        <thead>
-          <tr>
-            <th>label</th>
-            <th>rendered (right-aligned → decimal aligns)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each rows as [label, value, code] (label)}
-            <tr>
-              <td>{label}</td>
-              <td><Num money={{ value: value as DecimalString, currency_code: code }} /></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
+    {@render section(title, subtitle, rows)}
   {/each}
+  {@render section('plain', "the text's colour and no plus", PLAIN, true)}
 </div>
 
 <style lang="scss">

@@ -4,14 +4,22 @@ import { amountTone, displayMetaFor } from '#lib/display-meta.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { formatAmount } from '#lib/wasm.ts';
 
+interface Props {
+  money: Amount;
+  /** In the text's colour, with no plus. */
+  plain?: boolean;
+}
+
 /** An amount in the browser's locale, coloured by its sign. */
-const { money }: { money: Amount } = $props();
+const { money, plain = false }: Props = $props();
 
 const currencies = useCurrencies();
 const meta = $derived(displayMetaFor(money.currency_code, currencies.list));
 </script>
 
-<span class={['num', amountTone(money.value)]}>{formatAmount(money, meta, 'standard')}</span>
+<span class={['num', !plain && amountTone(money.value)]}>
+  {formatAmount(money, meta, plain ? 'magnitude' : 'standard')}
+</span>
 
 <style lang="scss">
 .num {

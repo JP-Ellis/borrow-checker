@@ -7,6 +7,7 @@ import type {
   ReportItem,
   ReportRow,
   ReportTone,
+  ReportTransactionGroups,
   Transaction,
 } from '#lib/api/generated/contract.ts';
 import { amount } from './accounts.ts';
@@ -257,4 +258,11 @@ export function statementDocument(): ReportDocument {
     ],
     warnings: [`${UNDATED}: 1`],
   };
+}
+
+/** The transaction blocks of that statement: its purchases, its payment and what needs attention. */
+export function transactionBlocks(): ReportTransactionGroups[] {
+  return statementDocument()
+    .sections.flatMap(({ blocks }) => blocks)
+    .flatMap((block) => ('transactions' in block ? [block.transactions] : []));
 }

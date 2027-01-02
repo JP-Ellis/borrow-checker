@@ -33,7 +33,7 @@ An entry names the file that implements it. An entry marked *not built* is a des
 
 ### Primitive Components
 
-**Num** — monetary value display. Always monospace, tabular-nums, negative tracking. Colour: `--bc-good` (positive), `--bc-bad` (negative), `--bc-ink` (neutral). Implemented: `web/src/lib/components/Num.svelte`.
+**Num** — monetary value display. Always monospace, tabular-nums, negative tracking. Colour: `--bc-good` (positive), `--bc-bad` (negative), `--bc-ink` (neutral). A plain one takes the colour of the text around it and has no plus. Implemented: `web/src/lib/components/Num.svelte`.
 
 **TagToken** — inline tag badge. Fira Code, `--bc-radius-tag`. The caller may name a colour token, which colours the text and, at 12 %, the background. The default is `--bc-string`. Implemented: `web/src/lib/components/TagToken.svelte`.
 
@@ -57,7 +57,7 @@ An entry names the file that implements it. An entry marked *not built* is a des
 
 **Attention mark** — a `!` named `needs attention`, in the colour of the text beside it. It says without colour what a `warn` or `bad` tone says. Implemented: `web/src/lib/components/AttentionMark.svelte`.
 
-**Stat card** — a compact card on `--bc-bg`: an eyebrow label (`--bc-text-eyebrow`, `--bc-ink-dim`), a value (`--bc-text-section`) an optional attention mark after it, and an optional second line. Implemented: `web/src/lib/components/StatCard.svelte`.
+**Stat card** — a compact card on `--bc-bg`: an eyebrow label (`--bc-text-eyebrow`, `--bc-ink-dim`), a value (`--bc-text-section`), an optional attention mark after it, and an optional second line. Implemented: `web/src/lib/components/StatCard.svelte`.
 
 **Sparkline** — a 52px chart of inflow (`--bc-good`) and outflow (`--bc-bad`, dashed) over time, with a readout of the point under the pointer. Implemented: `web/src/lib/components/Sparkline.svelte`.
 
@@ -72,6 +72,8 @@ A report plugin returns a document of typed blocks, and a component in `web/src/
 **Report note** — a line of text in the colour of its tone, with an attention mark before `warn` and `bad`. Implemented: `web/src/lib/reports/ReportNote.svelte`.
 
 **Report chart** — bars, lines, areas, a pie or a split bar on `--bc-surface`, drawn as SVG with HTML labels. A 2px gap in the surface colour parts fills that touch. A share below 1.5% is drawn larger so that it shows, and the legend gives its true percentage. An untitled pie or split bar takes its series' name. A line has dashes of its own, and the legend names every series or share in the order it is drawn. A folded "Data" table holds the figures. Labels under the axis thin out to fit, and a plot with more bars than fit scrolls sideways. A chart with no series, no points or only zeros says `// nothing to plot`. Implemented: `web/src/lib/reports/chart/ReportChart.svelte`.
+
+**Report transactions** — groups of transaction rows under headings that fold. A heading has the label, the count and the total, and a long label wraps beside the total. A group without transactions says `// no transactions` and cannot open. A row leads with the figure that the report counts, or a dash when there is none, and opens the editor. That figure is plain, as the heading's is. An item's note is a line beneath its row. Implemented: `web/src/lib/reports/ReportTransactions.svelte`.
 
 **Report section** — a run of blocks, which folds when it has a title. Implemented: `web/src/lib/reports/ReportSection.svelte`.
 
