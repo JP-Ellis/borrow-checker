@@ -1,0 +1,337 @@
+package borrow-checker:sdk@0.1.0;
+
+/// The document a report returns and the parameters a run takes.
+interface report-types {
+    use types.{date, amount};
+
+    /// How a value reads. A surface shows it as colour and as a mark that does
+    /// not depend on colour.
+    enum tone {
+        neutral,
+        good,
+        warn,
+        bad,
+    }
+
+    /// One value the host formats.
+    variant cell {
+        empty,
+        text(string),
+        amount(amount),
+        /// A decimal string.
+        number(string),
+        /// A fraction as a decimal string: "0.25" shows as 25%.
+        percent(string),
+        date(date),
+        /// An account path.
+        account(string),
+        /// A tag path.
+        tag(string),
+    }
+
+    /// A headline figure.
+    record stat {
+        label: string,
+        value: cell,
+        tone: tone,
+    }
+
+    /// Which edge a column's cells line up on.
+    enum align {
+        start,
+        end,
+    }
+
+    record column {
+        label: string,
+        align: align,
+    }
+
+    record row {
+        /// One cell per column.
+        cells: list<cell>,
+        tone: tone,
+        /// The key of a transaction group in the same report.
+        target: option<string>,
+    }
+
+    record table {
+        title: option<string>,
+        columns: list<column>,
+        rows: list<row>,
+        footer: option<row>,
+    }
+
+    enum chart-kind {
+        bar,
+        stacked-bar,
+        line,
+        area,
+        pie,
+        split-bar,
+    }
+
+    record point {
+        /// Text or a date, except in a pie or split bar.
+        x: cell,
+        /// A decimal string.
+        y: string,
+    }
+
+    record series {
+        label: string,
+        points: list<point>,
+    }
+
+    /// A pie or split bar takes one series of non-negative points with a
+    /// non-zero sum. Every series of another kind lists the same `x` values in
+    /// the same order.
+    record chart {
+        title: option<string>,
+        kind: chart-kind,
+        series: list<series>,
+        /// The commodity of `y`.
+        unit: option<string>,
+    }
+
+    /// One transaction of a group.
+    record item {
+        /// A transaction id.
+        transaction: string,
+        /// The posting ids the report is about. Empty means the whole
+        /// transaction.
+        postings: list<string>,
+        /// The figure this report counts for the item.
+        amount: option<amount>,
+        note: option<string>,
+    }
+
+    record group {
+        /// What a table row's `target` names.
+        key: string,
+        label: string,
+        total: option<amount>,
+        items: list<item>,
+    }
+
+    record transaction-groups {
+        title: option<string>,
+        groups: list<group>,
+    }
+
+    /// Plain text, no markup.
+    record note {
+        text: string,
+        tone: tone,
+    }
+
+    variant block {
+        stats(list<stat>),
+        table(table),
+        chart(chart),
+        transactions(transaction-groups),
+        note(note),
+    }
+
+    record section {
+        title: option<string>,
+        /// A surface that can fold sections starts this one folded.
+        collapsed: bool,
+        blocks: list<block>,
+    }
+
+    record report {
+        title: string,
+        subtitle: option<string>,
+        sections: list<section>,
+        /// Problems with the data that the reader should know about.
+        warnings: list<string>,
+    }
+
+    /// One value a `choice` parameter offers.
+    record choice-option {
+        value: string,
+        label: string,
+    }
+
+    variant param-kind {
+        text,
+        date,
+        range,
+        account,
+        tag,
+        boolean,
+        choice(list<choice-option>),
+    }
+
+    /// Two dates, inclusive start and exclusive end.
+    record date-range {
+        %from: date,
+        until: date,
+    }
+
+    variant param-data {
+        text(string),
+        date(date),
+        range(date-range),
+        /// An account path.
+        account(string),
+        /// A tag path.
+        tag(string),
+        boolean(bool),
+        /// The `value` of one listed option.
+        choice(string),
+    }
+
+    record param-value {
+        key: string,
+        value: param-data,
+    }
+
+    record param-spec {
+        key: string,
+        label: string,
+        required: bool,
+        kind: param-kind,
+        /// The value of a parameter the caller omits.
+        default: option<param-data>,
+    }
+
+    /// What a report is and the parameters a run takes.
+    record report-info {
+        title: string,
+        /// One line.
+        description: string,
+        params: list<param-spec>,
+    }
+
+    variant report-error {
+        invalid-config(string),
+        invalid-param(string),
+        ledger(string),
+        other(string),
+    }
+}
+
+/// Read-only access to the ledger. Accounts and tags cross as paths.
+interface ledger {
+    use types.{date, amount, meta-entry, quote, cost, reconciliation};
+
+    record posting {
+        id: string,
+        /// Account path.
+        account: string,
+        /// An elided posting carries the derived amount. none when no amount
+        /// can be derived.
+        amount: option<amount>,
+        /// The posting was elided.
+        derived: bool,
+        /// The posting's own tags.
+        tags: list<string>,
+        metadata: list<meta-entry>,
+        price: option<quote>,
+        cost: option<cost>,
+        spread-from: option<date>,
+        spread-until: option<date>,
+    }
+
+    record transaction {
+        id: string,
+        date: date,
+        description: string,
+        reconciliation: reconciliation,
+        tags: list<string>,
+        metadata: list<meta-entry>,
+        /// The id of the transaction this one reverses.
+        reverses: option<string>,
+        postings: list<posting>,
+        /// The posting ids the query's leg-level terms held on.
+        matched-postings: list<string>,
+    }
+
+    enum account-type {
+        asset,
+        liability,
+        equity,
+        income,
+        expense,
+    }
+
+    record account {
+        id: string,
+        path: string,
+        account-type: account-type,
+        tags: list<string>,
+        /// Commodity codes the account is declared to hold, the first being
+        /// its default.
+        commodities: list<string>,
+        opened-on: option<date>,
+        closed-on: option<date>,
+        archived: bool,
+    }
+
+    /// An account's balance at the end of a date, one amount per commodity.
+    record dated-balance {
+        date: date,
+        amounts: list<amount>,
+    }
+
+    record ledger-settings {
+        /// The host's date.
+        today: date,
+        display-commodity: string,
+        financial-year-start-month: u8,
+        financial-year-start-day: u8,
+        /// A first day of a fortnight, if configured.
+        fortnightly-anchor: option<date>,
+    }
+
+    variant ledger-error {
+        /// The query problem's message.
+        invalid-query(string),
+        unknown-account(string),
+        other(string),
+    }
+
+    /// Transactions matching a query in the transaction query language, oldest
+    /// first.
+    transactions: func(query: string) -> result<list<transaction>, ledger-error>;
+    /// Every account, archived and closed included.
+    accounts: func() -> result<list<account>, ledger-error>;
+    /// The balance of an account at the end of each date. `subtree` adds every
+    /// descendant.
+    balances: func(account: string, dates: list<date>, subtree: bool)
+        -> result<list<dated-balance>, ledger-error>;
+    /// Every tag path.
+    tags: func() -> result<list<string>, ledger-error>;
+    /// The ledger's settings a report needs.
+    settings: func() -> ledger-settings;
+}
+
+/// The interface every report plugin exports.
+interface reporter {
+    use report-types.{report, report-info, param-value, report-error};
+
+    /// Returns the SDK ABI version this plugin was compiled against.
+    sdk-abi: func() -> u32;
+
+    /// Returns the stable plugin name. Must be unique across plugins.
+    name: func() -> string;
+
+    /// Check a saved config for coherence. No ledger reads.
+    validate: func(config: string) -> result<_, report-error>;
+
+    /// What the report is and the parameters a run takes. May read the ledger,
+    /// so a choice can list what the ledger holds.
+    describe: func(config: string) -> result<report-info, report-error>;
+
+    /// Build the report.
+    run: func(config: string, params: list<param-value>) -> result<report, report-error>;
+}
+
+/// The WASM component world of a report plugin.
+world report {
+    import logger;
+    import ledger;
+    export reporter;
+}

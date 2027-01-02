@@ -69,6 +69,7 @@ pub mod log;
 pub mod alias;
 pub mod export;
 pub mod glob;
+pub mod report;
 pub mod types;
 
 pub use alias::CommodityAlias;
