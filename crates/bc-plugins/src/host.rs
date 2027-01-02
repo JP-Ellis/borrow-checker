@@ -122,11 +122,19 @@ impl logger::Host for HostCtx {
     }
 }
 
+/// `text` without its control characters, which could drive the terminal that
+/// shows the log. A newline or tab becomes a space.
+fn printable(text: &str) -> String {
+    text.replace(['\n', '\t'], " ")
+        .replace(char::is_control, "")
+}
+
 /// Re-emits a plugin log entry through the host's `tracing` subscriber.
 ///
 /// The entry is attributed to `target = "bc::plugin"` with a `plugin` field
 /// identifying the calling plugin and an `extra_fields` field containing all
-/// structured key-value pairs the plugin attached.
+/// structured key-value pairs the plugin attached. The plugin's control
+/// characters are dropped.
 ///
 /// # Arguments
 ///
@@ -142,25 +150,64 @@ pub(crate) fn emit_log(
 ) {
     let extra: String = fields
         .iter()
-        .map(|f| format!("{} = {}", f.key, f.value))
+        .map(|f| format!("{} = {}", printable(&f.key), printable(&f.value)))
         .collect::<Vec<_>>()
         .join(", ");
+    let shown = printable(message);
 
     match level {
         logger::LogLevel::Trace => {
-            tracing::trace!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+            tracing::trace!(target: "bc::plugin", plugin, extra_fields = %extra, "{shown}");
         }
         logger::LogLevel::Debug => {
-            tracing::debug!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+            tracing::debug!(target: "bc::plugin", plugin, extra_fields = %extra, "{shown}");
         }
         logger::LogLevel::Info => {
-            tracing::info!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+            tracing::info!(target: "bc::plugin", plugin, extra_fields = %extra, "{shown}");
         }
         logger::LogLevel::Warn => {
-            tracing::warn!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+            tracing::warn!(target: "bc::plugin", plugin, extra_fields = %extra, "{shown}");
         }
         logger::LogLevel::Error => {
-            tracing::error!(target: "bc::plugin", plugin, extra_fields = %extra, "{message}");
+            tracing::error!(target: "bc::plugin", plugin, extra_fields = %extra, "{shown}");
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::sync::Arc;
+
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    #[test]
+    fn a_log_entry_holds_no_control_character_of_the_plugin() {
+        let hostile = "a\u{1b}[31m\u{9b}2J\nb";
+        let mut ctx = HostCtx::new("demo", None, &[]).expect("the context is created");
+        let log = tempfile::NamedTempFile::new().expect("a temporary file");
+        let writer = log.reopen().expect("the file opens twice");
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(Arc::new(writer))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            logger::Host::log(
+                &mut ctx,
+                logger::LogLevel::Info,
+                hostile.to_owned(),
+                vec![logger::LogField {
+                    key: hostile.to_owned(),
+                    value: hostile.to_owned(),
+                }],
+            );
+        });
+
+        let text = std::fs::read_to_string(log.path()).expect("the log is text");
+        let shown = "a[31m2J b";
+        assert!(text.contains(&format!("{shown} = {shown}")), "{text:?}");
+        assert_eq!(text.matches(shown).count(), 3, "{text:?}");
     }
 }

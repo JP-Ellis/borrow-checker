@@ -88,6 +88,12 @@ pub enum RegistryError {
         /// The length of the name in bytes.
         length: usize,
     },
+    /// The name a report plugin gives itself holds a control character.
+    #[error("the name of the report plugin {path} holds a control character")]
+    NameControlCharacter {
+        /// Path to the WASM file.
+        path: String,
+    },
     /// The plugin's ABI version is not supported by this host.
     #[error(
         "plugin '{name}' requires ABI v{sdk_abi}, host supports \
@@ -371,7 +377,8 @@ impl PluginRegistry {
 ///
 /// Returns [`RegistryError`] if the engine cannot be created, the file cannot
 /// be read, the WASM fails to compile, the file is neither an importer nor a
-/// report plugin, or a report plugin's name is empty or longer than 128 bytes.
+/// report plugin, or a report plugin's name is empty, longer than 128 bytes or
+/// holds a control character.
 pub fn query_metadata(wasm_path: &std::path::Path) -> Result<crate::PluginMetadata, RegistryError> {
     Hosts::new()?
         .probe(wasm_path)
@@ -497,7 +504,7 @@ impl Hosts {
     ///
     /// Returns [`RegistryError`] if the file cannot be read or compiled, or
     /// answers neither as an importer nor as a report plugin, or if a report
-    /// plugin's name is empty or too long.
+    /// plugin's name is empty, too long or holds a control character.
     fn probe(&self, path: &Path) -> Result<(crate::PluginMetadata, Component), RegistryError> {
         let bytes = std::fs::read(path).map_err(|source| RegistryError::Io {
             path: path.display().to_string(),
@@ -544,7 +551,8 @@ impl Hosts {
 /// # Errors
 ///
 /// Returns [`RegistryError::NameLength`] if `name` is empty or longer than
-/// [`MAX_REPORTER_NAME_BYTES`].
+/// [`MAX_REPORTER_NAME_BYTES`], or [`RegistryError::NameControlCharacter`] if it
+/// holds a control character.
 fn reporter_metadata(
     path: &Path,
     name: String,
@@ -554,6 +562,11 @@ fn reporter_metadata(
         return Err(RegistryError::NameLength {
             path: path.display().to_string(),
             length: name.len(),
+        });
+    }
+    if name.contains(char::is_control) {
+        return Err(RegistryError::NameControlCharacter {
+            path: path.display().to_string(),
         });
     }
     Ok(crate::PluginMetadata {
@@ -642,6 +655,16 @@ mod tests {
                 .map(|metadata| metadata.name)
                 .map_err(|e| e.to_string()),
             expected
+        );
+    }
+
+    #[test]
+    fn a_report_plugin_is_refused_for_a_control_character_in_its_name() {
+        let refused = reporter_metadata(Path::new("demo.wasm"), "\u{1b}[31mred".to_owned(), 0)
+            .expect_err("refused");
+        assert_eq!(
+            refused.to_string(),
+            "the name of the report plugin demo.wasm holds a control character"
         );
     }
 }
