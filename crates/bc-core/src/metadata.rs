@@ -23,7 +23,7 @@ use crate::events::insert_event;
 use crate::metadata::coerce::Coerced;
 use crate::metadata::coerce::coerce;
 use crate::metadata::registry::Registered;
-use crate::transaction::sql_placeholders;
+use crate::transaction::id_list;
 
 pub(crate) mod coerce;
 pub(crate) mod registry;
@@ -634,21 +634,19 @@ where
         return Ok(HashMap::new());
     }
 
-    let placeholders = sql_placeholders(owner_ids.len());
     let statement = format!(
         "SELECT m.{id_column}, m.key, m.value_text, m.value_account, m.mismatched, k.value_type \
          FROM {table} m JOIN metadata_keys k ON m.key = k.key \
-         WHERE m.{id_column} IN ({placeholders}) \
+         WHERE m.{id_column} IN (SELECT value FROM json_each(?)) \
          ORDER BY m.{id_column}, m.position ASC",
         id_column = owner.id_column(),
         table = owner.table(),
     );
-    let mut stmt = sqlx::query_as(sqlx::AssertSqlSafe(statement));
-    for id in owner_ids {
-        stmt = stmt.bind(*id);
-    }
     let rows: Vec<(String, String, String, Option<String>, i64, String)> =
-        stmt.fetch_all(executor).await?;
+        sqlx::query_as(sqlx::AssertSqlSafe(statement))
+            .bind(id_list(owner_ids))
+            .fetch_all(executor)
+            .await?;
 
     let mut grouped: HashMap<String, Vec<MetaEntry>> = HashMap::new();
     for (owner_id, key_str, value_text, value_account, flag, type_str) in rows {
@@ -1372,6 +1370,17 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded.get(&without), None);
         assert_eq!(loaded.get(&with).map(Metadata::len), Some(1));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn load_for_takes_more_owners_than_sqlite_has_variables(pool: SqlitePool) {
+        let ids: Vec<String> = (0_u32..40_000).map(|n| format!("posting_{n}")).collect();
+        let owners: Vec<&str> = ids.iter().map(String::as_str).collect();
+
+        let loaded = load_for(&pool, Owner::Posting, &owners)
+            .await
+            .expect("load");
+        assert!(loaded.is_empty());
     }
 
     #[sqlx::test(migrations = "./migrations")]

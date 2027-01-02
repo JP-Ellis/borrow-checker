@@ -76,6 +76,18 @@ fn parse_reverses(raw: Option<String>) -> BcResult<Option<TransactionId>> {
 /// Fields: `(id, date, description, reconciliation, created_at, reverses)`.
 pub(crate) type TxRow = (String, String, String, String, String, Option<String>);
 
+/// The JSON array that binds `ids` to the one `?` of an
+/// `IN (SELECT value FROM json_each(?))`.
+///
+/// SQLite refuses a statement with more than 32,766 variables, so a list that
+/// grows with the ledger cannot take one per ID.
+pub(crate) fn id_list<T>(ids: &[T]) -> String
+where
+    T: Clone + Into<serde_json::Value>,
+{
+    serde_json::Value::from(ids).to_string()
+}
+
 /// Builds a comma-separated list of `n` SQL bind placeholders, e.g. `?,?,?`.
 ///
 /// Used to bind a variable-length set of IDs into an `IN (…)` clause, since
@@ -755,12 +767,11 @@ impl Service {
     #[inline]
     pub async fn find_many(&self, ids: &[TransactionId]) -> BcResult<Vec<Transaction>> {
         let raw: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        let ids_json = serde_json::to_string(&raw).map_err(BcError::Serialisation)?;
         let rows: Vec<TxRow> = sqlx::query_as(
             "SELECT id, date, description, reconciliation, created_at, reverses \
              FROM transactions WHERE id IN (SELECT value FROM json_each(?))",
         )
-        .bind(ids_json)
+        .bind(id_list(&raw))
         .fetch_all(&self.pool)
         .await?;
         Ok(self.assemble_transactions(rows).await?.collect())
@@ -1516,18 +1527,16 @@ impl Service {
         // Bind the already-selected transaction IDs into every sub-query so each
         // one touches only these rows, not the whole account history.
         let tx_ids: Vec<&str> = tx_rows.iter().map(|row| row.0.as_str()).collect();
-        let placeholders = sql_placeholders(tx_ids.len());
+        let tx_id_list = id_list(&tx_ids);
 
-        let tx_tag_query = format!(
+        let tx_tag_rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT tt.transaction_id, tt.tag_id \
              FROM transaction_tags tt \
-             WHERE tt.transaction_id IN ({placeholders})"
-        );
-        let mut tx_tag_stmt = sqlx::query_as(sqlx::AssertSqlSafe(tx_tag_query));
-        for id in &tx_ids {
-            tx_tag_stmt = tx_tag_stmt.bind(*id);
-        }
-        let tx_tag_rows: Vec<(String, String)> = tx_tag_stmt.fetch_all(&self.pool).await?;
+             WHERE tt.transaction_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&tx_id_list)
+        .fetch_all(&self.pool)
+        .await?;
 
         let mut tx_tags_map: HashMap<String, Vec<TagId>> = HashMap::new();
         for (tx_id_str, tag_id_str) in tx_tag_rows {
@@ -1542,33 +1551,28 @@ impl Service {
             crate::metadata::load_for(&self.pool, crate::metadata::Owner::Transaction, &tx_ids)
                 .await?;
 
-        let posting_query = format!(
+        let posting_rows: Vec<ListPostingRow> = sqlx::query_as(
             "SELECT p.id, p.transaction_id, p.account_id, p.amount, p.commodity, \
                     p.price_value, p.price_commodity, p.price_kind, \
                     p.cost_value, p.cost_commodity, p.cost_kind, p.cost_date, p.cost_label, \
                     p.spread_from, p.spread_until \
              FROM postings p \
-             WHERE p.transaction_id IN ({placeholders}) \
-             ORDER BY p.transaction_id, p.position ASC"
-        );
-        let mut posting_stmt = sqlx::query_as(sqlx::AssertSqlSafe(posting_query));
-        for id in &tx_ids {
-            posting_stmt = posting_stmt.bind(*id);
-        }
-        let posting_rows: Vec<ListPostingRow> = posting_stmt.fetch_all(&self.pool).await?;
+             WHERE p.transaction_id IN (SELECT value FROM json_each(?)) \
+             ORDER BY p.transaction_id, p.position ASC",
+        )
+        .bind(&tx_id_list)
+        .fetch_all(&self.pool)
+        .await?;
 
-        let posting_tag_query = format!(
+        let posting_tag_rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT pt.posting_id, pt.tag_id \
              FROM posting_tags pt \
              JOIN postings p ON pt.posting_id = p.id \
-             WHERE p.transaction_id IN ({placeholders})"
-        );
-        let mut posting_tag_stmt = sqlx::query_as(sqlx::AssertSqlSafe(posting_tag_query));
-        for id in &tx_ids {
-            posting_tag_stmt = posting_tag_stmt.bind(*id);
-        }
-        let posting_tag_rows: Vec<(String, String)> =
-            posting_tag_stmt.fetch_all(&self.pool).await?;
+             WHERE p.transaction_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&tx_id_list)
+        .fetch_all(&self.pool)
+        .await?;
 
         let mut posting_tags_map: HashMap<String, Vec<TagId>> = HashMap::new();
         for (posting_id, tag_id_str) in posting_tag_rows {
@@ -5522,6 +5526,27 @@ mod tests {
             svc.find_by_id(&full).await.expect("full"),
         ];
         assert_eq!(format!("{found:#?}"), format!("{alone:#?}"));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn assembling_takes_more_rows_than_sqlite_has_variables(pool: sqlx::SqlitePool) {
+        let row = || {
+            (
+                TransactionId::new().to_string(),
+                "2026-05-01".to_owned(),
+                "Unstored".to_owned(),
+                "unreconciled".to_owned(),
+                Timestamp::UNIX_EPOCH.to_string(),
+                None,
+            )
+        };
+        let rows: Vec<TxRow> = core::iter::repeat_with(row).take(40_000).collect();
+
+        let assembled = Service::new(pool)
+            .assemble_transactions(rows)
+            .await
+            .expect("assemble");
+        assert_eq!(assembled.count(), 40_000);
     }
 
     /// Rebuilds `tx` with a new description, keeping everything else.

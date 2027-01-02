@@ -20,6 +20,7 @@ use super::matcher::TagTest;
 use crate::BcResult;
 use crate::db::to_db_str;
 use crate::transaction::TxRow;
+use crate::transaction::id_list;
 use crate::transaction::sql_placeholders;
 
 /// Absolute widening applied to `REAL` bounds near zero.
@@ -250,7 +251,7 @@ impl Compiler {
     fn leaf(&mut self, leaf: &Leaf, leg: &str) -> BcResult<Fragment> {
         Ok(match leaf {
             Leaf::Description(test) => text("lower(t.description)", test),
-            Leaf::Accounts(ids) => in_list(&format!("{leg}.account_id"), sorted(ids)),
+            Leaf::Accounts(ids) => in_list(&format!("{leg}.account_id"), &sorted(ids)),
             Leaf::Tags(test) => self.tags(test, leg),
             Leaf::Reconciliation(state) => {
                 Fragment::exact("t.reconciliation = ?", vec![Bind::Text(to_db_str(*state)?)])
@@ -283,17 +284,15 @@ impl Compiler {
                 if sorted_ids.is_empty() {
                     return Fragment::exact("0", Vec::new());
                 }
-                let marks = sql_placeholders(sorted_ids.len());
-                let mut binds: Vec<Bind> = sorted_ids.iter().cloned().map(Bind::Text).collect();
-                binds.extend(sorted_ids.into_iter().map(Bind::Text));
+                let ids_json = id_list(&sorted_ids);
                 Fragment::exact(
                     format!(
                         "EXISTS (SELECT 1 FROM transaction_tags {tt} \
-                                 WHERE {tt}.transaction_id = t.id AND {tt}.tag_id IN ({marks})) \
+                                 WHERE {tt}.transaction_id = t.id AND {tt}.tag_id IN (SELECT value FROM json_each(?))) \
                          OR EXISTS (SELECT 1 FROM posting_tags {pt} \
-                                    WHERE {pt}.posting_id = {leg}.id AND {pt}.tag_id IN ({marks}))"
+                                    WHERE {pt}.posting_id = {leg}.id AND {pt}.tag_id IN (SELECT value FROM json_each(?)))"
                     ),
-                    binds,
+                    vec![Bind::Text(ids_json.clone()), Bind::Text(ids_json)],
                 )
             }
         }
@@ -334,13 +333,13 @@ where
 }
 
 /// `column IN (…)`; an empty list is `0`.
-fn in_list(column: &str, ids: Vec<String>) -> Fragment {
+fn in_list(column: &str, ids: &[String]) -> Fragment {
     if ids.is_empty() {
         return Fragment::exact("0", Vec::new());
     }
     Fragment::exact(
-        format!("{column} IN ({})", sql_placeholders(ids.len())),
-        ids.into_iter().map(Bind::Text).collect(),
+        format!("{column} IN (SELECT value FROM json_each(?))"),
+        vec![Bind::Text(id_list(ids))],
     )
 }
 
@@ -487,10 +486,9 @@ fn value_test(m: &str, test: &MetaTest) -> Fragment {
             let sorted_ids = sorted(ids);
             if !sorted_ids.is_empty() {
                 parts.push(format!(
-                    "{m}.value_account IN ({})",
-                    sql_placeholders(sorted_ids.len())
+                    "{m}.value_account IN (SELECT value FROM json_each(?))"
                 ));
-                binds.extend(sorted_ids.into_iter().map(Bind::Text));
+                binds.push(Bind::Text(id_list(&sorted_ids)));
             }
             Fragment::loose(parts.join(" OR "), binds)
         }
@@ -952,6 +950,27 @@ mod tests {
                 check(&pool, &catalog, &all, &text).await;
             }
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_query_takes_more_accounts_than_sqlite_has_variables(pool: SqlitePool) {
+        let catalog = DbCatalog::load(&pool).await.expect("catalog");
+        let expr = resolve(&parse("shop").expect("parses"), &catalog)
+            .expr
+            .expect("resolves");
+        let accounts: Vec<AccountId> = core::iter::repeat_with(AccountId::new)
+            .take(40_000)
+            .collect();
+        let matcher = Matcher::new(&expr, &catalog)
+            .expect("matcher")
+            .scoped(&accounts);
+
+        let c = candidates(Some(&matcher), None, None, &[], false).expect("compile");
+        let rows = statement(c.sql, c.binds)
+            .fetch_all(&pool)
+            .await
+            .expect("the query runs");
+        assert_eq!(rows.len(), 0);
     }
 
     #[sqlx::test(migrations = "./migrations")]
