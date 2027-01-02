@@ -67,7 +67,8 @@ impl Service {
     /// comes back as a [`Warning::UnbalancedMerge`] rather than blocking the
     /// write. A later `transaction edit --add` can balance it. A survivor that
     /// takes the absorbed transaction's earlier date comes back as a
-    /// [`Warning::MergeMovedDate`].
+    /// [`Warning::MergeMovedDate`]. Both legs are then checked against their
+    /// accounts at the merged date, as an edit checks them.
     ///
     /// # Arguments
     ///
@@ -253,10 +254,17 @@ impl Service {
             .await?;
 
         crate::reversal::refresh_reversals(&mut db_tx, survivor_id).await?;
+        let merged = crate::TransactionService::find_in(&mut db_tx, survivor_id).await?;
+        let account_warnings =
+            crate::warning::check_postings(&mut db_tx, merged.date(), merged.postings()).await?;
         db_tx.commit().await?;
         Ok(Warned::new(
             (),
-            unbalanced.into_iter().chain(moved_date).collect(),
+            unbalanced
+                .into_iter()
+                .chain(moved_date)
+                .chain(account_warnings)
+                .collect(),
         ))
     }
 
@@ -1294,6 +1302,40 @@ mod db_tests {
             let stored = txs.find_by_id(&survivor).await.expect("find survivor");
             assert_eq!(stored.date(), early);
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_merge_that_moves_a_leg_before_its_account_opened_warns(pool: SqlitePool) {
+        let savings = account(&pool, "Savings").await;
+        let mortgage = account(&pool, "Mortgage").await;
+        let (early, late) = (date(2025, 6, 26), date(2025, 6, 27));
+        crate::AccountService::new(pool.clone())
+            .set_opened_on(&savings, Some(late))
+            .await
+            .expect("set opened_on");
+        let survivor = leg(&pool, &savings, -100, late).await;
+        let absorbed = leg(&pool, &mortgage, 100, early).await;
+
+        let warned = Service::new(pool)
+            .merge(&survivor, &absorbed, false)
+            .await
+            .expect("merge");
+
+        assert_eq!(
+            warned.warnings,
+            vec![
+                Warning::MergeMovedDate {
+                    from: late,
+                    to: early,
+                },
+                Warning::PostingBeforeAccountOpened {
+                    account_id: savings,
+                    account_path: "Savings".to_owned(),
+                    date: early,
+                    opened_on: late,
+                },
+            ]
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
