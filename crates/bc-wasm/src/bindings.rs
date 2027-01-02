@@ -37,6 +37,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::budget;
+use crate::chart;
 use crate::cost;
 use crate::cost::CostDraft;
 use crate::intl;
@@ -181,6 +182,11 @@ fn decimal(text: &str) -> Result<Decimal, JsError> {
         .map_err(|e| JsError::new(&format!("'{text}' is not a decimal: {e}")))
 }
 
+/// Reads a list of `DecimalString`.
+fn decimal_list(texts: &[String]) -> Result<Vec<Decimal>, JsError> {
+    texts.iter().map(|text| decimal(text)).collect()
+}
+
 /// Reads an `IsoDate`.
 fn date(text: &str) -> Result<Date, JsError> {
     text.parse()
@@ -247,6 +253,14 @@ pub fn fraction(
     Ok(ratio.map_or(JsValue::NULL, JsValue::from_f64))
 }
 
+/// A fraction as a percentage with at most two decimals: `"0.125"` as `12.5%`.
+#[wasm_bindgen(js_name = percentText)]
+pub fn percent_text(
+    #[wasm_bindgen(unchecked_param_type = "DecimalString")] value: &str,
+) -> Result<String, JsError> {
+    Ok(bc_api::percent_text(decimal(value)?))
+}
+
 /// Parses the text of an amount field, whose number may be an expression.
 ///
 /// Text with no currency marker takes `defaultCode`, or fails when that is
@@ -268,6 +282,44 @@ pub fn parse_amount(
         Err(error) => ParsedAmount::Failed { error },
     };
     Ok(parsed.into_ts()?)
+}
+
+// MARK: Charts
+
+/// Places every point of a chart's series on one axis that includes zero, for
+/// geometry only.
+///
+/// `null` when there is no series or no point, the series differ in length, or
+/// the totals are out of range.
+#[wasm_bindgen(js_name = chartScale, unchecked_return_type = "ChartScale | null")]
+pub fn chart_scale(
+    #[wasm_bindgen(unchecked_param_type = "readonly (readonly DecimalString[])[]")]
+    series: &JsValue,
+    stacked: bool,
+) -> Result<JsValue, JsError> {
+    let parsed = series
+        .into_serde::<Vec<Vec<String>>>()?
+        .iter()
+        .map(|values| decimal_list(values))
+        .collect::<Result<Vec<_>, _>>()?;
+    match chart::scale(&parsed, stacked) {
+        Some(scale) => Ok(scale.into_ts()?.into()),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+/// Each value over the sum of all of them, for geometry only.
+///
+/// `null` when a value is negative, or the sum is zero or out of range.
+#[wasm_bindgen(js_name = chartShares, unchecked_return_type = "number[] | null")]
+pub fn chart_shares(
+    #[wasm_bindgen(unchecked_param_type = "readonly DecimalString[]")] values: &JsValue,
+) -> Result<JsValue, JsError> {
+    let parsed = decimal_list(&values.into_serde::<Vec<String>>()?)?;
+    match chart::shares(&parsed) {
+        Some(shares) => Ok(JsValue::from_serde(&shares)?),
+        None => Ok(JsValue::NULL),
+    }
 }
 
 // MARK: Currencies

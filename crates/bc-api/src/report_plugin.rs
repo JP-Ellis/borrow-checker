@@ -3,6 +3,7 @@
 
 use jiff::civil::Date;
 use rust_decimal::Decimal;
+use rust_decimal::RoundingStrategy;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
@@ -245,6 +246,21 @@ pub enum ReportCell {
     Account(String),
     /// A tag's colon path, such as `trip:example`.
     Tag(String),
+}
+
+/// The text of a [`ReportCell::Percent`]: the fraction as a percentage with at
+/// most two decimals, `0.125` as `12.5%`.
+///
+/// A fraction too large to multiply reads as `<fraction> × 100%`.
+#[must_use = "returns the text without displaying it"]
+pub fn percent_text(fraction: Decimal) -> String {
+    fraction.checked_mul(Decimal::ONE_HUNDRED).map_or_else(
+        || format!("{fraction} × 100%"),
+        |percent| {
+            let rounded = percent.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+            format!("{}%", rounded.normalize())
+        },
+    )
 }
 
 /// A headline figure.
@@ -544,6 +560,20 @@ mod tests {
                     .build(),
             ])
             .build()
+    }
+
+    #[rstest]
+    #[case::whole(dec!(0.25), "25%")]
+    #[case::one_decimal(dec!(0.125), "12.5%")]
+    #[case::hundred(dec!(1), "100%")]
+    #[case::negative(dec!(-0.05), "-5%")]
+    #[case::two_decimals(dec!(0.333333), "33.33%")]
+    #[case::repeating(dec!(0.3333333333333333333333333333), "33.33%")]
+    #[case::midpoint(dec!(-0.00125), "-0.13%")]
+    #[case::rounds_to_zero(dec!(-0.00001), "0%")]
+    #[case::too_large(Decimal::MAX, "79228162514264337593543950335 × 100%")]
+    fn a_percent_has_at_most_two_decimals(#[case] fraction: Decimal, #[case] shown: &str) {
+        assert_eq!(percent_text(fraction), shown);
     }
 
     #[test]

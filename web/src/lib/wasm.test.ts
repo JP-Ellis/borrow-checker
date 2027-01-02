@@ -15,7 +15,10 @@ import {
   acceptSuggestion,
   analysePalette,
   CatalogHandle,
+  type ChartScale,
   type CostDraft,
+  chartScale,
+  chartShares,
   costDraft,
   costText,
   type DisplayMeta,
@@ -31,6 +34,7 @@ import {
   metaText,
   type Notation,
   type PaletteInput,
+  percentText,
   periodDraft,
   periodWindow,
   previewTarget,
@@ -338,4 +342,30 @@ test('a marker conflict crosses with its codes, and none crosses as null', () =>
     codes: ['USD', 'AUD'],
   });
   expect(firstConflict([usd])).toBeNull();
+});
+
+test('chartScale crosses spans as numbers and the domain as decimals', () => {
+  const series = [['-10.50', '31.50']] as DecimalString[][];
+  const expected: ChartScale = {
+    zero: 0.25,
+    min: '-10.50' as DecimalString,
+    max: '31.50' as DecimalString,
+    spans: [
+      [
+        { from: 0.25, to: 0 },
+        { from: 0.25, to: 1 },
+      ],
+    ],
+  };
+  expect(chartScale(series, false)).toEqual(expected);
+  expect(chartScale([], true)).toBeNull();
+});
+
+test('chartShares crosses as numbers, and a negative value as null', () => {
+  expect(chartShares(['1', '3'] as DecimalString[])).toEqual([0.25, 0.75]);
+  expect(chartShares(['-1'] as DecimalString[])).toBeNull();
+});
+
+test('percentText writes a fraction as a percentage', () => {
+  expect(percentText('0.125' as DecimalString)).toBe('12.5%');
 });

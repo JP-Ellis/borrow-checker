@@ -91,11 +91,11 @@ at `bc-api`.
 
 `bc-wasm` holds the browser logic that must match the server: money formatting,
 amount parsing, the transaction editor's arithmetic, a budget form's target,
-intent and period, the currency marker rule, period windows, what the pages do
-with the transaction query and the command palette's highlighting, suggestions
-and keys. `mise run build:wasm` builds it into `web/src/lib/wasm/`, which is
-gitignored. `dev:web`, `//web:build`, `//web:lint` and `//web:test` run it
-first, and it does nothing when its sources are unchanged.
+intent and period, the currency marker rule, period windows, chart scaling, what
+the pages do with the transaction query and the command palette's highlighting,
+suggestions and keys. `mise run build:wasm` builds it into `web/src/lib/wasm/`,
+which is gitignored. `dev:web`, `//web:build`, `//web:lint` and `//web:test` run
+it first, and it does nothing when its sources are unchanged.
 
 - Every module compiles natively and carries its test tables, except two.
   `intl.rs` and `bindings.rs` compile only for WASM.
@@ -109,7 +109,8 @@ first, and it does nothing when its sources are unchanged.
   byte offsets, which only `queryFailure` reads.
 - An optional handle parameter is `Option<CatalogRef>`. An
   `Option<CatalogHandle>` would free the caller's handle.
-- No money value becomes a float. `fraction` returns one, for CSS widths only.
+- No money value becomes a float. `fraction`, `chartScale` and `chartShares`
+  return floats, for geometry only.
 
 ## Code conventions
 

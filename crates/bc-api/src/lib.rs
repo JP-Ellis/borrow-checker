@@ -233,6 +233,7 @@ pub use report_plugin::ReportStat;
 pub use report_plugin::ReportTable;
 pub use report_plugin::ReportTone;
 pub use report_plugin::ReportTransactionGroups;
+pub use report_plugin::percent_text;
 pub use settings::SettingsInfo;
 pub use sources::DeleteOutcome;
 pub use sources::RejectedLeg;
