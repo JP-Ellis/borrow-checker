@@ -11,10 +11,14 @@ use std::time::Instant;
 
 use bc_api::Command;
 use bc_api::Reply;
+use jiff::civil::Date;
 
 use crate::Handle;
 use crate::commands::plugins::LazyPlugins;
+use crate::commands::plugins::LazyReporters;
+use crate::commands::plugins::lazy_importers;
 use crate::commands::plugins::lazy_plugins;
+use crate::commands::plugins::lazy_reporters;
 use crate::pending_restore;
 
 /// How long a server waits for the database lock, and a restore for running
@@ -73,6 +77,12 @@ pub struct AppState {
     pub(crate) engine: bc_core::ImportEngine,
     /// Importers by name: every loaded plugin, plus any the opener registered.
     pub(crate) importers: Arc<bc_core::LazyImporterRegistry>,
+    /// Saved report definitions.
+    pub(crate) report_definitions: bc_core::ReportDefinitionService,
+    /// Reporters by name: every loaded plugin, plus any the opener registered.
+    pub(crate) reporters: Arc<LazyReporters>,
+    /// The clock that dates a report: returns the local date.
+    pub(crate) today: fn() -> Date,
     /// The plugins. A server loads them before it listens, and a command when
     /// it first needs one.
     pub(crate) plugin_registry: Arc<LazyPlugins>,
@@ -179,7 +189,7 @@ impl AppState {
     pub async fn open_shared(settings: &bc_config::Settings) -> Result<Self, bc_api::BcError> {
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let share = pending_restore::open_lock(&db_path, &backup_policy(settings)).await?;
-        Self::build(settings, db_path, Held::Share(share), |_| {}).await
+        Self::build(settings, db_path, Held::Share(share), |_| {}, |_| {}).await
     }
 
     /// Opens the state as [`Self::open`] does, letting `register` add
@@ -204,6 +214,52 @@ impl AppState {
         settings: &bc_config::Settings,
         register: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
     ) -> Result<Self, bc_api::BcError> {
+        Self::open_with(settings, register, |_| {}).await
+    }
+
+    /// Opens the state as [`Self::open_with_importers`] does, for native
+    /// reporters in a test.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Loaded configuration.
+    /// * `register` - Adds reporters beside the loaded plugins.
+    ///
+    /// # Returns
+    ///
+    /// The ready state.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    #[cfg(test)]
+    pub(crate) async fn open_with_reporters(
+        settings: &bc_config::Settings,
+        register: impl FnOnce(&mut bc_core::ReporterRegistry) + Send + 'static,
+    ) -> Result<Self, bc_api::BcError> {
+        Self::open_with(settings, |_| {}, register).await
+    }
+
+    /// Opens the state as [`Self::open`] does, with what the openers register.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Loaded configuration.
+    /// * `importers` - Adds importers beside the loaded plugins.
+    /// * `reporters` - Adds reporters beside the loaded plugins.
+    ///
+    /// # Returns
+    ///
+    /// The ready state.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    async fn open_with(
+        settings: &bc_config::Settings,
+        importers: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
+        reporters: impl FnOnce(&mut bc_core::ReporterRegistry) + Send + 'static,
+    ) -> Result<Self, bc_api::BcError> {
         let db_path = prepare_db_path(settings).map_err(|e| internal(&e))?;
         let lock = retry_while_in_use(LOCK_WAIT, || bc_core::DbLock::acquire(&db_path))
             .await
@@ -213,8 +269,10 @@ impl AppState {
         if let Err(e) = pending_restore::apply(&lock, &backup_policy(settings)).await {
             tracing::error!(error = %e, "starting without the pending restore");
         }
-        let state = Self::build(settings, db_path, Held::Database(lock), register).await?;
+        let held = Held::Database(lock);
+        let state = Self::build(settings, db_path, held, importers, reporters).await?;
         LazyLock::force(&state.importers);
+        LazyLock::force(&state.reporters);
         Ok(state)
     }
 
@@ -225,7 +283,8 @@ impl AppState {
     /// * `settings` - Loaded configuration.
     /// * `db_path` - Path of the database file, with no restore pending.
     /// * `held` - The lock the state keeps.
-    /// * `register` - Adds importers to the registry the engine runs.
+    /// * `register_importers` - Adds importers to the registry the engine runs.
+    /// * `register_reporters` - Adds reporters to the registry reports run from.
     ///
     /// # Returns
     ///
@@ -239,7 +298,8 @@ impl AppState {
         settings: &bc_config::Settings,
         db_path: PathBuf,
         held: Held,
-        register: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
+        register_importers: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
+        register_reporters: impl FnOnce(&mut bc_core::ReporterRegistry) + Send + 'static,
     ) -> Result<Self, bc_api::BcError> {
         let (lock, share) = match held {
             Held::Database(lock) => (Some(lock), None),
@@ -272,15 +332,8 @@ impl AppState {
             );
         }
         let plugin_registry = Arc::new(lazy_plugins(settings));
-        let plugins = Arc::clone(&plugin_registry);
-        let importers = Arc::new(bc_core::LazyImporterRegistry::new(Box::new(move || {
-            let mut registry = (**plugins).as_ref().map_or_else(
-                bc_core::ImporterRegistry::new,
-                bc_plugins::PluginRegistry::build_importer_registry,
-            );
-            register(&mut registry);
-            registry
-        })));
+        let importers = lazy_importers(&plugin_registry, register_importers);
+        let reporters = lazy_reporters(&plugin_registry, register_reporters);
 
         let fx = bc_core::noop_fx();
         let commodities = bc_core::CommodityService::new(pool.clone());
@@ -295,6 +348,7 @@ impl AppState {
         let tags = bc_core::TagService::new(pool.clone());
         let profiles = bc_core::ImportProfileService::new(pool.clone());
         let batches = bc_core::ImportBatchService::new(pool.clone());
+        let report_definitions = bc_core::ReportDefinitionService::new(pool.clone());
         let engine = bc_core::ImportEngine::builder()
             .transactions(transactions.clone())
             .sources(sources.clone())
@@ -332,6 +386,9 @@ impl AppState {
             batches,
             engine,
             importers,
+            report_definitions,
+            reporters,
+            today: || jiff::ZonedDateTime::now().date(),
             plugin_registry,
             documents_root: settings.documents_root().map(Path::to_path_buf),
             auto_pre_discard: b.auto_pre_discard(),

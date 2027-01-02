@@ -741,6 +741,31 @@ impl Service {
         Self::find_in(&mut conn, id).await
     }
 
+    /// Finds every transaction that `ids` names, in one batch.
+    ///
+    /// Unknown IDs are skipped. The order is unspecified.
+    ///
+    /// # Arguments
+    ///
+    /// * `ids` - The transactions to load.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database or data parse failure.
+    #[inline]
+    pub async fn find_many(&self, ids: &[TransactionId]) -> BcResult<Vec<Transaction>> {
+        let raw: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let ids_json = serde_json::to_string(&raw).map_err(BcError::Serialisation)?;
+        let rows: Vec<TxRow> = sqlx::query_as(
+            "SELECT id, date, description, reconciliation, created_at, reverses \
+             FROM transactions WHERE id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(ids_json)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(self.assemble_transactions(rows).await?.collect())
+    }
+
     /// Finds a transaction by ID through `conn`, so a caller holding an open
     /// database transaction reads its own uncommitted writes.
     ///
@@ -5434,6 +5459,69 @@ mod tests {
             .expect("seed transaction created")
             .into_inner();
         (tx_id, posting_id, expenses_id)
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn find_many_loads_the_known_transactions_whole(pool: sqlx::SqlitePool) {
+        let (plain, ..) = seed_editable_tx(&pool).await;
+        let svc = Service::new(pool.clone());
+        let tags = crate::TagService::new(pool);
+        let tag = async |path: &str| {
+            let parsed = path
+                .parse::<bc_models::TagPath>()
+                .expect("a valid tag path");
+            tags.create_path(&parsed).await.expect("create tag")
+        };
+        let (trip, shared) = (tag("trip:example").await, tag("shared").await);
+        let note = |text: &str| {
+            Metadata::new(vec![MetaEntry::new(
+                key("note"),
+                MetaValue::Text(text.to_owned()),
+            )])
+        };
+        let legs = svc.find_by_id(&plain).await.expect("plain");
+        let tagged = Transaction::builder()
+            .id(TransactionId::new())
+            .date(legs.date())
+            .description("Tagged")
+            .postings(
+                legs.postings()
+                    .iter()
+                    .map(|leg| {
+                        Posting::builder()
+                            .id(PostingId::new())
+                            .account_id(leg.account_id().clone())
+                            .maybe_amount(leg.amount().cloned())
+                            .tag_ids(vec![shared.clone()])
+                            .metadata(note("on the leg"))
+                            .build()
+                    })
+                    .collect(),
+            )
+            .reconciliation(Reconciliation::Reconciled)
+            .tag_ids(vec![trip])
+            .metadata(note("on the transaction"))
+            .created_at(Timestamp::now())
+            .build();
+        let full = svc.create(tagged).await.expect("create").into_inner();
+
+        let mut found = svc
+            .find_many(&[
+                full.clone(),
+                TransactionId::new(),
+                plain.clone(),
+                full.clone(),
+            ])
+            .await
+            .expect("find_many");
+        found.sort_by_key(|tx| tx.id() == &full);
+
+        // A `Transaction` has no equality, and its debug form shows every field.
+        let alone = [
+            svc.find_by_id(&plain).await.expect("plain"),
+            svc.find_by_id(&full).await.expect("full"),
+        ];
+        assert_eq!(format!("{found:#?}"), format!("{alone:#?}"));
     }
 
     /// Rebuilds `tx` with a new description, keeping everything else.

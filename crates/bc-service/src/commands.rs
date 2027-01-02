@@ -22,6 +22,7 @@ pub(crate) mod plugins;
 pub(crate) mod profiles;
 pub(crate) mod query;
 pub(crate) mod record;
+pub(crate) mod report_plugins;
 pub(crate) mod reports;
 pub(crate) mod settings;
 pub(crate) mod sources;

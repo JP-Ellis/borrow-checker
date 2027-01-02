@@ -44,7 +44,7 @@ async fn scope_ids(
 // MARK: Display context
 
 /// The accounts and tag forest a transaction needs for display.
-struct DisplayContext {
+pub(super) struct DisplayContext {
     /// Every account in name order. Archived ones are included, because a
     /// transaction still names them.
     accounts: Vec<bc_models::Account>,
@@ -62,7 +62,7 @@ impl DisplayContext {
     /// # Errors
     ///
     /// Returns [`bc_api::BcError::Internal`] if either lookup fails.
-    async fn load(state: &AppState) -> Result<Self, bc_api::BcError> {
+    pub(super) async fn load(state: &AppState) -> Result<Self, bc_api::BcError> {
         let accounts = state.accounts.list_all().await?;
         let forest = state.tags.forest().await?;
         Ok(Self { accounts, forest })
@@ -75,7 +75,7 @@ impl DisplayContext {
     /// # Returns
     ///
     /// A function converting one transaction.
-    fn transaction_converter(
+    pub(super) fn transaction_converter(
         &self,
     ) -> impl Fn(&bc_models::Transaction) -> bc_api::Transaction + '_ {
         let account_map = self
