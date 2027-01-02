@@ -44,6 +44,7 @@ pub use document::Stat;
 pub use document::Table;
 pub use document::Tone;
 pub use document::TransactionGroups;
+pub use document::excerpt;
 pub use document::transaction_ids;
 pub use document::validate_document;
 use jiff::civil::Date;

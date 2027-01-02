@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use bc_core::ReportLedgerError;
 use bc_core::ReporterError;
 use bc_core::report_plugin as rp;
+use bc_core::report_plugin::excerpt;
 use bc_models::AccountType;
 use bc_models::Amount;
 use bc_models::CommodityCode;
@@ -26,9 +27,6 @@ use crate::translate::date_to_wit;
 use crate::translate::metadata_to_wit;
 use crate::translate::quote_to_wit;
 use crate::translate::reconciliation_to_wit;
-
-/// How many characters of a plugin's value a message quotes.
-const MAX_QUOTED_CHARS: usize = 64;
 
 /// How many bytes of a message or log text a plugin wrote are kept.
 const MAX_TEXT_BYTES: usize = 4 << 10;
@@ -267,22 +265,9 @@ pub(crate) fn date_from_wit(date: wt::Date) -> Result<Date, String> {
     parse().ok_or_else(|| format!("`{year:04}-{month:02}-{day:02}` is not a date"))
 }
 
-/// Shortens a plugin's value to what a message can quote.
-fn excerpt(value: &str) -> Cow<'_, str> {
-    match value.char_indices().nth(MAX_QUOTED_CHARS) {
-        Some((end, _)) => cut_at(value, end),
-        None => Cow::Borrowed(value),
-    }
-}
-
 /// Shortens a text a plugin wrote to [`MAX_TEXT_BYTES`].
 pub(crate) fn cut_text(text: &str) -> Cow<'_, str> {
-    cut_at(text, text.floor_char_boundary(MAX_TEXT_BYTES))
-}
-
-/// Ends `text` at the character boundary `end`, and marks what it leaves out.
-fn cut_at(text: &str, end: usize) -> Cow<'_, str> {
-    match text.split_at(end) {
+    match text.split_at(text.floor_char_boundary(MAX_TEXT_BYTES)) {
         (_, "") => Cow::Borrowed(text),
         (kept, _) => Cow::Owned(format!("{kept}…")),
     }
