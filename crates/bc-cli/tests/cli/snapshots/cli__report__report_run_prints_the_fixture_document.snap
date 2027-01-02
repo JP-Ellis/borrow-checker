@@ -10,22 +10,22 @@ One block of each kind
 
 Blocks
 ------
-Accounts 2   Share 25%   Today [DATE]
+Accounts 2   Share 25%   Today [DATE] !
 
 Cells
- Kind         | Value
+ Kind         |      Value
 ===========================
  From         | 2026-07-01
 --------------+------------
  Until        | 2026-08-01
 --------------+------------
- Account      | Assets
+ Account      |     Assets
 --------------+------------
- Tag          | leisure
+ Tag          |    leisure
 --------------+------------
  Nothing      |
 --------------+------------
- Transactions | 2            !
+ Transactions |          2   !
 ===========================
  Closing      | -68.00 AUD
 

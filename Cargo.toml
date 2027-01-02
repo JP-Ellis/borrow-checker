@@ -120,6 +120,7 @@ members = [
   # `#[ts(…)]` attribute; the feature silences the build output about them.
   ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
   unicode-normalization = "0.1"
+  unicode-width = "0.2"
   url = "2.5"
   wasmtime = {
     version = "52",

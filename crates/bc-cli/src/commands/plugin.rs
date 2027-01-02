@@ -6,10 +6,11 @@ use bc_api::commands;
 use clap::Subcommand;
 
 use crate::backend::SERVER_PATH;
-use crate::commands::export::is_plain_name;
 use crate::context::AppContext;
 use crate::error::CliResult;
+use crate::file_name::is_plain_name;
 use crate::output::emit;
+use crate::output::printable_line;
 
 /// Arguments for the `plugin` subcommand.
 #[non_exhaustive]
@@ -83,7 +84,10 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
         for plugin in plugins {
             println!(
                 "{}  [{}]  (ABI v{})  {}",
-                plugin.name, plugin.kind, plugin.sdk_abi, plugin.source_path
+                printable_line(&plugin.name),
+                plugin.kind,
+                plugin.sdk_abi,
+                plugin.source_path
             );
         }
     })?;

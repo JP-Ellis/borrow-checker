@@ -984,7 +984,7 @@ identifier every surface uses. An unrecognised `--importer` is a warning, not
 an error: the plugin may not be installed yet, and `import` errors at the point
 of use.
 
-`report definition` manages the saved definitions of report plugins (see §6.3) as `profile` manages import profiles, with the same config files. `report run` reads each `--param` by the kind that `describe_report` gives, with a range as `FROM..UNTIL`, and refuses an undeclared key before the run. It prints the document as text: a chart as a table of its series, a collapsed section in full, and a `!` beside a row or note whose tone is `warn` or `bad`. The document's warnings go to stderr. Control characters in a plugin's text are dropped.
+`report definition` manages the saved definitions of report plugins (see §6.3) as `profile` manages import profiles, with the same config files. `report run` reads each `--param` by the kind that `describe_report` gives, with a range as `FROM..UNTIL`, and refuses an undeclared key before the run. It prints the document as text: a chart as a table of its series, a collapsed section in full, and a `!` beside a figure, row or note whose tone is `warn` or `bad`. The document's warnings go to stderr. The text output drops the control characters in a plugin's text. A newline or tab becomes a space, except that a note keeps its newlines. `--json` prints the text as the plugin wrote it.
 
 `csv` and `json` native export are post-v1 additions (see §5.1 format compatibility table) and will extend the `--format` option when implemented.
 

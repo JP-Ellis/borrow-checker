@@ -15,7 +15,6 @@ use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
 use crate::output::emit;
-use crate::output::printable_line;
 use crate::output::warn_all;
 use crate::period::PeriodArg;
 
@@ -349,13 +348,7 @@ async fn run(ctx: &AppContext, name: String, params: &[String]) -> CliResult<()>
             .map_or(2, |currency| currency.decimals)
     };
 
-    let warnings: Vec<String> = reply
-        .value
-        .warnings
-        .iter()
-        .map(|warning| printable_line(warning))
-        .collect();
-    warn_all(&warnings);
+    warn_all(&reply.value.warnings);
     emit(ctx, &reply, |document| {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {

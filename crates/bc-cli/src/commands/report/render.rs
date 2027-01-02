@@ -4,6 +4,7 @@
 //! goes through [`printable_line`] or [`printable_text`].
 
 use bc_api::Amount;
+use bc_api::ReportAlign;
 use bc_api::ReportBlock;
 use bc_api::ReportCell;
 use bc_api::ReportChart;
@@ -20,10 +21,12 @@ use bc_api::ReportTone;
 use bc_api::ReportTransactionGroups;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
+use rust_decimal::RoundingStrategy;
+use unicode_width::UnicodeWidthStr as _;
 
 use crate::commands::colon_path;
+use crate::output::format_aligned_table;
 use crate::output::format_at;
-use crate::output::format_table;
 use crate::output::printable_line;
 use crate::output::printable_text;
 
@@ -71,7 +74,7 @@ fn render_section(section: &ReportSection, decimals: Decimals<'_>) -> String {
         .join("\n\n");
     let heading = section.title.as_deref().map(|title| {
         let shown = printable_line(title);
-        let rule = "-".repeat(shown.chars().count());
+        let rule = "-".repeat(shown.width());
         format!("{shown}\n{rule}")
     });
     under(heading, blocks)
@@ -84,7 +87,8 @@ fn render_block(block: &ReportBlock, decimals: Decimals<'_>) -> String {
             .iter()
             .map(|stat| {
                 let value = render_cell(&stat.value, decimals);
-                format!("{} {value}", printable_line(&stat.label))
+                let mark = if needs_mark(stat.tone) { " !" } else { "" };
+                format!("{} {value}{mark}", printable_line(&stat.label))
             })
             .collect::<Vec<_>>()
             .join("   "),
@@ -116,7 +120,13 @@ fn render_table(table: &ReportTable, decimals: Decimals<'_>) -> String {
             marked: needs_mark(row.tone),
         })
         .collect();
-    let mut lines = grid(&headers, rows);
+    let right: Vec<usize> = table
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(index, column)| (column.align == ReportAlign::End).then_some(index))
+        .collect();
+    let mut lines = grid(&headers, rows, &right);
     if table.footer.is_some()
         && let Some(rule) = lines.iter_mut().rev().nth(1)
     {
@@ -157,7 +167,7 @@ fn render_chart(chart: &ReportChart, decimals: Decimals<'_>) -> String {
         .collect();
     under(
         chart.title.as_deref().map(printable_line),
-        grid(&headers, rows).join("\n"),
+        grid(&headers, rows, &[]).join("\n"),
     )
 }
 
@@ -227,11 +237,15 @@ fn render_amount(value: Decimal, code: &str, decimals: Decimals<'_>) -> String {
     )
 }
 
-/// Formats a fraction as a percentage: `0.25` as `25%`.
+/// Formats a fraction as a percentage with at most two decimals: `0.125` as
+/// `12.5%`.
 fn render_percent(fraction: Decimal) -> String {
     fraction.checked_mul(Decimal::ONE_HUNDRED).map_or_else(
         || format!("{fraction} × 100%"),
-        |percent| format!("{}%", percent.normalize()),
+        |percent| {
+            let rounded = percent.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+            format!("{}%", rounded.normalize())
+        },
     )
 }
 
@@ -248,17 +262,18 @@ struct Row {
     marked: bool,
 }
 
-/// Formats `rows` through [`format_table`] and marks the ones that need it.
+/// Formats `rows` through [`format_aligned_table`], with the columns in `right`
+/// lined up on the right, and marks the rows that need it.
 ///
 /// # Returns
 ///
 /// The lines: the header and its rule, then the rows with a rule between each
 /// two.
-fn grid(headers: &[String], rows: Vec<Row>) -> Vec<String> {
+fn grid(headers: &[String], rows: Vec<Row>, right: &[usize]) -> Vec<String> {
     let (cells, marks): (Vec<Vec<String>>, Vec<bool>) =
         rows.into_iter().map(|row| (row.cells, row.marked)).unzip();
     let titles: Vec<&str> = headers.iter().map(String::as_str).collect();
-    let mut lines: Vec<String> = format_table(&titles, &cells)
+    let mut lines: Vec<String> = format_aligned_table(&titles, &cells, right)
         .lines()
         .map(str::to_owned)
         .collect();
@@ -296,9 +311,11 @@ pub fn render_info(info: &ReportInfo) -> String {
         lines.push(String::new());
     }
     for spec in &info.params {
-        let default = spec.default.as_ref().map_or_else(String::new, |value| {
-            format!("  [default: {}]", printable_line(&spell_param(value)))
-        });
+        let default = match &spec.default {
+            Some(value) => format!("  [default: {}]", printable_line(&spell_param(value))),
+            None if spec.required => "  [required]".to_owned(),
+            None => String::new(),
+        };
         lines.push(format!(
             "--param {}=<{}>  {}{default}",
             printable_line(&spec.key),
@@ -373,7 +390,7 @@ pub fn parse_param(spec: &ReportParamSpec, raw: &str) -> Result<ReportParamValue
                     until: parse_date(until)?,
                 })
             })
-            .ok_or_else(|| "expected FROM..UNTIL".to_owned()),
+            .ok_or_else(|| "expected FROM..UNTIL, each YYYY-MM-DD".to_owned()),
         ReportParamKind::Account => Ok(ReportParamValue::Account(raw.to_owned())),
         ReportParamKind::Tag => Ok(ReportParamValue::Tag(raw.to_owned())),
         ReportParamKind::Boolean => raw
@@ -386,16 +403,18 @@ pub fn parse_param(spec: &ReportParamSpec, raw: &str) -> Result<ReportParamValue
     }
 }
 
-/// Reads a `YYYY-MM-DD` date.
+/// Reads a date spelled `YYYY-MM-DD`, and none of the other ISO 8601 forms that
+/// [`Date`] parses.
 fn parse_date(raw: &str) -> Option<Date> {
-    raw.parse().ok()
+    raw.parse()
+        .ok()
+        .filter(|date: &Date| date.to_string() == raw)
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use bc_api::Reconciliation;
-    use bc_api::ReportAlign;
     use bc_api::ReportChartKind;
     use bc_api::ReportChoice;
     use bc_api::ReportColumn;
@@ -424,11 +443,8 @@ mod tests {
         ReportRow::builder().cells(cells).tone(tone).build()
     }
 
-    fn column(label: &str) -> ReportColumn {
-        ReportColumn::builder()
-            .label(label)
-            .align(ReportAlign::Start)
-            .build()
+    fn column(label: &str, align: ReportAlign) -> ReportColumn {
+        ReportColumn::builder().label(label).align(align).build()
     }
 
     fn item(description: &str) -> ReportItem {
@@ -469,7 +485,11 @@ mod tests {
     fn table() -> ReportTable {
         ReportTable::builder()
             .title("Owed")
-            .columns(vec![column("Person"), column("Account"), column("Owes")])
+            .columns(vec![
+                column("Person", ReportAlign::End),
+                column("Account", ReportAlign::Start),
+                column("Owes", ReportAlign::End),
+            ])
             .rows(vec![
                 row(
                     vec![
@@ -535,13 +555,14 @@ mod tests {
                             ReportStat::builder()
                                 .label("Since")
                                 .value(ReportCell::Date(date(2026, 7, 1)))
+                                .tone(ReportTone::Warn)
                                 .build(),
                         ]),
                         ReportBlock::Table(table()),
                     ])
                     .build(),
                 ReportSection::builder()
-                    .title("Detail")
+                    .title("Detail: 山田")
                     .collapsed(true)
                     .blocks(vec![
                         ReportBlock::Chart(
@@ -600,7 +621,10 @@ mod tests {
                         ReportBlock::Table(
                             ReportTable::builder()
                                 .title(hostile)
-                                .columns(vec![column(hostile), column(hostile)])
+                                .columns(vec![
+                                    column(hostile, ReportAlign::Start),
+                                    column(hostile, ReportAlign::Start),
+                                ])
                                 .rows(vec![row(
                                     vec![text(hostile), ReportCell::Account(hostile.to_owned())],
                                     ReportTone::Bad,
@@ -638,6 +662,20 @@ mod tests {
         insta::assert_snapshot!(shown);
     }
 
+    #[rstest]
+    #[case::whole(dec!(0.25), "25%")]
+    #[case::one_decimal(dec!(0.125), "12.5%")]
+    #[case::repeating(dec!(0.3333333333333333333333333333), "33.33%")]
+    #[case::midpoint(dec!(-0.00125), "-0.13%")]
+    #[case::rounds_to_zero(dec!(-0.00001), "0%")]
+    #[case::hundred(dec!(1), "100%")]
+    fn a_percent_has_at_most_two_decimals(#[case] fraction: Decimal, #[case] shown: &str) {
+        assert_eq!(
+            render_cell(&ReportCell::Percent(fraction), &decimals),
+            shown
+        );
+    }
+
     #[test]
     fn a_description_lists_each_parameter_and_its_choices() {
         let param = |key: &str, kind, default| {
@@ -668,6 +706,12 @@ mod tests {
                     }),
                 ),
                 param("card", ReportParamKind::Account, None),
+                ReportParamSpec::builder()
+                    .key("until")
+                    .label("The end")
+                    .kind(ReportParamKind::Date)
+                    .required(true)
+                    .build(),
             ])
             .build();
 
@@ -681,12 +725,23 @@ mod tests {
         Ok(ReportParamValue::Date(date(2026, 12, 15)))
     )]
     #[case::date_word(ReportParamKind::Date, "today", Err("expected YYYY-MM-DD"))]
+    #[case::date_and_time(ReportParamKind::Date, "2026-07-01T10:00", Err("expected YYYY-MM-DD"))]
+    #[case::date_without_dashes(ReportParamKind::Date, "20260801", Err("expected YYYY-MM-DD"))]
     #[case::range(
         ReportParamKind::Range,
         "2026-11-16..2026-12-16",
         Ok(ReportParamValue::Range { from: date(2026, 11, 16), until: date(2026, 12, 16) })
     )]
-    #[case::range_without_dots(ReportParamKind::Range, "2026-11-16", Err("expected FROM..UNTIL"))]
+    #[case::range_without_dots(
+        ReportParamKind::Range,
+        "2026-11-16",
+        Err("expected FROM..UNTIL, each YYYY-MM-DD")
+    )]
+    #[case::range_of_times(
+        ReportParamKind::Range,
+        "2026-07-01T10:00..2026-08-01",
+        Err("expected FROM..UNTIL, each YYYY-MM-DD")
+    )]
     #[case::boolean(ReportParamKind::Boolean, "true", Ok(ReportParamValue::Boolean(true)))]
     #[case::boolean_word(ReportParamKind::Boolean, "yes", Err("expected true or false"))]
     #[case::account(

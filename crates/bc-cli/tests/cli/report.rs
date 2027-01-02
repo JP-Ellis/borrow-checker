@@ -724,6 +724,34 @@ fn report_definition_create_list_show_edit_remove() {
     step(ctx.command(), "9-list-empty", "list");
 }
 
+/// The warning that the plugin is not installed quotes the name too.
+#[test]
+fn report_definition_drops_the_control_characters_of_a_reporter_name() {
+    let ctx = TestContext::new();
+    let config = ctx.home_dir.path().join("demo.json");
+    std::fs::write(&config, "{}").expect("write config");
+    let mut create = ctx.command();
+    create
+        .args(["report", "definition", "create", "--name", "demo"])
+        .args(["--reporter", "\u{1b}[31mred\nmode", "--config"])
+        .arg(&config);
+    let mut list = ctx.command();
+    list.args(["report", "definition", "list"]);
+    let mut show = ctx.command();
+    show.args(["report", "definition", "show", "demo"]);
+
+    for (step, cmd) in [
+        ("1-create", &mut create),
+        ("2-list", &mut list),
+        ("3-show", &mut show),
+    ] {
+        let shown = ctx.run(cmd);
+        assert!(!shown.contains('\u{1b}'), "{shown:?}");
+        set_snapshot_suffix!("{step}");
+        insta::assert_snapshot!(shown);
+    }
+}
+
 #[test]
 fn report_run_prints_the_fixture_document() {
     let ctx = TestContext::new();
