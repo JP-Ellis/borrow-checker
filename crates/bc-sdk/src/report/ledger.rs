@@ -25,10 +25,10 @@ pub struct Posting {
     /// Account path, e.g. `"Assets:Bank:Offset"`.
     #[builder(into)]
     pub account: String,
-    /// The amount. An elided posting carries the derived one, and `None` when
-    /// no amount can be derived.
+    /// The amount. An elided posting carries the derived one. It is `None`
+    /// when more than one commodity remains, or when none does.
     pub amount: Option<Amount>,
-    /// The posting was elided.
+    /// The posting is elided and `amount` is the derived one.
     #[builder(default)]
     pub derived: bool,
     /// The posting's own tag paths, segments joined by `:`.
@@ -128,7 +128,9 @@ pub struct Account {
 pub struct DatedBalance {
     /// The day.
     pub date: Date,
-    /// One amount per commodity.
+    /// The same commodities on every date of a reply: those the
+    /// account, or any descendant included, lists, then by code any other with a
+    /// posting on or before the latest date. Zeros are included.
     #[builder(default)]
     pub amounts: Vec<Amount>,
 }
@@ -194,7 +196,12 @@ pub trait Ledger {
     /// Returns [`LedgerError::Other`] when the read fails.
     fn accounts(&self) -> Result<Vec<Account>, LedgerError>;
 
-    /// The balance of an account at the end of each date.
+    /// The balance of an account at the end of each date, in the order of
+    /// `dates`.
+    ///
+    /// Each date has one amount, zero included, per commodity the account or
+    /// any descendant included lists, then one, by code, per other commodity
+    /// with a posting there on or before the latest date.
     ///
     /// # Arguments
     ///

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use bc_models::Account;
 use bc_models::AccountId;
 
 use crate::BcError;
@@ -163,7 +164,15 @@ impl AccountResolver {
     /// Returns [`BcError`] on database or data parse failure.
     #[inline]
     pub async fn load(accounts: &crate::AccountService) -> BcResult<Self> {
-        let all = accounts.list_all().await?;
+        Ok(Self::from_accounts(&accounts.list_all().await?))
+    }
+
+    /// Builds the resolution map from accounts already read.
+    ///
+    /// # Arguments
+    ///
+    /// * `all` - Every account, archived included.
+    pub(crate) fn from_accounts(all: &[Account]) -> Self {
         let by_parent_and_name = all
             .iter()
             .map(|account| {
@@ -189,10 +198,10 @@ impl AccountResolver {
             .map(|id| (id.clone(), render_path(id, &named)))
             .collect();
 
-        Ok(Self {
+        Self {
             by_parent_and_name,
             paths_by_id,
-        })
+        }
     }
 
     /// Returns the rendered path of the account `id` names.

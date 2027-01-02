@@ -828,6 +828,62 @@ impl Engine {
         self.sum_in(&filter, commodity).await
     }
 
+    /// The combined balance of the accounts in `ids` at the end of each date,
+    /// in one pass over their legs.
+    ///
+    /// # Arguments
+    ///
+    /// * `ids` - The accounts folded together (one account, or a subtree).
+    /// * `dates` - The days, in any order.
+    ///
+    /// # Returns
+    ///
+    /// One entry per date, in the order of `dates`, and the code of every
+    /// commodity with a leg on or before the latest date. An entry omits a
+    /// commodity whose balance is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database failure, an unparsable stored value, or
+    /// a total overflowing [`Decimal`].
+    pub(crate) async fn balances_as_of(
+        &self,
+        ids: &[AccountId],
+        dates: &[jiff::civil::Date],
+    ) -> BcResult<(Vec<Balances>, BTreeSet<String>)> {
+        let mut totals = vec![Balances::new(); dates.len()];
+        let mut codes = BTreeSet::new();
+        let Some(last) = dates.iter().max() else {
+            return Ok((totals, codes));
+        };
+        let mut filter = LegFilter::new(LegScope::Accounts(ids));
+        // The window is half-open. The last representable day has no day after
+        // it, and no leg to leave out either.
+        if let Ok(end) = last.tomorrow() {
+            filter = filter.window(jiff::civil::Date::MIN, end);
+        }
+        let mut stream = pin!(resolved_transactions(&self.pool, &filter)?);
+        while let Some(tx) = stream.try_next().await? {
+            for leg in tx.legs() {
+                let Some(commodity) = leg.commodity() else {
+                    continue; // ambiguous: no commodity, zero value
+                };
+                let amount = Amount::new(leg.value(), commodity.as_str());
+                for (_, total) in dates
+                    .iter()
+                    .zip(&mut totals)
+                    .filter(|(date, _)| tx.date() <= **date)
+                {
+                    total
+                        .try_add(&amount)
+                        .map_err(|e| BcError::BadData(format!("balance overflow: {e}")))?;
+                }
+                codes.insert(commodity.as_str().to_owned());
+            }
+        }
+        Ok((totals, codes))
+    }
+
     /// Sums the legs `filter` selects that are denominated in `commodity`.
     ///
     /// # Errors
