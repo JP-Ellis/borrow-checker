@@ -1,0 +1,33 @@
+#:schema https://json.schemastore.org/cargo.json
+
+[package]
+name = "bc-plugin-statement-split"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+publish = false
+
+[lib]
+# rlib only: `cdylib` is requested per-invocation by plugins/scripts/build.sh
+# via `cargo rustc --crate-type cdylib`. Declaring it here would make every
+# native build emit a `.so`, which cannot link — wit-bindgen's export symbols
+# contain `:`, `/`, `@` and `#`, all illegal in an ELF version script.
+crate-type = ["rlib"]
+
+[dependencies]
+bc-sdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+rstest = { workspace = true }
+
+[lints.rust]
+# cargo-llvm-cov sets this cfg; every other build leaves it unset, so the
+# `coverage(off)` markers on test modules compile away to nothing.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)"] }

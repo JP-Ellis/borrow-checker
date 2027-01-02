@@ -24,6 +24,7 @@ members = [
   "plugins/csv",
   "plugins/ledger",
   "plugins/ofx",
+  "plugins/statement-split",
 ]
 
   [workspace.package]
