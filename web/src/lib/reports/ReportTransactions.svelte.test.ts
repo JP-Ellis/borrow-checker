@@ -1,4 +1,5 @@
 import '../../app.scss';
+import { tick } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -241,4 +242,42 @@ test('a save that ends after its list is gone still shows its warnings', async (
   expect(messages(toasts)).toEqual([WARNED]);
   resolve();
   await vi.waitFor(() => expect(messages(toasts)).toEqual([WARNED, WARNED]));
+});
+
+// MARK: The focus
+
+test.each<[string, ReportGroup[], RegExp]>([
+  [
+    'its group, when the row has left it',
+    [
+      { ...JOINT, items: [] },
+      { ...ALEX, items: [] },
+    ],
+    /Alex/,
+  ],
+  ['the first group, when its own is gone', [SAM, JOINT], /Sam/],
+])('a save moves the focus to the heading of %s', async (_, groups, name) => {
+  const { props, heading } = await saveHaircut();
+  props.block = block(...groups);
+  await expect.element(heading(name)).toHaveFocus();
+});
+
+test('a row that leaves takes no focus from elsewhere', async () => {
+  const { screen, props, row } = await saveHaircut();
+  const elsewhere = document.createElement('input');
+  screen.container.append(elsewhere);
+  elsewhere.focus();
+  props.block = block(SAM);
+  await vi.waitFor(() => expect(row('haircut')).toHaveLength(0));
+  await tick();
+  expect(elsewhere).toHaveFocus();
+});
+
+test('Escape in an editor returns the focus to its row', async () => {
+  const { screen, row, editor } = await show(block(ALEX), ALEX.key);
+  await userEvent.click(row('haircut')[0] as HTMLElement);
+  (screen.getByRole('button', { name: '+ posting' }).element() as HTMLElement).focus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(editor).not.toBeInTheDocument();
+  expect(row('haircut')[0]).toHaveFocus();
 });

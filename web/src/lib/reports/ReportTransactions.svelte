@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy } from 'svelte';
+import { onDestroy, tick } from 'svelte';
 import type { AccountNode, ReportTransactionGroups } from '#lib/api/generated/contract.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { useToasts } from '#lib/stores/toasts.svelte.ts';
@@ -18,15 +18,13 @@ interface Props {
   open: ReadonlySet<string>;
   /** Runs with the key of a group whose heading is pressed. */
   ontoggle: (key: string) => void;
-  /** Runs after each save, even one that the row closed on. */
-  onsaved?: (saved: Saved) => void;
 }
 
 /**
  * The transactions behind a report's figures, in groups that fold. A row opens
  * the editor, one at a time, and Escape closes it.
  */
-const { block, nodes, open, ontoggle, onsaved }: Props = $props();
+const { block, nodes, open, ontoggle }: Props = $props();
 
 const currencies = useCurrencies();
 const toasts = useToasts();
@@ -45,6 +43,34 @@ $effect(() => {
   if (!listed) expanded = null;
 });
 
+// MARK: The focus
+
+let list: HTMLElement;
+/** What took the focus last in the open editor. Its save button goes with the save. */
+let edited: Element | null = null;
+
+function onfocusin({ target }: FocusEvent) {
+  const element = target as Element;
+  edited = element.closest('[data-tx-id], .heading') === null ? element : null;
+}
+
+/** Whether the editor has the focus, or had it until the part that held it went. */
+function editorHasFocus(): boolean {
+  if (edited === null) return false;
+  const { activeElement } = document;
+  return activeElement === edited || (activeElement === document.body && !edited.isConnected);
+}
+
+// Before the update that removes the editor, which would drop the focus.
+$effect.pre(() => {
+  if (expanded === null || listed || !editorHasFocus()) return;
+  const { group } = expanded;
+  void tick().then(() => {
+    const home = document.getElementById(groupAnchor(group)) ?? list;
+    home.querySelector<HTMLElement>('.heading')?.focus();
+  });
+});
+
 // MARK: Saves
 
 /** The open row's last save if it warned, until a new run of the report has replaced `block`. */
@@ -59,7 +85,6 @@ function settle(saved: Saved, row: string) {
   const raised = saved.warnings.length > 0;
   if (mounted && expanded?.row === row) warned = raised ? { saved, row, block } : undefined;
   else if (raised) showWarnings(saved);
-  onsaved?.(saved);
 }
 
 // The open editor shows what its own save raised.
@@ -82,6 +107,9 @@ function toggle(group: string, row: string) {
 
 function onkeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || isTyping(event)) return;
+  if (editorHasFocus()) {
+    list.querySelector<HTMLElement>('[data-tx-id][aria-expanded="true"]')?.focus();
+  }
   expanded = null;
   event.preventDefault();
 }
@@ -93,7 +121,7 @@ function onkeydown(event: KeyboardEvent) {
   {#if block.title !== null}
     <p class="title">{block.title}</p>
   {/if}
-  <div class="list">
+  <div class="list" bind:this={list} {onfocusin}>
     {#each block.groups as group (group.key)}
       {const empty = $derived(group.items.length === 0)}
       {const shown = $derived(!empty && open.has(group.key))}
