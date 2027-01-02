@@ -53,6 +53,12 @@ pub const OVERVIEW: &str = "overview";
 /// The cause given for [`StatementSplit::out_of_reach`].
 const OUT_OF_REACH: &str = "on a statement outside the years 0000 to 9999, which no report shows";
 
+/// What an unpaid statement with a debt to settle reads.
+const NOT_YET_PAID: &str = "Not yet paid";
+
+/// What an unpaid statement with no debt and no transaction to look at reads.
+const NOTHING_TO_PAY: &str = "Nothing to pay";
+
 /// The remark on a transaction that its own date placed.
 const NO_PROCESSED_DATE: &str = "no usable processed date";
 
@@ -706,7 +712,8 @@ fn overview_chart(splits: &[StatementSplit], config: &Config, commodity: &str) -
 /// # Returns
 ///
 /// The table, latest statement first. An unpaid statement with something to pay
-/// is toned [`Tone::Warn`] once the next one has closed.
+/// is toned [`Tone::Warn`] once the next one has closed. One with nothing to pay
+/// reads as settled only when it lists no transaction to look at.
 fn overview_table(
     splits: &[StatementSplit],
     config: &Config,
@@ -717,12 +724,13 @@ fn overview_table(
     let rows = splits.iter().rev().map(|split| {
         let figures = Figures { split, commodity };
         let largest = figures.largest_difference();
-        let (status, tone) = if !split.paid() {
-            let overdue =
-                !split.owes_nothing() && split.statement.next(config.close_day).close < today;
+        let (status, tone) = if !split.paid() && !split.owes_nothing() {
+            let overdue = split.statement.next(config.close_day).close < today;
             let tone = if overdue { Tone::Warn } else { Tone::Neutral };
-            (unpaid_status(split), tone)
-        } else if !largest.is_zero() {
+            (NOT_YET_PAID, tone)
+        } else if !split.paid() && split.attention.is_empty() {
+            (NOTHING_TO_PAY, Tone::Neutral)
+        } else if split.paid() && !largest.is_zero() {
             ("Differs", Tone::Bad)
         } else if !split.attention.is_empty() {
             ("Needs attention", Tone::Warn)
@@ -872,23 +880,6 @@ fn warnings(split: &StatementSplit, causes: &[Cause<'_>], commodity: &str) -> Ve
 
 // MARK: Dates
 
-/// Says what an unpaid statement waits for.
-///
-/// # Arguments
-///
-/// * `split` - The split, which has no payment.
-///
-/// # Returns
-///
-/// `Nothing to pay` when no debt is left, or `Not yet paid`.
-fn unpaid_status(split: &StatementSplit) -> &'static str {
-    if split.owes_nothing() {
-        "Nothing to pay"
-    } else {
-        "Not yet paid"
-    }
-}
-
 /// Says when the statement was paid.
 ///
 /// # Arguments
@@ -899,12 +890,19 @@ fn unpaid_status(split: &StatementSplit) -> &'static str {
 ///
 /// # Returns
 ///
-/// `Paid` with each day once, or the [`unpaid_status`].
+/// `Paid` with each day once. An unpaid statement gives [`NOTHING_TO_PAY`] when it
+/// owes nothing and lists no transaction to look at, or else [`NOT_YET_PAID`].
 fn paid_on(split: &StatementSplit, with_years: bool) -> String {
     let mut days: Vec<Date> = split.payments.iter().map(|payment| payment.date).collect();
     days.dedup();
     if days.is_empty() {
-        return unpaid_status(split).to_owned();
+        let settled = split.owes_nothing() && split.attention.is_empty();
+        return if settled {
+            NOTHING_TO_PAY
+        } else {
+            NOT_YET_PAID
+        }
+        .to_owned();
     }
     let close = split.statement.close;
     let days: Vec<String> = days
@@ -1856,6 +1854,32 @@ mod tests {
         );
         let november = table(&report).rows.last().expect("November has a row");
         assert_eq!(november.cells[5], text("Matches"));
+    }
+
+    #[rstest]
+    #[case::listed_on_it(
+        processed((2026, 12, 3), "odd").leg_in(CARD, "-7.00", "USD"),
+        ("Needs attention", Tone::Warn),
+        "Not yet paid"
+    )]
+    #[case::listed_on_every_statement(
+        buying(processed((9999, 12, 20), "odd"), "8.00"),
+        ("Nothing to pay", Tone::Neutral),
+        "Nothing to pay"
+    )]
+    fn a_statement_owing_nothing_is_settled_unless_it_lists_a_row_of_its_own(
+        #[case] odd: Tx,
+        #[case] (status, tone): (&str, Tone),
+        #[case] subtitle: &str,
+    ) {
+        let ledger = ledger(november().into_iter().chain([odd]));
+
+        let overview = run(&ledger, "overview").expect("the overview renders");
+        let report = run(&ledger, "2026-12").expect("the statement renders");
+
+        let row = row(&overview, "2026-12");
+        assert_eq!((&row.cells[5], row.tone), (&text(status), tone));
+        assert_eq!(report.subtitle.as_deref(), Some(subtitle));
     }
 
     #[test]
