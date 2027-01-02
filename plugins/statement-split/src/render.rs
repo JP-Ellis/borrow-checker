@@ -39,6 +39,7 @@ use crate::placement::PlacedBy;
 use crate::split::Attention;
 use crate::split::History;
 use crate::split::OwnerShare;
+use crate::split::PaymentLine;
 use crate::split::PurchaseLine;
 use crate::split::StatementSplit;
 
@@ -50,6 +51,9 @@ pub const OVERVIEW: &str = "overview";
 
 /// The cause given for [`StatementSplit::out_of_reach`].
 const OUT_OF_REACH: &str = "on a statement outside the years 0000 to 9999, which no report shows";
+
+/// The remark on a transaction that its own date placed.
+const NO_PROCESSED_DATE: &str = "no usable processed date";
 
 /// The short names of the months.
 const MONTHS: [&str; 12] = [
@@ -123,7 +127,7 @@ pub fn statement_report(split: &StatementSplit, config: &Config, commodity: &str
         figures.purchases(),
     ];
     if split.paid() {
-        sections.push(figures.payment());
+        sections.push(figures.payment(config));
     }
     let causes = causes(split);
     if !causes.is_empty() {
@@ -409,12 +413,26 @@ impl Figures<'_> {
     }
 
     /// The transactions that paid the statement.
-    fn payment(self) -> Section {
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - The config the split was computed with.
+    ///
+    /// # Returns
+    ///
+    /// A collapsed section with one group.
+    fn payment(self, config: &Config) -> Section {
+        let placed_in = self.split.statement.next(config.close_day);
         let items = self
             .split
             .payments
             .iter()
-            .map(|(id, _)| Item::builder().transaction(id.as_str()).build())
+            .map(|payment| {
+                Item::builder()
+                    .transaction(payment.transaction.as_str())
+                    .maybe_note(payment_remark(payment, placed_in))
+                    .build()
+            })
             .collect();
         let group = Group::builder()
             .key(reserved_key(PAYMENT))
@@ -516,13 +534,35 @@ fn remark(line: &PurchaseLine) -> Option<String> {
     let placed = match line.placed_by {
         PlacedBy::Override => Some("placed by override"),
         PlacedBy::Processed => None,
-        PlacedBy::TransactionDate => Some("no usable processed date"),
+        PlacedBy::TransactionDate => Some(NO_PROCESSED_DATE),
     };
     let remarks: Vec<&str> = placed
         .into_iter()
         .chain(line.shared.then_some("shared"))
         .collect();
     (!remarks.is_empty()).then(|| remarks.join("; "))
+}
+
+/// Says how a payment came to be listed under the statement it pays.
+///
+/// # Arguments
+///
+/// * `payment` - The payment.
+/// * `placed_in` - The statement the payment was placed in, which is the one after
+///   the statement it pays.
+///
+/// # Returns
+///
+/// The remark, or `None` when the processed date placed the payment.
+fn payment_remark(payment: &PaymentLine, placed_in: Statement) -> Option<String> {
+    match payment.placed_by {
+        PlacedBy::Override => Some(format!(
+            "placed by override in {}, pays the statement before",
+            placed_in.label()
+        )),
+        PlacedBy::Processed => None,
+        PlacedBy::TransactionDate => Some(NO_PROCESSED_DATE.to_owned()),
+    }
 }
 
 // MARK: Overview
@@ -648,7 +688,7 @@ fn overview_table(splits: &[StatementSplit], commodity: &str) -> Block {
         Row::builder()
             .cells(vec![
                 Cell::Text(split.statement.label()),
-                paid.map_or(Cell::Empty, |(_, date)| Cell::Date(*date)),
+                paid.map_or(Cell::Empty, |payment| Cell::Date(payment.date)),
                 figures.money(split.expected_total()),
                 figures.when_paid(split.recorded_total()),
                 figures.when_paid(largest),
@@ -798,7 +838,7 @@ fn warnings(split: &StatementSplit, causes: &[Cause<'_>], commodity: &str) -> Ve
 ///
 /// `Paid` with each day once, or `Not yet paid`.
 fn paid_on(split: &StatementSplit, with_years: bool) -> String {
-    let mut days: Vec<Date> = split.payments.iter().map(|(_, date)| *date).collect();
+    let mut days: Vec<Date> = split.payments.iter().map(|payment| payment.date).collect();
     days.dedup();
     if days.is_empty() {
         return "Not yet paid".to_owned();
@@ -1201,6 +1241,31 @@ mod tests {
             [
                 Some("placed by override; shared"),
                 Some("no usable processed date; shared"),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn a_note_says_how_a_payment_came_to_be_listed() {
+        let paid = |row: Tx| row.leg(CARD, "9.00").leg(JOINT, "-9.00");
+        let moved = paid(processed((2026, 11, 29), "moved"))
+            .meta("statement", MetaValue::Text("2027-01".to_owned()));
+        let guessed = paid(tx((2026, 12, 29), "guessed"));
+        let plain = paid(processed((2026, 12, 30), "plain"));
+
+        let report = report([moved, guessed, plain], "2026-12");
+
+        let notes: Vec<Option<&str>> = group(&report, "Payment")
+            .items
+            .iter()
+            .map(|item| item.note.as_deref())
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                Some("placed by override in 2027-01, pays the statement before"),
+                Some("no usable processed date"),
                 None
             ]
         );
