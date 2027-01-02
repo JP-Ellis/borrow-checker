@@ -154,7 +154,8 @@ split tests, its plugin install, plugin list and plugin report tests, and the
 `bc-server` upload tests load `wasm32-wasip2` artifacts.
 `mise run build-plugins` stages them: the first-party plugins in
 `target/plugins/` and the fixture reporter in `target/plugin-fixtures/`. The
-tests fail in a checkout that has not built them. To verify unrelated work, exclude them:
+tests fail in a checkout that has not built them. To verify unrelated work,
+exclude them:
 
 ```sh
 cargo nextest run --workspace \
