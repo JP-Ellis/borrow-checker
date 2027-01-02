@@ -197,6 +197,44 @@ pub struct ImportPreview {
     pub balance_checks: Vec<BalanceCheckInfo>,
     /// Diagnostics whose location matches no row.
     pub other_diagnostics: Vec<DiagnosticInfo>,
+    /// What the run would do with the metadata of rows already imported;
+    /// `None` when it was not asked to fill any.
+    pub metadata_fill: Option<MetadataFillInfo>,
+}
+
+/// What a run did, or would do, with the metadata of rows already imported.
+///
+/// Every count is a number of transactions. A transaction counts once for each
+/// key, its legs included, and one that gains the key anywhere counts as added.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct MetadataFillInfo {
+    /// Transactions that gain at least one entry.
+    pub transactions: u64,
+    /// Of those, the reconciled ones. They stay reconciled.
+    pub reconciled: u64,
+    /// What became of each key the rows state, sorted by key.
+    pub keys: Vec<KeyFillInfo>,
+}
+
+/// What a fill did with one metadata key.
+#[derive(bon::Builder, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[non_exhaustive]
+pub struct KeyFillInfo {
+    /// The key.
+    pub key: String,
+    /// Transactions that gain it.
+    pub added: u64,
+    /// Transactions left alone because they hold it with the row's value.
+    pub present: u64,
+    /// Transactions left alone because they hold it with another value.
+    pub differing: u64,
+    /// Transactions skipped because an identical row may own the value.
+    pub ambiguous: u64,
+    /// Transactions skipped because a merge absorbed the row.
+    pub merged: u64,
+    /// Transactions skipped because the key is reserved for export.
+    pub reserved: u64,
 }
 
 /// One source an importer read, such as a statement file, and how it fared.
@@ -511,12 +549,9 @@ pub struct ImportFailure {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::large_enum_variant,
-        reason = "built once per call and serialised at once; boxing buys nothing"
-    )
+#[expect(
+    clippy::large_enum_variant,
+    reason = "built once per call and serialised at once; boxing buys nothing"
 )]
 pub enum PreviewResult {
     /// The plan.
@@ -581,6 +616,9 @@ pub struct ImportResult {
     /// What comparing the source's printed balances with the ledger found,
     /// one entry per account and commodity series.
     pub balance_checks: Vec<BalanceCheckInfo>,
+    /// What the run did with the metadata of rows already imported; `None`
+    /// when it was not asked to fill any.
+    pub metadata_fill: Option<MetadataFillInfo>,
     /// The pre-import snapshot's path, when the policy took one.
     pub snapshot: Option<String>,
 }
@@ -1050,6 +1088,7 @@ mod tests {
                 cause: "ignored declaration".to_owned(),
                 detail: "duplicate open for Checking".to_owned(),
             }],
+            metadata_fill: None,
         }
     }
 
@@ -1131,6 +1170,19 @@ mod tests {
             created_accounts: vec!["Expenses:Snacks".to_owned()],
             declared: declared(),
             balance_checks: balance_checks(),
+            metadata_fill: Some(MetadataFillInfo {
+                transactions: 3,
+                reconciled: 1,
+                keys: vec![KeyFillInfo {
+                    key: "card".to_owned(),
+                    added: 3,
+                    present: 4,
+                    differing: 2,
+                    ambiguous: 5,
+                    merged: 6,
+                    reserved: 0,
+                }],
+            }),
             snapshot: Some("/backups/ledger/20260103-090000.pre-import.sqlite".to_owned()),
         }
     }

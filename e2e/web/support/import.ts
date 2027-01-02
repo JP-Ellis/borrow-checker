@@ -42,7 +42,7 @@ export function previewBody(rows: object[], extra: object = {}): object {
     unresolved_account_postings: 0, unresolved_commodity_postings: 0, other_skipped_postings: 0,
     skipped_rejected: 0, unresolved_accounts: [], unresolved_commodities: [], skips_by_cause: [], warnings: [],
     would_create_accounts: [], declared: [], would_create_tags: [], account_totals: [], rows,
-    balance_checks: [], other_diagnostics: [], ...extra,
+    balance_checks: [], other_diagnostics: [], metadata_fill: null, ...extra,
   };
 }
 
@@ -52,7 +52,7 @@ export function importedBody(extra: object = {}): object {
     kind: 'imported', batch_id: 'batch-0002', sources: [], new_transactions: 0, attached_postings: 0,
     skipped_postings: 0, unresolved_account_postings: 0, unresolved_commodity_postings: 0, other_skipped_postings: 0,
     skipped_rejected: 0, skips_by_cause: [], unresolved_accounts: [], unresolved_commodities: [],
-    created_tags: [], created_accounts: [], declared: [], balance_checks: [], snapshot: null,
+    created_tags: [], created_accounts: [], declared: [], balance_checks: [], metadata_fill: null, snapshot: null,
     ...extra,
   };
 }

@@ -1,0 +1,12 @@
+---
+source: crates/bc-cli/tests/cli/import.rs
+expression: "output(&ctx, &fill)"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Imported 0 transactions, attached 0 postings.
+
+Added metadata to 2 transactions imported earlier
+  payee: 2 added
+----- stderr -----

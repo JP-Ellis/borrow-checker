@@ -23,7 +23,9 @@ use crate::ImportBatch;
 use crate::ImportBatchCounts;
 use crate::ImportOutcome;
 use crate::ImportPlan;
+use crate::KeyFill;
 use crate::LegFate;
+use crate::MetadataFill;
 use crate::PlannedLeg;
 use crate::PlannedRow;
 use crate::ProfileFailure;
@@ -267,6 +269,30 @@ fn balance_check_infos(checks: &[BalanceCheck]) -> Vec<bc_api::BalanceCheckInfo>
     checks.iter().map(bc_api::BalanceCheckInfo::from).collect()
 }
 
+impl From<&KeyFill> for bc_api::KeyFillInfo {
+    fn from(fill: &KeyFill) -> Self {
+        Self::builder()
+            .key(fill.key.to_string())
+            .added(count(fill.added))
+            .present(count(fill.present))
+            .differing(count(fill.differing))
+            .ambiguous(count(fill.ambiguous))
+            .merged(count(fill.merged))
+            .reserved(count(fill.reserved))
+            .build()
+    }
+}
+
+impl From<&MetadataFill> for bc_api::MetadataFillInfo {
+    fn from(fill: &MetadataFill) -> Self {
+        Self::builder()
+            .transactions(count(fill.transactions))
+            .reconciled(count(fill.reconciled))
+            .keys(fill.keys.iter().map(bc_api::KeyFillInfo::from).collect())
+            .build()
+    }
+}
+
 impl From<&PlannedRow> for bc_api::PreviewRow {
     fn from(row: &PlannedRow) -> Self {
         Self::builder()
@@ -343,6 +369,11 @@ impl ImportPreviewExt for bc_api::ImportPreview {
             )
             .rows(plan.rows.iter().map(bc_api::PreviewRow::from).collect())
             .balance_checks(balance_check_infos(&plan.balance_checks))
+            .maybe_metadata_fill(
+                plan.metadata_fill
+                    .as_ref()
+                    .map(bc_api::MetadataFillInfo::from),
+            )
             .other_diagnostics(
                 plan.unmatched_diagnostics()
                     .into_iter()
@@ -414,6 +445,12 @@ impl ImportResultExt for bc_api::ImportResult {
             .created_accounts(outcome.created_accounts.clone())
             .declared(declared_infos(&outcome.declared))
             .balance_checks(balance_check_infos(&outcome.balance_checks))
+            .maybe_metadata_fill(
+                outcome
+                    .metadata_fill
+                    .as_ref()
+                    .map(bc_api::MetadataFillInfo::from),
+            )
             .maybe_snapshot(snapshot.map(|path| path.display().to_string()))
             .build()
     }
@@ -1250,6 +1287,19 @@ mod tests {
     #[test]
     fn a_result_carries_its_snapshot_path() {
         let batch_id = ImportBatchId::new();
+        let fill = MetadataFill {
+            transactions: 6,
+            reconciled: 7,
+            keys: vec![KeyFill {
+                key: bc_models::MetaKey::new("card").expect("valid key"),
+                added: 8,
+                present: 9,
+                differing: 10,
+                ambiguous: 11,
+                merged: 12,
+                reserved: 13,
+            }],
+        };
         let outcome = ImportOutcome {
             batch_id: batch_id.clone(),
             new_transactions: 42,
@@ -1268,7 +1318,7 @@ mod tests {
             diagnostics: Vec::new(),
             warnings: Vec::new(),
             balance_checks: vec![balance_check(BalanceCheckStatus::Differs)],
-            metadata_fill: None,
+            metadata_fill: Some(fill),
             sources: vec![SourceOutcome::failed("statement.csv", "no header row")],
         };
         let path = Path::new("/backups/ledger/20260103-090000.pre-import.sqlite");
@@ -1279,6 +1329,26 @@ mod tests {
         assert_eq!(result.declared, crossed_declared());
         assert_eq!(result.skips_by_cause, vec![cause("unresolved account", 4)]);
         assert_eq!(result.skipped_rejected, 1);
+        assert_eq!(
+            result.metadata_fill,
+            Some(
+                bc_api::MetadataFillInfo::builder()
+                    .transactions(6)
+                    .reconciled(7)
+                    .keys(vec![
+                        bc_api::KeyFillInfo::builder()
+                            .key("card".to_owned())
+                            .added(8)
+                            .present(9)
+                            .differing(10)
+                            .ambiguous(11)
+                            .merged(12)
+                            .reserved(13)
+                            .build()
+                    ])
+                    .build()
+            )
+        );
         assert_eq!(
             result.balance_checks,
             vec![bc_api::BalanceCheckInfo::from(&balance_check(

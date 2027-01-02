@@ -452,6 +452,7 @@ fn profiles(s: &mut Session<'_>) {
 }
 
 /// `import` and `sync`.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
 fn imports(s: &mut Session<'_>) {
     create_profile(s);
     s.show(&["import", "run", "--profile", "daily", "--dry-run"]);
@@ -463,6 +464,18 @@ fn imports(s: &mut Session<'_>) {
     let listed = s.ok(&["--json", "transaction", "list"]);
     let row = first_match(&listed, r#"transaction_[0-9a-z]{26}"[^{}]*"Cinema""#);
     let imported = first_id(&row, "transaction");
+
+    let config = std::fs::read_to_string(s.files.path().join("everyday.toml")).expect("config");
+    s.write(
+        "payee.toml",
+        &format!("{config}metadata_columns = [{{ key = \"payee\", column = \"Description\" }}]\n"),
+    );
+    s.ok(&["profile", "edit", "daily", "--config", "payee.toml"]);
+    let fill = ["import", "run", "--profile", "daily", "--fill-metadata"];
+    s.show(&[&fill[..], &["--dry-run"]].concat());
+    s.show(&fill);
+    s.ok(&[&["--json"], &fill[..]].concat());
+
     s.ok(&["transaction", "delete", &imported]);
     s.show(&["import", "rejected"]);
     s.ok(&["import", "rejected", "release", &imported]);

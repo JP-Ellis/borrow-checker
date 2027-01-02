@@ -1768,6 +1768,11 @@ export type ImportPreview = {
   balance_checks: Array<BalanceCheckInfo>,
   /** Diagnostics whose location matches no row. */
   other_diagnostics: Array<DiagnosticInfo>,
+  /**
+   * What the run would do with the metadata of rows already imported;
+   * `None` when it was not asked to fill any.
+   */
+  metadata_fill: MetadataFillInfo | null,
 };
 
 /** One import profile, as the list shows it. */
@@ -1847,6 +1852,11 @@ export type ImportResult = {
    * one entry per account and commodity series.
    */
   balance_checks: Array<BalanceCheckInfo>,
+  /**
+   * What the run did with the metadata of rows already imported; `None`
+   * when it was not asked to fill any.
+   */
+  metadata_fill: MetadataFillInfo | null,
   /** The pre-import snapshot's path, when the policy took one. */
   snapshot: string | null,
 };
@@ -1856,6 +1866,24 @@ export type IsoDate = string;
 
 /** An instant as an ISO 8601 string, such as `2026-01-31T09:30:00Z`. */
 export type IsoTimestamp = string;
+
+/** What a fill did with one metadata key. */
+export type KeyFillInfo = {
+  /** The key. */
+  key: string,
+  /** Transactions that gain it. */
+  added: number,
+  /** Transactions left alone because they hold it with the row's value. */
+  present: number,
+  /** Transactions left alone because they hold it with another value. */
+  differing: number,
+  /** Transactions skipped because an identical row may own the value. */
+  ambiguous: number,
+  /** Transactions skipped because a merge absorbed the row. */
+  merged: number,
+  /** Transactions skipped because the key is reserved for export. */
+  reserved: number,
+};
 
 /** What a commit would do with one leg. */
 export type LegFateInfo =
@@ -1978,6 +2006,21 @@ export type MetaValueDto =
   | { "timestamp": IsoTimestamp }
   | { "amount": Amount }
   | { "account": string };
+
+/**
+ * What a run did, or would do, with the metadata of rows already imported.
+ *
+ * Every count is a number of transactions. A transaction counts once for each
+ * key, its legs included, and one that gains the key anywhere counts as added.
+ */
+export type MetadataFillInfo = {
+  /** Transactions that gain at least one entry. */
+  transactions: number,
+  /** Of those, the reconciled ones. They stay reconciled. */
+  reconciled: number,
+  /** What became of each key the rows state, sorted by key. */
+  keys: Array<KeyFillInfo>,
+};
 
 /** A registered metadata key with the entries stored under it. */
 export type MetadataKeyUsage = {
@@ -2997,6 +3040,11 @@ export type SyncProfilesArgs = {
   profile?: string | null,
   /** Plan each profile and write nothing. */
   dry_run: boolean,
+  /**
+   * Add the metadata keys that rows already imported state and their
+   * transactions lack. Nothing stored changes or goes.
+   */
+  fill_metadata: boolean,
 };
 
 /** What `sync_profiles` did. */

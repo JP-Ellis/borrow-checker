@@ -113,7 +113,11 @@ impl Handle<bc_api::commands::SyncProfiles> for AppState {
         &self,
         args: bc_api::commands::SyncProfilesArgs,
     ) -> Result<Reply<bc_api::SyncReport>, BcError> {
-        let bc_api::commands::SyncProfilesArgs { profile, dry_run } = args;
+        let bc_api::commands::SyncProfilesArgs {
+            profile,
+            dry_run,
+            fill_metadata,
+        } = args;
         let selection =
             profile.map_or(bc_core::ImportSelection::All, bc_core::ImportSelection::One);
         let mode = if dry_run {
@@ -121,7 +125,11 @@ impl Handle<bc_api::commands::SyncProfiles> for AppState {
         } else {
             bc_core::ImportMode::Commit { expect: None }
         };
-        let report = self.engine.sync(selection, mode).await?;
+        let report = if fill_metadata {
+            self.engine.sync_filling_metadata(selection, mode).await?
+        } else {
+            self.engine.sync(selection, mode).await?
+        };
         Ok(Reply::new(bc_api::SyncReport::from(&report)))
     }
 }
