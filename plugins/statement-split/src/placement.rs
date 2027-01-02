@@ -3,9 +3,9 @@
 use bc_sdk::Date;
 use bc_sdk::MetaEntry;
 use bc_sdk::MetaValue;
+use bc_sdk::report::Transaction;
 
 use crate::calendar::Statement;
-use crate::classify::Classified;
 use crate::config::Config;
 
 /// What placed a transaction on its statement.
@@ -43,11 +43,10 @@ pub struct Placement {
 
 /// Places a transaction by its statement metadata, else its processed date,
 /// else its own date.
-pub fn place(classified: &Classified<'_>, config: &Config) -> Placement {
+pub fn place(transaction: &Transaction, config: &Config) -> Placement {
     let mut faults = Vec::new();
-    let transaction = classified.transaction;
 
-    if let Some(named) = statement_named(classified, &config.statement_key) {
+    if let Some(named) = statement_named(transaction, config) {
         if let Some(statement) = Statement::from_label(&named, config.close_day) {
             return Placement {
                 statement,
@@ -58,7 +57,7 @@ pub fn place(classified: &Classified<'_>, config: &Config) -> Placement {
         faults.push(PlacementFault::OverrideNotAMonth(named));
     }
 
-    let (date, by) = match processed_on(classified, &config.processed_key) {
+    let (date, by) = match processed_on(transaction, config) {
         Ok(Some(date)) => (date, PlacedBy::Processed),
         Ok(None) => (transaction.date, PlacedBy::TransactionDate),
         Err(fault) => {
@@ -81,26 +80,27 @@ fn values<'a>(metadata: &'a [MetaEntry], key: &str) -> impl Iterator<Item = &'a 
         .map(|entry| &entry.value)
 }
 
-/// The values filed under `key` on the card legs or, when none of them has one,
-/// on the transaction.
-fn filed<'a>(classified: &Classified<'a>, key: &str) -> Vec<&'a MetaValue> {
-    let on_legs: Vec<&MetaValue> = classified
-        .card_legs
+/// The values filed under `key` on the postings on the card, in any commodity,
+/// or, when none of them has one, on the transaction.
+fn filed<'a>(transaction: &'a Transaction, config: &Config, key: &str) -> Vec<&'a MetaValue> {
+    let on_legs: Vec<&MetaValue> = transaction
+        .postings
         .iter()
+        .filter(|posting| posting.account == config.account)
         .flat_map(|leg| values(&leg.metadata, key))
         .collect();
     if on_legs.is_empty() {
-        values(&classified.transaction.metadata, key).collect()
+        values(&transaction.metadata, key).collect()
     } else {
         on_legs
     }
 }
 
-/// The text of the distinct values filed under `key`, or `None` when there are
-/// none. Several values joined never read as a month, so none of them wins.
-fn statement_named(classified: &Classified<'_>, key: &str) -> Option<String> {
+/// The text of the distinct statement values, or `None` when there are none.
+/// Several values joined never read as a month, so none of them wins.
+fn statement_named(transaction: &Transaction, config: &Config) -> Option<String> {
     let mut named: Vec<String> = Vec::new();
-    for value in filed(classified, key) {
+    for value in filed(transaction, config, &config.statement_key) {
         let text = plain(value);
         if !named.contains(&text) {
             named.push(text);
@@ -126,10 +126,13 @@ fn plain(value: &MetaValue) -> String {
 }
 
 /// The date the bank processed the row.
-fn processed_on(classified: &Classified<'_>, key: &str) -> Result<Option<Date>, PlacementFault> {
+fn processed_on(
+    transaction: &Transaction,
+    config: &Config,
+) -> Result<Option<Date>, PlacementFault> {
     let mut processed = None;
     let mut disagrees = false;
-    for value in filed(classified, key) {
+    for value in filed(transaction, config, &config.processed_key) {
         let MetaValue::Date(date) = value else {
             return Err(PlacementFault::ProcessedNotADate);
         };
@@ -147,14 +150,11 @@ fn processed_on(classified: &Classified<'_>, key: &str) -> Result<Option<Date>, 
 mod tests {
     use bc_sdk::Amount;
     use bc_sdk::Decimal;
-    use bc_sdk::report::Transaction;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
     use super::*;
-    use crate::classify::classify;
     use crate::testing::Tx;
-    use crate::testing::account_types;
     use crate::testing::config;
     use crate::testing::tx;
 
@@ -172,10 +172,7 @@ mod tests {
     }
 
     fn placed(transaction: &Transaction) -> (String, PlacedBy, Vec<PlacementFault>) {
-        let config = config();
-        let classified = classify(transaction, &config, "AUD", &account_types(transaction))
-            .expect("the transaction has a card leg");
-        let placement = place(&classified, &config);
+        let placement = place(transaction, &config());
         (placement.statement.label(), placement.by, placement.faults)
     }
 
@@ -316,9 +313,7 @@ mod tests {
         config.processed_key = "Processed".to_owned();
         config.statement_key = "Statement".to_owned();
         let transaction = bought().meta(key, value).build();
-        let classified = classify(&transaction, &config, "AUD", &account_types(&transaction))
-            .expect("the transaction has a card leg");
 
-        assert_eq!(place(&classified, &config).by, by);
+        assert_eq!(place(&transaction, &config).by, by);
     }
 }

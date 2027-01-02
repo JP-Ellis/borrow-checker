@@ -94,6 +94,12 @@ impl Tx {
         self
     }
 
+    /// Makes the transaction the reversal of the one with this id.
+    pub fn reversing(mut self, id: &str) -> Self {
+        self.0.reverses = Some(id.to_owned());
+        self
+    }
+
     /// Files metadata on the transaction.
     pub fn meta(mut self, key: &str, value: MetaValue) -> Self {
         self.0.metadata.push(MetaEntry::new(key, value));
