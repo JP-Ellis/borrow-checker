@@ -40,6 +40,12 @@ const CARDS = [
     description: 'The new-transaction dialog: blank, seeded, loading, refused and failed.',
   },
   {
+    title: 'ReportChart',
+    path: '/__test/component/report-chart',
+    description:
+      'The charts of a report: each kind, one point, negative values, long axes and nothing to plot.',
+  },
+  {
     title: 'ReportNote',
     path: '/__test/component/report-note',
     description: 'A line of text from a report, in each tone.',

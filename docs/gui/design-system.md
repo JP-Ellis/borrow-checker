@@ -71,6 +71,8 @@ A report plugin returns a document of typed blocks, and a component in `web/src/
 
 **Report note** — a line of text in the colour of its tone, with an attention mark before `warn` and `bad`. Implemented: `web/src/lib/reports/ReportNote.svelte`.
 
+**Report chart** — bars, lines, areas, a pie or a split bar on `--bc-surface`, drawn as SVG with HTML labels. A 2px gap in the surface colour parts fills that touch. A share below 1.5% is drawn larger so that it shows, and the legend gives its true percentage. An untitled pie or split bar takes its series' name. A line has dashes of its own, and the legend names every series or share in the order it is drawn. A folded "Data" table holds the figures. Labels under the axis thin out to fit, and a plot with more bars than fit scrolls sideways. A chart with no series, no points or only zeros says `// nothing to plot`. Implemented: `web/src/lib/reports/chart/ReportChart.svelte`.
+
 **Report section** — a run of blocks, which folds when it has a title. Implemented: `web/src/lib/reports/ReportSection.svelte`.
 
 ### Navigation

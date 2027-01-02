@@ -4,8 +4,8 @@ import type { ReportCell, ReportChart, ReportDocument } from '#lib/api/generated
 /** How many `--bc-series-N` tokens there are. */
 export const SERIES_COUNT = 6;
 
-/** The plain text of a cell that names a share. */
-function shareLabel(cell: ReportCell): string {
+/** The plain text of a cell that names a share. It is the share's key in {@link seriesTokens}. */
+export function shareKey(cell: ReportCell): string {
   if (cell === 'empty') return '';
   if ('amount' in cell) return `${cell.amount.value} ${cell.amount.currency_code}`;
   return Object.values(cell)[0] ?? '';
@@ -14,7 +14,7 @@ function shareLabel(cell: ReportCell): string {
 /** What a chart gives one colour each: its shares, or else its series. */
 function chartLabels({ kind, series }: ReportChart): string[] {
   return kind === 'pie' || kind === 'split_bar'
-    ? series.flatMap(({ points }) => points.map(({ x }) => shareLabel(x)))
+    ? series.flatMap(({ points }) => points.map(({ x }) => shareKey(x)))
     : series.map(({ label }) => label);
 }
 
