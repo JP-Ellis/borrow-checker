@@ -185,7 +185,8 @@ fn a_disputed_and_an_undated_purchase_need_attention() {
 }
 
 /// Later statements join the overview as time passes, so this checks the rows
-/// of the first two and no more.
+/// of the first two and no more. The unpaid one gains a mark when the statement
+/// after it closes, so a mark at the end of a row is left out.
 #[test]
 fn the_overview_charts_and_tables_every_statement() {
     let ctx = ledger(PAYMENT);
@@ -207,7 +208,8 @@ fn the_overview_charts_and_tables_every_statement() {
         "2026-12 | 2026-12-29 | 475.00 AUD | 475.00 AUD | 0.00 AUD | Matches",
     ] {
         assert!(
-            rows.iter().any(|row| row == expected),
+            rows.iter()
+                .any(|row| row.strip_suffix(" !").unwrap_or(row) == expected),
             "no `{expected}` in: {output}"
         );
     }

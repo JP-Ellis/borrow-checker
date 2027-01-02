@@ -599,7 +599,7 @@ pub fn overview_report(history: &History, config: &Config, commodity: &str, toda
     } else {
         vec![
             overview_chart(&splits, config, commodity),
-            overview_table(&splits, commodity),
+            overview_table(&splits, config, commodity, today),
         ]
     };
 
@@ -665,18 +665,29 @@ fn overview_chart(splits: &[StatementSplit], config: &Config, commodity: &str) -
 /// # Arguments
 ///
 /// * `splits` - The statements, oldest first.
+/// * `config` - The config the splits were computed with.
 /// * `commodity` - The commodity of every figure in the splits.
+/// * `today` - The host's date.
 ///
 /// # Returns
 ///
-/// The table, latest statement first.
-fn overview_table(splits: &[StatementSplit], commodity: &str) -> Block {
+/// The table, latest statement first. An unpaid statement with something to pay
+/// is toned [`Tone::Warn`] once the next one has closed.
+fn overview_table(
+    splits: &[StatementSplit],
+    config: &Config,
+    commodity: &str,
+    today: Date,
+) -> Block {
     let column = |label: &str, align| Column::builder().label(label).align(align).build();
     let rows = splits.iter().rev().map(|split| {
         let figures = Figures { split, commodity };
         let largest = figures.largest_difference();
         let (status, tone) = if !split.paid() {
-            ("Not yet paid", Tone::Neutral)
+            let overdue =
+                !split.owes_nothing() && split.statement.next(config.close_day).close < today;
+            let tone = if overdue { Tone::Warn } else { Tone::Neutral };
+            (unpaid_status(split), tone)
         } else if !largest.is_zero() {
             ("Differs", Tone::Bad)
         } else if !split.attention.is_empty() {
@@ -827,6 +838,23 @@ fn warnings(split: &StatementSplit, causes: &[Cause<'_>], commodity: &str) -> Ve
 
 // MARK: Dates
 
+/// Says what an unpaid statement waits for.
+///
+/// # Arguments
+///
+/// * `split` - The split, which has no payment.
+///
+/// # Returns
+///
+/// `Nothing to pay` when no debt is left, or `Not yet paid`.
+fn unpaid_status(split: &StatementSplit) -> &'static str {
+    if split.owes_nothing() {
+        "Nothing to pay"
+    } else {
+        "Not yet paid"
+    }
+}
+
 /// Says when the statement was paid.
 ///
 /// # Arguments
@@ -837,12 +865,12 @@ fn warnings(split: &StatementSplit, causes: &[Cause<'_>], commodity: &str) -> Ve
 ///
 /// # Returns
 ///
-/// `Paid` with each day once, or `Not yet paid`.
+/// `Paid` with each day once, or the [`unpaid_status`].
 fn paid_on(split: &StatementSplit, with_years: bool) -> String {
     let mut days: Vec<Date> = split.payments.iter().map(|payment| payment.date).collect();
     days.dedup();
     if days.is_empty() {
-        return "Not yet paid".to_owned();
+        return unpaid_status(split).to_owned();
     }
     let close = split.statement.close;
     let days: Vec<String> = days
@@ -1708,6 +1736,46 @@ mod tests {
             (&row.cells[4], &row.cells[5], row.tone),
             (&money("0"), &text("Needs attention"), Tone::Warn)
         );
+    }
+
+    #[rstest]
+    #[case::closed_last((2027, 1, 2), december(), "2026-12", "Not yet paid", Tone::Neutral)]
+    #[case::on_the_next_close_day(
+        (2027, 1, 15), december(), "2026-12", "Not yet paid", Tone::Neutral
+    )]
+    #[case::after_the_next_close((2027, 1, 16), december(), "2026-12", "Not yet paid", Tone::Warn)]
+    #[case::empty((2027, 1, 16), november().into(), "2026-12", "Nothing to pay", Tone::Neutral)]
+    #[case::empty_after_an_unpaid_one(
+        (2027, 1, 16), december(), "2027-01", "Not yet paid", Tone::Neutral
+    )]
+    #[case::in_credit(
+        (2027, 1, 16),
+        vec![buying(processed((2026, 12, 3), "refund"), "-12.00")],
+        "2026-12", "Nothing to pay", Tone::Neutral
+    )]
+    #[case::covered_by_a_carried_credit(
+        (2027, 1, 16),
+        vec![
+            buying(processed((2026, 11, 3), "refund"), "-20.00"),
+            buying(processed((2026, 12, 3), "groceries"), "20.00"),
+        ],
+        "2026-12", "Nothing to pay", Tone::Neutral
+    )]
+    fn an_unpaid_statement_says_whether_a_payment_is_due(
+        #[case] today: (i32, u8, u8),
+        #[case] transactions: Vec<Tx>,
+        #[case] statement: &str,
+        #[case] status: &str,
+        #[case] tone: Tone,
+    ) {
+        let ledger = ledger_on(today, transactions);
+
+        let overview = run(&ledger, "overview").expect("the overview renders");
+        let report = run(&ledger, statement).expect("the statement renders");
+
+        let row = row(&overview, statement);
+        assert_eq!((&row.cells[5], row.tone), (&text(status), tone));
+        assert_eq!(report.subtitle.as_deref(), Some(status));
     }
 
     #[rstest]

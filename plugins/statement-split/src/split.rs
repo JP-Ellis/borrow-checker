@@ -181,6 +181,12 @@ impl StatementSplit {
     pub fn paid(&self) -> bool {
         !self.payments.is_empty()
     }
+
+    /// Whether the statement, with what earlier ones left unpaid, leaves no debt
+    /// for a payment to settle.
+    pub fn owes_nothing(&self) -> bool {
+        self.carried + self.expected_total() <= Decimal::ZERO
+    }
 }
 
 /// What a transaction adds to its statement.
