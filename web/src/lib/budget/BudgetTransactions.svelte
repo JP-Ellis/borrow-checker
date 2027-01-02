@@ -38,13 +38,13 @@ let expanded = $state<string | null>(null);
 
 let mounted = true;
 onDestroy(() => (mounted = false));
-/** A save that warned, until the list has reloaded. */
+/** The open row's last save if it warned, until the list has reloaded. */
 let warned = $state.raw<Saved>();
 
 function onsaved(saved: Saved) {
-  if (saved.warnings.length === 0) return;
-  if (mounted) warned = saved;
-  else showWarnings(saved);
+  const raised = saved.warnings.length > 0;
+  if (mounted && expanded === saved.id) warned = raised ? saved : undefined;
+  else if (raised) showWarnings(saved);
 }
 
 // The open editor shows what its own save raised.
