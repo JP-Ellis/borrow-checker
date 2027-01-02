@@ -10,6 +10,7 @@ import AttentionMark from '#lib/components/AttentionMark.svelte';
 import TagToken from '#lib/components/TagToken.svelte';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { cellIsNumeric, cellText, needsAttention } from './cell.ts';
+import Scroller from './Scroller.svelte';
 
 interface Props {
   table: ReportTable;
@@ -24,15 +25,6 @@ const currencies = useCurrencies();
 /** Whether any row has a mark, which takes a column of its own. */
 const marked = $derived(
   [...table.rows, table.footer].some((row) => row !== null && needsAttention(row.tone)),
-);
-
-let room = $state(0);
-let width = $state(0);
-/** What lets a keyboard scroll the table, while there is anything to scroll. */
-const scroller = $derived(
-  width > room
-    ? ({ role: 'region', tabindex: 0, 'aria-label': table.title ?? 'report table' } as const)
-    : {},
 );
 </script>
 
@@ -85,8 +77,8 @@ const scroller = $derived(
   </tr>
 {/snippet}
 
-<div class="wide" bind:clientWidth={room} {...scroller}>
-  <table bind:offsetWidth={width}>
+<Scroller label={table.title ?? 'report table'}>
+  <table>
     {#if table.title !== null}
       <caption>
         {table.title}
@@ -113,18 +105,10 @@ const scroller = $derived(
       </tfoot>
     {/if}
   </table>
-</div>
+</Scroller>
 
 <style lang="scss">
 @use 'mixins/focus';
-
-/* Scrolls the table in place of the whole page. */
-.wide {
-  overflow-x: auto;
-  contain: inline-size;
-
-  &:focus-visible { @include focus.focus-ring(-2px); }
-}
 
 table {
   width: 100%;
