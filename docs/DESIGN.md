@@ -104,6 +104,7 @@ The core owns two layers:
 | `asset_depreciations` | Projected read model — depreciation history per asset account |
 | `loan_terms` | Projected read model — loan terms per asset account |
 | `import_profiles` | Account-bound importer configurations |
+| `report_definitions` | Named report plugin configurations |
 | `meta` | Schema version, user preferences, last-sync cursor |
 
 **Event vocabulary:**
