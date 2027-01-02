@@ -30,6 +30,11 @@ mod classify;
 mod config;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "the report that attributes rows is not built")
+)]
+mod ownership;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the report that places rows is not built")
 )]
 mod placement;

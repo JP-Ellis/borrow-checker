@@ -82,6 +82,18 @@ impl Tx {
         self.push(account, None)
     }
 
+    /// Tags the transaction.
+    pub fn tag(mut self, tag: &str) -> Self {
+        self.0.tags.push(tag.to_owned());
+        self
+    }
+
+    /// Tags the latest leg.
+    pub fn leg_tag(mut self, tag: &str) -> Self {
+        self.latest().tags.push(tag.to_owned());
+        self
+    }
+
     /// Files metadata on the transaction.
     pub fn meta(mut self, key: &str, value: MetaValue) -> Self {
         self.0.metadata.push(MetaEntry::new(key, value));
