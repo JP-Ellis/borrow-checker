@@ -29,8 +29,9 @@ use crate::report_translate;
 
 /// A loaded report plugin.
 ///
-/// A call blocks the calling thread for up to 10 seconds, so make it from a
-/// thread that may block, such as one of `tokio::task::spawn_blocking`.
+/// A call blocks the calling thread, so make it from a thread that may block,
+/// such as one of `tokio::task::spawn_blocking`. It is stopped after 10 seconds,
+/// or when the ledger read running at that moment ends.
 #[non_exhaustive]
 pub struct PluginReporter {
     /// The stable plugin name queried from the component.

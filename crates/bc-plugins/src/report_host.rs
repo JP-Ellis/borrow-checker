@@ -40,7 +40,7 @@ pub(crate) mod bindings {
     wasmtime::component::bindgen!({
         path: "../bc-sdk/wit",
         world: "report",
-        imports: { "borrow-checker:sdk/ledger.settings": trappable },
+        imports: { "borrow-checker:sdk/ledger": trappable },
         with: {
             "borrow-checker:sdk/types": crate::host::bindings::borrow_checker::sdk::types,
             "borrow-checker:sdk/logger": crate::host::bindings::borrow_checker::sdk::logger,
@@ -49,11 +49,18 @@ pub(crate) mod bindings {
     });
 }
 
-/// How long one call into a plugin may take, host functions included.
+/// How long one call into a plugin may take, host functions included. A
+/// ledger read that has started runs to its end.
 const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// How many bytes the memories and tables of one call may hold.
 const MEMORY_LIMIT: usize = 256 << 20;
+
+/// How many dates one `balances` call may ask for.
+const MAX_BALANCE_DATES: usize = 4096;
+
+/// How many bytes the query of one `transactions` call may hold.
+const MAX_QUERY_BYTES: usize = 64 << 10;
 
 /// How often a running guest is made to check its clock.
 const TICK: Duration = Duration::from_millis(100);
@@ -88,11 +95,50 @@ pub(crate) struct ReportHostCtx {
 }
 
 impl ReportHostCtx {
+    /// Creates the data of a call that started at `started`.
+    fn new(plugin_name: &str, ledger: Option<Arc<dyn ReportLedger>>, started: Instant) -> Self {
+        Self {
+            table: ResourceTable::new(),
+            wasi: WasiCtxBuilder::new().build(),
+            plugin_name: plugin_name.to_owned(),
+            ledger,
+            memory: MemoryBudget::default(),
+            started,
+        }
+    }
+
     /// The ledger, or the error a plugin gets for reading it where it may not.
     fn ledger(&self) -> Result<&dyn ReportLedger, ReportLedgerError> {
         self.ledger.as_deref().ok_or_else(|| {
             ReportLedgerError::Other("the ledger cannot be read from this call".to_owned())
         })
+    }
+
+    /// How long the call may still run.
+    fn time_left(&self) -> Duration {
+        TIME_LIMIT.saturating_sub(self.started.elapsed())
+    }
+
+    /// Fails a call that has no time left.
+    ///
+    /// The epoch cannot stop a read once it runs, so each read checks first.
+    fn check_time(&self) -> wasmtime::Result<()> {
+        if self.time_left().is_zero() {
+            return Err(LimitExceeded::Time.into());
+        }
+        Ok(())
+    }
+
+    /// Answers a guest's read of the ledger. The outer error ends the call.
+    fn read<T>(
+        &self,
+        read: impl FnOnce(&dyn ReportLedger) -> Result<T, ReportLedgerError>,
+    ) -> wasmtime::Result<Result<T, ledger::LedgerError>> {
+        self.check_time()?;
+        Ok(self
+            .ledger()
+            .and_then(read)
+            .map_err(report_translate::ledger_error_to_wit))
     }
 }
 
@@ -117,28 +163,30 @@ impl ledger::Host for ReportHostCtx {
     fn transactions(
         &mut self,
         query: String,
-    ) -> Result<Vec<ledger::Transaction>, ledger::LedgerError> {
-        self.ledger()
-            .and_then(|ledger| ledger.transactions(&query))
-            .and_then(|found| {
-                found
-                    .iter()
-                    .map(report_translate::transaction_to_wit)
-                    .collect()
-            })
-            .map_err(report_translate::ledger_error_to_wit)
+    ) -> wasmtime::Result<Result<Vec<ledger::Transaction>, ledger::LedgerError>> {
+        if query.len() > MAX_QUERY_BYTES {
+            return Ok(Err(ledger::LedgerError::Other(format!(
+                "a query takes at most {MAX_QUERY_BYTES} bytes, not {}",
+                query.len()
+            ))));
+        }
+        self.read(|ledger| {
+            ledger
+                .transactions(&query)?
+                .iter()
+                .map(report_translate::transaction_to_wit)
+                .collect()
+        })
     }
 
-    fn accounts(&mut self) -> Result<Vec<ledger::Account>, ledger::LedgerError> {
-        self.ledger()
-            .and_then(ReportLedger::accounts)
-            .and_then(|accounts| {
-                accounts
-                    .into_iter()
-                    .map(report_translate::account_to_wit)
-                    .collect()
-            })
-            .map_err(report_translate::ledger_error_to_wit)
+    fn accounts(&mut self) -> wasmtime::Result<Result<Vec<ledger::Account>, ledger::LedgerError>> {
+        self.read(|ledger| {
+            ledger
+                .accounts()?
+                .into_iter()
+                .map(report_translate::account_to_wit)
+                .collect()
+        })
     }
 
     fn balances(
@@ -146,33 +194,34 @@ impl ledger::Host for ReportHostCtx {
         account: String,
         dates: Vec<ledger::Date>,
         subtree: bool,
-    ) -> Result<Vec<ledger::DatedBalance>, ledger::LedgerError> {
-        let read = || {
+    ) -> wasmtime::Result<Result<Vec<ledger::DatedBalance>, ledger::LedgerError>> {
+        if dates.len() > MAX_BALANCE_DATES {
+            return Ok(Err(ledger::LedgerError::Other(format!(
+                "a balance read takes at most {MAX_BALANCE_DATES} dates, not {}",
+                dates.len()
+            ))));
+        }
+        self.read(|ledger| {
             let days = dates
                 .into_iter()
                 .map(report_translate::date_from_wit)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(ReportLedgerError::Other)?;
-            self.ledger()?.balances(&account, &days, subtree)
-        };
-        read()
-            .map(|balances| {
-                balances
-                    .iter()
-                    .map(report_translate::dated_balance_to_wit)
-                    .collect()
-            })
-            .map_err(report_translate::ledger_error_to_wit)
+            Ok(ledger
+                .balances(&account, &days, subtree)?
+                .iter()
+                .map(report_translate::dated_balance_to_wit)
+                .collect())
+        })
     }
 
-    fn tags(&mut self) -> Result<Vec<String>, ledger::LedgerError> {
-        self.ledger()
-            .and_then(ReportLedger::tags)
-            .map_err(report_translate::ledger_error_to_wit)
+    fn tags(&mut self) -> wasmtime::Result<Result<Vec<String>, ledger::LedgerError>> {
+        self.read(ReportLedger::tags)
     }
 
     /// Traps without a ledger, because the WIT function has no error.
     fn settings(&mut self) -> wasmtime::Result<ledger::LedgerSettings> {
+        self.check_time()?;
         Ok(report_translate::settings_to_wit(
             &self.ledger()?.settings(),
         ))
@@ -229,8 +278,7 @@ impl ResourceLimiter for MemoryBudget {
 // when the call has no time left.
 impl poll::Host for ReportHostCtx {
     fn poll(&mut self, mut in_: Vec<Resource<DynPollable>>) -> wasmtime::Result<Vec<u32>> {
-        let left = TIME_LIMIT.saturating_sub(self.started.elapsed());
-        let nanos = u64::try_from(left.as_nanos())?;
+        let nanos = u64::try_from(self.time_left().as_nanos())?;
         let timeout = self.clocks().subscribe_duration(nanos)?;
         let timeout_index = u32::try_from(in_.len())?;
         in_.push(Resource::new_borrow(timeout.rep()));
@@ -323,14 +371,7 @@ where
 {
     let guest = move || {
         let started = Instant::now();
-        let ctx = ReportHostCtx {
-            table: ResourceTable::new(),
-            wasi: WasiCtxBuilder::new().build(),
-            plugin_name: plugin_name.to_owned(),
-            ledger,
-            memory: MemoryBudget::default(),
-            started,
-        };
+        let ctx = ReportHostCtx::new(plugin_name, ledger, started);
         let mut store = Store::new(engine, ctx);
         store.limiter(|data| &mut data.memory);
         store.set_epoch_deadline(1);
@@ -359,4 +400,179 @@ where
             Err(payload) => std::panic::resume_unwind(payload),
         }
     })
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::sync::Mutex;
+
+    use bc_core::report_plugin::DatedBalance;
+    use bc_core::report_plugin::LedgerAccount;
+    use bc_core::report_plugin::LedgerSettings;
+    use bc_core::report_plugin::LedgerTransaction;
+    use bc_models::CommodityCode;
+    use jiff::civil::Date;
+    use jiff::civil::date;
+    use pretty_assertions::assert_eq;
+    use rstest::rstest;
+    use wasmtime::component::Component;
+
+    use super::ledger::Host as _;
+    use super::*;
+    use crate::plugin_reporter;
+
+    /// An empty ledger that logs the functions it is asked.
+    #[derive(Default)]
+    struct LoggingLedger(Mutex<Vec<&'static str>>);
+
+    impl LoggingLedger {
+        fn record(&self, call: &'static str) {
+            self.0.lock().expect("no call panicked").push(call);
+        }
+
+        fn calls(&self) -> Vec<&'static str> {
+            self.0.lock().expect("no call panicked").clone()
+        }
+    }
+
+    impl ReportLedger for LoggingLedger {
+        fn transactions(&self, _: &str) -> Result<Vec<LedgerTransaction>, ReportLedgerError> {
+            self.record("transactions");
+            Ok(vec![])
+        }
+
+        fn accounts(&self) -> Result<Vec<LedgerAccount>, ReportLedgerError> {
+            self.record("accounts");
+            Ok(vec![])
+        }
+
+        fn balances(
+            &self,
+            _: &str,
+            _: &[Date],
+            _: bool,
+        ) -> Result<Vec<DatedBalance>, ReportLedgerError> {
+            self.record("balances");
+            Ok(vec![])
+        }
+
+        fn tags(&self) -> Result<Vec<String>, ReportLedgerError> {
+            self.record("tags");
+            Ok(vec![])
+        }
+
+        fn settings(&self) -> LedgerSettings {
+            self.record("settings");
+            LedgerSettings::builder()
+                .today(date(2026, 8, 15))
+                .display_commodity(CommodityCode::new("AUD"))
+                .financial_year_start_month(7)
+                .financial_year_start_day(1)
+                .build()
+        }
+    }
+
+    fn call_started_at(started: Instant) -> (Arc<LoggingLedger>, ReportHostCtx) {
+        let ledger = Arc::new(LoggingLedger::default());
+        let shared = Arc::<LoggingLedger>::clone(&ledger);
+        (ledger, ReportHostCtx::new("test", Some(shared), started))
+    }
+
+    #[rstest]
+    #[case::at_the_limit(4096, Ok(vec![]), &["balances"])]
+    #[case::over_the_limit(
+        4097,
+        Err("a balance read takes at most 4096 dates, not 4097"),
+        &[]
+    )]
+    fn balances_bounds_its_dates(
+        #[case] count: usize,
+        #[case] expected: Result<Vec<ledger::DatedBalance>, &str>,
+        #[case] calls: &[&str],
+    ) {
+        let (ledger, mut ctx) = call_started_at(Instant::now());
+        let day = ledger::Date {
+            year: 2026_i32,
+            month: 8,
+            day: 1,
+        };
+        let answer = ctx
+            .balances("Assets:Bank".to_owned(), vec![day; count], false)
+            .expect("the call has time left");
+        assert_eq!(
+            answer,
+            expected.map_err(|message| ledger::LedgerError::Other(message.to_owned()))
+        );
+        assert_eq!(ledger.calls(), calls);
+    }
+
+    #[rstest]
+    #[case::at_the_limit(64 << 10_i32, Ok(vec![]), &["transactions"])]
+    #[case::over_the_limit(
+        (64 << 10_i32) + 1,
+        Err("a query takes at most 65536 bytes, not 65537"),
+        &[]
+    )]
+    fn transactions_bounds_its_query(
+        #[case] length: usize,
+        #[case] expected: Result<Vec<ledger::Transaction>, &str>,
+        #[case] calls: &[&str],
+    ) {
+        let (ledger, mut ctx) = call_started_at(Instant::now());
+        let answer = ctx
+            .transactions("q".repeat(length))
+            .expect("the call has time left");
+        assert_eq!(
+            answer,
+            expected.map_err(|message| ledger::LedgerError::Other(message.to_owned()))
+        );
+        assert_eq!(ledger.calls(), calls);
+    }
+
+    #[rstest]
+    #[case::transactions(|ctx: &mut ReportHostCtx| ctx.transactions("q".to_owned()).map(drop))]
+    #[case::accounts(|ctx: &mut ReportHostCtx| ctx.accounts().map(drop))]
+    #[case::balances(|ctx: &mut ReportHostCtx| ctx.balances("a".to_owned(), vec![], false).map(drop))]
+    #[case::tags(|ctx: &mut ReportHostCtx| ctx.tags().map(drop))]
+    #[case::settings(|ctx: &mut ReportHostCtx| ctx.settings().map(drop))]
+    fn an_expired_call_starts_no_read(
+        #[case] read: fn(&mut ReportHostCtx) -> wasmtime::Result<()>,
+    ) {
+        let started = Instant::now()
+            .checked_sub(TIME_LIMIT)
+            .expect("the clock has run for longer than one call");
+        let (ledger, mut ctx) = call_started_at(started);
+        let error = read(&mut ctx).expect_err("the call has no time left");
+        assert_eq!(error.downcast_ref(), Some(&LimitExceeded::Time));
+        assert_eq!(ledger.calls(), Vec::<&str>::new());
+    }
+
+    /// A report plugin that loops as soon as it is instantiated.
+    const ENDLESS_START: &str = r#"
+        (component
+          (core module $m
+            (func $spin (loop (br 0)))
+            (func (export "f"))
+            (start $spin))
+          (core instance $i (instantiate $m))
+          (func $f (canon lift (core func $i "f")))
+          (instance $reporter
+            (export "sdk-abi" (func $f))
+            (export "name" (func $f))
+            (export "validate" (func $f))
+            (export "describe" (func $f))
+            (export "run" (func $f)))
+          (export "borrow-checker:sdk/reporter@0.1.0" (instance $reporter)))
+    "#;
+
+    #[test]
+    fn a_probe_that_never_returns_hits_the_time_limit() {
+        let engine = engine().expect("the engine is created");
+        let binary = wat::parse_str(ENDLESS_START).expect("the text parses");
+        let component = Component::new(&engine, binary).expect("the component compiles");
+        let linker = linker(&engine).expect("the linker is created");
+        let error = plugin_reporter::probe(&component, &linker).expect_err("the probe is stopped");
+        assert_eq!(error.downcast_ref(), Some(&LimitExceeded::Time));
+    }
 }
