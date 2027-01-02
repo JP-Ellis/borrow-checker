@@ -69,6 +69,8 @@ use crate::import::declare;
 use crate::import::declare::Declared;
 use crate::import::declare::DeclaredAccount;
 use crate::import::declare::Writes;
+use crate::import::fill;
+use crate::import::fill::MetadataFill;
 use crate::import_drift::BalanceCheck;
 use crate::import_drift::Movement;
 use crate::import_drift::drift_checks;
@@ -176,6 +178,9 @@ pub struct ImportOutcome {
     /// does not resolve names the path and code as the source states them.
     /// Sorted by account path, then commodity code.
     pub balance_checks: Vec<BalanceCheck>,
+    /// What the run did with the metadata of rows already imported, or `None`
+    /// when it was not asked to fill any.
+    pub metadata_fill: Option<MetadataFill>,
     /// Each source the importer read, and whether it parsed, in read order.
     ///
     /// A failed source contributed no row, so nothing above counts what it
@@ -316,6 +321,9 @@ pub struct ImportPlan {
     /// copies of entries in [`Self::diagnostics`], which stays the complete
     /// list.
     pub rows: Vec<PlannedRow>,
+    /// What the run would do with the metadata of rows already imported.
+    /// Mirrors [`ImportOutcome::metadata_fill`].
+    pub metadata_fill: Option<MetadataFill>,
     /// Each source the importer read, and whether it parsed, in read order.
     /// Mirrors [`ImportOutcome::sources`]; a failed source is a blocker.
     pub sources: Vec<SourceOutcome>,
@@ -1308,6 +1316,8 @@ impl std::error::Error for Abort {
 /// * `importer` - Stable importer name, recorded on the batch.
 /// * `declarations` - Account declarations in source order.
 /// * `raws` - Parsed transactions in document order.
+/// * `fill_metadata` - Whether to add the metadata keys that rows already
+///   imported state and their transactions lack; see [`MetadataFill`].
 ///
 /// # Returns
 ///
@@ -1335,6 +1345,7 @@ pub async fn execute_import(
     importer: &str,
     declarations: &[Declaration],
     raws: &[RawTransaction],
+    fill_metadata: bool,
 ) -> Result<ImportOutcome, Abort> {
     let mut sink = Commit {
         transactions,
@@ -1355,6 +1366,7 @@ pub async fn execute_import(
         importer,
         declarations,
         raws,
+        fill_metadata,
     )
     .await
     {
@@ -1392,6 +1404,7 @@ pub async fn execute_import(
         diagnostics: run.counts.diagnostics,
         warnings: run.counts.warnings,
         balance_checks: run.balance_checks,
+        metadata_fill: run.metadata_fill,
         sources: Vec::new(),
     })
 }
@@ -1434,6 +1447,8 @@ pub async fn execute_import(
 /// * `importer` - Stable importer name a real run would record on its batch.
 /// * `declarations` - Account declarations in source order.
 /// * `raws` - Parsed transactions in document order.
+/// * `fill_metadata` - Whether the run would fill metadata, as for
+///   [`execute_import`].
 ///
 /// # Returns
 ///
@@ -1460,6 +1475,7 @@ pub async fn plan_import(
     importer: &str,
     declarations: &[Declaration],
     raws: &[RawTransaction],
+    fill_metadata: bool,
 ) -> BcResult<ImportPlan> {
     let mut sink = Plan::default();
     let run = run_with(
@@ -1474,6 +1490,7 @@ pub async fn plan_import(
         importer,
         declarations,
         raws,
+        fill_metadata,
     )
     .await?;
 
@@ -1496,6 +1513,7 @@ pub async fn plan_import(
         warnings: run.counts.warnings,
         balance_checks: run.balance_checks,
         rows: run.rows,
+        metadata_fill: run.metadata_fill,
         sources: Vec::new(),
     })
 }
@@ -1520,6 +1538,8 @@ struct Run {
     rows: Vec<PlannedRow>,
     /// One check per balance series, sorted by key.
     balance_checks: Vec<BalanceCheck>,
+    /// What the run did with metadata on rows already imported, when asked.
+    metadata_fill: Option<MetadataFill>,
 }
 
 /// Runs the whole import pipeline, sending every write to `sink`.
@@ -1545,6 +1565,7 @@ struct Run {
 /// * `importer` - Stable importer name, recorded on the batch.
 /// * `declarations` - Account declarations in source order.
 /// * `raws` - Parsed transactions in document order.
+/// * `fill_metadata` - Whether to fill metadata on rows already imported.
 ///
 /// # Returns
 ///
@@ -1571,6 +1592,7 @@ async fn run_with<S>(
     importer: &str,
     declarations: &[Declaration],
     raws: &[RawTransaction],
+    fill_metadata: bool,
 ) -> BcResult<Run>
 where
     S: Sink,
@@ -1614,16 +1636,15 @@ where
         accounts: &resolver,
         existing: sources.existing_legs(&touched_accounts(&planned)).await?,
         tags: tag_pass.ids,
+        filler: fill_metadata.then(|| Filler::new(raws, &planned)),
         sink: &mut *sink,
     };
 
     let mut counts = Counts::default();
-    let mut missing = Missing {
-        accounts: declared.unresolved_accounts,
-        commodities: declared.unresolved_commodities,
-        warned_accounts: BTreeSet::new(),
-        warned_commodities: BTreeSet::new(),
-    };
+    let mut missing = Missing::new(
+        declared.unresolved_accounts,
+        declared.unresolved_commodities,
+    );
     let mut resolution_diagnostics: Vec<Vec<Diagnostic>> = Vec::with_capacity(raws.len());
     for ((raw, legs), skips) in raws.iter().zip(&planned).zip(pass.skips) {
         // `write_row` skips a rejected row whole, so the legs that did not
@@ -1642,8 +1663,6 @@ where
         }
         resolution_diagnostics.push(noted_since(&counts.diagnostics, mark));
     }
-    let unresolved_accounts: Vec<String> = missing.accounts.into_iter().collect();
-    let unresolved_commodities: Vec<String> = missing.commodities.into_iter().collect();
     // Declarations ran first, then the tag pre-pass, so their diagnostics and
     // warnings precede the resolution pass's.
     let mut diagnostics = declared.diagnostics;
@@ -1667,6 +1686,7 @@ where
             .extend(noted_since(&counts.diagnostics, mark));
         reports.push(row);
     }
+    let metadata_fill = writer.filler.map(|filler| filler.tally.into());
     attach_by_location(&mut reports, &tag_pass.diagnostics);
 
     // Drift findings follow every row-level warning and are never deduped.
@@ -1687,10 +1707,11 @@ where
         created_tags: tag_pass.created,
         created_accounts: declared.created,
         declared: declared.applied,
-        unresolved_accounts,
-        unresolved_commodities,
+        unresolved_accounts: missing.accounts.into_iter().collect(),
+        unresolved_commodities: missing.commodities.into_iter().collect(),
         rows: reports,
         balance_checks,
+        metadata_fill,
     })
 }
 
@@ -1709,6 +1730,25 @@ struct Missing {
 }
 
 impl Missing {
+    /// Starts the worklists from the names the declarations lacked.
+    ///
+    /// # Arguments
+    ///
+    /// * `accounts` - Account paths naming no account.
+    /// * `commodities` - Codes naming no registered commodity.
+    ///
+    /// # Returns
+    ///
+    /// The worklists, with nothing logged yet.
+    fn new(accounts: BTreeSet<String>, commodities: BTreeSet<String>) -> Self {
+        Self {
+            accounts,
+            commodities,
+            warned_accounts: BTreeSet::new(),
+            warned_commodities: BTreeSet::new(),
+        }
+    }
+
     /// Charges one skip to the run and adds the name it lacked, if any, to the
     /// matching worklist.
     ///
@@ -2816,6 +2856,30 @@ trait Sink {
         adoptions: &[(PostingId, &LegPlan)],
     ) -> BcResult<Vec<Warning>>;
 
+    /// Adds the metadata a row states to the transaction an earlier run
+    /// imported it as, where that transaction lacks it.
+    ///
+    /// # Arguments
+    ///
+    /// * `pool` - The pool to read and write through.
+    /// * `owner` - The transaction to fill.
+    /// * `stated` - What the row states for it and its legs.
+    ///
+    /// # Returns
+    ///
+    /// What was added, or would be, and what was left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::BcError`] on query or insert failure, a missing
+    /// transaction included.
+    async fn fill(
+        &mut self,
+        pool: &sqlx::SqlitePool,
+        owner: &TransactionId,
+        stated: &[fill::Stated],
+    ) -> BcResult<fill::Decision>;
+
     /// Records the run's totals against the batch, if it opened one.
     ///
     /// # Arguments
@@ -3042,6 +3106,15 @@ impl Sink for Commit<'_> {
         db_tx.commit().await?;
         fold_attached(&mut self.movement, owner_date, stored, postings, insertions);
         Ok(warnings)
+    }
+
+    async fn fill(
+        &mut self,
+        pool: &sqlx::SqlitePool,
+        owner: &TransactionId,
+        stated: &[fill::Stated],
+    ) -> BcResult<fill::Decision> {
+        fill::write(pool, self.batch()?, owner, stated).await
     }
 
     fn movement(&self) -> &Movement {
@@ -3396,6 +3469,18 @@ impl Sink for Plan {
         ready(Ok(Vec::new()))
     }
 
+    /// Decides what would be added, and adds nothing.
+    async fn fill(
+        &mut self,
+        pool: &sqlx::SqlitePool,
+        owner: &TransactionId,
+        stated: &[fill::Stated],
+    ) -> BcResult<fill::Decision> {
+        let mut conn = pool.acquire().await?;
+        let (_, decision) = fill::plan(&mut conn, owner, stated).await?;
+        Ok(decision)
+    }
+
     /// Closes no batch, because none was opened.
     fn close_batch(
         &self,
@@ -3408,6 +3493,160 @@ impl Sink for Plan {
     fn movement(&self) -> &Movement {
         &self.movement
     }
+}
+
+/// The rows of a run as a metadata fill needs them, with its running totals.
+struct Filler<'run> {
+    /// Every planned leg of the run with the row it came from, keyed by
+    /// `(account id string, fingerprint)`. Legs under one key differ only in
+    /// their occurrence.
+    twins: HashMap<(String, String), Vec<(&'run RawTransaction, &'run LegPlan)>>,
+    /// What the fill has decided so far.
+    tally: fill::Tally,
+}
+
+impl<'run> Filler<'run> {
+    /// Indexes the run's legs.
+    ///
+    /// # Arguments
+    ///
+    /// * `raws` - Parsed transactions in document order.
+    /// * `planned` - Their planned legs, index-aligned with `raws`.
+    ///
+    /// # Returns
+    ///
+    /// The index, with nothing tallied.
+    fn new(raws: &'run [RawTransaction], planned: &'run [Vec<LegPlan>]) -> Self {
+        let mut twins: HashMap<_, Vec<_>> = HashMap::new();
+        for (raw, legs) in raws.iter().zip(planned) {
+            for leg in legs {
+                twins
+                    .entry((leg.account_id.to_string(), leg.fingerprint.clone()))
+                    .or_default()
+                    .push((raw, leg));
+            }
+        }
+        Self {
+            twins,
+            tally: fill::Tally::default(),
+        }
+    }
+
+    /// Reports whether `leg` and its identical legs all satisfy `agrees`, and
+    /// the source still lists every one of them that is stored.
+    ///
+    /// The occurrence of an identical leg follows document order, which a
+    /// bank may change between exports. What they all state belongs to each
+    /// of them whatever the order. A stored leg the source no longer lists
+    /// may state something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `leg` - The leg in question.
+    /// * `existing` - The stored legs, as [`Writer::existing`] holds them.
+    /// * `agrees` - Whether an identical leg, and its row, state the same.
+    ///
+    /// # Returns
+    ///
+    /// `true` if what `leg` states cannot belong to another stored leg.
+    fn is_certain(
+        &self,
+        leg: &LegPlan,
+        existing: &HashMap<(String, String), Vec<StoredLeg>>,
+        agrees: impl Fn(&RawTransaction, &LegPlan) -> bool,
+    ) -> bool {
+        let slot = (leg.account_id.to_string(), leg.fingerprint.clone());
+        let listed = self.twins.get(&slot).map_or(&[][..], Vec::as_slice);
+        existing.get(&slot).map_or(0, Vec::len) <= listed.len()
+            && listed.iter().all(|(raw, twin)| agrees(raw, twin))
+    }
+
+    /// Returns what a row states for its transaction.
+    ///
+    /// One leg that is certain to be the row's own settles a key.
+    ///
+    /// # Arguments
+    ///
+    /// * `raw` - The row.
+    /// * `legs` - Its legs that place it on the transaction.
+    /// * `existing` - The stored legs, as [`Writer::existing`] holds them.
+    /// * `entries` - The row's own metadata, resolved.
+    ///
+    /// # Returns
+    ///
+    /// The entries, with the keys an identical row may own instead.
+    fn row_states(
+        &self,
+        raw: &RawTransaction,
+        legs: &[&LegPlan],
+        existing: &HashMap<(String, String), Vec<StoredLeg>>,
+        entries: Metadata,
+    ) -> fill::Stated {
+        let is_own = |key: &MetaKey| {
+            legs.iter().any(|leg| {
+                self.is_certain(leg, existing, |twin, _| {
+                    stated_under(&twin.metadata, key).eq(stated_under(&raw.metadata, key))
+                })
+            })
+        };
+        fill::Stated {
+            posting: None,
+            ambiguous: raw
+                .metadata
+                .iter()
+                .map(|entry| &entry.key)
+                .filter(|key| !is_own(key))
+                .cloned()
+                .collect(),
+            entries,
+        }
+    }
+
+    /// Returns what a row states for the posting of one of its legs.
+    ///
+    /// # Arguments
+    ///
+    /// * `posting` - The posting the leg was imported as.
+    /// * `leg` - The leg.
+    /// * `existing` - The stored legs, as [`Writer::existing`] holds them.
+    ///
+    /// # Returns
+    ///
+    /// The entries, with the keys an identical leg may own instead.
+    fn leg_states(
+        &self,
+        posting: &PostingId,
+        leg: &LegPlan,
+        existing: &HashMap<(String, String), Vec<StoredLeg>>,
+    ) -> fill::Stated {
+        let is_own = |key: &MetaKey| {
+            self.is_certain(leg, existing, |_, twin| {
+                twin.metadata.get_all(key).eq(leg.metadata.get_all(key))
+            })
+        };
+        fill::Stated {
+            posting: Some(posting.clone()),
+            ambiguous: leg
+                .metadata
+                .iter()
+                .map(MetaEntry::key)
+                .filter(|key| !is_own(key))
+                .cloned()
+                .collect(),
+            entries: leg.metadata.clone(),
+        }
+    }
+}
+
+/// Returns the values `entries` state under `key`, in order.
+fn stated_under<'raw>(
+    entries: &'raw [RawMetaEntry],
+    key: &'raw MetaKey,
+) -> impl Iterator<Item = &'raw RawMetaValue> {
+    entries
+        .iter()
+        .filter(move |entry| entry.key == *key)
+        .map(|entry| &entry.value)
 }
 
 /// The write half of an import run: everything the per-row decision needs.
@@ -3426,6 +3665,8 @@ struct Writer<'svc, S> {
     existing: HashMap<(String, String), Vec<StoredLeg>>,
     /// Rendered-path → tag-ID map from the run's pre-pass.
     tags: HashMap<String, TagId>,
+    /// The metadata fill, when the run was asked for one.
+    filler: Option<Filler<'svc>>,
     /// Where this run's writes go.
     sink: &'svc mut S,
 }
@@ -3509,7 +3750,15 @@ where
                         stored: owner_of_leg.is_some(),
                     })
                     .collect();
-                self.attach(raw, &candidates, owner, counts).await?
+                let (fate, adopted) = self.attach(raw, &candidates, owner, counts).await?;
+                if matches!(
+                    fate,
+                    RowFate::Attach { .. } | RowFate::AlreadyImported { .. }
+                ) {
+                    self.fill(raw, legs, &slots, &adopted, owner, counts)
+                        .await?;
+                }
+                fate
             }
             conflicting => {
                 // Only the legs that are not already stored are lost; the ones
@@ -3691,7 +3940,7 @@ where
     ///
     /// # Returns
     ///
-    /// What became of the row.
+    /// What became of the row, and the postings it adopted with their legs.
     ///
     /// # Errors
     ///
@@ -3701,18 +3950,21 @@ where
         reason = "the lookups, corroboration, logging and write are one decision whose \
                   exits each name the row's fate"
     )]
-    async fn attach(
+    async fn attach<'leg>(
         &mut self,
         raw: &RawTransaction,
-        candidates: &[Candidate<'_>],
+        candidates: &[Candidate<'leg>],
         owner: &TransactionId,
         counts: &mut Counts,
-    ) -> BcResult<RowFate> {
+    ) -> BcResult<(RowFate, Vec<(PostingId, &'leg LegPlan)>)> {
         let unstored = candidates.iter().filter(|c| !c.stored).count();
         if unstored == 0 {
-            return Ok(RowFate::AlreadyImported {
-                owner: owner.clone(),
-            });
+            return Ok((
+                RowFate::AlreadyImported {
+                    owner: owner.clone(),
+                },
+                Vec::new(),
+            ));
         }
 
         // Both lookups precede any write *of this row*, but not of the run: they
@@ -3752,7 +4004,7 @@ where
             counts,
         )?
         else {
-            return Ok(RowFate::Skipped(SkipCause::RowLocalFailure));
+            return Ok((RowFate::Skipped(SkipCause::RowLocalFailure), Vec::new()));
         };
 
         let Some(Corroborated {
@@ -3772,7 +4024,7 @@ where
                 format!("transaction {owner}"),
             );
             counts.charge(SkipCause::FailedCorroboration, unstored);
-            return Ok(RowFate::Skipped(SkipCause::FailedCorroboration));
+            return Ok((RowFate::Skipped(SkipCause::FailedCorroboration), Vec::new()));
         };
 
         // Appending a leg to a balanced, reconciled transaction unbalances it.
@@ -3836,14 +4088,96 @@ where
             counts,
         )?
         else {
-            return Ok(RowFate::Skipped(SkipCause::RowLocalFailure));
+            return Ok((RowFate::Skipped(SkipCause::RowLocalFailure), Vec::new()));
         };
         counts.push_warnings(warnings);
 
         counts.attached_postings = counts.attached_postings.saturating_add(unstored);
-        Ok(RowFate::Attach {
-            owner: owner.clone(),
-        })
+        Ok((
+            RowFate::Attach {
+                owner: owner.clone(),
+            },
+            adoptions,
+        ))
+    }
+
+    /// Adds the metadata keys that `raw` states and the transaction it was
+    /// imported as lacks. Does nothing unless the run was asked to fill.
+    ///
+    /// Only legs that an earlier run stored, or that this one adopted, are
+    /// filled. A leg this run inserted brought its metadata with it, and a
+    /// leg the user deleted has nowhere to put any.
+    ///
+    /// # Arguments
+    ///
+    /// * `raw` - The document transaction.
+    /// * `legs` - Its planned legs.
+    /// * `slots` - What held each leg's slot before the run, index-aligned
+    ///   with `legs`.
+    /// * `adopted` - The postings this run adopted, with their legs.
+    /// * `owner` - The transaction the row was imported as.
+    /// * `counts` - Run totals, for a failure local to the row.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::BcError`] on query or insert failure.
+    async fn fill(
+        &mut self,
+        raw: &RawTransaction,
+        legs: &[LegPlan],
+        slots: &[Option<StoredLeg>],
+        adopted: &[(PostingId, &LegPlan)],
+        owner: &TransactionId,
+        counts: &mut Counts,
+    ) -> BcResult<()> {
+        let Some(filler) = &self.filler else {
+            return Ok(());
+        };
+        if raw.metadata.is_empty() && legs.iter().all(|leg| leg.metadata.is_empty()) {
+            return Ok(());
+        }
+        // The legs that place the row on `owner`: all but the deleted ones.
+        let placed: Vec<(&LegPlan, Option<&PostingId>)> = legs
+            .iter()
+            .zip(slots)
+            .filter_map(|(leg, slot)| match slot {
+                None => Some((leg, None)),
+                Some(stored) => stored.posting.as_ref().map(|posting| (leg, Some(posting))),
+            })
+            .collect();
+        if placed.is_empty() {
+            return Ok(());
+        }
+
+        let on_owner: Vec<&LegPlan> = placed.iter().map(|&(leg, _)| leg).collect();
+        let entries = resolve_metadata(self.accounts, location_of(raw), &raw.metadata);
+        let mut stated = vec![filler.row_states(raw, &on_owner, &self.existing, entries)];
+        stated.extend(
+            placed
+                .iter()
+                .filter_map(|&(leg, posting)| Some((posting?, leg)))
+                .chain(adopted.iter().map(|&(ref posting, leg)| (posting, leg)))
+                .map(|(posting, leg)| filler.leg_states(posting, leg, &self.existing)),
+        );
+
+        // Someone may have deleted the transaction, or merged it into another,
+        // since the run read its source references.
+        let attempt = self
+            .sink
+            .fill(self.transactions.pool(), owner, &stated)
+            .await
+            .map_err(|error| {
+                if let crate::BcError::NotFound(id) = error {
+                    crate::BcError::BadData(format!("{id} is gone since the run started"))
+                } else {
+                    error
+                }
+            });
+        let decision = row_local_value(attempt, raw, "filling the metadata", 0, counts)?;
+        if let (Some(decided), Some(Filler { tally, .. })) = (decision, &mut self.filler) {
+            tally.count(decided);
+        }
+        Ok(())
     }
 }
 
@@ -3945,6 +4279,7 @@ mod tests {
             "test",
             &[],
             raws,
+            false,
         )
         .await
         .expect("import")
@@ -7717,6 +8052,7 @@ mod tests {
             "test",
             decls,
             raws,
+            false,
         )
         .await
         .expect("import")
@@ -7739,6 +8075,7 @@ mod tests {
             "test",
             decls,
             raws,
+            false,
         )
         .await
         .expect("the plan")
@@ -8243,6 +8580,7 @@ mod tests {
             "test",
             &[],
             raws,
+            false,
         )
         .await
         .expect("the plan")
@@ -8989,6 +9327,7 @@ mod tests {
             "test",
             &[],
             raws,
+            false,
         )
         .await
         .expect("the run")
@@ -10124,6 +10463,7 @@ mod tests {
             warnings: Vec::new(),
             balance_checks: Vec::new(),
             rows: Vec::new(),
+            metadata_fill: None,
             sources: Vec::new(),
         }
     }

@@ -838,6 +838,7 @@ async fn plain_import(
         "beancount",
         &[],
         raws,
+        false,
     )
     .await
     .expect("import");

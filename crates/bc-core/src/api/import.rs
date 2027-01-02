@@ -754,6 +754,7 @@ mod tests {
                 account_path: "Checking".to_owned(),
             }],
             balance_checks: Vec::new(),
+            metadata_fill: None,
             sources: vec![
                 SourceOutcome::parsed("statement.csv", 4),
                 SourceOutcome::failed("statement-2.csv", "no header row"),
@@ -1267,6 +1268,7 @@ mod tests {
             diagnostics: Vec::new(),
             warnings: Vec::new(),
             balance_checks: vec![balance_check(BalanceCheckStatus::Differs)],
+            metadata_fill: None,
             sources: vec![SourceOutcome::failed("statement.csv", "no header row")],
         };
         let path = Path::new("/backups/ledger/20260103-090000.pre-import.sqlite");

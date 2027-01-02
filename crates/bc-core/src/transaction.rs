@@ -2222,6 +2222,34 @@ impl Service {
         Ok(crate::Warned::new(events.len(), warnings))
     }
 
+    /// Records a change that the caller has just made to the metadata rows of
+    /// a transaction or its legs: appends the events an edit would, and
+    /// rebuilds the transaction's reversals. The caller owns the commit.
+    ///
+    /// # Arguments
+    ///
+    /// * `db_tx` - The open SQLite transaction holding the change.
+    /// * `before` - The transaction as stored before it.
+    ///
+    /// # Returns
+    ///
+    /// The transaction as now stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BcError`] on database failure.
+    pub(crate) async fn record_metadata_change(
+        db_tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        before: &Transaction,
+    ) -> BcResult<Transaction> {
+        let after = Self::find_in(db_tx, before.id()).await?;
+        for event in &diff_transaction(before, &after) {
+            insert_event(event, db_tx).await?;
+        }
+        crate::reversal::refresh_reversals(db_tx, before.id()).await?;
+        Ok(after)
+    }
+
     /// Lists all transactions with a posting against `account_id`
     /// (optionally filtered to postings tagged with `tag_filter`) in
     /// `[period_start, period_end)`, additionally narrowed by the global
