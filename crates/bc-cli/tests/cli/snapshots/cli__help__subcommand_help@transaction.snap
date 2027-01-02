@@ -13,6 +13,7 @@ Commands:
   list     List all transactions ordered by date descending
   add      Record a new double-entry transaction
   edit     Change the date, description, metadata, tags or postings of an existing transaction
+  mark     Set the reconciliation state of one or more transactions
   reverse  Reverse a transaction by creating a new transaction with negated postings
   delete   Delete a transaction
   apply    Apply an edited working export as one import batch
