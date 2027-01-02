@@ -1,7 +1,7 @@
 <script lang="ts">
+import DateField from '#lib/components/DateField.svelte';
 import TagPicker from '#lib/components/TagPicker.svelte';
 import CommodityPicker from './CommodityPicker.svelte';
-import DateField from './DateField.svelte';
 import type { AccountFields, Money } from './fields.ts';
 import type { KnownTags } from './known-tags.ts';
 
