@@ -22,10 +22,6 @@ interface Props {
 const { table, ontarget }: Props = $props();
 
 const currencies = useCurrencies();
-/** Whether any row has a mark, which takes a column of its own. */
-const marked = $derived(
-  [...table.rows, table.footer].some((row) => row !== null && needsAttention(row.tone)),
-);
 </script>
 
 {#snippet content(cell: ReportCell, tone: ReportTone)}
@@ -64,16 +60,12 @@ const marked = $derived(
               {/if}
             </button>
           {/if}
+          {#if needsAttention(tone)}
+            <AttentionMark />
+          {/if}
         </th>
       {/if}
     {/each}
-    {#if marked}
-      <td class="mark">
-        {#if needsAttention(tone)}
-          <AttentionMark />
-        {/if}
-      </td>
-    {/if}
   </tr>
 {/snippet}
 
@@ -89,9 +81,6 @@ const marked = $derived(
         {#each table.columns as { label, align }, i (i)}
           <th scope="col" class={{ end: align === 'end' }}>{label}</th>
         {/each}
-        {#if marked}
-          <td class="mark"></td>
-        {/if}
       </tr>
     </thead>
     <tbody>
@@ -159,14 +148,15 @@ thead th {
 .date { white-space: nowrap; }
 tfoot { font-weight: 600; }
 
-/* Stays in view while the figures scroll beneath it. The line shows where they
-   are cut off. */
-.mark {
-  position: sticky;
-  inset-inline-end: 0;
-  width: 0;
-  background: var(--bc-surface);
-  box-shadow: inset 1px 0 0 var(--bc-border);
+/* Lets five columns of four-digit amounts fit a phone. */
+@container (max-width: 480px) {
+  th,
+  td {
+    padding-inline: var(--bc-space-05);
+
+    &:first-child { padding-inline-start: var(--bc-space-2); }
+    &:last-child { padding-inline-end: var(--bc-space-2); }
+  }
 }
 
 button {
