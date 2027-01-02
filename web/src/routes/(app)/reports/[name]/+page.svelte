@@ -46,8 +46,8 @@ $effect(() => {
     {report}
     {values}
     ignored={info.value === undefined ? [] : unreadParams(specs, query)}
-    nodes={accounts.value ?? []}
-    tags={tags.value ?? []}
+    {accounts}
+    {tags}
     listHref={filter.href('/reports')}
     resetHref={reportHref(params.name, [], query)}
     onparams={setParams}

@@ -111,8 +111,8 @@ keeps both.
 
 An amount is a `DecimalString`, and it stays a string. Arithmetic, comparison
 and formatting go through `bc-wasm`, imported from `#lib/wasm.ts`. Biome rejects
-`Number` and `parseFloat`. `fraction` returns a float, for the width of a bar
-only.
+`Number` and `parseFloat`. `fraction`, `chartScale` and `chartShares` return
+floats, for the width of a bar and the shapes of a chart only.
 
 `Num` shows an amount, coloured by its sign. For plain text, call `formatAmount`
 with what `displayMetaFor` returns for the currency.

@@ -33,10 +33,10 @@ interface Props {
   values: readonly ReportParam[];
   /** The keys in the address whose value the report does not use. */
   ignored: readonly string[];
-  /** Every account; empty until they load. */
-  nodes: readonly AccountNode[];
-  /** Every tag; empty until they load. */
-  tags: readonly TagInfo[];
+  /** Every account. */
+  accounts: Loaded<AccountNode[]>;
+  /** Every tag. */
+  tags: Loaded<TagInfo[]>;
   /** The address of the list of reports. */
   listHref: string;
   /** The address of this report without parameters. */
@@ -50,31 +50,67 @@ interface Props {
  * while the report runs again. Create a new view for another report, because
  * this one remembers what the reader folded.
  */
-const { name, info, report, values, ignored, nodes, tags, listHref, resetHref, onparams }: Props =
-  $props();
+const {
+  name,
+  info,
+  report,
+  values,
+  ignored,
+  accounts,
+  tags,
+  listHref,
+  resetHref,
+  onparams,
+}: Props = $props();
 
 const SKELETON_WIDTHS = ['14rem', '100%', '100%', '60%'];
 
-/** The document, unless the parameters in the form have just failed to give one. */
-const shown = $derived(report.answers || report.error === undefined ? report.value : undefined);
-const tokens = $derived(shown && seriesTokens(shown));
+/** The document, unless the parameters in the form have failed to give one. */
+const shown = $derived(report.withheld ? undefined : report.value);
+/** Whether the document or the form is about to change. */
+const busy = $derived(report.busy || info.busy);
+const tokens = $derived(report.value && seriesTokens(report.value));
 const sections = $derived(
-  keyed(shown?.sections ?? [], ({ title }) => title).map(({ key, item }) => ({
+  keyed(report.value?.sections ?? [], ({ title }) => title).map(({ key, item }) => ({
     key,
     section: item,
     blocks: keyed(item.blocks, (block) => Object.keys(block)[0]),
   })),
 );
-const accounts = $derived(accountPaths(nodes));
+const nodes = $derived(accounts.value ?? []);
 
-const failure = $derived.by(() => {
+const failures = $derived.by(() => {
+  const texts: string[] = [];
   if (report.error !== undefined) {
     const text = `Couldn't run the report: ${report.error.message}`;
-    return shown === undefined ? text : `${text}. The report below is from before it.`;
+    texts.push(shown === undefined ? text : `${text}. The report below is from before it.`);
   }
-  if (info.error === undefined) return undefined;
-  const what = info.value === undefined ? 'load the report' : 'reload the parameters';
-  return `Couldn't ${what}: ${info.error.message}`;
+  if (info.error !== undefined) {
+    texts.push(
+      info.value === undefined
+        ? `Couldn't load the report: ${info.error.message}`
+        : `Couldn't reload the parameters: ${info.error.message}. The form shows the parameters from before it.`,
+    );
+  }
+  for (const [what, { value, error }] of [
+    ['accounts', accounts],
+    ['tags', tags],
+  ] as const) {
+    if (value === undefined && error !== undefined) {
+      texts.push(`Couldn't load the ${what}: ${error.message}`);
+    }
+  }
+  return texts;
+});
+/** Whether the report itself has failed, so that there is no document to wait for. */
+const failed = $derived(
+  report.error !== undefined || (info.error !== undefined && info.value === undefined),
+);
+
+/** What a screen reader hears once a run has ended. */
+let announced = $state('');
+$effect(() => {
+  if (!busy && shown !== undefined) announced = shown.title;
 });
 
 // MARK: Folding
@@ -118,7 +154,9 @@ async function reveal(key: string) {
 
 <div class="page report">
   <a class="back" href={listHref}>‹ reports</a>
-  <header class={{ busy: shown && report.busy }} aria-busy={report.busy}>
+  <!-- It stays in place, because a new live region says nothing. -->
+  <p class="sr-only" role="status">{announced}</p>
+  <header class={{ busy: shown && busy }} aria-busy={busy}>
     <h1>{shown?.title ?? info.value?.title ?? name}</h1>
     {#if shown && shown.subtitle !== null}
       <p>{shown.subtitle}</p>
@@ -126,7 +164,13 @@ async function reveal(key: string) {
   </header>
 
   {#if info.value}
-    <ReportParams specs={info.value.params} {values} {accounts} {tags} onchange={onparams} />
+    <ReportParams
+      specs={info.value.params}
+      {values}
+      accounts={accountPaths(nodes)}
+      tags={tags.value ?? []}
+      onchange={onparams}
+    />
   {/if}
 
   {#if ignored.length > 0}
@@ -134,29 +178,28 @@ async function reveal(key: string) {
       {#each ignored as key (key)}
         <li>
           <AttentionMark />
-          The address gives a value for “{key}” that could not be read. It was ignored.
+          The address gives “{key}” a value that the report did not use.
         </li>
       {/each}
     </ul>
   {/if}
 
-  {#if failure !== undefined}
-    <ErrorBanner message={failure} />
-    {#if values.length > 0 || ignored.length > 0}
-      <a class="reset" href={resetHref}>Reset parameters</a>
-    {/if}
+  {#each failures as message (message)}
+    <ErrorBanner {message} />
+  {/each}
+  {#if failed && (values.length > 0 || ignored.length > 0)}
+    <a class="reset" href={resetHref}>Reset parameters</a>
   {/if}
 
-  {#if shown && tokens}
-    <div class={['body', { busy: report.busy }]} aria-busy={report.busy}>
-      {#if shown.warnings.length > 0}
-        <div role="status">
-          <ul class="warnings" aria-label="report warnings">
-            {#each shown.warnings as warning, i (i)}
-              <li><AttentionMark /> {warning}</li>
-            {/each}
-          </ul>
-        </div>
+  {#if report.value && tokens}
+    <!-- Hidden, it keeps the draft of an open editor. -->
+    <div class={['body', { busy }]} aria-busy={busy} hidden={report.withheld}>
+      {#if report.value.warnings.length > 0}
+        <ul class="warnings" aria-label="report warnings">
+          {#each report.value.warnings as warning, i (i)}
+            <li><AttentionMark /> {warning}</li>
+          {/each}
+        </ul>
       {/if}
       {#each sections as { key, section, blocks } (key)}
         <ReportSection
@@ -184,8 +227,9 @@ async function reveal(key: string) {
         </ReportSection>
       {/each}
     </div>
-  {:else if failure === undefined}
-    <div class="body" role="status" aria-label="loading the report">
+  {/if}
+  {#if !shown && !failed}
+    <div class="body">
       {#each SKELETON_WIDTHS as width, i (i)}
         <SkeletonBar {width} />
       {/each}
@@ -208,6 +252,7 @@ async function reveal(key: string) {
 }
 
 .body { gap: var(--bc-space-7); }
+.body[hidden] { display: none; }
 
 /* The delay keeps a quick reply from flickering. */
 .busy {

@@ -12,6 +12,6 @@ const descriptions = reportDescriptions(() =>
 
 <ReportList
   {definitions}
-  descriptions={descriptions.value ?? new Map()}
+  {descriptions}
   href={(name) => reportHref(name, [], new URLSearchParams(page.url.search))}
 />

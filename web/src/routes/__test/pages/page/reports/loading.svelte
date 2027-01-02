@@ -4,20 +4,21 @@ import Specimen from '../../../Specimen.svelte';
 import StatementReport from '../../../StatementReport.svelte';
 
 const NOTHING = { value: undefined, error: undefined, busy: true };
+const FIRST = { ...NOTHING, answers: false, withheld: false };
 </script>
 
 <div class="showcase">
   <Specimen caption="before the parameters have loaded">
-    <StatementReport patch={{ info: NOTHING, report: { ...NOTHING, answers: false } }} />
+    <StatementReport patch={{ info: NOTHING, report: FIRST }} />
   </Specimen>
   <Specimen caption="the first run">
-    <StatementReport patch={{ report: { ...NOTHING, answers: false } }} />
+    <StatementReport patch={{ report: FIRST }} />
   </Specimen>
   <Specimen caption="another statement is on its way">
     <StatementReport
       patch={{
         values: [{ key: 'statement', value: { choice: '2026-11' } }],
-        report: { ...NOTHING, value: statementDocument(), answers: false },
+        report: { ...FIRST, value: statementDocument() },
       }}
     />
   </Specimen>
