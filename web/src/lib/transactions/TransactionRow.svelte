@@ -19,6 +19,8 @@ interface Props {
   nodes: readonly AccountNode[];
   /** Picks the view's own postings, which the category leaves out. */
   isFocal: (posting: Posting) => boolean;
+  /** Whether the figures it leads with take the text's colour and no plus. */
+  plain?: boolean;
   /** The balance column's figure, or `null` for a dash. Leave it out for no column. */
   balance?: Balance | null;
   /** The year the view makes plain, which its dates leave out. */
@@ -41,6 +43,7 @@ const {
   row,
   nodes,
   isFocal,
+  plain = false,
   balance,
   year,
   selected,
@@ -116,7 +119,7 @@ function onkeydown(event: KeyboardEvent) {
   <span class="amount">
     <span class="amt_stack">
       {#each row.headline as money (money.currency_code)}
-        <Num {money} />
+        <Num {money} {plain} />
       {:else}
         <span class="amt_none">—</span>
       {/each}

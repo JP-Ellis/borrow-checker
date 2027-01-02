@@ -72,6 +72,12 @@ const CARDS = [
       'A table in a report: the example statement, each tone, every kind of cell and eight columns.',
   },
   {
+    title: 'ReportTransactions',
+    path: '/__test/component/report-transactions',
+    description:
+      'The transactions of a report by group: open, closed, empty and shared, with an editor open.',
+  },
+  {
     title: 'Sparkline',
     path: '/__test/component/sparkline',
     description: 'SVG cash-flow sparkline: inflow vs outflow over time.',
