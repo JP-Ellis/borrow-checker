@@ -96,8 +96,8 @@ pub struct PaymentLine {
     pub transaction: String,
     /// The transaction's date.
     pub date: Date,
-    /// What placed the payment in the range of the statement after the one it
-    /// pays.
+    /// What placed the payment: the override names the statement it pays, and a
+    /// date falls in the one after.
     pub placed_by: PlacedBy,
 }
 
@@ -543,15 +543,19 @@ fn row(
         }
     };
 
-    let counts_toward = |statement: Statement| match figures {
+    let by_date = |statement: Statement| match figures {
         Figures::Payment { .. } => statement.previous(config.close_day),
         Figures::Purchase { .. } | Figures::LeftOut => statement,
+    };
+    let statement = match placement.by {
+        PlacedBy::Override => placement.statement,
+        PlacedBy::Processed | PlacedBy::TransactionDate => by_date(placement.statement),
     };
     Row {
         transaction: transaction.id.clone(),
         date: transaction.date,
-        statement: counts_toward(placement.statement),
-        dated: counts_toward(Statement::containing(transaction.date, config.close_day)),
+        statement,
+        dated: by_date(Statement::containing(transaction.date, config.close_day)),
         attention,
         figures,
     }
@@ -815,14 +819,14 @@ mod tests {
         vec![payment().leg(CARD, "475.00").leg(JOINT, "-480.00").leg("Expenses:Fees", "5.00")],
         ["0", "0", "480.00"], &[("Fees", "-5.00")], "0", &[Attention::PaymentOutsideFunding]
     )]
-    #[case::moved_by_an_override(
+    #[case::with_an_unusable_override(
         vec![
-            processed((2026, 12, 10), "payment")
-                .meta("statement", MetaValue::Text("2027-01".to_owned()))
+            payment()
+                .meta("statement", MetaValue::Text("soon".to_owned()))
                 .leg(CARD, "475.00")
                 .leg(JOINT, "-475.00"),
         ],
-        ["0", "0", "475.00"], &[], "0", &[]
+        ["0", "0", "475.00"], &[], "0", &[Attention::OverrideNotAMonth("soon".to_owned())]
     )]
     fn a_payment_changes_only_what_is_recorded(
         #[case] payments: Vec<Tx>,
@@ -897,6 +901,35 @@ mod tests {
         let split = history.split(present);
         assert_expected(&split, ["0", "0", "8.00"]);
         assert_eq!(causes(&split, "bakery"), attention);
+    }
+
+    #[rstest]
+    #[case::from_the_funding_account(JOINT)]
+    #[case::from_elsewhere("Assets:Cash")]
+    fn a_late_payment_with_an_override_pays_the_statement_it_names(#[case] source: &str) {
+        let late = processed((2027, 1, 29), "payment")
+            .meta("statement", MetaValue::Text("2026-12".to_owned()))
+            .leg(CARD, "475.00")
+            .leg(source, "-475.00");
+        let history = history(december().into_iter().chain([late]));
+
+        let named = history.split("2026-12");
+        assert_eq!(
+            named.payments,
+            [PaymentLine {
+                transaction: "transaction_payment".to_owned(),
+                date: Date::new(2027, 1, 29),
+                placed_by: PlacedBy::Override,
+            }]
+        );
+        assert_eq!(named.recorded_total(), decimal("475.00"));
+
+        let after = history.split("2027-01");
+        assert!(!after.paid());
+        assert_eq!(
+            (after.recorded_total(), after.carried),
+            (Decimal::ZERO, Decimal::ZERO)
+        );
     }
 
     #[test]

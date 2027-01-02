@@ -33,7 +33,8 @@ pub enum PlacementFault {
 /// Where a transaction was placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
-    /// The statement whose range the transaction falls in.
+    /// The statement the override names, or else the one whose range the date
+    /// falls in.
     pub statement: Statement,
     /// What placed it there.
     pub by: PlacedBy,
