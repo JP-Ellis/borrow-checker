@@ -103,6 +103,68 @@ fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
     assert!(stderr.contains(name), "{stderr}");
 }
 
+/// What already has the name of the plugin to install.
+#[derive(Debug, Clone, Copy)]
+enum Existing {
+    /// An importer.
+    Importer,
+    /// Another build of the reporter.
+    Reporter,
+    /// A file that is not a plugin.
+    Broken,
+}
+
+#[rstest]
+#[case::other_kind(Existing::Importer, false)]
+#[case::same_kind(Existing::Reporter, true)]
+#[case::not_a_plugin(Existing::Broken, true)]
+fn installing_replaces_any_file_but_a_plugin_of_the_other_kind(
+    #[case] existing: Existing,
+    #[case] replaced: bool,
+) {
+    let ctx = TestContext::new();
+    let old = match existing {
+        Existing::Importer => stage_plugins(&ctx, &["csv"]).join("csv.wasm"),
+        Existing::Reporter => stage_renamed(&ctx, "fixture", "fixtura"),
+        Existing::Broken => stage_broken(&ctx).join("broken.wasm"),
+    };
+    let old_bytes = std::fs::read(old).expect("read the existing file");
+    let source = stage_plugins(&ctx, &["fixture"]).join("fixture.wasm");
+    let source_bytes = std::fs::read(&source).expect("read the source");
+    let install = || {
+        ctx.command()
+            .args(["plugin", "install"])
+            .arg(&source)
+            .output()
+            .expect("command ran")
+    };
+    assert!(install().status.success(), "the first install");
+    let installed = files_under(ctx.home_dir.path())
+        .into_iter()
+        .find(|path| path.ends_with("fixture.wasm") && *path != source)
+        .expect("the plugin is installed");
+    std::fs::write(&installed, &old_bytes).expect("replace the installed file");
+
+    let output = install();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let held = std::fs::read(&installed).expect("read the installed file");
+    assert_eq!(
+        (
+            output.status.success(),
+            held == source_bytes,
+            held == old_bytes
+        ),
+        (replaced, replaced, !replaced),
+        "{stderr}"
+    );
+    assert_eq!(
+        stderr.contains("importer") && stderr.contains("reporter"),
+        !replaced,
+        "{stderr}"
+    );
+}
+
 #[test]
 fn listing_a_plugin_drops_the_control_characters_of_its_name() {
     let ctx = TestContext::new();

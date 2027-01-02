@@ -123,6 +123,9 @@ fn plugin_path(name: &str, dest_dir: &std::path::Path) -> CliResult<std::path::P
 /// (e.g. `"ledger"` → `ledger.wasm`), not from the source filename. This
 /// ensures `plugin install` and `plugin remove` use consistent naming.
 ///
+/// It replaces an installed file of that name, unless the file is a plugin of
+/// the other kind, which import profiles or report definitions may name.
+///
 /// # Arguments
 ///
 /// * `source` - Path to the source `.wasm` file.
@@ -136,7 +139,8 @@ fn plugin_path(name: &str, dest_dir: &std::path::Path) -> CliResult<std::path::P
 ///
 /// Returns [`crate::error::CliError`] if the source is not a `.wasm` file, the
 /// plugin metadata cannot be queried, the plugin's name is not a plain file
-/// name, the directory cannot be created, or any file copy fails.
+/// name, a plugin of the other kind has the name, the directory cannot be
+/// created, or any file copy fails.
 fn install_to_dir(
     source: &std::path::Path,
     dest_dir: &std::path::Path,
@@ -150,6 +154,18 @@ fn install_to_dir(
     let meta = bc_plugins::query_metadata(source)
         .map_err(|e| crate::error::CliError::Arg(format!("cannot read plugin metadata: {e}")))?;
     let wasm_dest = plugin_path(&meta.name, dest_dir)?;
+
+    if let Ok(held) = bc_plugins::query_metadata(&wasm_dest)
+        && held.kind != meta.kind
+    {
+        return Err(crate::error::CliError::Arg(format!(
+            "the installed plugin '{name}' is of kind {}, and this one is of kind {}; \
+             run `plugin remove {name}` first to replace it",
+            held.kind,
+            meta.kind,
+            name = meta.name,
+        )));
+    }
 
     std::fs::create_dir_all(dest_dir).map_err(crate::error::CliError::Io)?;
 
