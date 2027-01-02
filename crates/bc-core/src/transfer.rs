@@ -304,45 +304,11 @@ impl Service {
         let store = crate::SqliteEventStore::new(self.pool.clone());
         let records = store.replay_for(&survivor_id.to_string()).await?;
 
-        // Pair merges with unmerges LIFO; the top of the stack is the merge to reverse.
-        let mut stack: Vec<crate::events::AbsorbedTransaction> = Vec::new();
-        let mut snapshots: Vec<SurvivorSnapshot> = Vec::new();
-        let mut merged_at: Vec<usize> = Vec::new();
-        for (index, record) in records.iter().enumerate() {
-            match record.kind.as_str() {
-                "TransactionsMerged" => {
-                    let event: crate::Event = serde_json::from_str(&record.payload)?;
-                    if let crate::Event::TransactionsMerged {
-                        absorbed,
-                        survivor_date_before,
-                        survivor_tags_before,
-                        survivor_metadata_before,
-                        survivor_reconciliation_before,
-                        flagged,
-                        ..
-                    } = event
-                    {
-                        stack.push(absorbed);
-                        merged_at.push(index);
-                        snapshots.push(SurvivorSnapshot {
-                            date: survivor_date_before,
-                            tags: survivor_tags_before,
-                            metadata: survivor_metadata_before,
-                            reconciliation: survivor_reconciliation_before,
-                            flagged,
-                        });
-                    }
-                }
-                "TransactionUnmerged" => {
-                    stack.pop();
-                    snapshots.pop();
-                    merged_at.pop();
-                }
-                _ => {}
-            }
-        }
-        let (Some(absorbed), Some(snapshot), Some(merge_index)) =
-            (stack.pop(), snapshots.pop(), merged_at.pop())
+        let Some(ActiveMerge {
+            absorbed,
+            before: snapshot,
+            index: merge_index,
+        }) = active_merges(&records)?.pop()
         else {
             return Err(BcError::NotMerged(survivor_id.clone()));
         };
@@ -596,6 +562,66 @@ impl Service {
             .collect::<Result<_, bc_models::IdParseError>>()
             .map_err(|e| BcError::BadData(e.to_string()))
     }
+}
+
+/// A merge that no unmerge has reversed.
+struct ActiveMerge {
+    /// The transaction it absorbed.
+    absorbed: crate::events::AbsorbedTransaction,
+    /// The survivor before it.
+    before: SurvivorSnapshot,
+    /// The position of its event in the survivor's trail.
+    index: usize,
+}
+
+/// Returns the merges into a transaction that still stand, oldest first.
+///
+/// Unmerges pair with merges last in, first out, so the last entry is the one
+/// an unmerge reverses.
+///
+/// # Arguments
+///
+/// * `records` - The survivor's events, in order.
+///
+/// # Errors
+///
+/// Returns [`BcError`] if a merge event's payload fails to deserialise.
+fn active_merges(records: &[crate::EventRecord]) -> BcResult<Vec<ActiveMerge>> {
+    let mut merges = Vec::new();
+    for (index, record) in records.iter().enumerate() {
+        match record.kind.as_str() {
+            "TransactionsMerged" => {
+                let event: crate::Event = serde_json::from_str(&record.payload)?;
+                if let crate::Event::TransactionsMerged {
+                    absorbed,
+                    survivor_date_before,
+                    survivor_tags_before,
+                    survivor_metadata_before,
+                    survivor_reconciliation_before,
+                    flagged,
+                    ..
+                } = event
+                {
+                    merges.push(ActiveMerge {
+                        absorbed,
+                        before: SurvivorSnapshot {
+                            date: survivor_date_before,
+                            tags: survivor_tags_before,
+                            metadata: survivor_metadata_before,
+                            reconciliation: survivor_reconciliation_before,
+                            flagged,
+                        },
+                        index,
+                    });
+                }
+            }
+            "TransactionUnmerged" => {
+                merges.pop();
+            }
+            _ => {}
+        }
+    }
+    Ok(merges)
 }
 
 /// Returns the kind of the first posting event naming `posting_id` after
