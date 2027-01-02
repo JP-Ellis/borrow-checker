@@ -32,7 +32,9 @@ use bc_sdk::report::TransactionGroups;
 
 use crate::calendar::Statement;
 use crate::config::Config;
+use crate::config::PAYMENT;
 use crate::config::RESERVED_PREFIX;
+use crate::config::TOTAL;
 use crate::placement::PlacedBy;
 use crate::split::Attention;
 use crate::split::History;
@@ -302,7 +304,7 @@ impl Figures<'_> {
         let recorded = self.split.recorded_total();
         let footer = Row::builder()
             .cells(self.cells(
-                "Total",
+                TOTAL,
                 shares.map(|share| share.purchases.len()).sum(),
                 expected,
                 recorded,
@@ -414,13 +416,13 @@ impl Figures<'_> {
             .map(|(id, _)| Item::builder().transaction(id.as_str()).build())
             .collect();
         let group = Group::builder()
-            .key(reserved_key("Payment"))
-            .label("Payment")
+            .key(reserved_key(PAYMENT))
+            .label(PAYMENT)
             .total(self.amount(self.split.recorded_total()))
             .items(items)
             .build();
         Section::builder()
-            .title("Payment")
+            .title(PAYMENT)
             .collapsed(true)
             .blocks(vec![transactions(vec![group])])
             .build()
@@ -860,14 +862,17 @@ mod tests {
     use rstest::rstest;
 
     use crate::StatementSplitReport;
+    use crate::testing::ALEX;
+    use crate::testing::CARD;
     use crate::testing::CONFIG;
+    use crate::testing::JOINT;
+    use crate::testing::SAM;
     use crate::testing::Tx;
+    use crate::testing::buying;
+    use crate::testing::december;
+    use crate::testing::decimal;
+    use crate::testing::processed;
     use crate::testing::tx;
-
-    const CARD: &str = "Liabilities:Card";
-    const ALEX: &str = "Assets:Bank:Offset:Alex";
-    const SAM: &str = "Assets:Bank:Offset:Sam";
-    const JOINT: &str = "Assets:Bank:Offset:Joint";
 
     // MARK: Fixtures
 
@@ -937,31 +942,6 @@ mod tests {
             }
         }
         report
-    }
-
-    /// A transaction the bank processed on its own date.
-    fn processed((year, month, day): (i32, u8, u8), description: &str) -> Tx {
-        tx((year, month, day), description)
-            .meta("processed", MetaValue::Date(Date::new(year, month, day)))
-    }
-
-    /// Adds the legs of a purchase.
-    fn buying(row: Tx, amount: &str) -> Tx {
-        row.leg(CARD, &format!("-{amount}"))
-            .leg("Expenses:Shopping", amount)
-    }
-
-    /// Purchases of 55 for Alex, 60 for Sam and 360 for Joint.
-    fn december() -> Vec<Tx> {
-        let bought = |day, name, amount| buying(processed((2026, 12, day), name), amount);
-        vec![
-            bought(3, "haircut", "30.00").tag("alex"),
-            bought(4, "groceries", "200.00"),
-            bought(5, "wax", "60.00").tag("sam"),
-            bought(6, "restaurant", "100.00"),
-            bought(9, "cinema_alex", "25.00").tag("alex"),
-            bought(14, "cinema", "60.00"),
-        ]
     }
 
     /// A payment of the December statement that takes 10 too little from Sam.
@@ -1046,14 +1026,13 @@ mod tests {
     }
 
     fn money(text: &str) -> Cell {
-        let value: Decimal = text.parse().expect("the amount is a decimal");
-        Cell::Amount(Amount::new(value, "AUD"))
+        Cell::Amount(Amount::new(decimal(text), "AUD"))
     }
 
     // MARK: One statement
 
     #[test]
-    fn the_spec_example_renders() {
+    fn a_statement_with_a_mismatch_renders() {
         let mut transactions = december();
         transactions.pop();
         let unprocessed = buying(tx((2026, 12, 14), "cinema"), "60.00");

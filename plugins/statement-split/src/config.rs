@@ -5,9 +5,18 @@ use std::collections::HashSet;
 use bc_sdk::report::ReportError;
 use serde::Deserialize;
 
+/// The name of the share whose purchases no one owner answers for.
+pub const CONFLICT: &str = "Conflict";
+
+/// The name of the group of payments.
+pub const PAYMENT: &str = "Payment";
+
+/// The name of the row that adds up the others.
+pub const TOTAL: &str = "Total";
+
 /// The names the report gives its own rows and groups, which the label of an
 /// owner or of another account would collide with.
-pub const RESERVED_LABELS: [&str; 3] = ["Conflict", "Payment", "Total"];
+pub const RESERVED_LABELS: [&str; 3] = [CONFLICT, PAYMENT, TOTAL];
 
 /// What the key of each transaction group starts with, unless the group is an
 /// owner's. An owner's group has the owner's label as its key.

@@ -161,11 +161,8 @@ mod tests {
     use crate::testing::Tx;
     use crate::testing::account_types;
     use crate::testing::config;
+    use crate::testing::decimal;
     use crate::testing::tx;
-
-    fn decimal(text: &str) -> Decimal {
-        text.parse().expect("the amount is a decimal")
-    }
 
     /// A purchase that adds `card_amount` to the card, with no other leg yet.
     fn bought(card_amount: &str) -> Tx {

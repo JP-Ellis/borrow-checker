@@ -16,6 +16,7 @@ use crate::calendar::statements_between;
 use crate::classify::Classified;
 use crate::classify::Kind;
 use crate::classify::classify;
+use crate::config::CONFLICT;
 use crate::config::Config;
 use crate::config::RESERVED_LABELS;
 use crate::ownership::OwnerRef;
@@ -319,7 +320,7 @@ impl History {
                             OwnerRef::Named(index) => &mut split.owners[*index],
                             OwnerRef::Conflict => split
                                 .conflict
-                                .get_or_insert_with(|| OwnerShare::empty("Conflict")),
+                                .get_or_insert_with(|| OwnerShare::empty(CONFLICT)),
                         };
                         share.expected += *amount;
                         share.purchases.push(PurchaseLine {
@@ -568,15 +569,19 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::testing::ALEX;
+    use crate::testing::CARD;
+    use crate::testing::JOINT;
+    use crate::testing::SAM;
     use crate::testing::Tx;
     use crate::testing::account_types;
+    use crate::testing::buying;
     use crate::testing::config;
+    use crate::testing::december;
+    use crate::testing::decimal;
+    use crate::testing::processed;
+    use crate::testing::processed_later;
     use crate::testing::tx;
-
-    const CARD: &str = "Liabilities:Card";
-    const ALEX: &str = "Assets:Bank:Offset:Alex";
-    const SAM: &str = "Assets:Bank:Offset:Sam";
-    const JOINT: &str = "Assets:Bank:Offset:Joint";
 
     /// A history beside the transactions it was built from.
     struct Fixture {
@@ -670,38 +675,6 @@ mod tests {
 
     fn statement(label: &str) -> Statement {
         Statement::from_label(label, 15).expect("the label is a month")
-    }
-
-    fn decimal(text: &str) -> Decimal {
-        text.parse().expect("the amount is a decimal")
-    }
-
-    /// A transaction the bank processed on its own date.
-    fn processed(on: (i32, u8, u8), description: &str) -> Tx {
-        processed_later(on, on, description)
-    }
-
-    fn processed_later(on: (i32, u8, u8), (y, m, d): (i32, u8, u8), description: &str) -> Tx {
-        tx(on, description).meta("processed", MetaValue::Date(Date::new(y, m, d)))
-    }
-
-    /// Adds the legs of a purchase.
-    fn buying(row: Tx, amount: &str) -> Tx {
-        row.leg(CARD, &(-decimal(amount)).to_string())
-            .leg("Expenses:Shopping", amount)
-    }
-
-    /// The December statement: 55 for Alex, 60 for Sam and 360 for Joint.
-    fn december() -> Vec<Tx> {
-        let bought = |day, name, amount| buying(processed((2026, 12, day), name), amount);
-        vec![
-            bought(1, "haircut", "30.00").tag("alex"),
-            bought(3, "wax", "60.00").tag("sam"),
-            bought(4, "groceries", "200.00"),
-            bought(6, "restaurant", "100.00"),
-            bought(8, "cinema_alex", "25.00").tag("alex"),
-            bought(10, "cinema", "60.00"),
-        ]
     }
 
     /// A payment of the December statement, with no leg yet.
