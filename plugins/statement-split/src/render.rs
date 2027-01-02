@@ -1000,6 +1000,7 @@ mod tests {
             expense("Expenses:Food"),
             expense("Expenses:Hair"),
             expense("Expenses:Shopping"),
+            account("Equity:Opening", AccountType::Equity, &["AUD"]),
         ]
     }
 
@@ -1486,6 +1487,10 @@ mod tests {
     )]
     #[case::no_expense_leg(
         odd().leg(CARD, "-30.00").leg("Assets:Total", "30.00"), Some("30.00"), None,
+        &["no expense leg: a transfer or an opening balance"]
+    )]
+    #[case::credit_with_no_expense_leg(
+        odd().leg(CARD, "30.00").leg("Equity:Opening", "-30.00"), Some("-30.00"), None,
         &["no expense leg: a transfer or an opening balance"]
     )]
     #[case::bare_credit(odd().leg(CARD, "30.00"), Some("-30.00"), None, &["uncategorised credit"])]

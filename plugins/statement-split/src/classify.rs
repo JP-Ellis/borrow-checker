@@ -36,8 +36,8 @@ pub struct Classified<'a> {
     pub foreign_card_legs: Vec<&'a Posting>,
     /// A purchase that reduces the debt and has no posting off the card.
     pub bare_credit: bool,
-    /// A purchase that adds to the debt and has postings off the card, none of
-    /// them on an income or expense account.
+    /// A purchase or a credit that changes the debt and has postings off the
+    /// card, none of them on an income or expense account.
     pub no_expense_leg: bool,
 }
 
@@ -92,7 +92,8 @@ pub fn classify<'a>(
         Kind::Purchase
     };
 
-    let no_expense_leg = card_amount > Decimal::ZERO
+    let no_expense_leg = kind == Kind::Purchase
+        && !card_amount.is_zero()
         && !off_card.is_empty()
         && !off_card.iter().any(|posting| {
             matches!(
@@ -204,8 +205,15 @@ mod tests {
     )]
     #[case::against_income(&[("Liabilities:Card", "-30.00"), ("Income:Rewards", "30.00")], false)]
     #[case::uncategorised(&[("Liabilities:Card", "-30.00")], false)]
+    #[case::opening_credit(&[("Liabilities:Card", "30.00"), ("Equity:Opening", "-30.00")], true)]
+    #[case::refund(&[("Liabilities:Card", "30.00"), ("Expenses:Hair", "-30.00")], false)]
+    #[case::bare_credit(&[("Liabilities:Card", "30.00")], false)]
     #[case::repayment(&[("Liabilities:Card", "30.00"), ("Assets:Cash", "-30.00")], false)]
-    fn a_debit_with_legs_but_none_of_expense_or_income_is_marked(
+    #[case::payment(
+        &[("Liabilities:Card", "30.00"), ("Assets:Bank:Offset", "-20.00"), ("Equity:Opening", "-10.00")],
+        false
+    )]
+    fn a_purchase_with_legs_but_none_of_expense_or_income_is_marked(
         #[case] legs: &[(&str, &str)],
         #[case] marked: bool,
     ) {
