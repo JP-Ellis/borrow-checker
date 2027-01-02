@@ -307,6 +307,27 @@ test('a retry of refused parameters keeps the error, the link and the old report
   await expect.element(button(/^Alex \(2\)/)).toBeVisible();
 });
 
+test('a return from a refused run is announced, and a re-run with the same title is not', async () => {
+  const { server, statement, button, status, ran, writes, body } = await reportPage();
+  await expect.poll(() => status?.textContent).toBe(DECEMBER);
+  const heard: (string | null)[] = [];
+  const observer = new MutationObserver(() => heard.push(status?.textContent ?? null));
+  observer.observe(status as Element, { childList: true, characterData: true, subtree: true });
+
+  writes.bump();
+  await expect.poll(() => ran.length).toBe(2);
+  await expect.poll(() => body()?.getAttribute('aria-busy')).toBe('false');
+  server.run = () => refusal('validation', 'not a statement of the card');
+  await statement.selectOptions('2026-11');
+  await expect.element(browser.getByRole('alert')).toBeVisible();
+  server.run = () => statementDocument();
+  await button('use default for Statement').click();
+  await expect.element(button(/^Alex \(2\)/)).toBeVisible();
+
+  await expect.poll(() => heard).toEqual(['', DECEMBER]);
+  observer.disconnect();
+});
+
 test('an unsaved draft survives a refused run', async () => {
   const { server, screen, statement, button, row } = await reportPage();
   await button('Alex').click();

@@ -256,10 +256,13 @@ test.each<[string, ReportGroup[], RegExp]>([
     /Alex/,
   ],
   ['the first group, when its own is gone', [SAM, JOINT], /Sam/],
-])('a save moves the focus to the heading of %s', async (_, groups, name) => {
-  const { props, heading } = await saveHaircut();
+])('a save moves the focus, without a scroll, to the heading of %s', async (_, groups, name) => {
+  const { screen, props, heading } = await saveHaircut();
+  screen.container.style.paddingBlockEnd = '3000px';
+  window.scrollTo(0, 3000);
   props.block = block(...groups);
   await expect.element(heading(name)).toHaveFocus();
+  await expect.element(heading(name)).not.toBeInViewport();
 });
 
 test('a row that leaves takes no focus from elsewhere', async () => {
