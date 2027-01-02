@@ -281,6 +281,41 @@ registry! {
     /// refused.
     read CategoryReport = "category_report", CategoryReportArgs => crate::CategoryReport;
 
+    // MARK: Report plugins
+
+    /// Lists every report definition by name, and whether its report plugin is
+    /// loaded.
+    read ListReportDefinitions = "list_report_definitions", NoArgs => Vec<crate::ReportDefinitionInfo>;
+
+    /// Saves a report definition.
+    ///
+    /// One whose report plugin is not loaded is saved with a warning. A loaded
+    /// plugin checks the config, and nothing is saved when it refuses.
+    write CreateReportDefinition = "create_report_definition", CreateReportDefinitionArgs => crate::ReportDefinitionDetail;
+
+    /// Gets one report definition with its config.
+    read GetReportDefinition = "get_report_definition", ReportNameArgs => crate::ReportDefinitionDetail;
+
+    /// Changes the given fields of a report definition and leaves the rest.
+    ///
+    /// A new plugin or config is checked as in `create_report_definition`. A
+    /// rename checks neither.
+    write UpdateReportDefinition = "update_report_definition", UpdateReportDefinitionArgs => crate::ReportDefinitionDetail;
+
+    /// Deletes a report definition.
+    write DeleteReportDefinition = "delete_report_definition", ReportNameArgs => ();
+
+    /// Gets what a report is and the parameters a run takes.
+    ///
+    /// A definition whose plugin is not loaded is refused.
+    read DescribeReport = "describe_report", ReportNameArgs => crate::ReportInfo;
+
+    /// Runs a report and returns its document. Nothing is stored.
+    ///
+    /// A definition whose plugin is not loaded is refused, and so is a
+    /// parameter that `describe_report` does not accept.
+    read RunReport = "run_report", RunReportArgs => crate::ReportDocument;
+
     // MARK: Export
 
     /// Renders transactions through an exporter plugin and returns the files.

@@ -1082,6 +1082,21 @@ export type CreateImportProfileArgs = {
   config: Record<string, unknown>,
 };
 
+/** Arguments for the `create_report_definition` command. */
+export type CreateReportDefinitionArgs = {
+  /** Unique name for the definition. */
+  name: string,
+  /** Name of the report plugin that builds the report. */
+  reporter: string,
+  /**
+   * The plugin's configuration, an object.
+   *
+   * A number crosses as JSON, so one that a 64-bit integer or float cannot
+   * hold belongs in a string.
+   */
+  config: Record<string, unknown>,
+};
+
 /** Arguments for the `create_tag` command. */
 export type CreateTagArgs = {
   /** Colon-separated tag path. */
@@ -2797,6 +2812,277 @@ export type Reply<T> = {
   warnings: Array<Warning>,
 };
 
+/** Which edge a column's cells line up on. */
+export type ReportAlign = "start" | "end";
+
+/** One piece of a section. No block holds a block. */
+export type ReportBlock =
+  | { "stats": Array<ReportStat> }
+  | { "table": ReportTable }
+  | { "chart": ReportChart }
+  | { "transactions": ReportTransactionGroups }
+  | { "note": ReportNote };
+
+/** One value the surface formats. */
+export type ReportCell =
+  | "empty"
+  | { "text": string }
+  | { "amount": Amount }
+  | { "number": DecimalString }
+  | { "percent": DecimalString }
+  | { "date": IsoDate }
+  | { "account": string }
+  | { "tag": string };
+
+/** A chart. */
+export type ReportChart = {
+  /** The heading of the chart. */
+  title: string | null,
+  /** How the series are plotted. */
+  kind: ReportChartKind,
+  /** The data. */
+  series: Array<ReportSeries>,
+  /** The currency code of every [`ReportPoint::y`], or `None` for bare numbers. */
+  unit: string | null,
+};
+
+/** How a chart plots its series. */
+export type ReportChartKind = "bar" | "stacked_bar" | "line" | "area" | "pie" | "split_bar";
+
+/** One value a [`ReportParamKind::Choice`] offers. */
+export type ReportChoice = {
+  /** What the run receives. */
+  value: string,
+  /** What a person sees. */
+  label: string,
+};
+
+/** A table column. */
+export type ReportColumn = {
+  /** The heading of the column. */
+  label: string,
+  /** Which edge the column's cells line up on. */
+  align: ReportAlign,
+};
+
+/** One report definition with its configuration. */
+export type ReportDefinitionDetail = {
+  /** The definition's ID. */
+  id: string,
+  /** The definition's unique name. */
+  name: string,
+  /** The reporter the definition names, loaded or not. */
+  reporter: string,
+  /**
+   * The reporter configuration.
+   *
+   * JavaScript rounds an integer past 2^53 when it parses this.
+   */
+  config: Record<string, unknown>,
+  /** When the definition was created. */
+  created_at: IsoTimestamp,
+};
+
+/** A saved report definition, as a list shows it. */
+export type ReportDefinitionInfo = {
+  /** The definition's ID. */
+  id: string,
+  /** The definition's unique name. */
+  name: string,
+  /** The reporter the definition names, loaded or not. */
+  reporter: string,
+  /** Whether the reporter is loaded. */
+  installed: boolean,
+  /** When the definition was created. */
+  created_at: IsoTimestamp,
+};
+
+/** The document a report returns. Every text in it is plain, without markup. */
+export type ReportDocument = {
+  /** The heading of the report. */
+  title: string,
+  /** A line under the title. */
+  subtitle: string | null,
+  /** The body, in order. */
+  sections: Array<ReportSection>,
+  /** Problems with the data that the reader should know about. */
+  warnings: Array<string>,
+};
+
+/** A set of transactions under one heading. */
+export type ReportGroup = {
+  /** What a [`ReportRow::target`] names. */
+  key: string,
+  /** The heading of the group. */
+  label: string,
+  /** The total shown for the group. */
+  total: Amount | null,
+  /** The transactions, in order. */
+  items: Array<ReportItem>,
+};
+
+/** What a report is and the parameters a run takes. */
+export type ReportInfo = {
+  /** The name shown for the report. */
+  title: string,
+  /** One line saying what the report answers. */
+  description: string,
+  /** The parameters, in the order to ask for them. */
+  params: Array<ReportParamSpec>,
+};
+
+/** One transaction of a group. */
+export type ReportItem = {
+  /** The transaction. */
+  transaction: Transaction,
+  /**
+   * The IDs of the postings the report is about. Empty means the whole
+   * transaction.
+   */
+  postings: Array<string>,
+  /** The figure this report counts for the item. */
+  amount: Amount | null,
+  /** A remark shown with the item. */
+  note: string | null,
+};
+
+/** Arguments for the commands that act on one report definition. */
+export type ReportNameArgs = {
+  /** The definition's name. */
+  name: string,
+};
+
+/** Plain text, no markup. */
+export type ReportNote = {
+  /** The text. */
+  text: string,
+  /** How the note reads. */
+  tone: ReportTone,
+};
+
+/** One parameter of a report run. */
+export type ReportParam = {
+  /** The parameter's key. */
+  key: string,
+  /** Its value. */
+  value: ReportParamValue,
+};
+
+/** What a parameter accepts. */
+export type ReportParamKind =
+  | "text"
+  | "date"
+  | "range"
+  | "account"
+  | "tag"
+  | "boolean"
+  | { "choice": Array<ReportChoice> };
+
+/** One parameter of a run. */
+export type ReportParamSpec = {
+  /** What the value is filed under. */
+  key: string,
+  /** What a person sees. */
+  label: string,
+  /** A run without a value is refused. */
+  required: boolean,
+  /** What the parameter accepts. */
+  kind: ReportParamKind,
+  /** The value of a parameter the caller omits. */
+  default: ReportParamValue | null,
+};
+
+/** The value of a parameter, in the variant of its [`ReportParamKind`]. */
+export type ReportParamValue =
+  | { "text": string }
+  | { "date": IsoDate }
+  | { "range": {
+      /** The first day. */
+      from: IsoDate,
+      /** The day after the last. */
+      until: IsoDate,
+      }
+  }
+  | { "account": string }
+  | { "tag": string }
+  | { "boolean": boolean }
+  | { "choice": string };
+
+/** One value of a series. */
+export type ReportPoint = {
+  /** Where the value sits: text or a date, except in a share chart. */
+  x: ReportCell,
+  /** The value. */
+  y: DecimalString,
+};
+
+/** A table row. */
+export type ReportRow = {
+  /** One cell per column. */
+  cells: Array<ReportCell>,
+  /** How the row reads. */
+  tone: ReportTone,
+  /**
+   * The [`ReportGroup::key`] of a transaction group in the same document, which
+   * a surface can jump to.
+   */
+  target: string | null,
+};
+
+/** A titled run of blocks. */
+export type ReportSection = {
+  /** The heading of the section. */
+  title: string | null,
+  /** A surface that can fold sections starts this one folded. */
+  collapsed: boolean,
+  /** The contents, in order. */
+  blocks: Array<ReportBlock>,
+};
+
+/** A named run of points. */
+export type ReportSeries = {
+  /** The name of the series. */
+  label: string,
+  /** The points, in order. */
+  points: Array<ReportPoint>,
+};
+
+/** A headline figure. */
+export type ReportStat = {
+  /** What the figure is. */
+  label: string,
+  /** The figure. */
+  value: ReportCell,
+  /** How the figure reads. */
+  tone: ReportTone,
+};
+
+/** Rows under headed columns. */
+export type ReportTable = {
+  /** The heading of the table. */
+  title: string | null,
+  /** The columns, in order. */
+  columns: Array<ReportColumn>,
+  /** The rows, in order. */
+  rows: Array<ReportRow>,
+  /** A closing row, such as totals. */
+  footer: ReportRow | null,
+};
+
+/**
+ * How a value reads. A surface shows it as colour and as a mark that does not
+ * depend on colour.
+ */
+export type ReportTone = "neutral" | "good" | "warn" | "bad";
+
+/** Sets of transactions. */
+export type ReportTransactionGroups = {
+  /** The heading of the block. */
+  title: string | null,
+  /** The groups, in order. */
+  groups: Array<ReportGroup>,
+};
+
 /** Arguments for the `resolve_effective_date` command. */
 export type ResolveEffectiveDateArgs = {
   /** Budget ID. */
@@ -2901,6 +3187,17 @@ export type RowFateInfo =
 
 /** What a budget tree row stands for. */
 export type RowKind = "budget" | "account" | "unallocated" | "unbudgeted";
+
+/** Arguments for the `run_report` command. */
+export type RunReportArgs = {
+  /** The definition's name. */
+  name: string,
+  /**
+   * Values for the parameters that `describe_report` lists. One left out
+   * takes its default.
+   */
+  params?: Array<ReportParam>,
+};
 
 /** Arguments for the `search_transactions` command. */
 export type SearchTransactionsArgs = {
@@ -3274,6 +3571,25 @@ export type UpdateImportProfileArgs = {
   config?: Record<string, unknown> | null,
 };
 
+/**
+ * Arguments for the `update_report_definition` command.
+ *
+ * A field left out, or `null`, keeps its stored value.
+ */
+export type UpdateReportDefinitionArgs = {
+  /** The definition's current name. */
+  name: string,
+  /** The name to give it. */
+  new_name?: string | null,
+  /** The report plugin to use instead. */
+  reporter?: string | null,
+  /**
+   * The configuration that replaces the whole stored one. It takes the
+   * same values as in `create_report_definition`.
+   */
+  config?: Record<string, unknown> | null,
+};
+
 /** Whether an upload would take one statement. */
 export type UploadCheck =
   | { "status": "accepted",
@@ -3333,7 +3649,7 @@ export type Warning = {
 /**
  * What a [`Warning`] is about.
  *
- * All but the last seven mirror `bc_core::Warning`'s variants.
+ * All but the last eight mirror `bc_core::Warning`'s variants.
  */
 export type WarningKind =
   | "commodity_outside_account_list"
@@ -3357,6 +3673,7 @@ export type WarningKind =
   | "imported_posting_removed"
   | "importer_not_installed"
   | "profile_config_invalid"
+  | "reporter_not_installed"
   | "narrowed_archive"
   | "applied_transaction";
 
@@ -3475,6 +3792,13 @@ export interface Commands {
    * a warning.
    */
   create_import_profile: { args: CreateImportProfileArgs; output: ProfileDetail };
+  /**
+   * Saves a report definition.
+   *
+   * One whose report plugin is not loaded is saved with a warning. A loaded
+   * plugin checks the config, and nothing is saved when it refuses.
+   */
+  create_report_definition: { args: CreateReportDefinitionArgs; output: ReportDefinitionDetail };
   /** Creates the full colon-path tag hierarchy, returning the leaf ID. */
   create_tag: { args: CreateTagArgs; output: string };
   /** Creates a new transaction. */
@@ -3492,10 +3816,18 @@ export interface Commands {
   delete_import_profile: { args: DeleteImportProfileArgs; output: null };
   /** Deletes a metadata key, returning the entries removed with it. */
   delete_metadata_key: { args: DeleteMetadataKeyArgs; output: MetadataUsage };
+  /** Deletes a report definition. */
+  delete_report_definition: { args: ReportNameArgs; output: null };
   /** Deletes a tag. */
   delete_tag: { args: DeleteTagArgs; output: null };
   /** Deletes a transaction, keeping or forgetting its import provenance. */
   delete_transaction: { args: DeleteTransactionArgs; output: DeleteOutcome };
+  /**
+   * Gets what a report is and the parameters a run takes.
+   *
+   * A definition whose plugin is not loaded is refused.
+   */
+  describe_report: { args: ReportNameArgs; output: ReportInfo };
   /**
    * Discards an import batch, snapshotting first when
    * `backup.auto-pre-discard` is on.
@@ -3542,6 +3874,8 @@ export interface Commands {
   get_import_profile: { args: GetImportProfileArgs; output: ProfileDetail };
   /** Gets native period breakdown for one budget in a display window. */
   get_native_periods: { args: GetNativePeriodsArgs; output: Array<NativePeriodRow> };
+  /** Gets one report definition with its config. */
+  get_report_definition: { args: ReportNameArgs; output: ReportDefinitionDetail };
   /**
    * Gets the settings the ledger was opened with.
    *
@@ -3577,6 +3911,11 @@ export interface Commands {
   list_plugins: { args: NoArgs; output: Array<PluginInfo> };
   /** Lists rejected statement rows. */
   list_rejected_sources: { args: ListRejectedSourcesArgs; output: Array<RejectedRow> };
+  /**
+   * Lists every report definition by name, and whether its report plugin is
+   * loaded.
+   */
+  list_report_definitions: { args: NoArgs; output: Array<ReportDefinitionInfo> };
   /** Lists the statement files an import profile reads, by name. */
   list_statements: { args: ListStatementsArgs; output: Array<StatementInfo> };
   /** Lists all tags as id/path pairs. */
@@ -3668,6 +4007,13 @@ export interface Commands {
   reverse_transaction: { args: ReverseTransactionArgs; output: string };
   /** Adds or amends a budget revision. */
   revise_budget: { args: ReviseBudgetArgs; output: BudgetInfo };
+  /**
+   * Runs a report and returns its document. Nothing is stored.
+   *
+   * A definition whose plugin is not loaded is refused, and so is a
+   * parameter that `describe_report` does not accept.
+   */
+  run_report: { args: RunReportArgs; output: ReportDocument };
   /** Runs a structured transaction search. */
   search_transactions: { args: SearchTransactionsArgs; output: Array<FilteredTransaction> };
   /** Sets the loan terms of an asset account, replacing any earlier ones. */
@@ -3701,6 +4047,13 @@ export interface Commands {
    * refusal is a warning.
    */
   update_import_profile: { args: UpdateImportProfileArgs; output: ProfileDetail };
+  /**
+   * Changes the given fields of a report definition and leaves the rest.
+   *
+   * A new plugin or config is checked as in `create_report_definition`. A
+   * rename checks neither.
+   */
+  update_report_definition: { args: UpdateReportDefinitionArgs; output: ReportDefinitionDetail };
 }
 
 // MARK: Limits

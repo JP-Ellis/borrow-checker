@@ -18,6 +18,7 @@ import type {
   CommodityInfo,
   CommodityPatch,
   Cost,
+  CreateReportDefinitionArgs,
   CreatedAccounts,
   CreatedToken,
   DeclarationKindInfo,
@@ -46,12 +47,19 @@ import type {
   RecordValuationArgs,
   RejectedRow,
   Reply,
+  ReportDefinitionDetail,
+  ReportDefinitionInfo,
+  ReportDocument,
+  ReportInfo,
+  ReportNameArgs,
   RowFateInfo,
+  RunReportArgs,
   SetLoanTermsArgs,
   SourceStatusInfo,
   SyncReport,
   TokenInfo,
   UpdateImportProfileArgs,
+  UpdateReportDefinitionArgs,
 } from '../../web/src/lib/api/generated/contract.js';
 import type { Wire } from './wire.js';
 
@@ -675,6 +683,284 @@ import type { Wire } from './wire.js';
   "excluded_postings": 1,
   "ambiguous_transactions": 0
 }) satisfies Wire<CategoryReport>;
+({
+  "id": "report_definition_1",
+  "name": "card-split",
+  "reporter": "card-split",
+  "installed": true,
+  "created_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<ReportDefinitionInfo>;
+({
+  "id": "report_definition_1",
+  "name": "card-split",
+  "reporter": "card-split",
+  "config": {
+    "card": "Liabilities:Card"
+  },
+  "created_at": "1970-01-01T00:00:00Z"
+}) satisfies Wire<ReportDefinitionDetail>;
+({
+  "name": "card-split"
+}) satisfies Wire<ReportNameArgs>;
+({
+  "name": "card-split",
+  "reporter": "card-split",
+  "config": {
+    "card": "Liabilities:Card"
+  }
+}) satisfies Wire<CreateReportDefinitionArgs>;
+({
+  "name": "card-split",
+  "new_name": null,
+  "reporter": "card-split",
+  "config": null
+}) satisfies Wire<UpdateReportDefinitionArgs>;
+({
+  "name": "card-split",
+  "params": [
+    {
+      "key": "owner",
+      "value": {
+        "text": "July"
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "date": "2026-01-31"
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "range": {
+          "from": "2026-01-31",
+          "until": "2026-01-31"
+        }
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "account": "Liabilities:Card"
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "tag": "trip:example"
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "boolean": true
+      }
+    },
+    {
+      "key": "owner",
+      "value": {
+        "choice": "alex"
+      }
+    }
+  ]
+}) satisfies Wire<RunReportArgs>;
+({
+  "title": "Card split",
+  "description": "Who owes what on the card.",
+  "params": [
+    {
+      "key": "owner",
+      "label": "Owner",
+      "required": true,
+      "kind": {
+        "choice": [
+          {
+            "value": "alex",
+            "label": "Alex"
+          }
+        ]
+      },
+      "default": {
+        "choice": "alex"
+      }
+    },
+    {
+      "key": "period",
+      "label": "Period",
+      "required": false,
+      "kind": "range",
+      "default": null
+    }
+  ]
+}) satisfies Wire<ReportInfo>;
+({
+  "title": "Card split",
+  "subtitle": null,
+  "sections": [
+    {
+      "title": null,
+      "collapsed": false,
+      "blocks": [
+        {
+          "stats": [
+            {
+              "label": "Owed",
+              "value": {
+                "amount": {
+                  "value": "10.50",
+                  "currency_code": "AUD"
+                }
+              },
+              "tone": "warn"
+            }
+          ]
+        },
+        {
+          "table": {
+            "title": null,
+            "columns": [
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              },
+              {
+                "label": "Value",
+                "align": "end"
+              }
+            ],
+            "rows": [
+              {
+                "cells": [
+                  "empty",
+                  {
+                    "text": "Alex"
+                  },
+                  {
+                    "amount": {
+                      "value": "10.50",
+                      "currency_code": "AUD"
+                    }
+                  },
+                  {
+                    "number": "1.5"
+                  },
+                  {
+                    "percent": "0.25"
+                  },
+                  {
+                    "date": "2026-01-31"
+                  },
+                  {
+                    "account": "Expenses :: Food"
+                  },
+                  {
+                    "tag": "trip:example"
+                  }
+                ],
+                "tone": "neutral",
+                "target": "alex"
+              }
+            ],
+            "footer": null
+          }
+        },
+        {
+          "chart": {
+            "title": null,
+            "kind": "stacked_bar",
+            "series": [
+              {
+                "label": "Food",
+                "points": [
+                  {
+                    "x": {
+                      "date": "2026-01-31"
+                    },
+                    "y": "10.50"
+                  }
+                ]
+              }
+            ],
+            "unit": "AUD"
+          }
+        },
+        {
+          "transactions": {
+            "title": null,
+            "groups": [
+              {
+                "key": "alex",
+                "label": "Alex",
+                "total": {
+                  "value": "10.50",
+                  "currency_code": "AUD"
+                },
+                "items": [
+                  {
+                    "transaction": {
+                      "id": "transaction_1",
+                      "date": "2026-01-31",
+                      "description": "Haircut",
+                      "metadata": [],
+                      "reconciliation": "Reconciled",
+                      "tags": [],
+                      "postings": [],
+                      "audit": [],
+                      "balanced": true,
+                      "reverses": null
+                    },
+                    "postings": [
+                      "posting_1"
+                    ],
+                    "amount": {
+                      "value": "10.50",
+                      "currency_code": "AUD"
+                    },
+                    "note": null
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "note": {
+            "text": "Settled monthly.",
+            "tone": "neutral"
+          }
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    "One transaction has no tag."
+  ]
+}) satisfies Wire<ReportDocument>;
 ({
   "format": "beancount",
   "level": "archive",

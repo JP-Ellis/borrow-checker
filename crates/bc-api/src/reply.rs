@@ -124,7 +124,7 @@ impl Warning {
 
 /// What a [`Warning`] is about.
 ///
-/// All but the last seven mirror `bc_core::Warning`'s variants.
+/// All but the last eight mirror `bc_core::Warning`'s variants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -172,6 +172,8 @@ pub enum WarningKind {
     ImporterNotInstalled,
     /// A saved import profile's importer refuses its config.
     ProfileConfigInvalid,
+    /// A saved report definition names a report plugin that is not loaded.
+    ReporterNotInstalled,
     /// A narrowed archive's balance assertions count only the transactions it
     /// holds.
     NarrowedArchive,

@@ -1,6 +1,7 @@
 //! Command handlers for plugin operations.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use bc_api::Reply;
@@ -38,6 +39,10 @@ impl Handle<bc_api::commands::ListPlugins> for AppState {
 pub(crate) type LazyPlugins =
     LazyLock<Option<PluginRegistry>, Box<dyn FnOnce() -> Option<PluginRegistry> + Send>>;
 
+/// The reporters by name, collected the first time one is needed.
+pub(crate) type LazyReporters =
+    LazyLock<bc_core::ReporterRegistry, Box<dyn FnOnce() -> bc_core::ReporterRegistry + Send>>;
+
 /// Prepares to load the plugins in the configured search paths, each
 /// preopening `import.documents-root`.
 ///
@@ -64,6 +69,56 @@ pub(crate) fn lazy_plugins(settings: &bc_config::Settings) -> LazyPlugins {
             })
             .ok()
     }))
+}
+
+/// Prepares to collect the importers.
+///
+/// # Arguments
+///
+/// * `plugins` - The plugins, loaded when an importer is first needed.
+/// * `register` - Adds importers beside the loaded plugins.
+///
+/// # Returns
+///
+/// The registry, not yet filled.
+pub(crate) fn lazy_importers(
+    plugins: &Arc<LazyPlugins>,
+    register: impl FnOnce(&mut bc_core::ImporterRegistry) + Send + 'static,
+) -> Arc<bc_core::LazyImporterRegistry> {
+    let source = Arc::clone(plugins);
+    Arc::new(LazyLock::new(Box::new(move || {
+        let mut registry = (**source).as_ref().map_or_else(
+            bc_core::ImporterRegistry::new,
+            PluginRegistry::build_importer_registry,
+        );
+        register(&mut registry);
+        registry
+    })))
+}
+
+/// Prepares to collect the reporters.
+///
+/// # Arguments
+///
+/// * `plugins` - The plugins, loaded when a reporter is first needed.
+/// * `register` - Adds reporters beside the loaded plugins.
+///
+/// # Returns
+///
+/// The registry, not yet filled.
+pub(crate) fn lazy_reporters(
+    plugins: &Arc<LazyPlugins>,
+    register: impl FnOnce(&mut bc_core::ReporterRegistry) + Send + 'static,
+) -> Arc<LazyReporters> {
+    let source = Arc::clone(plugins);
+    Arc::new(LazyLock::new(Box::new(move || {
+        let mut registry = (**source).as_ref().map_or_else(
+            bc_core::ReporterRegistry::new,
+            PluginRegistry::build_reporter_registry,
+        );
+        register(&mut registry);
+        registry
+    })))
 }
 
 /// Describes every plugin in `registry`.

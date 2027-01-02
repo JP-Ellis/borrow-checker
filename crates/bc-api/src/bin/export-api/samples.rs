@@ -74,9 +74,35 @@ use bc_api::ProfileOutcome;
 use bc_api::ProfileRun;
 use bc_api::QueryProblem;
 use bc_api::Quote;
+use bc_api::Reconciliation;
 use bc_api::RejectedLeg;
 use bc_api::RejectedRow;
 use bc_api::Reply;
+use bc_api::ReportAlign;
+use bc_api::ReportBlock;
+use bc_api::ReportCell;
+use bc_api::ReportChart;
+use bc_api::ReportChartKind;
+use bc_api::ReportChoice;
+use bc_api::ReportColumn;
+use bc_api::ReportDefinitionDetail;
+use bc_api::ReportDefinitionInfo;
+use bc_api::ReportDocument;
+use bc_api::ReportGroup;
+use bc_api::ReportInfo;
+use bc_api::ReportItem;
+use bc_api::ReportNote;
+use bc_api::ReportParamKind;
+use bc_api::ReportParamSpec;
+use bc_api::ReportParamValue;
+use bc_api::ReportPoint;
+use bc_api::ReportRow;
+use bc_api::ReportSection;
+use bc_api::ReportSeries;
+use bc_api::ReportStat;
+use bc_api::ReportTable;
+use bc_api::ReportTone;
+use bc_api::ReportTransactionGroups;
 use bc_api::RowFateInfo;
 use bc_api::RowKind;
 use bc_api::SourceStatusInfo;
@@ -84,6 +110,7 @@ use bc_api::Spread;
 use bc_api::SyncReport;
 use bc_api::TokenInfo;
 use bc_api::TokenKind;
+use bc_api::Transaction;
 use bc_api::TransactionChanges;
 use bc_api::TransactionTarget;
 use bc_api::TypedMeta;
@@ -147,6 +174,7 @@ pub(crate) fn render() -> String {
     registries(&mut samples);
     budget(&mut samples);
     reports(&mut samples);
+    report_plugins(&mut samples);
     exports(&mut samples);
     import_profiles(&mut samples);
     import(&mut samples);
@@ -534,6 +562,175 @@ fn reports(samples: &mut Samples) {
             .ambiguous_transactions(0)
             .build(),
     );
+}
+
+/// Report definitions, what a report declares and the document it returns.
+fn report_plugins(samples: &mut Samples) {
+    let config = serde_json::json!({ "card": "Liabilities:Card" });
+    samples.add(
+        &ReportDefinitionInfo::builder()
+            .id("report_definition_1")
+            .name("card-split")
+            .reporter("card-split")
+            .installed(true)
+            .created_at(Timestamp::UNIX_EPOCH)
+            .build(),
+    );
+    samples.add(
+        &ReportDefinitionDetail::builder()
+            .id("report_definition_1")
+            .name("card-split")
+            .reporter("card-split")
+            .config(config.clone())
+            .created_at(Timestamp::UNIX_EPOCH)
+            .build(),
+    );
+    samples.add(&commands::ReportNameArgs {
+        name: "card-split".to_owned(),
+    });
+    samples.add(&commands::CreateReportDefinitionArgs {
+        name: "card-split".to_owned(),
+        reporter: "card-split".to_owned(),
+        config,
+    });
+    samples.add(&commands::UpdateReportDefinitionArgs {
+        name: "card-split".to_owned(),
+        new_name: None,
+        reporter: Some("card-split".to_owned()),
+        config: None,
+    });
+    let values = [
+        ReportParamValue::Text("July".to_owned()),
+        ReportParamValue::Date(DATE),
+        ReportParamValue::Range {
+            from: DATE,
+            until: DATE,
+        },
+        ReportParamValue::Account("Liabilities:Card".to_owned()),
+        ReportParamValue::Tag("trip:example".to_owned()),
+        ReportParamValue::Boolean(true),
+        ReportParamValue::Choice("alex".to_owned()),
+    ];
+    samples.add(&commands::RunReportArgs {
+        name: "card-split".to_owned(),
+        params: values
+            .into_iter()
+            .map(|value| commands::ReportParam {
+                key: "owner".to_owned(),
+                value,
+            })
+            .collect(),
+    });
+    samples.add(
+        &ReportInfo::builder()
+            .title("Card split")
+            .description("Who owes what on the card.")
+            .params(vec![
+                ReportParamSpec::builder()
+                    .key("owner")
+                    .label("Owner")
+                    .required(true)
+                    .kind(ReportParamKind::Choice(vec![
+                        ReportChoice::builder().value("alex").label("Alex").build(),
+                    ]))
+                    .default(ReportParamValue::Choice("alex".to_owned()))
+                    .build(),
+                ReportParamSpec::builder()
+                    .key("period")
+                    .label("Period")
+                    .kind(ReportParamKind::Range)
+                    .build(),
+            ])
+            .build(),
+    );
+    samples.add(&report_document());
+}
+
+/// A document with one block of each kind and one cell of each kind.
+fn report_document() -> ReportDocument {
+    let cells = vec![
+        ReportCell::Empty,
+        ReportCell::Text("Alex".to_owned()),
+        ReportCell::Amount(amount()),
+        ReportCell::Number(Decimal::new(15, 1)),
+        ReportCell::Percent(Decimal::new(25, 2)),
+        ReportCell::Date(DATE),
+        ReportCell::Account("Expenses :: Food".to_owned()),
+        ReportCell::Tag("trip:example".to_owned()),
+    ];
+    let item = ReportItem::builder()
+        .transaction(Transaction::new(
+            "transaction_1",
+            DATE,
+            "Haircut",
+            vec![],
+            Reconciliation::Reconciled,
+            vec![],
+            vec![],
+            vec![],
+            true,
+        ))
+        .postings(vec!["posting_1".to_owned()])
+        .amount(amount())
+        .build();
+    let blocks = vec![
+        ReportBlock::Stats(vec![
+            ReportStat::builder()
+                .label("Owed")
+                .value(ReportCell::Amount(amount()))
+                .tone(ReportTone::Warn)
+                .build(),
+        ]),
+        ReportBlock::Table(
+            ReportTable::builder()
+                .columns(vec![
+                    ReportColumn::builder()
+                        .label("Value")
+                        .align(ReportAlign::End)
+                        .build();
+                    cells.len()
+                ])
+                .rows(vec![
+                    ReportRow::builder().cells(cells).target("alex").build(),
+                ])
+                .build(),
+        ),
+        ReportBlock::Chart(
+            ReportChart::builder()
+                .kind(ReportChartKind::StackedBar)
+                .series(vec![
+                    ReportSeries::builder()
+                        .label("Food")
+                        .points(vec![
+                            ReportPoint::builder()
+                                .x(ReportCell::Date(DATE))
+                                .y(Decimal::new(1050, 2))
+                                .build(),
+                        ])
+                        .build(),
+                ])
+                .unit("AUD")
+                .build(),
+        ),
+        ReportBlock::Transactions(
+            ReportTransactionGroups::builder()
+                .groups(vec![
+                    ReportGroup::builder()
+                        .key("alex")
+                        .label("Alex")
+                        .total(amount())
+                        .items(vec![item])
+                        .build(),
+                ])
+                .build(),
+        ),
+        ReportBlock::Note(ReportNote::builder().text("Settled monthly.").build()),
+    ];
+    ReportDocument::builder()
+        .title("Card split")
+        .sections(vec![ReportSection::builder().blocks(blocks).build()])
+        .warnings(vec!["One transaction has no tag.".to_owned()])
+        .build()
 }
 
 /// An export of each level, and a report of an applied one.
