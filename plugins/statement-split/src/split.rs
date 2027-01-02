@@ -44,8 +44,8 @@ pub enum Attention {
     NotDivisible,
     /// It is a purchase with a posting in the funding account.
     TouchesFunding,
-    /// It is a purchase whose postings off the card are all outside income and
-    /// expenses, and outside the funding account.
+    /// It is a purchase or a credit whose postings off the card are all outside
+    /// income and expenses, and outside the funding account.
     NoExpenseLeg,
     /// It is a credit with no posting off the card.
     BareCredit,
