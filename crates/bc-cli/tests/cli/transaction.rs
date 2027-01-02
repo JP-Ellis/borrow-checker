@@ -165,6 +165,39 @@ fn setup_brokerage(ctx: &TestContext) -> String {
 }
 
 #[test]
+fn list_reports_matched_postings_in_posting_order() {
+    let ctx = TestContext::new();
+    let (checking_id, expenses_id) = setup_accounts(&ctx);
+    let mut add = ctx.command();
+    add.args([
+        "transaction",
+        "add",
+        "--date",
+        "2026-03-01",
+        "--description",
+        "Grocery shopping",
+    ]);
+    for _ in 0..4_u8 {
+        add.args(["--posting", &checking_id, "-10.00", "AUD"]);
+        add.args(["--posting", &expenses_id, "10.00", "AUD"]);
+    }
+    stdout_of(&mut add);
+
+    let reply = json_of(ctx.command().args(["--json", "transaction", "list"]));
+
+    let row = reply.pointer("/value/0").expect("one transaction");
+    let matched: Vec<&str> = row
+        .get("matched_postings")
+        .and_then(serde_json::Value::as_array)
+        .expect("matched postings")
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    let posted = posting_fields(row.get("transaction").expect("transaction"), "id");
+    assert_eq!(matched, posted);
+}
+
+#[test]
 fn add_priced_leg_then_list() {
     // A foreign-currency purchase: the USD leg weighs at its @@ total, so
     // the transaction balances against the AUD leg.
