@@ -352,4 +352,102 @@ mod tests {
         let result = install_to_dir(&bad, dest_dir.path());
         assert!(result.is_err(), "non-.wasm source must be rejected");
     }
+
+    /// Writes the built `plugin` to `dir`, with its name replaced by `name` of
+    /// the same length, and returns the file.
+    fn stage(dir: &std::path::Path, plugin: &str, name: &str) -> std::path::PathBuf {
+        let staged = if plugin == "fixture" {
+            "plugin-fixtures"
+        } else {
+            "plugins"
+        };
+        let built = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(staged)
+            .join(format!("{plugin}.wasm"));
+        let mut bytes = std::fs::read(&built).unwrap_or_else(|e| {
+            panic!("{}: {e}: run `mise run build-plugins`", built.display());
+        });
+        let found: Vec<usize> = bytes
+            .windows(plugin.len())
+            .enumerate()
+            .filter_map(|(at, window)| (window == plugin.as_bytes()).then_some(at))
+            .collect();
+        for at in found {
+            bytes
+                .get_mut(at..at.saturating_add(name.len()))
+                .expect("in range")
+                .copy_from_slice(name.as_bytes());
+        }
+        let file = dir.join("source.wasm");
+        std::fs::write(&file, bytes).expect("write plugin");
+        file
+    }
+
+    #[rstest]
+    #[case::importer("beancount", "../escape")]
+    #[case::reporter("fixture", "../evil")]
+    fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
+        #[case] plugin: &str,
+        #[case] name: &str,
+    ) {
+        let root = tempfile::tempdir().expect("tempdir");
+        let source = stage(root.path(), plugin, name);
+
+        let refused = install_to_dir(&source, &root.path().join("plugins")).expect_err("refused");
+
+        assert!(refused.to_string().contains(name), "{refused}");
+        let files: Vec<_> = std::fs::read_dir(root.path())
+            .expect("read dir")
+            .map(|entry| entry.expect("entry").path())
+            .collect();
+        assert_eq!(files, [source]);
+    }
+
+    /// What already has the name of the plugin to install.
+    #[derive(Debug, Clone, Copy)]
+    enum Existing {
+        /// An importer.
+        Importer,
+        /// Another build of the reporter.
+        Reporter,
+        /// A file that is not a plugin.
+        Broken,
+    }
+
+    #[rstest]
+    #[case::other_kind(Existing::Importer, false)]
+    #[case::same_kind(Existing::Reporter, true)]
+    #[case::not_a_plugin(Existing::Broken, true)]
+    fn installing_replaces_any_file_but_a_plugin_of_the_other_kind(
+        #[case] existing: Existing,
+        #[case] replaced: bool,
+    ) {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dest_dir = root.path().join("plugins");
+        let read = |file: &std::path::Path| std::fs::read(file).expect("read");
+        let old = match existing {
+            Existing::Importer => read(&stage(root.path(), "csv", "csv")),
+            Existing::Reporter => read(&stage(root.path(), "fixture", "fixtura")),
+            Existing::Broken => b"not a component".to_vec(),
+        };
+        let source = stage(root.path(), "fixture", "fixture");
+        let (_, installed) = install_to_dir(&source, &dest_dir).expect("the first install");
+        std::fs::write(&installed, &old).expect("replace the installed file");
+
+        let outcome = install_to_dir(&source, &dest_dir);
+
+        let held = read(&installed);
+        assert_eq!(
+            (held == read(&source), held == old),
+            (replaced, !replaced),
+            "{outcome:?}"
+        );
+        let message = outcome.err().map(|e| e.to_string());
+        assert_eq!(message.is_none(), replaced, "{message:?}");
+        assert!(
+            message.is_none_or(|m| m.contains("importer") && m.contains("reporter")),
+            "the refusal names both kinds"
+        );
+    }
 }
