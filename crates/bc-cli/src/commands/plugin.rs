@@ -6,6 +6,7 @@ use bc_api::commands;
 use clap::Subcommand;
 
 use crate::backend::SERVER_PATH;
+use crate::commands::export::is_plain_name;
 use crate::context::AppContext;
 use crate::error::CliResult;
 use crate::output::emit;
@@ -92,6 +93,26 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
     Ok(())
 }
 
+/// Returns the file in `dest_dir` that holds the plugin called `name`.
+///
+/// # Arguments
+///
+/// * `name` - The plugin's name, which its author chose or the user typed.
+/// * `dest_dir` - The plugin directory.
+///
+/// # Errors
+///
+/// Returns [`crate::error::CliError`] if `name` is not a plain file name and could lead
+/// out of `dest_dir`.
+fn plugin_path(name: &str, dest_dir: &std::path::Path) -> CliResult<std::path::PathBuf> {
+    if !is_plain_name(name) {
+        return Err(crate::error::CliError::Arg(format!(
+            "the plugin name {name:?} is not a plain file name"
+        )));
+    }
+    Ok(dest_dir.join(format!("{name}.wasm")))
+}
+
 /// Copies a `.wasm` plugin into `dest_dir`, naming it by its self-reported plugin name.
 ///
 /// The destination filename is derived from the plugin's `name()` export
@@ -105,14 +126,17 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
 ///
 /// # Returns
 ///
-/// The canonical plugin name from the WASM component.
+/// The canonical plugin name from the WASM component, and the installed file.
 ///
 /// # Errors
 ///
 /// Returns [`crate::error::CliError`] if the source is not a `.wasm` file, the
-/// plugin metadata cannot be queried, the directory cannot be created, or
-/// any file copy fails.
-fn install_to_dir(source: &std::path::Path, dest_dir: &std::path::Path) -> CliResult<String> {
+/// plugin metadata cannot be queried, the plugin's name is not a plain file
+/// name, the directory cannot be created, or any file copy fails.
+fn install_to_dir(
+    source: &std::path::Path,
+    dest_dir: &std::path::Path,
+) -> CliResult<(String, std::path::PathBuf)> {
     if source.extension().and_then(|e| e.to_str()) != Some("wasm") {
         return Err(crate::error::CliError::Arg(
             "source must be a .wasm file".to_owned(),
@@ -121,14 +145,13 @@ fn install_to_dir(source: &std::path::Path, dest_dir: &std::path::Path) -> CliRe
 
     let meta = bc_plugins::query_metadata(source)
         .map_err(|e| crate::error::CliError::Arg(format!("cannot read plugin metadata: {e}")))?;
-    let plugin_name = meta.name;
+    let wasm_dest = plugin_path(&meta.name, dest_dir)?;
 
     std::fs::create_dir_all(dest_dir).map_err(crate::error::CliError::Io)?;
 
-    let wasm_dest = dest_dir.join(format!("{plugin_name}.wasm"));
     std::fs::copy(source, &wasm_dest).map_err(crate::error::CliError::Io)?;
 
-    Ok(plugin_name)
+    Ok((meta.name, wasm_dest))
 }
 
 /// Removes a plugin by name from `dest_dir`.
@@ -140,10 +163,10 @@ fn install_to_dir(source: &std::path::Path, dest_dir: &std::path::Path) -> CliRe
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::CliError`] if the plugin is not found or the file
-/// cannot be deleted.
+/// Returns [`crate::error::CliError`] if `name` is not a plain file name, the
+/// plugin is not found or the file cannot be deleted.
 fn remove_from_dir(name: &str, dest_dir: &std::path::Path) -> CliResult<()> {
-    let wasm_path = dest_dir.join(format!("{name}.wasm"));
+    let wasm_path = plugin_path(name, dest_dir)?;
 
     if !wasm_path.exists() {
         return Err(BcError::NotFound(format!("plugin '{name}'")).into());
@@ -199,17 +222,14 @@ fn install(source: &str, ctx: &AppContext) -> CliResult<()> {
         crate::error::CliError::Arg("cannot determine user data directory".to_owned())
     })?;
 
-    let plugin_name = if is_url(source) {
+    let (installed, path) = if is_url(source) {
         let tmp = download_to_temp(source)?;
         install_to_dir(tmp.path(), &dest_dir)?
     } else {
         install_to_dir(std::path::Path::new(source), &dest_dir)?
     };
 
-    let reply = Reply::new(Installed {
-        path: dest_dir.join(format!("{plugin_name}.wasm")),
-        installed: plugin_name,
-    });
+    let reply = Reply::new(Installed { installed, path });
     emit(ctx, &reply, |plugin| {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
@@ -251,6 +271,7 @@ fn remove(name: &str, ctx: &AppContext) -> CliResult<()> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
     use super::*;
     use crate::error::exit_code;
@@ -272,6 +293,34 @@ mod tests {
             (exit_code(&refused), refused.to_string()),
             (2_i32, "not found: plugin 'nonexistent'".to_owned())
         );
+    }
+
+    #[rstest]
+    #[case::parent("../victim")]
+    #[case::below("nested/victim")]
+    #[case::absolute("/victim")]
+    #[case::windows_parent("..\\victim")]
+    #[case::empty("")]
+    fn remove_from_dir_refuses_a_name_that_is_not_a_plain_file_name(#[case] name: &str) {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dest_dir = root.path().join("plugins");
+        std::fs::create_dir_all(dest_dir.join("nested")).expect("create dirs");
+        let files = [
+            root.path().join("victim.wasm"),
+            dest_dir.join("nested/victim.wasm"),
+            dest_dir.join(".wasm"),
+        ];
+        for file in &files {
+            std::fs::write(file, "").expect("write");
+        }
+
+        let refused = remove_from_dir(name, &dest_dir).expect_err("refused");
+
+        assert!(
+            matches!(refused, crate::error::CliError::Arg(_)),
+            "{refused}"
+        );
+        assert!(files.iter().all(|file| file.exists()), "{refused}");
     }
 
     #[test]

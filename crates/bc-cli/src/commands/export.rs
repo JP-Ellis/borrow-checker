@@ -330,20 +330,25 @@ fn write_tree(dir: &Path, files: &[ExportedFile], force: bool) -> CliResult<Vec<
 }
 
 /// Whether `path`, as an exporter returned it, stays under the directory it is
-/// joined to on every platform.
-///
-/// The rule reads the text, so it answers alike everywhere: names separated by
-/// single `/`s, and none that Windows gives another meaning. That rules out
-/// drive letters, backslashes, streams, device names, and names ending in a
-/// dot or a space, which Windows trims.
+/// joined to on every platform: names separated by single `/`s, each of them
+/// an [`is_plain_name`].
 fn stays_inside(path: &str) -> bool {
-    path.split('/').all(|name| {
-        !name.is_empty()
-            && !name.ends_with(['.', ' '])
-            && !name.contains(['\\', ':'])
-            && !name.contains(char::is_control)
-            && !is_device(name)
-    })
+    path.split('/').all(is_plain_name)
+}
+
+/// Whether `name`, as a plugin or a user gave it, is one file name on every
+/// platform.
+///
+/// The rule reads the text, so it answers alike everywhere. It refuses a path
+/// and every name that Windows gives another meaning: drive letters,
+/// backslashes, streams, device names, and names ending in a dot or a space,
+/// which Windows trims.
+pub(crate) fn is_plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.ends_with(['.', ' '])
+        && !name.contains(['/', '\\', ':'])
+        && !name.contains(char::is_control)
+        && !is_device(name)
 }
 
 /// Whether Windows opens a device for `name`, whatever its extension.
