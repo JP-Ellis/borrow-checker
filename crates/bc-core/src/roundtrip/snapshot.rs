@@ -35,6 +35,7 @@ use crate::AccountResolver;
 use crate::BcError;
 use crate::BcResult;
 use crate::RawMetaEntry;
+use crate::commodity::decimals_by_code;
 use crate::export::AccountEntry;
 use crate::export::BalanceEntry;
 use crate::export::BudgetEntry;
@@ -63,6 +64,8 @@ pub(super) struct Catalog {
     paths: AccountResolver,
     /// Every registered commodity.
     commodities: Vec<Commodity>,
+    /// Commodity code to its number of decimals.
+    decimals: HashMap<String, u32>,
     /// The tag hierarchy.
     tags: TagForest,
 }
@@ -76,7 +79,7 @@ impl Catalog {
     /// * `paths` - A resolver over the same accounts.
     /// * `commodities` - Every registered commodity.
     /// * `tags` - The tag hierarchy.
-    pub(super) const fn new(
+    pub(super) fn new(
         accounts: Vec<Account>,
         paths: AccountResolver,
         commodities: Vec<Commodity>,
@@ -85,9 +88,23 @@ impl Catalog {
         Self {
             accounts,
             paths,
+            decimals: decimals_by_code(&commodities),
             commodities,
             tags,
         }
+    }
+
+    /// `amount` at its commodity's number of decimals, or at as many as its
+    /// digits need when that is more. An unregistered commodity keeps the
+    /// stored scale.
+    fn at_commodity_scale(&self, amount: &Amount) -> Amount {
+        let code = amount.commodity();
+        let Some(&decimals) = self.decimals.get(code.as_str()) else {
+            return amount.clone();
+        };
+        let mut value = amount.value().normalize();
+        value.rescale(decimals.max(value.scale()).min(Decimal::MAX_SCALE));
+        Amount::new(value, code.clone())
     }
 
     /// The path of `id`, or the id itself when the account is unknown.
@@ -387,6 +404,10 @@ fn cost_codes<'a>(accounts: impl Iterator<Item = &'a Account>) -> impl Iterator<
 /// Renders one transaction. Archive-level postings carry their IDs as
 /// handles; working-level postings carry none.
 ///
+/// A working-level leg amount is printed at its commodity's scale, so one
+/// currency reads alike in every account. Prices, costs and metadata keep the
+/// stored scale, and so does every archive-level figure.
+///
 /// The entry is marked unbalanced at both levels; the plugin decides what to
 /// do with the mark.
 fn transaction_entry(
@@ -401,7 +422,10 @@ fn transaction_entry(
         .map(|posting| PostingEntry {
             handle: (level == Level::Archive).then(|| posting.id().to_string()),
             account: catalog.path(posting.account_id()),
-            amount: posting.amount().cloned(),
+            amount: posting.amount().map(|amount| match level {
+                Level::Working => catalog.at_commodity_scale(amount),
+                Level::Archive => amount.clone(),
+            }),
             price: posting.price().cloned(),
             cost: posting.cost().cloned(),
             tags: catalog.tag_paths(posting.tag_ids()),
@@ -807,12 +831,14 @@ mod tests {
     use bc_models::AccountType;
     use bc_models::Amount;
     use bc_models::BudgetIntent;
+    use bc_models::Cost;
     use bc_models::MetaEntry;
     use bc_models::MetaKey;
     use bc_models::MetaValue;
     use bc_models::Period;
     use bc_models::Posting;
     use bc_models::PostingId;
+    use bc_models::Quote;
     use bc_models::Reconciliation;
     use bc_models::RolloverPolicy;
     use jiff::Timestamp;
@@ -932,6 +958,69 @@ mod tests {
     }
 
     // MARK: Working level
+
+    /// AUD has two decimals, JPY none, and XAU is not registered.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn leg_amounts_take_their_commoditys_decimals_at_working_level_only(pool: SqlitePool) {
+        CommodityService::new(pool.clone())
+            .seed_defaults()
+            .await
+            .expect("currencies");
+        let checking = account(&pool, "Assets:Bank:Checking").await;
+        let amounts = [
+            (dec!(12.5000), "AUD", "12.50"),
+            (dec!(-12.5), "AUD", "-12.50"),
+            (dec!(12), "AUD", "12.00"),
+            (dec!(0.0000), "AUD", "0.00"),
+            (dec!(12.3456), "AUD", "12.3456"),
+            (dec!(12.3450), "AUD", "12.345"),
+            (dec!(1200.00), "JPY", "1200"),
+            (dec!(1.5000), "XAU", "1.5000"),
+        ];
+        let price = Quote::PerUnit(aud(dec!(2.5000)));
+        let cost = Cost::builder()
+            .basis(Quote::PerUnit(aud(dec!(2.2500))))
+            .build();
+        let mut postings: Vec<Posting> = amounts
+            .iter()
+            .map(|&(value, code, _)| leg(&checking, Some(Amount::new(value, code))))
+            .collect();
+        postings.push(
+            Posting::builder()
+                .id(PostingId::new())
+                .account_id(checking.clone())
+                .amount(Amount::new(dec!(3), "XAU"))
+                .price(price)
+                .cost(cost)
+                .build(),
+        );
+        store(&pool, tx(date(2026, 1, 5), "Woolworths", postings, vec![])).await;
+
+        let printed = |out: &crate::roundtrip::Export| -> Vec<String> {
+            let entry = out.snapshot.transactions.first().expect("one transaction");
+            entry
+                .postings
+                .iter()
+                .flat_map(|p| {
+                    let quotes = p.price.iter().chain(p.cost.iter().map(Cost::basis));
+                    p.amount.iter().chain(quotes.map(Quote::amount))
+                })
+                .map(|amount| amount.value().to_string())
+                .collect()
+        };
+        let quoted = ["3", "2.5000", "2.2500"].map(ToOwned::to_owned);
+
+        let working = export(&pool, ExportLevel::Working).await.expect("export");
+        let scaled = amounts.iter().map(|&(_, _, text)| text.to_owned());
+        assert_eq!(
+            printed(&working),
+            scaled.chain(quoted.clone()).collect::<Vec<_>>()
+        );
+
+        let archive = export(&pool, ExportLevel::Archive).await.expect("export");
+        let stored = amounts.iter().map(|&(value, _, _)| value.to_string());
+        assert_eq!(printed(&archive), stored.chain(quoted).collect::<Vec<_>>());
+    }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn working_snapshot_has_only_referenced_accounts(pool: SqlitePool) {

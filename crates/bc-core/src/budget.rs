@@ -1661,22 +1661,14 @@ impl BudgetStatusEngine {
 
     /// Each registered commodity code's precision, read once.
     ///
-    /// A code registered on several exchanges takes the largest precision
-    /// among them.
-    ///
     /// # Errors
     ///
     /// Returns [`crate::BcError`] on database failure.
     async fn commodity_precisions(&self) -> crate::BcResult<HashMap<String, u32>> {
-        let mut out: HashMap<String, u32> = HashMap::new();
-        for commodity in crate::commodity::Service::new(self.pool.clone())
+        let commodities = crate::commodity::Service::new(self.pool.clone())
             .list_all()
-            .await?
-        {
-            let entry = out.entry(commodity.code().to_owned()).or_insert(0);
-            *entry = (*entry).max(u32::from(commodity.decimals()));
-        }
-        Ok(out)
+            .await?;
+        Ok(crate::commodity::decimals_by_code(&commodities))
     }
 
     /// Maps posting rowids to posting ids within one snapshot.
