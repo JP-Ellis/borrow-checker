@@ -110,7 +110,7 @@ const failed = $derived(
 /** What a screen reader hears once a run has ended. */
 let announced = $state('');
 $effect(() => {
-  if (!busy && shown !== undefined) announced = shown.title;
+  if (!busy) announced = shown?.title ?? '';
 });
 
 // MARK: Folding

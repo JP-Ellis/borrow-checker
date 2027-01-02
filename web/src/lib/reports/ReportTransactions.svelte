@@ -67,7 +67,7 @@ $effect.pre(() => {
   const { group } = expanded;
   void tick().then(() => {
     const home = document.getElementById(groupAnchor(group)) ?? list;
-    home.querySelector<HTMLElement>('.heading')?.focus();
+    home.querySelector<HTMLElement>('.heading')?.focus({ preventScroll: true });
   });
 });
 
