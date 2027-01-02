@@ -331,7 +331,7 @@ registry! {
     read ResolveEffectiveDate = "resolve_effective_date", ResolveEffectiveDateArgs => EffectiveDate;
 
     /// Adds or amends a budget revision.
-    write ReviseBudget = "revise_budget", ReviseBudgetArgs => ();
+    write ReviseBudget = "revise_budget", ReviseBudgetArgs => crate::BudgetInfo;
 
     /// Removes a budget revision.
     write RemoveBudgetRevision = "remove_budget_revision", RemoveBudgetRevisionArgs => ();

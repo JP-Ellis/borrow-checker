@@ -6,7 +6,9 @@ success: true
 exit_code: 0
 ----- stdout -----
 Updated budget [BUDGET_ID]
-  name:    New Name
-  target:  500 AUD
+  name:     New Name
+  target:   500 AUD
+  intent:   limit
+  period:   Monthly
   rollover: reset-to-zero
 ----- stderr -----

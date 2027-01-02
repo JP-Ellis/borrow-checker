@@ -1,0 +1,38 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut revise)
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "value": {
+    "id": "[BUDGET_ID]",
+    "account": {
+      "id": "[ACCOUNT_ID]",
+      "name": "Expenses :: Groceries"
+    },
+    "governing": {
+      "id": "[BUDGET_REVISION_ID]",
+      "effective_from": "2026-07-15",
+      "reign_end": null,
+      "name": "Groceries Budget",
+      "target": {
+        "value": "75",
+        "currency_code": "AUD"
+      },
+      "target_expr": "(300 / 4)",
+      "intent": "estimate",
+      "sign_flip": false,
+      "period": {
+        "type": "weekly"
+      },
+      "period_label": "weekly",
+      "rollover": "carry_forward",
+      "tag_filter": null,
+      "window_overlap": null
+    }
+  },
+  "warnings": []
+}
+----- stderr -----

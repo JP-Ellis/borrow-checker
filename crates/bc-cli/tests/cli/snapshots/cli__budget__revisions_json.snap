@@ -1,0 +1,70 @@
+---
+source: crates/bc-cli/tests/cli/budget.rs
+expression: ctx.run(&mut json)
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "value": [
+    {
+      "id": "[BUDGET_REVISION_ID]",
+      "effective_from": "2026-01-01",
+      "reign_end": "2026-07-15",
+      "name": "Groceries Budget",
+      "target": {
+        "value": "500",
+        "currency_code": "AUD"
+      },
+      "target_expr": null,
+      "intent": "limit",
+      "sign_flip": false,
+      "period": {
+        "type": "monthly"
+      },
+      "period_label": "monthly",
+      "rollover": "reset_to_zero",
+      "tag_filter": null,
+      "window_overlap": null
+    },
+    {
+      "id": "[BUDGET_REVISION_ID]",
+      "effective_from": "2026-07-15",
+      "reign_end": "2999-01-01",
+      "name": "Groceries Budget",
+      "target": {
+        "value": "75",
+        "currency_code": "AUD"
+      },
+      "target_expr": "(300 / 4)",
+      "intent": "estimate",
+      "sign_flip": false,
+      "period": {
+        "type": "weekly"
+      },
+      "period_label": "weekly",
+      "rollover": "carry_forward",
+      "tag_filter": null,
+      "window_overlap": null
+    },
+    {
+      "id": "[BUDGET_REVISION_ID]",
+      "effective_from": "2999-01-01",
+      "reign_end": null,
+      "name": "Groceries Budget",
+      "target": null,
+      "target_expr": null,
+      "intent": "estimate",
+      "sign_flip": false,
+      "period": {
+        "type": "weekly"
+      },
+      "period_label": "weekly",
+      "rollover": "reset_to_zero",
+      "tag_filter": null,
+      "window_overlap": null
+    }
+  ],
+  "warnings": []
+}
+----- stderr -----

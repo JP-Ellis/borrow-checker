@@ -6,4 +6,9 @@ success: true
 exit_code: 0
 ----- stdout -----
 Revised budget [BUDGET_ID] from 2026-07-01
+  name:     Groceries Budget
+  target:   150 AUD
+  intent:   limit
+  period:   Weekly
+  rollover: reset-to-zero
 ----- stderr -----

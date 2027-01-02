@@ -883,7 +883,7 @@ mod tests {
             Some(TagInfo::new(shop.id.clone(), "market"))
         );
 
-        let () = call(
+        let revised: bc_api::BudgetInfo = call(
             &state,
             commands::ReviseBudget::NAME,
             json!({
@@ -900,6 +900,8 @@ mod tests {
             }),
         )
         .await;
+
+        assert_eq!(revised.governing.map(|r| r.id).as_ref(), Some(&view.id));
 
         let after: Vec<bc_api::BudgetRevisionView> =
             call(&state, commands::ListBudgetRevisions::NAME, list_args).await;

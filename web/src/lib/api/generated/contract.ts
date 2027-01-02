@@ -3540,7 +3540,7 @@ export interface Commands {
   /** Reverses a transaction, creating a linked negated reversal transaction. */
   reverse_transaction: { args: ReverseTransactionArgs; output: string };
   /** Adds or amends a budget revision. */
-  revise_budget: { args: ReviseBudgetArgs; output: null };
+  revise_budget: { args: ReviseBudgetArgs; output: BudgetInfo };
   /** Runs a structured transaction search. */
   search_transactions: { args: SearchTransactionsArgs; output: Array<FilteredTransaction> };
   /** Sets the loan terms of an asset account, replacing any earlier ones. */
