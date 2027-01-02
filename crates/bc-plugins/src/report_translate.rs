@@ -30,6 +30,9 @@ use crate::translate::reconciliation_to_wit;
 /// How many characters of a plugin's value a message quotes.
 const MAX_QUOTED_CHARS: usize = 64;
 
+/// How many bytes of a message or log text a plugin wrote are kept.
+const MAX_TEXT_BYTES: usize = 4 << 10;
+
 // MARK: Ledger, to the plugin
 
 /// Converts a failed ledger read.
@@ -267,8 +270,21 @@ pub(crate) fn date_from_wit(date: wt::Date) -> Result<Date, String> {
 /// Shortens a plugin's value to what a message can quote.
 fn excerpt(value: &str) -> Cow<'_, str> {
     match value.char_indices().nth(MAX_QUOTED_CHARS) {
-        Some((end, _)) => Cow::Owned(format!("{}…", value.split_at(end).0)),
+        Some((end, _)) => cut_at(value, end),
         None => Cow::Borrowed(value),
+    }
+}
+
+/// Shortens a text a plugin wrote to [`MAX_TEXT_BYTES`].
+pub(crate) fn cut_text(text: &str) -> Cow<'_, str> {
+    cut_at(text, text.floor_char_boundary(MAX_TEXT_BYTES))
+}
+
+/// Ends `text` at the character boundary `end`, and marks what it leaves out.
+fn cut_at(text: &str, end: usize) -> Cow<'_, str> {
+    match text.split_at(end) {
+        (_, "") => Cow::Borrowed(text),
+        (kept, _) => Cow::Owned(format!("{kept}…")),
     }
 }
 

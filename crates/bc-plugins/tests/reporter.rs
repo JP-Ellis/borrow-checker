@@ -255,6 +255,19 @@ fn validate_refuses_an_incoherent_config() {
     ));
 }
 
+/// The fixture's message quotes the unknown mode after 17 bytes of its own, so
+/// the limit falls inside a character.
+#[test]
+fn a_long_message_from_the_plugin_is_cut() {
+    let Err(ReporterError::InvalidConfig(message)) = fixture().validate(&config(&"é".repeat(5000)))
+    else {
+        panic!("the mode is unknown");
+    };
+    assert!(message.starts_with("unknown variant `é"), "{message}");
+    assert!(message.ends_with("é…"), "{message}");
+    assert_eq!(message.len(), 4095 + "…".len());
+}
+
 #[test]
 fn describe_returns_the_declared_parameters() {
     let info = fixture().describe(Arc::new(CannedLedger::default()), &config("all"));

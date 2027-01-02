@@ -30,6 +30,7 @@ use self::bindings::borrow_checker::sdk::ledger;
 use crate::host::bindings::borrow_checker::sdk::logger;
 use crate::host::emit_log;
 use crate::report_translate;
+use crate::report_translate::cut_text;
 
 /// Wasmtime-generated bindings for the `report` WIT world.
 #[expect(
@@ -59,8 +60,17 @@ const MEMORY_LIMIT: usize = 256 << 20;
 /// How many dates one `balances` call may ask for.
 const MAX_BALANCE_DATES: usize = 4096;
 
+/// How many bytes the account path of one `balances` call may hold.
+const MAX_ACCOUNT_BYTES: usize = 4 << 10;
+
 /// How many bytes the query of one `transactions` call may hold.
 const MAX_QUERY_BYTES: usize = 64 << 10;
+
+/// How many fields of one log entry are kept.
+const MAX_LOG_FIELDS: usize = 64;
+
+/// How many pollables one `poll` call may wait on.
+const MAX_POLLABLES: usize = 4096;
 
 /// How often a running guest is made to check its clock.
 const TICK: Duration = Duration::from_millis(100);
@@ -155,7 +165,15 @@ impl WasiView for ReportHostCtx {
 impl logger::Host for ReportHostCtx {
     #[inline]
     fn log(&mut self, level: logger::LogLevel, message: String, fields: Vec<logger::LogField>) {
-        emit_log(&self.plugin_name, level, &message, &fields);
+        let kept: Vec<_> = fields
+            .into_iter()
+            .take(MAX_LOG_FIELDS)
+            .map(|field| logger::LogField {
+                key: cut_text(&field.key).into_owned(),
+                value: cut_text(&field.value).into_owned(),
+            })
+            .collect();
+        emit_log(&self.plugin_name, level, &cut_text(&message), &kept);
     }
 }
 
@@ -195,6 +213,12 @@ impl ledger::Host for ReportHostCtx {
         dates: Vec<ledger::Date>,
         subtree: bool,
     ) -> wasmtime::Result<Result<Vec<ledger::DatedBalance>, ledger::LedgerError>> {
+        if account.len() > MAX_ACCOUNT_BYTES {
+            return Ok(Err(ledger::LedgerError::Other(format!(
+                "an account path takes at most {MAX_ACCOUNT_BYTES} bytes, not {}",
+                account.len()
+            ))));
+        }
         if dates.len() > MAX_BALANCE_DATES {
             return Ok(Err(ledger::LedgerError::Other(format!(
                 "a balance read takes at most {MAX_BALANCE_DATES} dates, not {}",
@@ -278,6 +302,12 @@ impl ResourceLimiter for MemoryBudget {
 // when the call has no time left.
 impl poll::Host for ReportHostCtx {
     fn poll(&mut self, mut in_: Vec<Resource<DynPollable>>) -> wasmtime::Result<Vec<u32>> {
+        if in_.len() > MAX_POLLABLES {
+            wasmtime::bail!(
+                "a poll takes at most {MAX_POLLABLES} pollables, not {}",
+                in_.len()
+            );
+        }
         let nanos = u64::try_from(self.time_left().as_nanos())?;
         let timeout = self.clocks().subscribe_duration(nanos)?;
         let timeout_index = u32::try_from(in_.len())?;
@@ -480,13 +510,21 @@ mod tests {
     }
 
     #[rstest]
-    #[case::at_the_limit(4096, Ok(vec![]), &["balances"])]
-    #[case::over_the_limit(
+    #[case::at_both_limits(4096, 4096, Ok(vec![]), &["balances"])]
+    #[case::long_account(
+        4097,
+        1,
+        Err("an account path takes at most 4096 bytes, not 4097"),
+        &[]
+    )]
+    #[case::many_dates(
+        1,
         4097,
         Err("a balance read takes at most 4096 dates, not 4097"),
         &[]
     )]
-    fn balances_bounds_its_dates(
+    fn balances_bounds_its_account_and_dates(
+        #[case] length: usize,
         #[case] count: usize,
         #[case] expected: Result<Vec<ledger::DatedBalance>, &str>,
         #[case] calls: &[&str],
@@ -498,7 +536,7 @@ mod tests {
             day: 1,
         };
         let answer = ctx
-            .balances("Assets:Bank".to_owned(), vec![day; count], false)
+            .balances("a".repeat(length), vec![day; count], false)
             .expect("the call has time left");
         assert_eq!(
             answer,
@@ -528,6 +566,48 @@ mod tests {
             expected.map_err(|message| ledger::LedgerError::Other(message.to_owned()))
         );
         assert_eq!(ledger.calls(), calls);
+    }
+
+    #[test]
+    fn a_log_entry_is_cut() {
+        let (_ledger, mut ctx) = call_started_at(Instant::now());
+        let field = logger::LogField {
+            key: "k".repeat(5000),
+            value: "v".repeat(5000),
+        };
+        let log = tempfile::NamedTempFile::new().expect("a temporary file");
+        let writer = log.reopen().expect("the file opens twice");
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(Arc::new(writer))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            logger::Host::log(
+                &mut ctx,
+                logger::LogLevel::Info,
+                "m".repeat(5000),
+                vec![field; 65],
+            );
+        });
+
+        let text = std::fs::read_to_string(log.path()).expect("the log is text");
+        assert!(text.contains(&format!("{}…", "m".repeat(4096))));
+        assert!(!text.contains(&"m".repeat(4097)));
+        let entry = format!("{}… = {}…", "k".repeat(4096), "v".repeat(4096));
+        assert_eq!(text.matches(&entry).count(), 64);
+    }
+
+    #[test]
+    fn a_poll_of_too_many_pollables_is_refused() {
+        let (_ledger, mut ctx) = call_started_at(Instant::now());
+        let pollables = core::iter::repeat_with(|| Resource::new_borrow(0))
+            .take(4097)
+            .collect();
+        let error = poll::Host::poll(&mut ctx, pollables).expect_err("the poll is refused");
+        assert_eq!(
+            error.to_string(),
+            "a poll takes at most 4096 pollables, not 4097"
+        );
     }
 
     #[rstest]

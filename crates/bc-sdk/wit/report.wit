@@ -304,8 +304,8 @@ interface ledger {
     ///
     /// Each date has one amount, zero included, per commodity the account or
     /// any descendant included lists, then one, by code, per other commodity
-    /// with a posting there on or before the latest date. More than 4,096
-    /// dates are refused.
+    /// with a posting there on or before the latest date. An account
+    /// path of more than 4 KiB, or more than 4,096 dates, is refused.
     balances: func(account: string, dates: list<date>, subtree: bool)
         -> result<list<dated-balance>, ledger-error>;
     /// Every tag path.

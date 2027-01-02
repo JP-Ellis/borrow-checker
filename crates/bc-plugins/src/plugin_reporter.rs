@@ -26,6 +26,7 @@ use crate::report_host::bindings::borrow_checker::sdk::report_types::ReportError
 use crate::report_host::bindings::exports::borrow_checker::sdk::reporter::Guest;
 use crate::report_host::with_limits;
 use crate::report_translate;
+use crate::report_translate::cut_text;
 
 /// A loaded report plugin.
 ///
@@ -121,10 +122,14 @@ impl PluginReporter {
         })
         .map_err(|error| self.failure(&error))?
         .map_err(|error| match error {
-            ReportError::InvalidConfig(message) => ReporterError::InvalidConfig(message),
-            ReportError::InvalidParam(message) => ReporterError::InvalidParam(message),
-            ReportError::Ledger(message) => ReporterError::Ledger(message),
-            ReportError::Other(message) => self.unusable(&message),
+            ReportError::InvalidConfig(message) => {
+                ReporterError::InvalidConfig(cut_text(&message).into_owned())
+            }
+            ReportError::InvalidParam(message) => {
+                ReporterError::InvalidParam(cut_text(&message).into_owned())
+            }
+            ReportError::Ledger(message) => ReporterError::Ledger(cut_text(&message).into_owned()),
+            ReportError::Other(message) => self.unusable(&cut_text(&message)),
         })
     }
 
