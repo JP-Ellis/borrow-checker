@@ -221,10 +221,10 @@ interface ledger {
         id: string,
         /// Account path.
         account: string,
-        /// An elided posting carries the derived amount. none when no amount
-        /// can be derived.
+        /// An elided posting carries the derived amount. It is none when more
+        /// than one commodity remains, or when none does.
         amount: option<amount>,
-        /// The posting was elided.
+        /// The posting is elided and `amount` is the derived one.
         derived: bool,
         /// The posting's own tags.
         tags: list<string>,
@@ -271,6 +271,7 @@ interface ledger {
     }
 
     /// An account's balance at the end of a date, one amount per commodity.
+    /// Every date of a reply has the same commodities, in the same order.
     record dated-balance {
         date: date,
         amounts: list<amount>,
@@ -298,8 +299,12 @@ interface ledger {
     transactions: func(query: string) -> result<list<transaction>, ledger-error>;
     /// Every account, archived and closed included.
     accounts: func() -> result<list<account>, ledger-error>;
-    /// The balance of an account at the end of each date. `subtree` adds every
-    /// descendant.
+    /// The balance of an account at the end of each date, in the order of
+    /// `dates`. `subtree` adds every descendant.
+    ///
+    /// Each date has one amount, zero included, per commodity the account or
+    /// any descendant included lists, then one, by code, per other commodity
+    /// with a posting there on or before the latest date.
     balances: func(account: string, dates: list<date>, subtree: bool)
         -> result<list<dated-balance>, ledger-error>;
     /// Every tag path.

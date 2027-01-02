@@ -130,7 +130,7 @@ impl Catalog {
 }
 
 /// The path of `id`, or the id itself when `paths` does not hold it.
-fn account_path(paths: &AccountResolver, id: &AccountId) -> String {
+pub(crate) fn account_path(paths: &AccountResolver, id: &AccountId) -> String {
     paths
         .path_of(id)
         .map_or_else(|| id.to_string(), ToOwned::to_owned)
@@ -194,7 +194,7 @@ pub(super) fn spelled_mask(metadata: &Metadata) -> Vec<bool> {
 }
 
 /// Renders one stored entry for a plugin, naming an account by path.
-fn raw_entry(entry: &MetaEntry, accounts: &AccountResolver) -> RawMetaEntry {
+pub(crate) fn raw_entry(entry: &MetaEntry, accounts: &AccountResolver) -> RawMetaEntry {
     match *entry.value() {
         MetaValue::Account(ref id) => {
             RawMetaEntry::account_path(entry.key().clone(), account_path(accounts, id))

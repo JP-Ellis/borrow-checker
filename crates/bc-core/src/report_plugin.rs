@@ -8,6 +8,7 @@
 
 mod document;
 mod params;
+mod reader;
 
 use std::sync::Arc;
 
@@ -47,6 +48,7 @@ pub use params::ParamKind;
 pub use params::ParamSpec;
 pub use params::ParamValue;
 pub use params::check_params;
+pub use reader::LedgerReader;
 
 use crate::RawMetaEntry;
 
@@ -145,7 +147,7 @@ pub struct LedgerPosting {
     /// The amount. An elided posting carries the derived one, and `None` when
     /// no amount can be derived.
     pub amount: Option<Amount>,
-    /// The posting was elided.
+    /// The posting is elided and `amount` is the derived one.
     #[builder(default)]
     pub derived: bool,
     /// The posting's own tag paths.
@@ -226,7 +228,9 @@ pub struct LedgerAccount {
 pub struct DatedBalance {
     /// The day.
     pub date: Date,
-    /// One amount per commodity.
+    /// The same commodities on every date of a reply: those the
+    /// account, or any descendant included, lists, then by code any other with a
+    /// posting on or before the latest date. Zeros are included.
     #[builder(default)]
     pub amounts: Vec<Amount>,
 }
@@ -264,8 +268,12 @@ pub trait ReportLedger: Send + Sync + 'static {
     /// Returns [`LedgerError::Other`] when the read fails.
     fn accounts(&self) -> Result<Vec<LedgerAccount>, LedgerError>;
 
-    /// The balance of an account at the end of each date. `subtree` adds every
-    /// descendant.
+    /// The balance of an account at the end of each date, in the order of
+    /// `dates`. `subtree` adds every descendant.
+    ///
+    /// Each date has one amount, zero included, per commodity the account or
+    /// any descendant included lists, then one, by code, per other commodity
+    /// with a posting there on or before the latest date.
     ///
     /// # Errors
     ///
