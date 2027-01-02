@@ -5,9 +5,13 @@ use std::collections::HashSet;
 use bc_sdk::report::ReportError;
 use serde::Deserialize;
 
-/// The names the report gives its own rows and groups, which an owner's label
-/// would collide with.
-const RESERVED_LABELS: [&str; 3] = ["Conflict", "Payment", "Total"];
+/// The names the report gives its own rows and groups, which the label of an
+/// owner or of another account would collide with.
+pub const RESERVED_LABELS: [&str; 3] = ["Conflict", "Payment", "Total"];
+
+/// What the key of each transaction group starts with, unless the group is an
+/// owner's. An owner's group has the owner's label as its key.
+pub const RESERVED_PREFIX: &str = "report:";
 
 /// One person or purpose that takes a share of the card.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -172,6 +176,11 @@ impl Config {
                     "owners: the label `{label}` is one the report uses"
                 ));
             }
+            if label.starts_with(RESERVED_PREFIX) {
+                return refuse(format!(
+                    "owners: the label `{label}` starts with `{RESERVED_PREFIX}`, which the report uses"
+                ));
+            }
             if !labels.insert(label) {
                 return refuse(format!("owners: the label `{label}` appears twice"));
             }
@@ -227,7 +236,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::StatementSplit;
+    use crate::StatementSplitReport;
 
     const EXAMPLE: &str = r#"{
         "account": "Liabilities:Card",
@@ -332,6 +341,10 @@ mod tests {
         edited(r#""label": "Sam""#, r#""label": "Total""#),
         "owners: the label `Total` is one the report uses"
     )]
+    #[case::label_like_a_group_key(
+        edited(r#""label": "Sam""#, r#""label": "report:Payment""#),
+        "owners: the label `report:Payment` starts with `report:`, which the report uses"
+    )]
     #[case::card_is_funding(
         edited(r#""Liabilities:Card""#, r#""Assets:Bank:Offset""#),
         "account: `Assets:Bank:Offset` is within the funding account `Assets:Bank:Offset`"
@@ -378,7 +391,7 @@ mod tests {
         "statement_key: `Processed` is also the processed_key"
     )]
     fn validate_refuses(#[case] config: String, #[case] message: &str) {
-        let refusal = StatementSplit.validate(&config);
+        let refusal = StatementSplitReport.validate(&config);
 
         assert!(
             matches!(&refusal, Err(ReportError::InvalidConfig(m)) if m.contains(message)),

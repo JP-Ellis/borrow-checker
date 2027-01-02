@@ -1,0 +1,449 @@
+---
+source: plugins/statement-split/src/render.rs
+expression: "report(transactions, \"2026-12\")"
+---
+Report {
+    title: "Card split: statement 16 Nov to 15 Dec",
+    subtitle: Some(
+        "Paid 29 Dec",
+    ),
+    sections: [
+        Section {
+            title: None,
+            collapsed: false,
+            blocks: [
+                Stats(
+                    [
+                        Stat {
+                            label: "Expected",
+                            value: Amount(
+                                Amount {
+                                    value: 475.00,
+                                    commodity: "AUD",
+                                },
+                            ),
+                            tone: Neutral,
+                        },
+                        Stat {
+                            label: "Recorded",
+                            value: Amount(
+                                Amount {
+                                    value: 475.00,
+                                    commodity: "AUD",
+                                },
+                            ),
+                            tone: Neutral,
+                        },
+                        Stat {
+                            label: "Difference",
+                            value: Amount(
+                                Amount {
+                                    value: 0.00,
+                                    commodity: "AUD",
+                                },
+                            ),
+                            tone: Neutral,
+                        },
+                    ],
+                ),
+                Chart(
+                    Chart {
+                        title: None,
+                        kind: SplitBar,
+                        series: [
+                            Series {
+                                label: "Expected",
+                                points: [
+                                    Point {
+                                        x: Text(
+                                            "Alex",
+                                        ),
+                                        y: 55.00,
+                                    },
+                                    Point {
+                                        x: Text(
+                                            "Sam",
+                                        ),
+                                        y: 60.00,
+                                    },
+                                    Point {
+                                        x: Text(
+                                            "Joint",
+                                        ),
+                                        y: 360.00,
+                                    },
+                                ],
+                            },
+                        ],
+                        unit: Some(
+                            "AUD",
+                        ),
+                    },
+                ),
+                Table(
+                    Table {
+                        title: None,
+                        columns: [
+                            Column {
+                                label: "Owner",
+                                align: Start,
+                            },
+                            Column {
+                                label: "Purchases",
+                                align: End,
+                            },
+                            Column {
+                                label: "Expected",
+                                align: End,
+                            },
+                            Column {
+                                label: "Recorded",
+                                align: End,
+                            },
+                            Column {
+                                label: "Difference",
+                                align: End,
+                            },
+                        ],
+                        rows: [
+                            Row {
+                                cells: [
+                                    Text(
+                                        "Alex",
+                                    ),
+                                    Number(
+                                        2,
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 55.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 55.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 0.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                ],
+                                tone: Neutral,
+                                target: Some(
+                                    "Alex",
+                                ),
+                            },
+                            Row {
+                                cells: [
+                                    Text(
+                                        "Sam",
+                                    ),
+                                    Number(
+                                        1,
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 60.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 50.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: -10.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                ],
+                                tone: Bad,
+                                target: Some(
+                                    "Sam",
+                                ),
+                            },
+                            Row {
+                                cells: [
+                                    Text(
+                                        "Joint",
+                                    ),
+                                    Number(
+                                        3,
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 360.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 370.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 10.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                ],
+                                tone: Bad,
+                                target: Some(
+                                    "Joint",
+                                ),
+                            },
+                        ],
+                        footer: Some(
+                            Row {
+                                cells: [
+                                    Text(
+                                        "Total",
+                                    ),
+                                    Number(
+                                        6,
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 475.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 475.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                    Amount(
+                                        Amount {
+                                            value: 0.00,
+                                            commodity: "AUD",
+                                        },
+                                    ),
+                                ],
+                                tone: Neutral,
+                                target: None,
+                            },
+                        ),
+                    },
+                ),
+            ],
+        },
+        Section {
+            title: Some(
+                "Purchases",
+            ),
+            collapsed: false,
+            blocks: [
+                Transactions(
+                    TransactionGroups {
+                        title: None,
+                        groups: [
+                            Group {
+                                key: "Alex",
+                                label: "Alex",
+                                total: Some(
+                                    Amount {
+                                        value: 55.00,
+                                        commodity: "AUD",
+                                    },
+                                ),
+                                items: [
+                                    Item {
+                                        transaction: "transaction_haircut",
+                                        postings: [
+                                            "transaction_haircut_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 30.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                    Item {
+                                        transaction: "transaction_cinema_alex",
+                                        postings: [
+                                            "transaction_cinema_alex_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 25.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                ],
+                            },
+                            Group {
+                                key: "Sam",
+                                label: "Sam",
+                                total: Some(
+                                    Amount {
+                                        value: 60.00,
+                                        commodity: "AUD",
+                                    },
+                                ),
+                                items: [
+                                    Item {
+                                        transaction: "transaction_wax",
+                                        postings: [
+                                            "transaction_wax_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 60.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                ],
+                            },
+                            Group {
+                                key: "Joint",
+                                label: "Joint",
+                                total: Some(
+                                    Amount {
+                                        value: 360.00,
+                                        commodity: "AUD",
+                                    },
+                                ),
+                                items: [
+                                    Item {
+                                        transaction: "transaction_groceries",
+                                        postings: [
+                                            "transaction_groceries_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 200.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                    Item {
+                                        transaction: "transaction_restaurant",
+                                        postings: [
+                                            "transaction_restaurant_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 100.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                    Item {
+                                        transaction: "transaction_cinema",
+                                        postings: [
+                                            "transaction_cinema_0",
+                                        ],
+                                        amount: Some(
+                                            Amount {
+                                                value: 60.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: Some(
+                                            "no usable processed date",
+                                        ),
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ),
+            ],
+        },
+        Section {
+            title: Some(
+                "Payment",
+            ),
+            collapsed: true,
+            blocks: [
+                Transactions(
+                    TransactionGroups {
+                        title: None,
+                        groups: [
+                            Group {
+                                key: "report:Payment",
+                                label: "Payment",
+                                total: Some(
+                                    Amount {
+                                        value: 475.00,
+                                        commodity: "AUD",
+                                    },
+                                ),
+                                items: [
+                                    Item {
+                                        transaction: "transaction_payment",
+                                        postings: [],
+                                        amount: None,
+                                        note: None,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ),
+            ],
+        },
+        Section {
+            title: Some(
+                "Needs attention",
+            ),
+            collapsed: false,
+            blocks: [
+                Note(
+                    Note {
+                        text: "no usable processed date, placed by transaction date: 1",
+                        tone: Warn,
+                    },
+                ),
+                Transactions(
+                    TransactionGroups {
+                        title: None,
+                        groups: [
+                            Group {
+                                key: "report:no usable processed date, placed by transaction date",
+                                label: "no usable processed date, placed by transaction date",
+                                total: None,
+                                items: [
+                                    Item {
+                                        transaction: "transaction_cinema",
+                                        postings: [],
+                                        amount: Some(
+                                            Amount {
+                                                value: 60.00,
+                                                commodity: "AUD",
+                                            },
+                                        ),
+                                        note: None,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ),
+            ],
+        },
+    ],
+    warnings: [
+        "no usable processed date, placed by transaction date: 1",
+    ],
+}
