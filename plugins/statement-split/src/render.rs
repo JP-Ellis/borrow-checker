@@ -40,7 +40,6 @@ use crate::placement::PlacedBy;
 use crate::split::Attention;
 use crate::split::History;
 use crate::split::OwnerShare;
-use crate::split::PaymentLine;
 use crate::split::PurchaseLine;
 use crate::split::StatementSplit;
 
@@ -167,7 +166,7 @@ pub fn statement_report(split: &StatementSplit, config: &Config, commodity: &str
         figures.purchases(),
     ];
     if split.paid() {
-        sections.push(figures.payment(config));
+        sections.push(figures.payment());
     }
     let causes = causes(split);
     if !causes.is_empty() {
@@ -454,15 +453,10 @@ impl Figures<'_> {
 
     /// The transactions that paid the statement.
     ///
-    /// # Arguments
-    ///
-    /// * `config` - The config the split was computed with.
-    ///
     /// # Returns
     ///
     /// A collapsed section with one group.
-    fn payment(self, config: &Config) -> Section {
-        let placed_in = self.split.statement.next(config.close_day);
+    fn payment(self) -> Section {
         let items = self
             .split
             .payments
@@ -470,7 +464,7 @@ impl Figures<'_> {
             .map(|payment| {
                 Item::builder()
                     .transaction(payment.transaction.as_str())
-                    .maybe_note(payment_remark(payment, placed_in))
+                    .maybe_note(placement_remark(payment.placed_by))
                     .build()
             })
             .collect();
@@ -571,37 +565,27 @@ fn reserved_key(name: &str) -> String {
 ///
 /// The remarks joined by `; `, or `None` when there are none.
 fn remark(line: &PurchaseLine) -> Option<String> {
-    let placed = match line.placed_by {
-        PlacedBy::Override => Some("placed by override"),
-        PlacedBy::Processed => None,
-        PlacedBy::TransactionDate => Some(NO_PROCESSED_DATE),
-    };
-    let remarks: Vec<&str> = placed
+    let remarks: Vec<&str> = placement_remark(line.placed_by)
         .into_iter()
         .chain(line.shared.then_some("shared"))
         .collect();
     (!remarks.is_empty()).then(|| remarks.join("; "))
 }
 
-/// Says how a payment came to be listed under the statement it pays.
+/// Says what placed a transaction on the statement it is listed under.
 ///
 /// # Arguments
 ///
-/// * `payment` - The payment.
-/// * `placed_in` - The statement the payment was placed in, which is the one after
-///   the statement it pays.
+/// * `placed_by` - What placed the transaction.
 ///
 /// # Returns
 ///
-/// The remark, or `None` when the processed date placed the payment.
-fn payment_remark(payment: &PaymentLine, placed_in: Statement) -> Option<String> {
-    match payment.placed_by {
-        PlacedBy::Override => Some(format!(
-            "placed by override in {}, pays the statement before",
-            placed_in.label()
-        )),
+/// The remark, or `None` when the processed date placed the transaction.
+fn placement_remark(placed_by: PlacedBy) -> Option<&'static str> {
+    match placed_by {
+        PlacedBy::Override => Some("placed by override"),
         PlacedBy::Processed => None,
-        PlacedBy::TransactionDate => Some(NO_PROCESSED_DATE.to_owned()),
+        PlacedBy::TransactionDate => Some(NO_PROCESSED_DATE),
     }
 }
 
@@ -1321,7 +1305,7 @@ mod tests {
     fn a_note_says_how_a_payment_came_to_be_listed() {
         let paid = |row: Tx| row.leg(CARD, "9.00").leg(JOINT, "-9.00");
         let moved = paid(processed((2026, 11, 29), "moved"))
-            .meta("statement", MetaValue::Text("2027-01".to_owned()));
+            .meta("statement", MetaValue::Text("2026-12".to_owned()));
         let guessed = paid(tx((2026, 12, 29), "guessed"));
         let plain = paid(processed((2026, 12, 30), "plain"));
 
@@ -1335,7 +1319,7 @@ mod tests {
         assert_eq!(
             notes,
             [
-                Some("placed by override in 2027-01, pays the statement before"),
+                Some("placed by override"),
                 Some("no usable processed date"),
                 None
             ]
