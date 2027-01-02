@@ -244,7 +244,7 @@ fn flat_meta(entries: &[MetaEntry]) -> Vec<MetaEntry> {
 fn flat_cost(cost: &Cost) -> Cost {
     Cost::builder()
         .basis(cost.basis.clone())
-        .maybe_date(cost.date.clone())
+        .maybe_date(cost.date)
         .maybe_label(cost.label.as_deref().map(flat))
         .build()
 }
@@ -258,8 +258,8 @@ fn expected_posting(leg: &ExportPosting) -> RawPosting {
     let native = carries_native.then(|| {
         NativePosting::builder()
             .maybe_handle(leg.handle.as_deref().map(flat))
-            .maybe_spread_from(leg.spread_from.clone())
-            .maybe_spread_until(leg.spread_until.clone())
+            .maybe_spread_from(leg.spread_from)
+            .maybe_spread_until(leg.spread_until)
             .build()
     });
     RawPosting::builder()
@@ -276,7 +276,7 @@ fn expected_posting(leg: &ExportPosting) -> RawPosting {
 /// What the importer should read back for `tx`, with no source location.
 fn expected_transaction(tx: &ExportTransaction) -> RawTransaction {
     RawTransaction::builder()
-        .date(tx.date.clone())
+        .date(tx.date)
         .description(flat(&tx.description))
         .tags(tx.tags.clone())
         .metadata(flat_meta(&tx.metadata))

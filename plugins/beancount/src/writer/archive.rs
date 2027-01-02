@@ -189,10 +189,10 @@ fn earliest(snapshot: &ExportSnapshot) -> Date {
     let dates = snapshot
         .transactions
         .iter()
-        .map(|tx| tx.date.clone())
-        .chain(snapshot.balances.iter().map(|b| b.date.clone()))
-        .chain(snapshot.accounts.iter().filter_map(|a| a.opened_on.clone()))
-        .chain(snapshot.budgets.iter().map(|b| b.effective_from.clone()));
+        .map(|tx| tx.date)
+        .chain(snapshot.balances.iter().map(|b| b.date))
+        .chain(snapshot.accounts.iter().filter_map(|a| a.opened_on))
+        .chain(snapshot.budgets.iter().map(|b| b.effective_from));
     dates.min().unwrap_or_else(|| Date::new(1970, 1, 1))
 }
 
@@ -217,8 +217,8 @@ fn buckets(snapshot: &ExportSnapshot) -> BTreeMap<Month, MonthBucket<'_>> {
             .push((written, balance));
     }
     for bucket in months.values_mut() {
-        bucket.transactions.sort_by(|a, b| a.date.cmp(&b.date));
-        bucket.balances.sort_by(|a, b| a.0.cmp(&b.0));
+        bucket.transactions.sort_by_key(|a| a.date);
+        bucket.balances.sort_by_key(|a| a.0);
     }
     months
 }

@@ -436,7 +436,7 @@ fn reserved_date(entries: &[ast::MetaEntry], key: &str) -> Option<bc_sdk::Date> 
         .iter()
         .find(|entry| entry.key == key)
         .and_then(|entry| match entry.value {
-            ast::MetaValue::Date(ref date) => Some(date.clone()),
+            ast::MetaValue::Date(ref date) => Some(*date),
             _ => None,
         })
 }
@@ -1502,10 +1502,7 @@ mod tests {
         let leg = tx.postings.first().expect("leg");
         if on_posting {
             assert_eq!(leg.metadata, vec![kept]);
-            assert_eq!(
-                leg.native.as_ref().and_then(|n| n.spread_from.clone()),
-                None
-            );
+            assert_eq!(leg.native.as_ref().and_then(|n| n.spread_from), None);
         } else {
             assert!(tx.metadata.contains(&kept), "{:?}", tx.metadata);
         }
