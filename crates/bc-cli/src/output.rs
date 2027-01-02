@@ -76,12 +76,30 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
 #[inline]
 #[must_use = "returns the rendered table without printing it"]
 pub fn format_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    format_aligned_table(headers, rows, &[])
+}
+
+/// Renders a table as [`format_table`] does, with some columns lined up on
+/// their right edge, header included.
+///
+/// # Arguments
+///
+/// * `headers` - Column header labels.
+/// * `rows` - Table rows; each inner `Vec<String>` is one row of cell values.
+/// * `right` - The indexes of the columns to line up on the right.
+#[must_use = "returns the rendered table without printing it"]
+pub fn format_aligned_table(headers: &[&str], rows: &[Vec<String>], right: &[usize]) -> String {
     let mut table = comfy_table::Table::new();
     table
         .load_style(comfy_table::presets::ASCII_NO_BORDERS)
         .set_header(headers.to_vec());
     for row in rows {
         table.add_row(row.clone());
+    }
+    for index in right {
+        if let Some(column) = table.column_mut(*index) {
+            column.set_cell_alignment(comfy_table::CellAlignment::Right);
+        }
     }
     table.to_string()
 }
@@ -96,7 +114,8 @@ pub fn format_amounts(amounts: &[bc_api::Amount]) -> String {
         .join(", ")
 }
 
-/// Prints one `warning:` line per warning to stderr.
+/// Prints one `warning:` line per warning to stderr. A warning can quote a
+/// plugin, so each is made [`printable_line`].
 pub fn warn_all<W>(warnings: &[W])
 where
     W: core::fmt::Display,
@@ -104,7 +123,7 @@ where
     for warning in warnings {
         #[expect(clippy::print_stderr, reason = "CLI output")]
         {
-            eprintln!("warning: {warning}");
+            eprintln!("warning: {}", printable_line(&warning.to_string()));
         }
     }
 }

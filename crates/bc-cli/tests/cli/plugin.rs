@@ -1,4 +1,10 @@
-//! What a plugin that does not load does to each command.
+//! What a plugin that does not load does to each command, and what a hostile
+//! plugin name does.
+
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration test file — tests/ directory is implicitly cfg(test)"
+)]
 
 use pretty_assertions::assert_eq;
 use rstest::rstest;
@@ -46,18 +52,12 @@ fn only_a_command_that_uses_plugins_reports_a_broken_one(
     );
 }
 
-/// Each built plugin has its name replaced by one of the same length that
-/// leads out of the plugin directory.
-#[rstest]
-#[case::importer("beancount", "../escape")]
-#[case::reporter("fixture", "../evil")]
-fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
-    #[case] plugin: &str,
-    #[case] name: &str,
-) {
-    let ctx = TestContext::new();
-    let source = stage_plugins(&ctx, &[plugin]).join(format!("{plugin}.wasm"));
-    let mut bytes = std::fs::read(&source).expect("read plugin");
+/// Puts the built `plugin` in the `plugins` directory of `ctx`'s home, with its
+/// name replaced by `name` of the same length, and returns the file.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn stage_renamed(ctx: &TestContext, plugin: &str, name: &str) -> std::path::PathBuf {
+    let file = stage_plugins(ctx, &[plugin]).join(format!("{plugin}.wasm"));
+    let mut bytes = std::fs::read(&file).expect("read plugin");
     let found: Vec<usize> = bytes
         .windows(plugin.len())
         .enumerate()
@@ -69,7 +69,19 @@ fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
             .expect("in range")
             .copy_from_slice(name.as_bytes());
     }
-    std::fs::write(&source, bytes).expect("write plugin");
+    std::fs::write(&file, bytes).expect("write plugin");
+    file
+}
+
+#[rstest]
+#[case::importer("beancount", "../escape")]
+#[case::reporter("fixture", "../evil")]
+fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
+    #[case] plugin: &str,
+    #[case] name: &str,
+) {
+    let ctx = TestContext::new();
+    let source = stage_renamed(&ctx, plugin, name);
 
     let output = ctx
         .command()
@@ -89,4 +101,23 @@ fn installing_a_plugin_whose_name_is_a_path_writes_nothing(
         "{stderr}"
     );
     assert!(stderr.contains(name), "{stderr}");
+}
+
+#[test]
+fn listing_a_plugin_drops_the_control_characters_of_its_name() {
+    let ctx = TestContext::new();
+    let file = stage_renamed(&ctx, "beancount", "\u{1b}[31mevil");
+
+    let output = ctx
+        .command()
+        .env(
+            "BORROW_CHECKER_PLUGIN_DIR",
+            file.parent().expect("a parent"),
+        )
+        .args(["plugin", "list"])
+        .output()
+        .expect("command ran");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("[31mevil  [importer]"), "{stdout:?}");
 }

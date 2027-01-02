@@ -150,7 +150,7 @@ financial behaviour.
 
 **Plugin-loading tests need built plugins.** The `bc-plugins` integration
 tests, the `bc-cli` export, apply, import, sync, parity and remote tests, its
-plugin install and plugin report tests, and the `bc-server` upload tests load
+plugin install, plugin list and plugin report tests, and the `bc-server` upload tests load
 `wasm32-wasip2` artifacts. `mise run build-plugins` stages them: the format
 plugins in `target/plugins/` and the fixture reporter in
 `target/plugin-fixtures/`. The tests fail in a checkout that has not built them.
@@ -160,7 +160,7 @@ To verify unrelated work, exclude them:
 cargo nextest run --workspace \
   -E 'not package(bc-plugins)
     and not (binary_id(bc-cli::cli)
-      and test(/^((export|apply|import|sync|parity|remote)::|plugin::installing|report::report_(definition|run))/))
+      and test(/^((export|apply|import|sync|parity|remote)::|plugin::(installing|listing)|report::report_(definition|run))/))
     and not (binary_id(/^bc-server::(http|auth)$/) and test(/upload/))'
 ```
 

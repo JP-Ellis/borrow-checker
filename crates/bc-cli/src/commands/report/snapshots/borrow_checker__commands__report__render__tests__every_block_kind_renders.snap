@@ -7,19 +7,19 @@ July 2026
 
 Summary
 -------
-Share 12.5%   Since 2026-07-01
+Share 12.5%   Since 2026-07-01 !
 
 Owed
- Person | Account       | Owes       
+ Person | Account       |       Owes 
 =====================================
- 山田   | Expenses:Food | 1235 JPY   
+   山田 | Expenses:Food |   1235 JPY 
 --------+---------------+------------
- Alex   |               | -55.00 AUD   !
+   Alex |               | -55.00 AUD   !
 =====================================
- Total  | trip:example  | 2.50       
+  Total | trip:example  |       2.50 
 
-Detail
-------
+Detail: 山田
+------------
 Spending
             | Food      | Travel   
 ===================================

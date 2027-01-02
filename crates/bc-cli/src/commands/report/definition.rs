@@ -9,6 +9,7 @@ use crate::context::AppContext;
 use crate::error::CliError;
 use crate::error::CliResult;
 use crate::output::emit;
+use crate::output::printable_line;
 
 /// Arguments for the `report definition` subcommand.
 #[non_exhaustive]
@@ -112,7 +113,8 @@ async fn create(ctx: &AppContext, name: String, reporter: String, config: &str) 
         {
             println!(
                 "Created report definition '{}' ({}).",
-                definition.name, definition.reporter
+                definition.name,
+                printable_line(&definition.reporter)
             );
         }
     })
@@ -142,7 +144,7 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
             .map(|definition| {
                 vec![
                     definition.name.clone(),
-                    definition.reporter.clone(),
+                    printable_line(&definition.reporter),
                     if definition.installed { "yes" } else { "no" }.to_owned(),
                     format!("{:.0}", definition.created_at),
                 ]
@@ -175,7 +177,7 @@ async fn show(ctx: &AppContext, name: String) -> CliResult<()> {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         {
             println!("# report: {} ({})", definition.name, definition.id);
-            println!("# reporter: {}", definition.reporter);
+            println!("# reporter: {}", printable_line(&definition.reporter));
             print!("{body}");
         }
     })

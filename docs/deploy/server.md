@@ -413,8 +413,8 @@ server's own machine, with these differences:
 
 - The server's config decides the display currency, the financial year, the
   fortnight anchor, the documents folder and the backup directory. "Today" is
-  the date on the machine that runs the CLI, except in `report run`, where a
-  report plugin gets the date on the server.
+  the date on the machine that runs the CLI, except in `report describe`
+  and `report run`, where a report plugin gets the date on the server.
 - A path in the output of `backup`, `import discard`, `sync` or `plugin list` is
   on the server.
 - `restore <name>` stops the server, which applies the restore when it starts

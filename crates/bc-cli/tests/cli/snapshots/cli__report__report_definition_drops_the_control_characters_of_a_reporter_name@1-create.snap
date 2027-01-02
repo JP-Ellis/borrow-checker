@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: shown
+---
+success: true
+exit_code: 0
+----- stdout -----
+Created report definition 'demo' ([31mred mode).
+----- stderr -----
+warning: no installed report plugin named '[31mred mode' (installed: none)
