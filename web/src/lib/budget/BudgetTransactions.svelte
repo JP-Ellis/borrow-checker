@@ -49,7 +49,7 @@ function onsaved(saved: Saved) {
 
 // The open editor shows what its own save raised.
 $effect(() => {
-  if (warned === undefined || transactions.busy) return;
+  if (warned === undefined || (expanded === warned.id && transactions.busy)) return;
   const { id } = warned;
   const listed = transactions.value?.some(({ transaction }) => transaction.id === id);
   if (!listed || expanded !== id) showWarnings(warned);
