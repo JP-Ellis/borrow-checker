@@ -851,10 +851,14 @@ impl Engine {
         ids: &[AccountId],
         dates: &[jiff::civil::Date],
     ) -> BcResult<(Vec<Balances>, BTreeSet<String>)> {
-        let mut totals = vec![Balances::new(); dates.len()];
+        let overflow = |e| BcError::BadData(format!("balance overflow: {e}"));
+        // Each leg counts once, at the first date on or after it, until the
+        // running sum below turns the changes into balances.
+        let mut totals: BTreeMap<jiff::civil::Date, Balances> =
+            dates.iter().map(|date| (*date, Balances::new())).collect();
         let mut codes = BTreeSet::new();
-        let Some(last) = dates.iter().max() else {
-            return Ok((totals, codes));
+        let Some((last, _)) = totals.last_key_value() else {
+            return Ok((Vec::new(), codes));
         };
         let mut filter = LegFilter::new(LegScope::Accounts(ids));
         // The window is half-open. The last representable day has no day after
@@ -864,24 +868,34 @@ impl Engine {
         }
         let mut stream = pin!(resolved_transactions(&self.pool, &filter)?);
         while let Some(tx) = stream.try_next().await? {
+            let Some((_, change)) = totals.range_mut(tx.date()..).next() else {
+                continue; // after the last date
+            };
             for leg in tx.legs() {
                 let Some(commodity) = leg.commodity() else {
                     continue; // ambiguous: no commodity, zero value
                 };
-                let amount = Amount::new(leg.value(), commodity.as_str());
-                for (_, total) in dates
-                    .iter()
-                    .zip(&mut totals)
-                    .filter(|(date, _)| tx.date() <= **date)
-                {
-                    total
-                        .try_add(&amount)
-                        .map_err(|e| BcError::BadData(format!("balance overflow: {e}")))?;
-                }
+                change
+                    .try_add(&Amount::new(leg.value(), commodity.as_str()))
+                    .map_err(overflow)?;
                 codes.insert(commodity.as_str().to_owned());
             }
         }
-        Ok((totals, codes))
+
+        let mut running = Balances::new();
+        for total in totals.values_mut() {
+            for (code, value) in total.iter() {
+                running
+                    .try_add(&Amount::new(value, code))
+                    .map_err(overflow)?;
+            }
+            total.clone_from(&running);
+        }
+        let held = dates
+            .iter()
+            .filter_map(|date| totals.get(date).cloned())
+            .collect();
+        Ok((held, codes))
     }
 
     /// Sums the legs `filter` selects that are denominated in `commodity`.

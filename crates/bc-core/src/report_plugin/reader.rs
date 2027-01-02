@@ -396,29 +396,33 @@ mod tests {
             .build()
     }
 
-    /// Adds a transaction of `card` amounts against an elided food leg.
-    async fn post_card(reader: &LedgerReader, day: Date, card: &[(Decimal, &str)]) {
+    /// The id of the seeded account at `path`.
+    async fn account_id(reader: &LedgerReader, path: &str) -> AccountId {
         let resolver = AccountResolver::load(&reader.accounts)
             .await
             .expect("load accounts");
-        let id = |path: &str| {
-            let parsed = AccountPath::parse(path).expect("a valid path");
-            let Resolution::Resolved { id, .. } = resolver.resolve(&parsed) else {
-                panic!("{path} is seeded");
-            };
-            id
+        let parsed = AccountPath::parse(path).expect("a valid path");
+        let Resolution::Resolved { id, .. } = resolver.resolve(&parsed) else {
+            panic!("{path} is seeded");
         };
+        id
+    }
+
+    /// Adds a transaction of `card` amounts against an elided food leg.
+    async fn post_card(reader: &LedgerReader, day: Date, card: &[(Decimal, &str)]) {
+        let card_id = account_id(reader, "Liabilities:Card").await;
+        let food_id = account_id(reader, "Expenses:Food").await;
         let mut legs: Vec<Posting> = card
             .iter()
             .map(|&(value, code)| {
                 Posting::builder()
                     .id(PostingId::new())
-                    .account_id(id("Liabilities:Card"))
+                    .account_id(card_id.clone())
                     .amount(Amount::new(value, code))
                     .build()
             })
             .collect();
-        legs.push(leg(&id("Expenses:Food"), None));
+        legs.push(leg(&food_id, None));
         reader
             .transactions
             .create(
@@ -655,6 +659,29 @@ mod tests {
                 aud_on(date(2026, 12, 2), dec!(0.00)),
             ])
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn balances_on_unsorted_and_repeated_dates_match_each_date_alone(pool: SqlitePool) {
+        let reader = seeded(&pool).await;
+        // The card's AUD balance is zero from the 7th until the 9th.
+        for (day, value) in [(7, dec!(42.50)), (9, dec!(-8.00))] {
+            post_card(&reader, date(2026, 12, day), &[(value, "AUD")]).await;
+        }
+        let days = [9, 4, 31, 3, 7, 4, 2, 5, 9].map(|day| date(2026, 12, day));
+        let card = account_id(&reader, "Liabilities:Card").await;
+        let mut expected = Vec::new();
+        for day in days {
+            let alone = reader.balances.balance_as_of(&card, "AUD", day).await;
+            expected.push(aud_on(day, alone.expect("a balance").value()));
+        }
+
+        let balances = on_reader(reader, move |ledger| {
+            ledger.balances("Liabilities:Card", &days, false)
+        })
+        .await;
+
+        assert_eq!(balances, Ok(expected));
     }
 
     #[sqlx::test(migrations = "./migrations")]
