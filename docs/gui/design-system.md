@@ -55,9 +55,23 @@ An entry names the file that implements it. An entry marked *not built* is a des
 
 **Card shell** — `--bc-radius-card` border-radius, `--bc-surface` background, `1px solid --bc-border` border, `--bc-space-6` padding.
 
-**Stat card** — a compact card on `--bc-bg`: an eyebrow label (`--bc-text-eyebrow`, `--bc-ink-dim`), a value (`--bc-text-section`) and an optional second line. Implemented: `web/src/lib/components/StatCard.svelte`.
+**Attention mark** — a `!` named `needs attention`, in the colour of the text beside it. It says without colour what a `warn` or `bad` tone says. Implemented: `web/src/lib/components/AttentionMark.svelte`.
+
+**Stat card** — a compact card on `--bc-bg`: an eyebrow label (`--bc-text-eyebrow`, `--bc-ink-dim`), a value (`--bc-text-section`) an optional attention mark after it, and an optional second line. Implemented: `web/src/lib/components/StatCard.svelte`.
 
 **Sparkline** — a 52px chart of inflow (`--bc-good`) and outflow (`--bc-bad`, dashed) over time, with a readout of the point under the pointer. Implemented: `web/src/lib/components/Sparkline.svelte`.
+
+### Reports
+
+A report plugin returns a document of typed blocks, and a component in `web/src/lib/reports/` draws each kind. Every string in the document is rendered as text. `cellText` words a cell. It gives a negative amount its sign and a positive one none.
+
+**Report stats** — a stat card per headline figure. A missing figure is a dash, and an attention mark follows a `warn` or `bad` one. Implemented: `web/src/lib/reports/ReportStats.svelte`.
+
+**Report table** — figures are mono and right-aligned. A row's tone colours its text, its account label and its button included. `warn` and `bad` add an attention mark in a last column that stays in view while the table scrolls sideways. A table that is wider than the page takes the focus, so that the arrow keys scroll it. A row that names a transaction group has an underlined button in its first cell. Implemented: `web/src/lib/reports/ReportTable.svelte`.
+
+**Report note** — a line of text in the colour of its tone, with an attention mark before `warn` and `bad`. Implemented: `web/src/lib/reports/ReportNote.svelte`.
+
+**Report section** — a run of blocks, which folds when it has a title. Implemented: `web/src/lib/reports/ReportSection.svelte`.
 
 ### Navigation
 

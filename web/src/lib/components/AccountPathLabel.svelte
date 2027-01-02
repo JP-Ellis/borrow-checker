@@ -1,8 +1,16 @@
 <script lang="ts">
 import { type Marked, markPath } from './account-path.ts';
 
+interface Props {
+  path: string;
+  /** What to mark in the path, or `''`. */
+  query: string;
+  /** Whether the path takes the colour of the text around it. */
+  tinted?: boolean;
+}
+
 /** An account path with its last part emphasised and what `query` found marked. */
-const { path, query }: { path: string; query: string } = $props();
+const { path, query, tinted = false }: Props = $props();
 
 const { prefix, leaf } = $derived(markPath(path, query));
 </script>
@@ -13,7 +21,7 @@ const { prefix, leaf } = $derived(markPath(path, query));
   {/if}{after}
 {/snippet}
 
-<span class="label"
+<span class={{ label: true, tinted }}
   ><span class="prefix">{@render marked(prefix)}</span
   ><span class="leaf">{@render marked(leaf)}</span></span
 >
@@ -27,6 +35,9 @@ const { prefix, leaf } = $derived(markPath(path, query));
   color: var(--bc-ink);
   font-weight: 600;
 }
+
+.tinted .prefix,
+.tinted .leaf { color: inherit; }
 
 mark {
   background: color-mix(in srgb, var(--bc-accent) 28%, transparent);

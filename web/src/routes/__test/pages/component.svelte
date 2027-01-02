@@ -40,9 +40,30 @@ const CARDS = [
     description: 'The new-transaction dialog: blank, seeded, loading, refused and failed.',
   },
   {
+    title: 'ReportNote',
+    path: '/__test/component/report-note',
+    description: 'A line of text from a report, in each tone.',
+  },
+  {
+    title: 'ReportSection',
+    path: '/__test/component/report-section',
+    description: 'A run of report blocks: untitled, unfolded and folded.',
+  },
+  {
     title: 'ReportSeries',
     path: '/__test/component/report-series',
     description: 'The chart series colours as swatches, touching segments and lines.',
+  },
+  {
+    title: 'ReportStats',
+    path: '/__test/component/report-stats',
+    description: 'The headline figures of a report, in each tone and for an unpaid statement.',
+  },
+  {
+    title: 'ReportTable',
+    path: '/__test/component/report-table',
+    description:
+      'A table in a report: the example statement, each tone, every kind of cell and eight columns.',
   },
   {
     title: 'Sparkline',
