@@ -23,48 +23,52 @@ const SKELETON_WIDTHS = ['8rem', '5rem', '2rem', '10rem', '4rem'];
       importers and reports.
     </p>
   {:else}
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Kind</th>
-          <th>ABI</th>
-          <th>File</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#if plugins.value === undefined}
-          {#each SKELETON_ROWS as row (row)}
-            <tr>
-              {#each SKELETON_WIDTHS as width (width)}
-                <td><SkeletonBar {width} /></td>
-              {/each}
-            </tr>
-          {/each}
-        {:else}
-          {#each plugins.value as { name, kind, sdk_abi, file_name, is_deprecated } (name)}
-            <tr>
-              <td class="name">{name}</td>
-              <td>{kind}</td>
-              <td><code class="abi">{sdk_abi}</code></td>
-              <td><code class="file">{file_name}</code></td>
-              <td>
-                {#if is_deprecated}
-                  <StatusPill label="deprecated" tone="warn" />
-                {:else}
-                  <StatusPill label="loaded" tone="good" />
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        {/if}
-      </tbody>
-    </table>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Kind</th>
+            <th>ABI</th>
+            <th>File</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#if plugins.value === undefined}
+            {#each SKELETON_ROWS as row (row)}
+              <tr>
+                {#each SKELETON_WIDTHS as width (width)}
+                  <td><SkeletonBar {width} /></td>
+                {/each}
+              </tr>
+            {/each}
+          {:else}
+            {#each plugins.value as { name, kind, sdk_abi, file_name, is_deprecated } (name)}
+              <tr>
+                <td class="name">{name}</td>
+                <td>{kind}</td>
+                <td><code class="abi">{sdk_abi}</code></td>
+                <td><code class="file">{file_name}</code></td>
+                <td>
+                  {#if is_deprecated}
+                    <StatusPill label="deprecated" tone="warn" />
+                  {:else}
+                    <StatusPill label="loaded" tone="good" />
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </div>
 
 <style lang="scss">
+@use 'tokens/breakpoints' as bp;
+
 .plugins {
   padding: var(--bc-space-5);
   max-width: 900px;
@@ -85,6 +89,9 @@ h1 {
     color: var(--bc-ink);
   }
 }
+
+/* Keeps a long name from scrolling the whole page. */
+.scroll { overflow-x: auto; }
 
 table {
   width: 100%;
@@ -118,6 +125,12 @@ td {
 }
 
 .name { font-weight: 500; }
+
+/* Fits all five columns on a phone. */
+@media (max-width: #{bp.$bp-md - 1px}) {
+  th,
+  td { padding-inline: var(--bc-space-2); }
+}
 
 .abi,
 .file {
