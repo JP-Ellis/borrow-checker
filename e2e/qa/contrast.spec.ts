@@ -3,7 +3,9 @@
  *
  * Each pair is rendered as a probe element on the QA index, read back as
  * computed colour, converted to sRGB through a 1×1 canvas (Chromium reports
- * `oklch(...)`), and scored in Node. Floors follow each token's role.
+ * `oklch(...)`), and scored in Node. Floors follow each token's role. A chart
+ * series also has a WCAG ratio floor, because its APCA floor is the looser one in
+ * the light theme.
  */
 import type { Page } from '@playwright/test';
 import { calcAPCA } from 'apca-w3';
@@ -17,8 +19,10 @@ requireRoutes();
 const SURFACES = ['--bc-bg', '--bc-surface', '--bc-surface-alt', '--bc-surface-accent'];
 const TONES    = ['accent', 'good', 'bad', 'warn'];
 const SYNTAX   = ['--bc-keyword', '--bc-string', '--bc-number', '--bc-type', '--bc-fn'];
+const SERIES   = [1, 2, 3, 4, 5, 6].map((n) => `--bc-series-${n}`);
 
-type Pair = { fg: string; bg: string; min: number };
+/** `min` is an APCA floor. `ratio` is a WCAG 2 floor that the pair must meet too. */
+type Pair = { fg: string; bg: string; min: number; ratio?: number };
 
 const PAIRS: Pair[] = [
   ...SURFACES.map((bg) => ({ fg: '--bc-ink', bg, min: 75 })),
@@ -31,6 +35,7 @@ const PAIRS: Pair[] = [
   ]),
   ...SYNTAX.map((fg) => ({ fg, bg: '--bc-surface-alt', min: 60 })),
   { fg: '--bc-comment', bg: '--bc-surface-alt', min: 30 },
+  ...SERIES.map((fg) => ({ fg, bg: '--bc-surface', min: 30, ratio: 3 })),
 ];
 
 /**
@@ -98,6 +103,18 @@ async function measure(page: Page, pairs: Pair[]): Promise<Measured[]> {
   );
 }
 
+/** The WCAG 2 contrast ratio of two `#rrggbb` colours. */
+function contrastRatio(a: string, b: string): number {
+  const luminance = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5]
+      .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [darker, lighter] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 // MARK: Tests
 
 for (const theme of THEMES) {
@@ -114,7 +131,8 @@ for (const theme of THEMES) {
 
     PAIRS.forEach((pair, i) => {
       const key = `${theme}:${pair.fg}:${pair.bg}`;
-      test(`${theme}: ${pair.fg} on ${pair.bg} ≥ Lc ${pair.min}`, () => {
+      const floors = `Lc ${pair.min}${pair.ratio === undefined ? '' : ` and ${pair.ratio}:1`}`;
+      test(`${theme}: ${pair.fg} on ${pair.bg} ≥ ${floors}`, () => {
         const r = results[i];
         // Checked before `test.fail`, so an undefined known-low token still fails.
         if ('undefinedToken' in r) {
@@ -123,6 +141,10 @@ for (const theme of THEMES) {
         test.fail(KNOWN_LOW.has(key), 'below floor today; see KNOWN_LOW');
         const lc = Math.abs(calcAPCA(r.fg, r.bg));
         expect(lc, `${key} measured Lc ${lc.toFixed(1)} (${r.fg} on ${r.bg})`).toBeGreaterThanOrEqual(pair.min);
+        if (pair.ratio !== undefined) {
+          const ratio = contrastRatio(r.fg, r.bg);
+          expect(ratio, `${key} measured ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(pair.ratio);
+        }
       });
     });
   });

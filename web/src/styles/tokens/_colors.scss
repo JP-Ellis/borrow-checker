@@ -22,6 +22,16 @@ $syn-type-ch: 0.17 245deg;
 $syn-fn-ch: 0.17 310deg;
 $syn-comment-ch: 0.02 80deg;
 
+/* Chart series. The hues keep clear of the accent, good, bad and warn hues.
+   The order keeps neighbours apart under colour vision deficiency, the sixth
+   beside the first included. */
+$series-1-ch: 0.21 275deg;
+$series-2-ch: 0.115 181deg;
+$series-3-ch: 0.13 308deg;
+$series-4-ch: 0.17 249deg;
+$series-5-ch: 0.105 106deg;
+$series-6-ch: 0.17 333deg;
+
 /* MARK: Theme mixins */
 /* Each mixin sets everything that differs between themes: the six raw privates,
    the surface elevation direction, and the syntax lightness values.
@@ -64,6 +74,13 @@ $syn-comment-ch: 0.02 80deg;
   --bc-fn: oklch(0.49 #{$syn-fn-ch});
   --bc-comment: oklch(0.66 #{$syn-comment-ch});
 
+  --bc-series-1: oklch(0.46 #{$series-1-ch});
+  --bc-series-2: oklch(0.64 #{$series-2-ch});
+  --bc-series-3: oklch(0.49 #{$series-3-ch});
+  --bc-series-4: oklch(0.62 #{$series-4-ch});
+  --bc-series-5: oklch(0.63 #{$series-5-ch});
+  --bc-series-6: oklch(0.62 #{$series-6-ch});
+
   @include derived-tokens;
 }
 
@@ -86,6 +103,13 @@ $syn-comment-ch: 0.02 80deg;
   --bc-type: oklch(0.75 #{$syn-type-ch});
   --bc-fn: oklch(0.74 #{$syn-fn-ch});
   --bc-comment: oklch(0.54 #{$syn-comment-ch});
+
+  --bc-series-1: oklch(0.60 #{$series-1-ch});
+  --bc-series-2: oklch(0.66 #{$series-2-ch});
+  --bc-series-3: oklch(0.60 #{$series-3-ch});
+  --bc-series-4: oklch(0.69 #{$series-4-ch});
+  --bc-series-5: oklch(0.68 #{$series-5-ch});
+  --bc-series-6: oklch(0.69 #{$series-6-ch});
 
   @include derived-tokens;
 }
