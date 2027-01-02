@@ -75,7 +75,7 @@ const SKELETON_WIDTHS = ['8rem', '5rem', '2rem', '10rem', '4rem'];
 }
 
 h1 {
-  font-size: var(--bc-text-title);
+  font-size: var(--bc-text-page-title);
   color: var(--bc-ink);
   margin-block-end: var(--bc-space-5);
 }
