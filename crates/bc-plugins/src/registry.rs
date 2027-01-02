@@ -88,8 +88,8 @@ pub enum RegistryError {
         /// The length of the name in bytes.
         length: usize,
     },
-    /// The name a report plugin gives itself holds a control character.
-    #[error("the name of the report plugin {path} holds a control character")]
+    /// The name a plugin gives itself holds a control character.
+    #[error("the name of the plugin {path} holds a control character")]
     NameControlCharacter {
         /// Path to the WASM file.
         path: String,
@@ -377,8 +377,8 @@ impl PluginRegistry {
 ///
 /// Returns [`RegistryError`] if the engine cannot be created, the file cannot
 /// be read, the WASM fails to compile, the file is neither an importer nor a
-/// report plugin, or a report plugin's name is empty, longer than 128 bytes or
-/// holds a control character.
+/// report plugin, the plugin's name holds a control character, or a report
+/// plugin's name is empty or longer than 128 bytes.
 pub fn query_metadata(wasm_path: &std::path::Path) -> Result<crate::PluginMetadata, RegistryError> {
     Hosts::new()?
         .probe(wasm_path)
@@ -503,8 +503,8 @@ impl Hosts {
     /// # Errors
     ///
     /// Returns [`RegistryError`] if the file cannot be read or compiled, or
-    /// answers neither as an importer nor as a report plugin, or if a report
-    /// plugin's name is empty, too long or holds a control character.
+    /// answers neither as an importer nor as a report plugin, or if its name
+    /// is one that [`checked_metadata`] refuses.
     fn probe(&self, path: &Path) -> Result<(crate::PluginMetadata, Component), RegistryError> {
         let bytes = std::fs::read(path).map_err(|source| RegistryError::Io {
             path: path.display().to_string(),
@@ -520,22 +520,18 @@ impl Hosts {
         let importer = compile(self.importer.engine())?;
         let not_importer = match probe_importer(&importer, &self.importer) {
             Ok((name, sdk_abi)) => {
-                let kind = PluginKind::Importer;
-                return Ok((
-                    crate::PluginMetadata {
-                        name,
-                        sdk_abi,
-                        kind,
-                    },
-                    importer,
-                ));
+                let metadata = checked_metadata(path, name, sdk_abi, PluginKind::Importer)?;
+                return Ok((metadata, importer));
             }
             Err(e) => e,
         };
 
         let reporter = compile(self.reporter.engine())?;
         match plugin_reporter::probe(&reporter, &self.reporter) {
-            Ok((name, sdk_abi)) => Ok((reporter_metadata(path, name, sdk_abi)?, reporter)),
+            Ok((name, sdk_abi)) => Ok((
+                checked_metadata(path, name, sdk_abi, PluginKind::Reporter)?,
+                reporter,
+            )),
             Err(not_reporter) => Err(RegistryError::Probe {
                 path: path.display().to_string(),
                 message: format!(
@@ -546,19 +542,20 @@ impl Hosts {
     }
 }
 
-/// Describes a report plugin from its answers to a probe.
+/// Describes a plugin from its answers to a probe.
 ///
 /// # Errors
 ///
-/// Returns [`RegistryError::NameLength`] if `name` is empty or longer than
-/// [`MAX_REPORTER_NAME_BYTES`], or [`RegistryError::NameControlCharacter`] if it
-/// holds a control character.
-fn reporter_metadata(
+/// Returns [`RegistryError::NameLength`] if `name` is a report plugin's and is
+/// empty or longer than [`MAX_REPORTER_NAME_BYTES`], or
+/// [`RegistryError::NameControlCharacter`] if it holds a control character.
+fn checked_metadata(
     path: &Path,
     name: String,
     sdk_abi: u32,
+    kind: PluginKind,
 ) -> Result<crate::PluginMetadata, RegistryError> {
-    if name.is_empty() || name.len() > MAX_REPORTER_NAME_BYTES {
+    if kind == PluginKind::Reporter && (name.is_empty() || name.len() > MAX_REPORTER_NAME_BYTES) {
         return Err(RegistryError::NameLength {
             path: path.display().to_string(),
             length: name.len(),
@@ -572,7 +569,7 @@ fn reporter_metadata(
     Ok(crate::PluginMetadata {
         name,
         sdk_abi,
-        kind: PluginKind::Reporter,
+        kind,
     })
 }
 
@@ -640,7 +637,12 @@ mod tests {
         #[case] length: usize,
         #[case] accepted: bool,
     ) {
-        let probed = reporter_metadata(Path::new("demo.wasm"), "n".repeat(length), 0);
+        let probed = checked_metadata(
+            Path::new("demo.wasm"),
+            "n".repeat(length),
+            0,
+            PluginKind::Reporter,
+        );
 
         let expected = if accepted {
             Ok("n".repeat(length))
@@ -658,13 +660,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_report_plugin_is_refused_for_a_control_character_in_its_name() {
-        let refused = reporter_metadata(Path::new("demo.wasm"), "\u{1b}[31mred".to_owned(), 0)
-            .expect_err("refused");
+    #[rstest]
+    #[case::importer(PluginKind::Importer)]
+    #[case::reporter(PluginKind::Reporter)]
+    fn a_plugin_is_refused_for_a_control_character_in_its_name(#[case] kind: PluginKind) {
+        let name = "\u{1b}[31mred".to_owned();
+        let refused = checked_metadata(Path::new("demo.wasm"), name, 0, kind).expect_err("refused");
         assert_eq!(
             refused.to_string(),
-            "the name of the report plugin demo.wasm holds a control character"
+            "the name of the plugin demo.wasm holds a control character"
         );
     }
 }
