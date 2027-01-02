@@ -54,6 +54,17 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 To write a BorrowChecker plugin, see the `bc-sdk` crate documentation.
 Plugins are compiled to `wasm32-wasip2` and distributed as `.wasm` files.
 
+An importer implements `bc_sdk::Importer`. A report plugin implements
+`bc_sdk::report::Reporter`, reads the ledger through the `Ledger` it is given and
+returns a document of tables, charts and notes. To run one:
+
+```bash
+borrow-checker plugin install my-report.wasm
+borrow-checker report definition create --name monthly --reporter my-report --config monthly.toml
+borrow-checker report describe monthly
+borrow-checker report run monthly --param period=2026-07-01..2026-08-01
+```
+
 ## Code of Conduct
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
