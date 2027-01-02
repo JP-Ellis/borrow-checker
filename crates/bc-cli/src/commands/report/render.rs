@@ -19,9 +19,9 @@ use bc_api::ReportSection;
 use bc_api::ReportTable;
 use bc_api::ReportTone;
 use bc_api::ReportTransactionGroups;
+use bc_api::percent_text;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
-use rust_decimal::RoundingStrategy;
 use unicode_width::UnicodeWidthStr as _;
 
 use crate::commands::colon_path;
@@ -222,7 +222,7 @@ fn render_cell(cell: &ReportCell, decimals: Decimals<'_>) -> String {
         ReportCell::Text(text) | ReportCell::Tag(text) => printable_line(text),
         ReportCell::Amount(amount) => render_amount(amount.value, &amount.currency_code, decimals),
         ReportCell::Number(number) => number.to_string(),
-        ReportCell::Percent(fraction) => render_percent(*fraction),
+        ReportCell::Percent(fraction) => percent_text(*fraction),
         ReportCell::Date(date) => date.to_string(),
         ReportCell::Account(path) => colon_path(&printable_line(path)),
         _ => "?".to_owned(),
@@ -235,18 +235,6 @@ fn render_amount(value: Decimal, code: &str, decimals: Decimals<'_>) -> String {
         "{} {}",
         format_at(value, decimals(code)),
         printable_line(code)
-    )
-}
-
-/// Formats a fraction as a percentage with at most two decimals: `0.125` as
-/// `12.5%`.
-fn render_percent(fraction: Decimal) -> String {
-    fraction.checked_mul(Decimal::ONE_HUNDRED).map_or_else(
-        || format!("{fraction} × 100%"),
-        |percent| {
-            let rounded = percent.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-            format!("{}%", rounded.normalize())
-        },
     )
 }
 
@@ -661,20 +649,6 @@ mod tests {
         let shown = render(&document, &decimals);
         assert!(!shown.contains(|c: char| c.is_control() && c != '\n'));
         insta::assert_snapshot!(shown);
-    }
-
-    #[rstest]
-    #[case::whole(dec!(0.25), "25%")]
-    #[case::one_decimal(dec!(0.125), "12.5%")]
-    #[case::repeating(dec!(0.3333333333333333333333333333), "33.33%")]
-    #[case::midpoint(dec!(-0.00125), "-0.13%")]
-    #[case::rounds_to_zero(dec!(-0.00001), "0%")]
-    #[case::hundred(dec!(1), "100%")]
-    fn a_percent_has_at_most_two_decimals(#[case] fraction: Decimal, #[case] shown: &str) {
-        assert_eq!(
-            render_cell(&ReportCell::Percent(fraction), &decimals),
-            shown
-        );
     }
 
     #[test]
