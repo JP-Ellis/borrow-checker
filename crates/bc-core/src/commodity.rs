@@ -39,6 +39,18 @@ const DEFAULT_CURRENCIES: &[DefaultCurrency] = &[
     ("ETH", "ETH", "Ethereum", &[], 9, false, true),
 ];
 
+/// Each commodity code's number of decimals.
+///
+/// A code registered on several exchanges takes the largest number among them.
+pub(crate) fn decimals_by_code(commodities: &[Commodity]) -> HashMap<String, u32> {
+    let mut out: HashMap<String, u32> = HashMap::new();
+    for commodity in commodities {
+        let entry = out.entry(commodity.code().to_owned()).or_insert(0);
+        *entry = (*entry).max(u32::from(commodity.decimals()));
+    }
+    out
+}
+
 /// Read/write access to the commodity registry.
 #[derive(Debug, Clone)]
 pub struct Service {

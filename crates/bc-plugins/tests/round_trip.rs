@@ -273,9 +273,11 @@ fn aud(cents: i64) -> Amount {
     Amount::new(Decimal::new(cents, 2), "AUD")
 }
 
-/// `cents` hundredths of `code`, negated.
+/// `cents` hundredths of `code`, negated and stored to four decimals, which an
+/// export prints as two.
 fn spent(cents: i64, code: &str) -> Amount {
     let mut value = Decimal::new(cents, 2);
+    value.rescale(4);
     value.set_sign_negative(true);
     Amount::new(value, code)
 }
