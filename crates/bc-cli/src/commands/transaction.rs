@@ -1,5 +1,5 @@
-//! Transaction management sub-commands: list, add, edit, reverse, delete,
-//! apply.
+//! Transaction management sub-commands: list, add, edit, mark, reverse,
+//! delete, apply.
 
 use std::collections::HashMap;
 
@@ -17,6 +17,7 @@ use crate::output::emit;
 
 pub mod apply;
 mod changes;
+pub mod mark;
 mod scope;
 
 /// Arguments for the `transaction` subcommand.
@@ -52,6 +53,12 @@ pub enum Command {
         reason = "clap renders this doc as --help text, where [AMOUNT] marks an optional argument"
     )]
     Edit(EditArgs),
+    /// Set the reconciliation state of one or more transactions.
+    ///
+    /// Each ID is marked on its own, and a refused one does not stop the rest.
+    /// An unbalanced transaction cannot be marked reconciled. The command
+    /// exits 2 when every refused ID names nothing, and 1 otherwise.
+    Mark(mark::Args),
     /// Reverse a transaction by creating a new transaction with negated postings.
     Reverse {
         /// Transaction ID to reverse.
@@ -112,6 +119,7 @@ pub async fn execute(args: Args, ctx: &AppContext) -> CliResult<()> {
         Command::List => list(ctx).await,
         Command::Add(add_args) => add(ctx, add_args).await,
         Command::Edit(edit_args) => edit(ctx, edit_args).await,
+        Command::Mark(mark_args) => mark::execute(ctx, mark_args).await,
         Command::Reverse { id } => reverse(ctx, id).await,
         Command::Delete {
             id,

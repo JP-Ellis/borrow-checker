@@ -3098,3 +3098,124 @@ async fn edit_stores_what_its_flags_name(#[case] name: &str, #[case] flags: &[&s
     stored.push(format!("events: {}", events.join(" ")));
     insta::assert_snapshot!(format!("edit_stores_{name}"), stored.join("\n"));
 }
+
+// MARK: mark
+
+/// Records a transaction whose second leg is `received`, and returns its ID.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn record(ctx: &TestContext, received: &str) -> String {
+    let out = stdout_of(ctx.command().args([
+        "--json",
+        "transaction",
+        "add",
+        "--date",
+        "2026-03-01",
+        "--description",
+        "Supermarket",
+        "--posting",
+        "Assets:Checking",
+        "-50.00",
+        "AUD",
+        "--posting",
+        "Expenses:Groceries",
+        received,
+        "AUD",
+    ]));
+    let json: serde_json::Value = serde_json::from_slice(&out).expect("valid JSON");
+    json.pointer("/value/transaction/id")
+        .and_then(serde_json::Value::as_str)
+        .expect("id field")
+        .to_owned()
+}
+
+/// The stored reconciliation state of each of `ids`.
+#[expect(clippy::expect_used, reason = "test helper — panics are acceptable")]
+fn states(ctx: &TestContext, ids: &[&str]) -> Vec<String> {
+    let out = stdout_of(ctx.command().args(["--json", "transaction", "list"]));
+    let json: serde_json::Value = serde_json::from_slice(&out).expect("valid JSON");
+    let found = json
+        .pointer("/value")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions");
+    ids.iter()
+        .map(|id| {
+            found
+                .iter()
+                .filter_map(|matched| matched.get("transaction"))
+                .find(|tx| tx.get("id").and_then(serde_json::Value::as_str) == Some(*id))
+                .and_then(|tx| tx.get("reconciliation")?.as_str())
+                .expect("a listed transaction")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::flagged("flagged", "Flagged")]
+#[case::unreconciled("unreconciled", "Unreconciled")]
+#[case::reconciled("reconciled", "Reconciled")]
+fn mark_sets_the_state_of_every_id(#[case] state: &str, #[case] stored: &str) {
+    let ctx = TestContext::new();
+    setup_accounts(&ctx);
+    let (first, second) = (record(&ctx, "50.00"), record(&ctx, "50.00"));
+
+    let out = stdout_of(
+        ctx.command()
+            .args(["transaction", "mark", state, &first, &second]),
+    );
+
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        format!("Marked {first} {state}\nMarked {second} {state}\n")
+    );
+    assert_eq!(states(&ctx, &[&first, &second]), [stored, stored]);
+}
+
+#[rstest]
+#[case::missing("flagged", "transaction_00000000000000000000000000", 2_i32, "Flagged")]
+#[case::malformed("flagged", "nonsense", 1_i32, "Flagged")]
+#[case::unbalanced("reconciled", "", 1_i32, "Reconciled")]
+fn mark_reports_a_refused_id_and_marks_the_rest(
+    #[case] state: &str,
+    #[case] refused: &str,
+    #[case] code: i32,
+    #[case] stored: &str,
+) {
+    let ctx = TestContext::new();
+    setup_accounts(&ctx);
+    // An empty case stands for a transaction that does not balance.
+    let refused_id = if refused.is_empty() {
+        record(&ctx, "40.00")
+    } else {
+        refused.to_owned()
+    };
+    let last = record(&ctx, "50.00");
+
+    let out = ctx
+        .command()
+        .args(["--json", "transaction", "mark", state, &refused_id, &last])
+        .output()
+        .expect("mark");
+
+    assert_eq!(out.status.code(), Some(code));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error: "));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let outcomes: Vec<_> = json
+        .pointer("/value/transactions")
+        .and_then(serde_json::Value::as_array)
+        .expect("transactions")
+        .iter()
+        .map(|tx| {
+            let text = |at| tx.pointer(at).and_then(serde_json::Value::as_str);
+            (text("/id"), text("/outcome/status"))
+        })
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            (Some(refused_id.as_str()), Some("failed")),
+            (Some(last.as_str()), Some("marked"))
+        ]
+    );
+    assert_eq!(states(&ctx, &[&last]), [stored]);
+}

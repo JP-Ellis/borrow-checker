@@ -330,6 +330,9 @@ fn transactions(s: &mut Session<'_>) {
     s.ok(&["transaction", "edit", &shop, "--description", "Greengrocer"]);
     s.ok(&["transaction", "reverse", &extra]);
     s.exits(1, &["transaction", "delete", "nonsense"]);
+    s.show(&["transaction", "mark", "flagged", &shop]);
+    let missing = "transaction_00000000000000000000000000";
+    s.exits(2, &["transaction", "mark", "reconciled", missing, &shop]);
 
     let out = add(s, "2026-03-05", "Assets:Everyday", "Expenses:Food");
     let back = add(s, "2026-03-05", "Expenses:Food", "Assets:Savings");
