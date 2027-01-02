@@ -32,6 +32,7 @@ use bc_sdk::report::TransactionGroups;
 
 use crate::calendar::Statement;
 use crate::config::Config;
+use crate::config::Owner;
 use crate::config::PAYMENT;
 use crate::config::RESERVED_PREFIX;
 use crate::config::TOTAL;
@@ -98,6 +99,39 @@ pub fn info(history: &History, config: &Config, today: Date) -> ReportInfo {
                 .build(),
         ])
         .build()
+}
+
+// MARK: Owner tags
+
+/// Says which owners' tags the ledger does not use, so that they can claim
+/// nothing.
+///
+/// # Arguments
+///
+/// * `config` - The config that names the owners.
+/// * `tags` - Every tag in the ledger.
+///
+/// # Returns
+///
+/// A warning per owner whose tag neither equals nor contains a tag of the
+/// ledger.
+pub fn unmatched_tags(config: &Config, tags: &[String]) -> Vec<String> {
+    let matched: Vec<&Owner> = tags
+        .iter()
+        .filter_map(|tag| config.owner_of_tag(tag))
+        .collect();
+    config
+        .owners
+        .iter()
+        .filter(|owner| !matched.contains(owner))
+        .filter_map(|owner| {
+            let tag = owner.tag.as_deref()?;
+            Some(format!(
+                "no tag in the ledger matches {tag}, the tag of {}",
+                owner.label
+            ))
+        })
+        .collect()
 }
 
 // MARK: One statement
@@ -971,6 +1005,10 @@ mod tests {
         ]
     }
 
+    fn tags(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
     /// The ledger on 2 January 2027.
     fn ledger(transactions: impl IntoIterator<Item = Tx>) -> MemoryLedger {
         ledger_on((2027, 1, 2), transactions)
@@ -988,6 +1026,7 @@ mod tests {
             .build();
         MemoryLedger::new(settings)
             .with_accounts(accounts())
+            .with_tags(tags(&["alex", "sam"]))
             .with_query(
                 r#"account:="Liabilities:Card""#,
                 transactions.into_iter().map(Tx::build).collect(),
@@ -1830,6 +1869,31 @@ mod tests {
     }
 
     // MARK: Parameters and config
+
+    #[rstest]
+    #[case::beneath_it_in_another_case(&["alex", "Sam:Gift"], &[])]
+    #[case::a_longer_name(
+        &["alex", "samuel"], &["no tag in the ledger matches sam, the tag of Sam"]
+    )]
+    #[case::none(
+        &[],
+        &[
+            "no tag in the ledger matches alex, the tag of Alex",
+            "no tag in the ledger matches sam, the tag of Sam",
+        ]
+    )]
+    fn an_owner_tag_the_ledger_lacks_is_warned_about(
+        #[case] held: &[&str],
+        #[case] warnings: &[&str],
+    ) {
+        let ledger = ledger(december()).with_tags(tags(held));
+
+        for statement in ["overview", "2026-12"] {
+            let report = run(&ledger, statement).expect("the report renders");
+
+            assert_eq!(report.warnings, warnings, "{statement}");
+        }
+    }
 
     /// The choices offered and the default one.
     fn offered(ledger: &MemoryLedger) -> (Vec<String>, String) {

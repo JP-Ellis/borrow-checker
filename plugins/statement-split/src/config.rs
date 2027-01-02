@@ -194,6 +194,11 @@ impl Config {
                 return refuse(format!("owners: the label `{label}` appears twice"));
             }
             if let Some(tag) = owner.tag.as_deref() {
+                if tag.trim() != tag {
+                    return refuse(format!(
+                        "owners: the tag `{tag}` starts or ends with a space"
+                    ));
+                }
                 if tag.split(':').any(str::is_empty) {
                     return refuse(format!("owners: the tag `{tag}` has an empty segment"));
                 }
@@ -369,6 +374,14 @@ mod tests {
     #[case::empty_tag_segment(
         edited(r#""tag": "sam""#, r#""tag": "sam::gift""#),
         "owners: the tag `sam::gift` has an empty segment"
+    )]
+    #[case::tag_with_leading_space(
+        edited(r#""tag": "sam""#, r#""tag": " sam""#),
+        "owners: the tag ` sam` starts or ends with a space"
+    )]
+    #[case::tag_with_trailing_tab(
+        edited(r#""tag": "sam""#, r#""tag": "sam\t""#),
+        "starts or ends with a space"
     )]
     #[case::tag_with_hash(
         edited(r#""tag": "sam""#, r##""tag": "#sam""##),
