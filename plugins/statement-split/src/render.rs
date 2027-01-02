@@ -1984,7 +1984,8 @@ mod tests {
         assert_eq!(
             run(&ledger(december()).with_accounts(held), "2026-12"),
             Err(ReportError::InvalidConfig(
-                "account `Liabilities:Card` lists no commodity".to_owned()
+                "account `Liabilities:Card` lists no commodity; add one in the account's settings"
+                    .to_owned()
             ))
         );
     }

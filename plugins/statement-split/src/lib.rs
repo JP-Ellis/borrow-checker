@@ -71,7 +71,10 @@ impl Card {
             find(&owner.envelope)?;
         }
         let commodity = card.commodities.first().cloned().ok_or_else(|| {
-            ReportError::InvalidConfig(format!("account `{}` lists no commodity", card.path))
+            ReportError::InvalidConfig(format!(
+                "account `{}` lists no commodity; add one in the account's settings",
+                card.path
+            ))
         })?;
 
         let quoted = config.account.replace('\\', r"\\").replace('"', r#"\""#);
