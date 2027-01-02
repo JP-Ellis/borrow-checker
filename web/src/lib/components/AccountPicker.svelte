@@ -15,6 +15,15 @@ interface Props {
    */
   text: string;
   onpick: (account: AccountRef) => void;
+  /** The input's `id`, for a label beside it. */
+  id?: string;
+  /** The `id` of a message about the value. */
+  describedby?: string | undefined;
+  /**
+   * Runs on Enter in a blank box. Without it, Enter there picks the first
+   * account.
+   */
+  onclear?: () => void;
 }
 
 /**
@@ -22,23 +31,33 @@ interface Props {
  * become an account. With no match it links to the settings in a new tab, so the
  * form around it keeps its input.
  */
-let { accounts, account, text = $bindable(), onpick }: Props = $props();
+let {
+  accounts,
+  account,
+  text = $bindable(),
+  onpick,
+  id: inputId,
+  describedby,
+  onclear,
+}: Props = $props();
 
 const id = $props.id();
 let open = $state(false);
 let highlighted = $state(0);
+/** The account that Enter picks before an arrow key moves; -1 for none. */
+const first = $derived(onclear !== undefined && text.trim() === '' ? -1 : 0);
 const matches = $derived(open ? filterAccounts(accounts, text) : []);
 
 function show() {
   // The box can already hold a chosen account, which Enter must not change.
   const chosen = filterAccounts(accounts, text).findIndex((match) => match.id === account?.id);
-  highlighted = Math.max(chosen, 0);
+  highlighted = chosen === -1 ? first : chosen;
   open = true;
 }
 
 function type(typed: string) {
   text = typed;
-  highlighted = 0;
+  highlighted = first;
   open = true;
 }
 
@@ -64,6 +83,7 @@ function onkeydown(event: KeyboardEvent) {
   } else if (event.key === 'Enter') {
     const match = matches[highlighted];
     if (match !== undefined) pick(match);
+    else onclear?.();
     open = false;
   } else {
     return;
@@ -74,6 +94,8 @@ function onkeydown(event: KeyboardEvent) {
 
 <div class="picker">
   <input
+    id={inputId}
+    aria-describedby={describedby}
     bind:value={() => text, type}
     onfocus={show}
     onblur={() => {

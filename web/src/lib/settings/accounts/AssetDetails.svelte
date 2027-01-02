@@ -1,8 +1,8 @@
 <script lang="ts">
 import { untrack } from 'svelte';
 import type { Amount } from '#lib/api/generated/contract.ts';
+import DateField from '#lib/components/DateField.svelte';
 import { markedText } from '#lib/wasm.ts';
-import DateField from './DateField.svelte';
 import {
   type AccountFields,
   hasRate,

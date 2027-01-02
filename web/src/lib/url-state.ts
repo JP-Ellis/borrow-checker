@@ -90,7 +90,7 @@ export function parseSearch(
 export function toSearch(state: UrlState): string {
   const parts: string[] = [];
   if (state.query.trim() !== '') {
-    parts.push(`q=${encodeComponent(state.query).replace(/[-_.~]/g, percent)}`);
+    parts.push(`q=${encodeQuery(state.query)}`);
   }
   if (state.window.kind === 'period') {
     parts.push(`period=${periodName(state.window.period)}`, `start=${state.window.start}`);
@@ -98,6 +98,11 @@ export function toSearch(state: UrlState): string {
   if (state.tx !== null) parts.push(`tx=${encodeComponent(state.tx)}`);
   parts.push(...state.pageParams);
   return parts.length === 0 ? '' : `?${parts.join('&')}`;
+}
+
+/** Escapes all but letters and digits, as the palette query is spelled. */
+export function encodeQuery(query: string): string {
+  return encodeComponent(query).replace(/[-_.~]/g, percent);
 }
 
 /** Escapes all but letters, digits and `-_.~`. */

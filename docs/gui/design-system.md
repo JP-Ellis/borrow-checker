@@ -75,6 +75,8 @@ A report plugin returns a document of typed blocks, and a component in `web/src/
 
 **Report transactions** — groups of transaction rows under headings that fold. A heading has the label, the count and the total, and a long label wraps beside the total. A group without transactions says `// no transactions` and cannot open. A row leads with the figure that the report counts, or a dash when there is none, and opens the editor. That figure is plain, as the heading's is. An item's note is a line beneath its row. Implemented: `web/src/lib/reports/ReportTransactions.svelte`.
 
+**Report parameters** — a labelled control per parameter, in the order the report asks for them. The parameter's label stands above its control, followed by `default` while no value is given and the default is in effect, or by `needs a value` when a required one has none. A `use default` button removes a given value that has a default, and `clear` an optional one that has none. A range shows its first and last day. A day picked in the calendar is given at once, and a typed one on Enter or when the focus leaves. A range that is half filled or ends before it starts says so beneath its boxes and is not given. The form stays usable while the report runs. A value that is no longer on offer still shows. Implemented: `web/src/lib/reports/ReportParams.svelte`.
+
 **Report section** — a run of blocks, which folds when it has a title. Implemented: `web/src/lib/reports/ReportSection.svelte`.
 
 ### Navigation

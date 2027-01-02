@@ -3,29 +3,50 @@ import type { TagInfo } from '#lib/api/generated/contract.ts';
 import { tagOptions } from './tag-options.ts';
 
 interface Props {
-  /** The tag that a budget counts, or `null` to count everything. */
+  /** The accessible name. */
+  label?: string;
+  /** The select's `id`, for a visible label beside it. */
+  id?: string;
+  /** The `id` of a message about the value. */
+  describedby?: string | undefined;
+  /** The chosen tag, or `null` for none. */
   selected: TagInfo | null;
   /** Every tag; empty until they load. */
   known: readonly TagInfo[];
   onchange: (tag: TagInfo | null) => void;
+  /** Whether `none` stops being on offer once a tag is chosen. */
+  required?: boolean;
   disabled?: boolean;
 }
 
-/** Chooses a budget's tag filter. */
-const { selected, known, onchange, disabled = false }: Props = $props();
+/** Chooses one tag, such as the one a budget counts. It cannot create a tag. */
+const {
+  label = 'tag filter',
+  id,
+  describedby,
+  selected,
+  known,
+  onchange,
+  required = false,
+  disabled = false,
+}: Props = $props();
 
 const options = $derived(tagOptions(known, selected));
 </script>
 
 <select
-  aria-label="tag filter"
+  {id}
+  aria-label={label}
+  aria-describedby={describedby}
   {disabled}
   bind:value={
     () => selected?.id ?? '',
     (id) => onchange(options.find((tag) => tag.id === id) ?? null)
   }
 >
-  <option value="">none</option>
+  {#if !required || selected === null}
+    <option value="">none</option>
+  {/if}
   {#each options as { id, path } (id)}
     <option value={id}>{path}</option>
   {/each}

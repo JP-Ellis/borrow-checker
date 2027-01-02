@@ -18,6 +18,11 @@ const CARDS = [
     description: 'Removable chip atom and ChipRow wrapper.',
   },
   {
+    title: 'DateField',
+    path: '/__test/component/date-field',
+    description: 'A date box: filled, empty and outlined.',
+  },
+  {
     title: 'FilterChips',
     path: '/__test/component/filter-chips',
     description: 'Removable chips, one per top-level term of the global filter query.',
@@ -49,6 +54,12 @@ const CARDS = [
     title: 'ReportNote',
     path: '/__test/component/report-note',
     description: 'A line of text from a report, in each tone.',
+  },
+  {
+    title: 'ReportParams',
+    path: '/__test/component/report-params',
+    description:
+      'The parameters of a report: every kind, unset, defaults, required, unknown values and bad ranges.',
   },
   {
     title: 'ReportSection',
@@ -106,6 +117,11 @@ const CARDS = [
     title: 'StatusPill',
     path: '/__test/component/status-pill',
     description: 'Semantic status badge: Good, Warn, Bad, Muted tones.',
+  },
+  {
+    title: 'TagFilterSelect',
+    path: '/__test/component/tag-filter-select',
+    description: 'A select of one tag: none, chosen, unknown, required and disabled.',
   },
   {
     title: 'TagPicker',

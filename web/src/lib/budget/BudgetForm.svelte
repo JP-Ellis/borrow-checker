@@ -1,11 +1,11 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { Amount, Period, TagInfo } from '#lib/api/generated/contract.ts';
+import TagFilterSelect from '#lib/components/TagFilterSelect.svelte';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { previewTarget, readPeriod } from '#lib/wasm.ts';
 import PeriodEditor from './PeriodEditor.svelte';
 import type { RevisionDraft } from './revision-draft.ts';
-import TagFilterSelect from './TagFilterSelect.svelte';
 import { INTENT_LABELS, moneyText, ROLLOVER_LABELS } from './text.ts';
 
 interface Props {
