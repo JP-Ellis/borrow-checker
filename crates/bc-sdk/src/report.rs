@@ -1,11 +1,14 @@
-//! Types for the reporter interface: the document a report returns and the
-//! parameters a run takes.
+//! The reporter interface: the trait a report plugin implements, the ledger it
+//! reads, the parameters a run takes and the document it returns.
 //!
-//! These mirror the `report-types` WIT interface. Dates, amounts and the
-//! decimal type are the importer-side ones.
+//! The types mirror the `report-types` and `ledger` WIT interfaces. Dates,
+//! amounts and the decimal type are the importer-side ones.
 
 mod document;
+mod ledger;
 mod params;
+pub mod testing;
+mod wire;
 
 pub use document::Align;
 pub use document::Block;
@@ -25,6 +28,15 @@ pub use document::Stat;
 pub use document::Table;
 pub use document::Tone;
 pub use document::TransactionGroups;
+pub use ledger::Account;
+pub use ledger::AccountType;
+pub use ledger::DatedBalance;
+pub use ledger::Ledger;
+pub use ledger::LedgerError;
+pub use ledger::Posting;
+pub use ledger::Reporter;
+pub use ledger::Settings;
+pub use ledger::Transaction;
 pub use params::ChoiceOption;
 pub use params::ParamKind;
 pub use params::ParamSpec;
@@ -35,6 +47,12 @@ pub use params::Params;
     reason = "named after the WIT record it mirrors"
 )]
 pub use params::ReportInfo;
+#[doc(hidden)]
+pub use wire::__describe;
+#[doc(hidden)]
+pub use wire::__run;
+#[doc(hidden)]
+pub use wire::__validate;
 
 /// Why a report produced nothing.
 #[expect(
