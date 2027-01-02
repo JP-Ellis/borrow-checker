@@ -12,22 +12,31 @@ export function startsOpen(groups: readonly ReportGroup[]): string[] {
   return first === undefined || second !== undefined ? [] : [first.key];
 }
 
-/** An item and a key that no other row of the report has. */
-export interface ItemRow {
+/** A part of a report and a key that no other part beside it has. */
+export interface Keyed<T> {
   key: string;
-  item: ReportItem;
+  item: T;
 }
 
 /**
- * The rows of a group. A key holds the transaction, so that an open editor
- * never passes to another one when a new run of the report moves the items.
+ * Each of `items` keyed by its `name`, and by its place among the items that
+ * share the name. An item keeps its key when others come and go around it.
  */
-export function itemRows({ key, items }: ReportGroup): ItemRow[] {
+export function keyed<T>(items: readonly T[], name: (item: T) => unknown): Keyed<T>[] {
   const seen = new Map<string, number>();
   return items.map((item) => {
-    const { id } = item.transaction;
-    const nth = seen.get(id) ?? 0;
-    seen.set(id, nth + 1);
-    return { key: JSON.stringify([key, id, nth]), item };
+    const text = JSON.stringify(name(item));
+    const nth = seen.get(text) ?? 0;
+    seen.set(text, nth + 1);
+    return { key: `${nth} ${text}`, item };
   });
+}
+
+/**
+ * The rows of a group. A key holds the group and the transaction, so that an
+ * open editor never passes to another one when a new run of the report moves
+ * the items.
+ */
+export function itemRows({ key, items }: ReportGroup): Keyed<ReportItem>[] {
+  return keyed(items, ({ transaction }) => [key, transaction.id]);
 }

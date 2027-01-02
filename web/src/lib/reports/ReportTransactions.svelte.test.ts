@@ -90,8 +90,10 @@ test('an item without a figure shows a dash', async () => {
 });
 
 test('an empty group cannot be opened', async () => {
-  const { screen, heading } = await show(block({ ...SAM, items: [] }), SAM.key);
-  await expect.element(heading(/Sam/)).toBeDisabled();
+  const { screen, props, heading } = await show(block({ ...SAM, items: [] }), SAM.key);
+  await expect.element(heading(/Sam/)).toHaveAttribute('aria-disabled', 'true');
+  (heading(/Sam/).element() as HTMLElement).click();
+  expect([...props.open]).toEqual([SAM.key]);
   await expect.element(heading(/Sam/)).toHaveAttribute('aria-expanded', 'false');
   await expect.element(screen.getByText('// no transactions')).toBeVisible();
 });

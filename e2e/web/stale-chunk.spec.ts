@@ -24,7 +24,7 @@ test('a click on a page whose code a deploy removed reloads into that page', asy
   });
   await reports.click();
 
-  await expect(page.getByText('reports — coming in phase 2')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'reports' })).toBeVisible();
   await expect(page).toHaveURL((url) => url.pathname === '/reports');
   expect(missing).toBeGreaterThan(0);
   expect(reloaded).toBe(true);

@@ -62,6 +62,10 @@ const stats = resource(
 - Call `refetch()` when the window regains focus, if another window could have
   changed the data.
 
+`current(args, run)` in `web/src/lib/requests.svelte.ts` does the last three: it
+reloads after a write and on focus, and its `value` is `undefined` until the
+reply for the present arguments arrives.
+
 A list that grows a page at a time has its own class, because a resource
 replaces its value. `web/src/lib/accounts/register-pages.svelte.ts` holds the
 register's rows.

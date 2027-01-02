@@ -28,6 +28,11 @@ const CARDS = [
     description: 'Plugins page: empty state, populated table, and error state.',
   },
   {
+    title: 'reports',
+    path: '/__test/page/reports',
+    description: 'Report pages: the list, and one report in each of its states.',
+  },
+  {
     title: 'settings',
     path: '/__test/page/settings',
     description: 'Settings page: configuration, currencies and backup.',

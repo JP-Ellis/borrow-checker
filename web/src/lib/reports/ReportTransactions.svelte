@@ -103,8 +103,8 @@ function onkeydown(event: KeyboardEvent) {
           type="button"
           class="heading"
           aria-expanded={shown}
-          disabled={empty}
-          onclick={() => ontoggle(group.key)}
+          aria-disabled={empty}
+          onclick={() => !empty && ontoggle(group.key)}
         >
           <span class="label">{group.label} <span class="count">({group.items.length})</span></span>
           {#if group.total !== null}
@@ -176,7 +176,7 @@ function onkeydown(event: KeyboardEvent) {
   text-align: start;
   cursor: pointer;
 
-  &:disabled {
+  &[aria-disabled='true'] {
     color: var(--bc-ink-mute);
     cursor: default;
   }
