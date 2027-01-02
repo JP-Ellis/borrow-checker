@@ -537,6 +537,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bc-plugin-statement-split"
+version = "0.1.0"
+dependencies = [
+ "bc-sdk",
+ "pretty_assertions",
+ "rstest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bc-plugins"
 version = "0.1.0"
 dependencies = [

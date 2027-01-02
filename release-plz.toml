@@ -20,7 +20,7 @@ pr_draft = true
 name = "bc-cli"
 publish = false
 
-# Importer plugins: WASM artifacts shipped beside the server.
+# Plugins: WASM artifacts shipped beside the server.
 #
 # `publish = false` is permanent — these are WASM binaries, never crates.io
 # crates, and they path-depend on bc-sdk. It must match the `publish = false`
@@ -47,6 +47,11 @@ release = false
 
 [[package]]
 name = "bc-plugin-ofx"
+publish = false
+release = false
+
+[[package]]
+name = "bc-plugin-statement-split"
 publish = false
 release = false
 

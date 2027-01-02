@@ -220,14 +220,17 @@ fn the_registry_loads_a_reporter_beside_the_importers() {
     let registry = PluginRegistry::load(&[staged("plugins"), fixture_dir()], None)
         .expect("the registry loads");
     let reporters: Vec<&str> = registry.reporters().map(|plugin| plugin.name()).collect();
-    assert_eq!(reporters, ["fixture"]);
+    assert_eq!(reporters, ["statement-split", "fixture"]);
     assert!(
         registry
             .plugins()
             .any(|plugin| bc_core::Importer::name(plugin.as_ref()) == "csv")
     );
     let built = registry.build_reporter_registry();
-    assert_eq!(built.names().collect::<Vec<_>>(), ["fixture"]);
+    assert_eq!(
+        built.names().collect::<Vec<_>>(),
+        ["statement-split", "fixture"]
+    );
 }
 
 #[test]
