@@ -447,6 +447,26 @@ describe('accounts', () => {
       .toEqual(['Jar: internal error: disk full']);
   });
 
+  test('an edit that warns is saved and keeps its warnings on screen', async () => {
+    const { replies } = ledger([JAR]);
+    const message = 'Jar has 2 postings dated before it opened on 2026-01-01';
+    const { screen, toasts } = await settingsPage('accounts', {
+      ...replies,
+      update_account: () =>
+        Response.json({
+          value: { ...JAR, name: 'Tin', event_count: 2 },
+          warnings: [{ kind: 'posting_before_account_opened', account_id: 'jar', message }],
+        }),
+    });
+    await box(screen, 'Jar', 'name').fill('Tin');
+    await save(screen).click();
+
+    await expect
+      .poll(() => toasts.items)
+      .toMatchObject([{ kind: 'warn', message: `Account saved with warnings\n${message}` }]);
+    await expect.element(screen.getByTestId('accounts-savebar')).not.toBeVisible();
+  });
+
   test('a double click reopens an account once', async () => {
     const { replies, update } = ledger([{ ...JAR, closed_on: '2025-06-30' }]);
     const { screen, sent } = await settingsPage('accounts', {

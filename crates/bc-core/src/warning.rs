@@ -44,6 +44,20 @@ pub enum Warning {
         /// The account's declared opening date.
         opened_on: Date,
     },
+    /// An account given an opening date later than postings it already holds.
+    PostingsBeforeNewOpeningDate {
+        /// The account given the date.
+        account_id: AccountId,
+        /// The account's colon-joined path, for display.
+        account_path: String,
+        /// How many of the account's own postings are dated before
+        /// `opened_on`. Never zero.
+        count: u64,
+        /// The earliest of their dates.
+        earliest: Date,
+        /// The account's new opening date.
+        opened_on: Date,
+    },
     /// A transaction dated after its account's declared closing date.
     PostingAfterAccountClosed {
         /// The account holding the posting.
@@ -384,6 +398,26 @@ impl std::fmt::Display for Warning {
                 f,
                 "{account_path} is dated {date} but the account opened on {opened_on}"
             ),
+            Self::PostingsBeforeNewOpeningDate {
+                ref account_path,
+                count: 1,
+                earliest,
+                opened_on,
+                ..
+            } => write!(
+                f,
+                "{account_path} has 1 posting dated before it opened on {opened_on}, on {earliest}"
+            ),
+            Self::PostingsBeforeNewOpeningDate {
+                ref account_path,
+                count,
+                earliest,
+                opened_on,
+                ..
+            } => write!(
+                f,
+                "{account_path} has {count} postings dated before it opened on {opened_on}, the earliest on {earliest}"
+            ),
             Self::PostingAfterAccountClosed {
                 ref account_path,
                 date,
@@ -662,6 +696,55 @@ pub(crate) async fn check_postings(
     }
 
     Ok(warnings)
+}
+
+/// Checks an account's opening date against the postings it already holds.
+///
+/// Counts the account's own postings, and none of its sub-accounts'.
+///
+/// # Arguments
+///
+/// * `conn` - An open connection or transaction to read through.
+/// * `id` - The account to check.
+/// * `opened_on` - The account's opening date, which is inclusive.
+///
+/// # Returns
+///
+/// [`Warning::PostingsBeforeNewOpeningDate`], or `None` when no posting is
+/// dated before `opened_on` or no such account exists.
+///
+/// # Errors
+///
+/// Returns [`crate::BcError`] on database read failure or an unreadable stored
+/// date.
+pub(crate) async fn check_opening_date(
+    conn: &mut sqlx::SqliteConnection,
+    id: &AccountId,
+    opened_on: Date,
+) -> crate::BcResult<Option<Warning>> {
+    let (count, min_date): (i64, Option<String>) = sqlx::query_as(
+        "SELECT COUNT(*), MIN(date) FROM postings WHERE account_id = ? AND date < ?",
+    )
+    .bind(id.to_string())
+    .bind(opened_on.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    let Some(raw) = min_date else {
+        return Ok(None);
+    };
+    let Some(guard) = load_guard(conn, id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(Warning::PostingsBeforeNewOpeningDate {
+        account_id: id.clone(),
+        account_path: guard.path,
+        count: u64::try_from(count)
+            .map_err(|e| crate::BcError::BadData(format!("negative posting count: {e}")))?,
+        earliest: raw
+            .parse()
+            .map_err(|e| crate::BcError::BadData(format!("posting date '{raw}': {e}")))?,
+        opened_on,
+    }))
 }
 
 /// Raw `accounts` columns needed to build a [`Guard`]: name, `parent_id`,

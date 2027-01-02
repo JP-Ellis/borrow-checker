@@ -1768,6 +1768,11 @@ impl Service {
     /// * `expected_events` - The event count the caller's copy was read at.
     /// * `patch` - The changes to apply.
     ///
+    /// # Returns
+    ///
+    /// A [`crate::Warning::PostingsBeforeNewOpeningDate`] when the patch gives
+    /// an opening date later than postings the account holds.
+    ///
     /// # Errors
     ///
     /// Returns [`BcError::NotFound`] if the account does not exist, or if
@@ -1788,7 +1793,7 @@ impl Service {
         id: &AccountId,
         expected_events: u64,
         patch: AccountPatch,
-    ) -> BcResult<()> {
+    ) -> BcResult<crate::Warned<()>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
 
         let row: Option<Option<String>> =
@@ -1837,9 +1842,14 @@ impl Service {
             set_acquisition_in_tx(&mut tx, id, acquisition).await?;
         }
 
+        let early = match patch.opened_on.flatten() {
+            Some(opened_on) => crate::warning::check_opening_date(&mut tx, id, opened_on).await?,
+            None => None,
+        };
+
         tx.commit().await?;
         tracing::info!(account_id = %id, "account updated");
-        Ok(())
+        Ok(crate::Warned::new((), early.into_iter().collect()))
     }
 
     /// Counts the events recorded against an account.

@@ -692,10 +692,12 @@ impl Handle<bc_api::commands::UpdateAccount> for AppState {
             .maybe_acquisition(acquisition)
             .build();
 
-        self.accounts
+        let warned = self
+            .accounts
             .update(&id, expected_events, core_patch)
             .await?;
-        detail_of(self, &id).await.map(Reply::new)
+        let detail = detail_of(self, &id).await?;
+        Ok(Reply::with_warnings(detail, &warned.warnings))
     }
 }
 

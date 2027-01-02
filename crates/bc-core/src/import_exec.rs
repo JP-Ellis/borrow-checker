@@ -477,7 +477,8 @@ impl WarningKey {
     /// Returns the dedup key for `warning`, or `None` for a variant this
     /// module does not dedup at collection: [`Warning::PostingIntoArchivedAccount`]
     /// is deduped upstream, and [`Warning::Unbalanced`],
-    /// [`Warning::UnbalancedMerge`], [`Warning::MergeMovedDate`] and
+    /// [`Warning::UnbalancedMerge`], [`Warning::MergeMovedDate`],
+    /// [`Warning::PostingsBeforeNewOpeningDate`] and
     /// [`Warning::BudgetSignFlip`] never arise here. [`Warning::BalanceDrift`]
     /// is never deduped: each drift is a distinct finding.
     fn of(warning: &Warning) -> Option<Self> {
@@ -510,6 +511,7 @@ impl WarningKey {
                 ..
             } => Some(Self::DeclarationConflict(account_id.clone(), field)),
             Warning::PostingIntoArchivedAccount { .. }
+            | Warning::PostingsBeforeNewOpeningDate { .. }
             | Warning::DeclarationNotApplied { .. }
             | Warning::InvertedSpread { .. }
             | Warning::LaterValuationExists { .. }
@@ -4809,6 +4811,7 @@ mod tests {
                     ref commodity_code, ..
                 } => Some(commodity_code.as_str()),
                 Warning::PostingBeforeAccountOpened { .. }
+                | Warning::PostingsBeforeNewOpeningDate { .. }
                 | Warning::PostingAfterAccountClosed { .. }
                 | Warning::PostingIntoArchivedAccount { .. }
                 | Warning::QuoteInOwnCommodity { .. }

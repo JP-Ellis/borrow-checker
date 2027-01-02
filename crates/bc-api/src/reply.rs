@@ -131,7 +131,8 @@ impl Warning {
 pub enum WarningKind {
     /// A posting's commodity is outside its account's declared list.
     CommodityOutsideAccountList,
-    /// A transaction is dated before its account opened.
+    /// A transaction is dated before its account opened, or an account's new
+    /// opening date falls after postings it already holds.
     PostingBeforeAccountOpened,
     /// A transaction is dated after its account closed.
     PostingAfterAccountClosed,
