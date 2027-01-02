@@ -31,8 +31,8 @@ pub struct Classified<'a> {
     pub card_amount: Decimal,
     /// The card's postings in the report's commodity. Never empty.
     pub card_legs: Vec<&'a Posting>,
-    /// The card's postings in another commodity or with no amount, which
-    /// `card_amount` leaves out.
+    /// The card's postings that `card_amount` leaves out: in another commodity,
+    /// with no amount, or too large to add.
     pub foreign_card_legs: Vec<&'a Posting>,
     /// A purchase that reduces the debt and has no posting off the card.
     pub bare_credit: bool,
@@ -53,20 +53,20 @@ pub fn classify<'a>(
         .postings
         .iter()
         .partition(|posting| posting.account == config.account);
-    let amount_of = |posting: &Posting| {
-        posting
-            .amount
-            .as_ref()
-            .filter(|amount| amount.commodity == commodity)
-            .map(|amount| amount.value)
-    };
-    let (card_legs, foreign_card_legs): (Vec<&Posting>, Vec<&Posting>) = on_card
-        .into_iter()
-        .partition(|posting| amount_of(posting).is_some());
+    let mut balance = Decimal::ZERO;
+    let (card_legs, foreign_card_legs): (Vec<&Posting>, Vec<&Posting>) =
+        on_card.into_iter().partition(|posting| {
+            let sum = posting
+                .amount
+                .as_ref()
+                .filter(|amount| amount.commodity == commodity)
+                .and_then(|amount| balance.checked_add(amount.value));
+            balance = sum.unwrap_or(balance);
+            sum.is_some()
+        });
     if card_legs.is_empty() {
         return None;
     }
-    let balance: Decimal = card_legs.iter().filter_map(|leg| amount_of(leg)).sum();
     let card_amount = Decimal::ZERO - balance;
 
     let is_credit = card_amount < Decimal::ZERO;
@@ -208,5 +208,18 @@ mod tests {
             found.foreign_card_legs,
             [&transaction.postings[1], &transaction.postings[2]]
         );
+    }
+
+    #[test]
+    fn a_card_leg_too_large_to_add_is_set_aside() {
+        let transaction = bought()
+            .leg("Liabilities:Card", "-79228162514264337593543950335")
+            .leg("Liabilities:Card", "-79228162514264337593543950335")
+            .build();
+
+        let found = classified(&transaction).expect("the transaction has a card leg");
+
+        assert_eq!(found.card_amount, Decimal::MAX);
+        assert_eq!(found.foreign_card_legs, [&transaction.postings[1]]);
     }
 }

@@ -47,7 +47,7 @@ pub fn place(classified: &Classified<'_>, config: &Config) -> Placement {
     let mut faults = Vec::new();
     let transaction = classified.transaction;
 
-    if let Some(named) = statement_named(&transaction.metadata, &config.statement_key) {
+    if let Some(named) = statement_named(classified, &config.statement_key) {
         if let Some(statement) = Statement::from_label(&named, config.close_day) {
             return Placement {
                 statement,
@@ -81,18 +81,27 @@ fn values<'a>(metadata: &'a [MetaEntry], key: &str) -> impl Iterator<Item = &'a 
         .map(|entry| &entry.value)
 }
 
+/// The values filed under `key` on the card legs or, when none of them has one,
+/// on the transaction.
+fn filed<'a>(classified: &Classified<'a>, key: &str) -> Vec<&'a MetaValue> {
+    let on_legs: Vec<&MetaValue> = classified
+        .card_legs
+        .iter()
+        .flat_map(|leg| values(&leg.metadata, key))
+        .collect();
+    if on_legs.is_empty() {
+        values(&classified.transaction.metadata, key).collect()
+    } else {
+        on_legs
+    }
+}
+
 /// The text of the distinct values filed under `key`, or `None` when there are
 /// none. Several values joined never read as a month, so none of them wins.
-fn statement_named(metadata: &[MetaEntry], key: &str) -> Option<String> {
+fn statement_named(classified: &Classified<'_>, key: &str) -> Option<String> {
     let mut named: Vec<String> = Vec::new();
-    for value in values(metadata, key) {
-        let text = match value {
-            MetaValue::Text(text) => text.clone(),
-            MetaValue::Date(Date {
-                year, month, day, ..
-            }) => format!("{year:04}-{month:02}-{day:02}"),
-            other => format!("{other:?}"),
-        };
+    for value in filed(classified, key) {
+        let text = plain(value);
         if !named.contains(&text) {
             named.push(text);
         }
@@ -100,21 +109,27 @@ fn statement_named(metadata: &[MetaEntry], key: &str) -> Option<String> {
     (!named.is_empty()).then(|| named.join(", "))
 }
 
-/// The date the bank processed the row, read from the card legs and, when none
-/// of them has one, from the transaction.
-fn processed_on(classified: &Classified<'_>, key: &str) -> Result<Option<Date>, PlacementFault> {
-    let mut found: Vec<&MetaValue> = classified
-        .card_legs
-        .iter()
-        .flat_map(|leg| values(&leg.metadata, key))
-        .collect();
-    if found.is_empty() {
-        found.extend(values(&classified.transaction.metadata, key));
+/// `value` as a person would write it.
+fn plain(value: &MetaValue) -> String {
+    match value {
+        MetaValue::Text(text) | MetaValue::Timestamp(text) | MetaValue::Account(text) => {
+            text.clone()
+        }
+        MetaValue::Number(number) => number.to_string(),
+        MetaValue::Boolean(flag) => flag.to_string(),
+        MetaValue::Date(Date {
+            year, month, day, ..
+        }) => format!("{year:04}-{month:02}-{day:02}"),
+        MetaValue::Amount(amount) => format!("{} {}", amount.value, amount.commodity),
+        _ => "a value of an unknown kind".to_owned(),
     }
+}
 
+/// The date the bank processed the row.
+fn processed_on(classified: &Classified<'_>, key: &str) -> Result<Option<Date>, PlacementFault> {
     let mut processed = None;
     let mut disagrees = false;
-    for value in found {
+    for value in filed(classified, key) {
         let MetaValue::Date(date) = value else {
             return Err(PlacementFault::ProcessedNotADate);
         };
@@ -130,6 +145,8 @@ fn processed_on(classified: &Classified<'_>, key: &str) -> Result<Option<Date>, 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use bc_sdk::Amount;
+    use bc_sdk::Decimal;
     use bc_sdk::report::Transaction;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
@@ -194,6 +211,11 @@ mod tests {
     #[rstest]
     #[case::words(&[text("december")], "december")]
     #[case::a_date(&[date((2026, 11, 3))], "2026-11-03")]
+    #[case::a_number(&[MetaValue::Number(Decimal::new(20_265, 1))], "2026.5")]
+    #[case::a_flag(&[MetaValue::Boolean(true)], "true")]
+    #[case::a_timestamp(&[MetaValue::Timestamp("2026-11-03T09:00:00Z".to_owned())], "2026-11-03T09:00:00Z")]
+    #[case::an_amount(&[MetaValue::Amount(Amount::new(Decimal::new(800, 2), "AUD"))], "8.00 AUD")]
+    #[case::an_account(&[MetaValue::Account("Assets:Cash".to_owned())], "Assets:Cash")]
     #[case::two_months(&[text("2026-10"), text("2026-11")], "2026-10, 2026-11")]
     fn an_override_that_names_no_one_month_is_quoted(
         #[case] values: &[MetaValue],
@@ -225,6 +247,30 @@ mod tests {
                 vec![PlacementFault::ProcessedNotADate]
             )
         );
+    }
+
+    #[rstest]
+    #[case::wins_over_the_transaction_s(
+        bought().leg_meta("statement", text("2026-11")).meta("statement", text("2026-10")),
+        ("2026-11", PlacedBy::Override, None)
+    )]
+    #[case::differs_between_legs(
+        bought()
+            .leg_meta("statement", text("2026-11"))
+            .leg("Liabilities:Card", "-0.90")
+            .leg_meta("statement", text("2026-10")),
+        ("2026-12", PlacedBy::TransactionDate, Some("2026-11, 2026-10"))
+    )]
+    fn an_override_on_the_card_leg(
+        #[case] transaction: Tx,
+        #[case] (label, by, quoted): (&str, PlacedBy, Option<&str>),
+    ) {
+        let faults = quoted
+            .map(|text| PlacementFault::OverrideNotAMonth(text.to_owned()))
+            .into_iter()
+            .collect();
+
+        assert_eq!(placed(&transaction.build()), (label.to_owned(), by, faults));
     }
 
     #[test]
