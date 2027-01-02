@@ -2254,6 +2254,8 @@ export type Period =
 export type PluginInfo = {
   /** Human-readable plugin name as reported by the WASM component. */
   name: string,
+  /** What the plugin does. */
+  kind: PluginKind,
   /** Integer ABI version the plugin was compiled against. */
   sdk_abi: number,
   /**
@@ -2275,6 +2277,9 @@ export type PluginInfo = {
    */
   is_deprecated: boolean,
 };
+
+/** What a plugin does. */
+export type PluginKind = "importer" | "reporter";
 
 /** One leg of a double-entry transaction. */
 export type Posting = {

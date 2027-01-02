@@ -11,7 +11,7 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-# Conversion from bc-plugins::PluginImporter into bc-api::PluginInfo (native only).
+# Conversion from the loaded plugins into bc-api::PluginInfo (native only).
 api = ["dep:bc-api"]
 
 [dependencies]

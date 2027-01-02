@@ -67,7 +67,7 @@ struct Installed {
     path: std::path::PathBuf,
 }
 
-/// Lists all loaded plugins, emitting their name, ABI, and source path.
+/// Lists all loaded plugins, emitting their name, kind, ABI, and source path.
 async fn list(ctx: &AppContext) -> CliResult<()> {
     let reply = ctx
         .backend
@@ -81,8 +81,8 @@ async fn list(ctx: &AppContext) -> CliResult<()> {
         #[expect(clippy::print_stdout, reason = "CLI output")]
         for plugin in plugins {
             println!(
-                "{}  (ABI v{})  {}",
-                plugin.name, plugin.sdk_abi, plugin.source_path
+                "{}  [{}]  (ABI v{})  {}",
+                plugin.name, plugin.kind, plugin.sdk_abi, plugin.source_path
             );
         }
     })?;

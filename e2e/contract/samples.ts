@@ -37,6 +37,7 @@ import type {
   NewToken,
   NoArgs,
   Period,
+  PluginInfo,
   PostingAmount,
   PreviewResult,
   PreviewUploadArgs,
@@ -477,6 +478,14 @@ import type { Wire } from './wire.js';
   },
   "mismatched": 1
 }) satisfies Wire<MetadataKeyUsage>;
+({
+  "name": "csv",
+  "kind": "importer",
+  "sdk_abi": 0,
+  "file_name": "csv.wasm",
+  "source_path": "/plugins/csv.wasm",
+  "is_deprecated": false
+}) satisfies Wire<PluginInfo>;
 ({
   "type": "monthly"
 }) satisfies Wire<Period>;

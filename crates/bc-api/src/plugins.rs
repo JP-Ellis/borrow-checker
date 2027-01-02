@@ -1,8 +1,30 @@
-//! Plugin API types — describes a loaded WASM importer plugin.
+//! Plugin API types — describes a loaded WASM plugin.
 
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
+
+/// What a plugin does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PluginKind {
+    /// Reads statements, and may export the ledger.
+    Importer,
+    /// Builds a report from the ledger.
+    Reporter,
+}
+
+impl core::fmt::Display for PluginKind {
+    /// Writes the kind as the wire does, such as `importer`.
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Importer => "importer",
+            Self::Reporter => "reporter",
+        })
+    }
+}
 
 /// Metadata for a single installed plugin, returned by the `list_plugins` command.
 #[non_exhaustive]
@@ -10,6 +32,8 @@ use ts_rs::TS;
 pub struct PluginInfo {
     /// Human-readable plugin name as reported by the WASM component.
     pub name: String,
+    /// What the plugin does.
+    pub kind: PluginKind,
     /// Integer ABI version the plugin was compiled against.
     pub sdk_abi: u32,
     /// Basename of the `.wasm` source file (filename only, no directory component).
@@ -34,6 +58,7 @@ impl PluginInfo {
     /// # Arguments
     ///
     /// * `name` - The plugin name queried from the WASM component.
+    /// * `kind` - What the plugin does.
     /// * `sdk_abi` - The ABI version the plugin was compiled against.
     /// * `file_name` - The basename of the `.wasm` file (no directory component).
     /// * `source_path` - The path of the `.wasm` file.
@@ -46,6 +71,7 @@ impl PluginInfo {
     #[must_use = "constructs a `PluginInfo` record; loads no plugin"]
     pub fn new(
         name: String,
+        kind: PluginKind,
         sdk_abi: u32,
         file_name: String,
         source_path: String,
@@ -53,6 +79,7 @@ impl PluginInfo {
     ) -> Self {
         Self {
             name,
+            kind,
             sdk_abi,
             file_name,
             source_path,
@@ -72,6 +99,7 @@ mod tests {
     fn plugin_info_constructor() {
         let info = PluginInfo::new(
             "my-plugin".to_owned(),
+            PluginKind::Importer,
             3,
             "my-plugin.wasm".to_owned(),
             "/plugins/my-plugin.wasm".to_owned(),
@@ -88,6 +116,7 @@ mod tests {
     fn plugin_info_serde_roundtrip() {
         let info = PluginInfo::new(
             "csv-importer".to_owned(),
+            PluginKind::Importer,
             2,
             "csv-importer.wasm".to_owned(),
             "/plugins/csv-importer.wasm".to_owned(),
@@ -102,6 +131,7 @@ mod tests {
     fn plugin_info_deprecated_roundtrip() {
         let info = PluginInfo::new(
             "old-plugin".to_owned(),
+            PluginKind::Importer,
             1,
             "old-plugin.wasm".to_owned(),
             "/plugins/old-plugin.wasm".to_owned(),

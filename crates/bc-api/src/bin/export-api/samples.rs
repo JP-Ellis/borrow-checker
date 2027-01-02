@@ -61,6 +61,8 @@ use bc_api::NetWorth;
 use bc_api::NetWorthHolding;
 use bc_api::NewToken;
 use bc_api::Period;
+use bc_api::PluginInfo;
+use bc_api::PluginKind;
 use bc_api::PostingAmount;
 use bc_api::PostingChanges;
 use bc_api::PostingDraft;
@@ -380,7 +382,7 @@ fn amendments(samples: &mut Samples) {
     });
 }
 
-/// Commodities, their patches and metadata keys.
+/// Commodities, their patches, metadata keys and plugins.
 fn registries(samples: &mut Samples) {
     let mut commodity = CommodityInfo::new("commodity_1", "ACME", None, vec![], 2, false, false);
     samples.add(&commodity);
@@ -421,6 +423,14 @@ fn registries(samples: &mut Samples) {
             .mismatched(1)
             .build(),
     );
+    samples.add(&PluginInfo::new(
+        "csv".to_owned(),
+        PluginKind::Importer,
+        0,
+        "csv.wasm".to_owned(),
+        "/plugins/csv.wasm".to_owned(),
+        false,
+    ));
 }
 
 /// Periods, patches, the figure container and the figures beside it.

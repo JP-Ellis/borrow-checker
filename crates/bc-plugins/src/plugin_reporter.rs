@@ -19,6 +19,7 @@ use wasmtime::Store;
 use wasmtime::component::Component;
 use wasmtime::component::Linker;
 
+use crate::registry::is_deprecated_abi;
 use crate::report_host::LimitExceeded;
 use crate::report_host::ReportHostCtx;
 use crate::report_host::bindings::Report;
@@ -97,6 +98,14 @@ impl PluginReporter {
     #[must_use = "returns the path the plugin was loaded from and changes nothing"]
     pub fn source_path(&self) -> &Path {
         &self.source_path
+    }
+
+    /// Whether the plugin was compiled against a deprecated ABI version, which
+    /// stops loading at the next breaking ABI bump.
+    #[inline]
+    #[must_use = "returns whether the plugin's ABI is deprecated; emits no warning"]
+    pub fn is_deprecated(&self) -> bool {
+        is_deprecated_abi(self.sdk_abi)
     }
 
     /// Instantiates the plugin and makes one call to it, within the limits.
