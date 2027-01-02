@@ -1,0 +1,10 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Updated report definition 'other'.
+----- stderr -----
+warning: no installed report plugin named 'absent' (installed: none)

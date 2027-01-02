@@ -1,0 +1,46 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+Hello
+One block of each kind
+
+Blocks
+------
+Accounts 2   Share 25%   Today [DATE]
+
+Cells
+ Kind         | Value
+===========================
+ From         | 2026-07-01
+--------------+------------
+ Until        | 2026-08-01
+--------------+------------
+ Account      | Assets
+--------------+------------
+ Tag          | leisure
+--------------+------------
+ Nothing      |
+--------------+------------
+ Transactions | 2            !
+===========================
+ Closing      | -68.00 AUD
+
+Balances
+            | Assets
+=========================
+ 2026-07-01 | -50.00 AUD
+------------+------------
+ 2026-08-01 | -68.00 AUD
+
+Transactions
+Matched transactions (2)  -68.00 AUD
+  2026-06-02  Supermarket  -50.00 AUD  Supermarket
+  2026-07-15  Cinema  -18.00 AUD  Cinema
+
+! A note from the fixture.
+----- stderr -----
+warning: A warning from the fixture.

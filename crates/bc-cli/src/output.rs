@@ -7,6 +7,7 @@
 
 use bc_api::Reply;
 
+use crate::auth_client::printable;
 use crate::context::AppContext;
 use crate::error::CliResult;
 
@@ -106,6 +107,22 @@ where
             eprintln!("warning: {warning}");
         }
     }
+}
+
+/// Makes `text`, which a plugin wrote, safe to print on one line: a newline or
+/// tab becomes a space, and other control characters go.
+#[must_use = "returns the cleaned text"]
+pub fn printable_line(text: &str) -> String {
+    printable(&text.replace(['\n', '\t'], " "))
+}
+
+/// Makes `text` safe to print as [`printable_line`] does, but keeps its lines.
+#[must_use = "returns the cleaned text"]
+pub fn printable_text(text: &str) -> String {
+    text.split('\n')
+        .map(printable_line)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Formats `value` rounded half away from zero and padded to `decimals` places.

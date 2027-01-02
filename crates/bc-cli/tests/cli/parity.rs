@@ -104,6 +104,8 @@ impl<'a> Session<'a> {
         let has = |words: &[&str]| args.iter().any(|arg| words.contains(arg));
         let plugins = if has(&["plugin"]) {
             "plugins"
+        } else if has(&["report"]) && has(&["definition", "describe", "run"]) {
+            "fixture"
         } else if has(&["export", "apply"]) {
             "beancount"
         } else if has(&["run", "sync", "profile", "upload", "files", "remove"]) {
@@ -404,6 +406,31 @@ fn reports_and_budgets(s: &mut Session<'_>) {
     s.ok(&["budget", "archive", &budget]);
 }
 
+/// `report definition`, `report describe` and `report run`.
+fn report_plugins(s: &mut Session<'_>) {
+    add(s, "2026-06-02", "Assets", "Expenses:Food");
+    s.write("demo.toml", "mode = \"all\"\n");
+    let definition = ["report", "definition"];
+    let create = [
+        "create",
+        "--name",
+        "demo",
+        "--reporter",
+        "fixture",
+        "--config",
+        "demo.toml",
+    ];
+    s.ok(&[&definition[..], &create].concat());
+    s.ok(&["--json", "report", "definition", "list"]);
+    s.ok(&["report", "definition", "show", "demo"]);
+    s.ok(&["report", "describe", "demo"]);
+    let period = "period=2026-06-01..2026-07-01";
+    s.show(&["report", "run", "demo", "--param", period]);
+    s.ok(&["report", "definition", "edit", "demo", "--name", "other"]);
+    s.ok(&["report", "definition", "remove", "other"]);
+    s.exits(2, &["report", "run", "other"]);
+}
+
 /// Creates the profile `daily`, which reads the statement on the ledger's
 /// machine. Its config stays in `everyday.toml`.
 fn create_profile(s: &mut Session<'_>) {
@@ -607,6 +634,7 @@ fn machine(plugins: &[&str]) -> TestContext {
 #[case::names(names, &[])]
 #[case::transactions(transactions, &[])]
 #[case::reports_and_budgets(reports_and_budgets, &[])]
+#[case::report_plugins(report_plugins, &["fixture"])]
 #[case::profiles(profiles, &["beancount", "csv", "fixture"])]
 #[case::imports(imports, &["csv"])]
 #[case::uploads(uploads, &["csv"])]

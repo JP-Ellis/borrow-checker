@@ -1,0 +1,11 @@
+---
+source: crates/bc-cli/tests/cli/report.rs
+expression: output
+---
+success: true
+exit_code: 0
+----- stdout -----
+ NAME | REPORTER | INSTALLED | CREATED
+====================================================
+ demo | fixture  | yes       | [TIMESTAMP]
+----- stderr -----

@@ -1,0 +1,29 @@
+---
+source: crates/bc-cli/src/commands/report/render.rs
+expression: shown
+---
+a[31m2J b c
+a[31m2J b c
+
+a[31m2J b c
+-----------
+a[31m2J b c a[31m2J b c
+
+a[31m2J b c
+ a[31m2J b c | a[31m2J b c 
+===========================
+ a[31m2J b c | a[31m2J b c   !
+
+a[31m2J b c
+            | a[31m2J b c      
+===============================
+ 2026-07-01 | 1.00 a[31m2J b c 
+------------+------------------
+ 2026-08-01 | 2.00 a[31m2J b c 
+
+a[31m2J b c
+a[31m2J b c (1)
+  2026-07-15  a[31m2J b c  1.00 a[31m2J b c  a[31m2J b c
+
+a[31m2J
+b c
