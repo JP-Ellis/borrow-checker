@@ -6,6 +6,7 @@
 //! `bc-models` types. Accounts and tags are named by path, segments joined by
 //! `:`.
 
+mod definition;
 mod document;
 mod params;
 mod reader;
@@ -21,6 +22,8 @@ use bc_models::PostingId;
 use bc_models::Quote;
 use bc_models::Reconciliation;
 use bc_models::TransactionId;
+pub use definition::ReportDefinition;
+pub use definition::Service as DefinitionService;
 pub use document::Align;
 pub use document::Block;
 pub use document::Cell;

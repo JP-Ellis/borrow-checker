@@ -396,6 +396,45 @@ mod tests {
             .build()
     }
 
+    /// Adds a transaction of `card` amounts against an elided food leg.
+    async fn post_card(reader: &LedgerReader, day: Date, card: &[(Decimal, &str)]) {
+        let resolver = AccountResolver::load(&reader.accounts)
+            .await
+            .expect("load accounts");
+        let id = |path: &str| {
+            let parsed = AccountPath::parse(path).expect("a valid path");
+            let Resolution::Resolved { id, .. } = resolver.resolve(&parsed) else {
+                panic!("{path} is seeded");
+            };
+            id
+        };
+        let mut legs: Vec<Posting> = card
+            .iter()
+            .map(|&(value, code)| {
+                Posting::builder()
+                    .id(PostingId::new())
+                    .account_id(id("Liabilities:Card"))
+                    .amount(Amount::new(value, code))
+                    .build()
+            })
+            .collect();
+        legs.push(leg(&id("Expenses:Food"), None));
+        reader
+            .transactions
+            .create(
+                Transaction::builder()
+                    .id(TransactionId::new())
+                    .date(day)
+                    .description("Example Airport Kiosk")
+                    .reconciliation(Reconciliation::Unreconciled)
+                    .postings(legs)
+                    .created_at(Timestamp::now())
+                    .build(),
+            )
+            .await
+            .expect("create transaction");
+    }
+
     /// Two card purchases and an archived account, and a reader over them.
     async fn seeded(pool: &SqlitePool) -> LedgerReader {
         let transactions = TransactionService::new(pool.clone());
@@ -576,41 +615,12 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn an_elided_leg_over_two_commodities_has_no_amount(pool: SqlitePool) {
         let reader = seeded(&pool).await;
-        let resolver = AccountResolver::load(&reader.accounts)
-            .await
-            .expect("load accounts");
-        let id = |path: &str| {
-            let parsed = AccountPath::parse(path).expect("a valid path");
-            let Resolution::Resolved { id, .. } = resolver.resolve(&parsed) else {
-                panic!("{path} is seeded");
-            };
-            id
-        };
-        let card = |value: Decimal, code: &str| {
-            Posting::builder()
-                .id(PostingId::new())
-                .account_id(id("Liabilities:Card"))
-                .amount(Amount::new(value, code))
-                .build()
-        };
-        reader
-            .transactions
-            .create(
-                Transaction::builder()
-                    .id(TransactionId::new())
-                    .date(date(2026, 12, 7))
-                    .description("Example Airport Kiosk")
-                    .reconciliation(Reconciliation::Unreconciled)
-                    .postings(vec![
-                        card(dec!(-20.00), "USD"),
-                        card(dec!(-5.00), "AUD"),
-                        leg(&id("Expenses:Food"), None),
-                    ])
-                    .created_at(Timestamp::now())
-                    .build(),
-            )
-            .await
-            .expect("create transaction");
+        post_card(
+            &reader,
+            date(2026, 12, 7),
+            &[(dec!(-20.00), "USD"), (dec!(-5.00), "AUD")],
+        )
+        .await;
 
         let found = on_reader(reader, |ledger| ledger.transactions("date:2026-12-07"))
             .await
@@ -670,40 +680,12 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn a_balance_includes_commodities_the_account_does_not_list(pool: SqlitePool) {
         let reader = seeded(&pool).await;
-        let resolver = AccountResolver::load(&reader.accounts)
-            .await
-            .expect("load accounts");
-        let id = |path: &str| {
-            let parsed = AccountPath::parse(path).expect("a valid path");
-            let Resolution::Resolved { id, .. } = resolver.resolve(&parsed) else {
-                panic!("{path} is seeded");
-            };
-            id
-        };
         for (day, value, code) in [
             (date(2026, 12, 4), dec!(-20.00), "USD"),
             (date(2026, 12, 4), dec!(-5.00), "CHF"),
             (date(2026, 12, 5), dec!(5.00), "CHF"),
         ] {
-            let card = Posting::builder()
-                .id(PostingId::new())
-                .account_id(id("Liabilities:Card"))
-                .amount(Amount::new(value, code))
-                .build();
-            reader
-                .transactions
-                .create(
-                    Transaction::builder()
-                        .id(TransactionId::new())
-                        .date(day)
-                        .description("Example Airport Kiosk")
-                        .reconciliation(Reconciliation::Unreconciled)
-                        .postings(vec![card, leg(&id("Expenses:Food"), None)])
-                        .created_at(Timestamp::now())
-                        .build(),
-                )
-                .await
-                .expect("create transaction");
+            post_card(&reader, day, &[(value, code)]).await;
         }
 
         let days = [date(2026, 12, 5), date(2026, 12, 3)];

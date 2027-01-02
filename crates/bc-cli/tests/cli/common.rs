@@ -9,13 +9,14 @@ use assert_fs::TempDir;
 use regex::Regex;
 
 /// The prefix of each kind of ID, and the text a snapshot shows for one.
-const IDS: [(&str, &str); 14] = [
+const IDS: [(&str, &str); 15] = [
     ("account", "[ACCOUNT_ID]"),
     ("import_batch", "[BATCH_ID]"),
     ("ledger", "[LEDGER_ID]"),
     ("transaction", "[TRANSACTION_ID]"),
     ("posting", "[POSTING_ID]"),
     ("profile", "[PROFILE_ID]"),
+    ("report", "[REPORT_ID]"),
     ("valuation", "[VALUATION_ID]"),
     ("loan", "[LOAN_ID]"),
     ("depreciation", "[DEPRECIATION_ID]"),
