@@ -604,6 +604,53 @@ Multiple profiles can reference the same importer with different configuration. 
 > transaction rather than a fragment of it. The import outcome reports
 > rejected legs as `skipped_rejected`, apart from legs it could not persist.
 >
+> **Filling metadata.** A profile may start to map a column to a metadata key
+> after its rows were imported. `import run --fill-metadata` then adds that key
+> to the transactions and legs those rows made. It is opt-in, because it also
+> brings back a key the user deleted. A fill only adds entries. A key the
+> transaction or leg already holds is left alone whatever its value, and nothing
+> besides metadata changes. Running it again adds nothing. The plan and the
+> outcome count, for each key, the transactions that gain it and those left out,
+> by reason. A transaction counts once for each key, its legs included, and as
+> gaining the key when any part of it does. The run checks again as it writes
+> each transaction, so a key added meanwhile is left alone. It skips, with a
+> diagnostic, a row whose transaction was deleted or unmerged meanwhile.
+>
+> A fill finds its target through the source references, so an edited or
+> recategorised leg is still found. A row that gains a leg in the same run is
+> filled too. A deleted leg is skipped, and so is a row whose every leg was
+> deleted. The reserved keys (see *Reserved keys*) are never filled. Otherwise a
+> value is stored as a fresh import stores it: one that does not fit its key's
+> type is flagged, and a key the row repeats keeps every value. A reconciled
+> transaction is filled, stays reconciled, and is counted. A reversal follows its
+> original.
+>
+> Identical rows differ only in their occurrence, which follows document order,
+> and a bank may list them in another order next time. A key is therefore filled
+> only when every identical row of the run states the same values for it, and the
+> run lists at least as many of them as the ledger has stored. Otherwise it is
+> skipped and counted as ambiguous. A row's own entries need one leg that meets
+> this rule.
+>
+> On a merged transaction, the side that survived is filled and the absorbed
+> side is skipped. Entries of the absorbed side would stay with the survivor
+> after an unmerge, and a change to its posting would make `unmerge` refuse.
+> After an unmerge, the next fill reaches it.
+>
+> Each fill appends the metadata events an edit would, and records the
+> transaction before and after it in `import_batch_edits`. Discarding the batch
+> removes an entry only when the event log shows that it is the one the fill
+> added. The recorded state carries the position of the fill's last event, and
+> the discard follows the entry from there. It keeps the entry when its value was
+> changed or removed since, or its leg was removed, even if the user or a later
+> fill added an equal one again. It also keeps it when a merge absorbed an equal
+> entry, as a merge keeps one of the two, and when another key was renamed to its
+> key. Other changes to the transaction do not matter. A transaction counts as a
+> kept edit when an entry of the fill was kept or already gone, or when the
+> transaction is gone. A fill does not block the discard of the import that
+> created the transaction. It does block the discard of an earlier
+> `transaction apply` that edited it.
+>
 > Each import run is recorded in `import_batches` — the profile (if any), the
 > importer, `started_at`, `finished_at`, `discarded_at`, and counts of new
 > transactions, attached postings, and the two causes a posting is skipped for
@@ -636,7 +683,8 @@ Multiple profiles can reference the same importer with different configuration. 
 > existing account is cleared only while the stored value still equals the
 > filled one, so a later edit survives, and a filled `closed_on` stays when the
 > account's parent is closed. Edits reverse from `import_batch_edits`, which
-> a round-trip apply writes: a transaction the run edited is restored to its
+> a round-trip apply and a metadata fill write (a fill reverses entry by entry,
+> see *Filling metadata*): a transaction an apply edited is restored to its
 > recorded state before, postings, posting IDs and reconciliation included,
 > only while it still equals the recorded state after; one changed,
 > reconciled or deleted since is kept as it is and counted separately, and
@@ -652,7 +700,8 @@ Multiple profiles can reference the same importer with different configuration. 
 > batch's leg would leave the later one describing money from nowhere. It is
 > refused too when a later batch edited or deleted a transaction this batch
 > created or edited, since only the later edit's record describes the
-> transaction as it now stands. The error names the later batches, newest
+> transaction as it now stands. A later fill counts only against an apply
+> that edited the same transaction. The error names the later batches, newest
 > first, as the order to discard them in. A refused discard writes nothing
 > and takes no snapshot. Otherwise it
 > takes a `pre-discard` snapshot (`backup.auto-pre-discard`, see
@@ -861,7 +910,7 @@ borrow-checker account [list|create|tag|archive|close|reopen|set-opened-on|balan
 borrow-checker transaction [list|add|edit|mark|reverse|delete|apply]
 borrow-checker asset [record-valuation|depreciate|set-loan-terms|amortization|book-value]
 borrow-checker profile [create|list|show|edit|remove]
-borrow-checker import run --profile <name> [--dry-run]
+borrow-checker import run --profile <name> [--dry-run] [--fill-metadata]
 borrow-checker import upload --profile <name> [--dry-run] <path>...
 borrow-checker import files --profile <name>
 borrow-checker import remove --profile <name> <file>
@@ -892,6 +941,8 @@ borrow-checker completions <bash|elvish|fish|powershell|zsh>
 Importers source their own files from the profile config (see §5.2), so `import run` takes no file argument and no account argument: each `RawPosting` names its own account path, resolved to an id in `bc-core` at persistence time (see §5.2, §5.3). `import` is a subcommand group: `run` executes a profile, `upload` stores statements for one, `files` lists those it reads, `remove` deletes one, `list` shows every run newest first with its outcome, and `discard <batch-id>` undoes one (see §5.3) — reported the same way `run` is. `rejected` lists the statement rows a re-import skips because the user deleted them, leg tombstones and whole-transaction orphan groups, and `rejected release <id>` frees them for the next import (see §5.3).
 
 `run --dry-run` resolves the profile and reports what it would do without writing: the account paths that would not resolve, the commodity codes that are not registered, the rows that would be skipped and why, the tags and accounts that would be created, the declarations that conflict with a stored account or would be refused, and the per-account totals that would post. A `close` naming a missing account counts as an unresolved account, and an `open` naming an unregistered commodity as an unresolved commodity. It is the same run with its writes diverted, not a second implementation, so it cannot drift from what `run` does. The report leads with what is broken rather than what would succeed, because it exists for profile tuning. A dry run opens no batch and so leaves nothing to `list` or `discard`. It exits non-zero after printing when the plan has a blocker, as `sync --dry-run` does.
+
+`run --fill-metadata` also adds the metadata keys that rows already imported state and their transactions lack (see §5.3). With `--dry-run` it prints the same counts and writes nothing. `sync` has no such flag.
 
 `import upload` stores each file where the profile reads (see §5.3), under the file's own name. It does not run the import. In local mode it calls `AppState::store_upload`, and in remote mode it sends `PUT /uploads/{profile}/{filename}`. Files go one at a time, in the order given, and a refused file does not stop the ones after it. The command stops at a failure that every file would meet: no connection, a refused token or an unknown profile. When a connection is lost after the file was sent, the file may be stored. Running the command again is safe, because an identical file is accepted. Under `--json`, `value.files` holds each `path` with an `outcome` whose `status` is `stored` with its `file_name` and `already_present`, `refused` or `unknown` with its `error`, or `not_sent`. The command exits 5 when a file was refused and the rest were handled, as `sync` does when a source file fails. It exits 2 for an unknown profile, and 1 when it stopped for another reason or the ledger's machine failed to write a file.
 
