@@ -419,7 +419,13 @@ Keys are kebab-case (`display-commodity`, `[db] path`, `[backup] retain-count`);
 snake_case is accepted, and one file spelling a key both ways is an error. An
 environment variable puts `__` between a table and its key: `BC_DB__PATH`,
 `BC_BACKUP__RETAIN_COUNT`; the single-underscore `BC_BACKUP_DIR` is an error
-naming its replacement. `BC_SERVER` and `BC_TOKEN` set `[remote] url` and
+naming its replacement. A list is one string in the environment.
+`BC_SERVER__ALLOWED_HOSTS` is comma-separated. `BC_PLUGINS__DIRS` is separated
+as `PATH` is, by `:`, or by `;` on Windows, because a comma can be part of a
+directory name: `BC_PLUGINS__DIRS=/opt/bc/plugins:/srv/bc/plugins`. It replaces
+the list from the files, empty entries are dropped, and an empty value leaves
+the list empty. A `[plugins] dirs` string in a file splits the same way.
+`BC_SERVER` and `BC_TOKEN` set `[remote] url` and
 `[remote] token`, and never touch the `[server]` table. A `[remote] token` in a
 file is sent only to the origin of the `[remote] url` in the same file, while
 `BC_TOKEN` goes to whichever server is chosen. A token prints as

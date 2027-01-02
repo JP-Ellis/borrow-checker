@@ -22,6 +22,9 @@ pub(crate) const PATH_KEYS: &[(&str, &str)] = &[
     ("plugins", "dirs"),
 ];
 
+/// The one [`PATH_KEYS`] entry that holds a list, which one string may join.
+const PATH_LIST_KEY: (&str, &str) = ("plugins", "dirs");
+
 /// A TOML config file whose keys are normalised to kebab-case and whose
 /// relative path values are resolved against the file's canonical directory.
 ///
@@ -242,6 +245,22 @@ fn anchor_paths(table: &mut Map<String, Value>, base: &Path) {
         let Some(value) = inner.get_mut(*key) else {
             continue;
         };
+        // Split first, so that every entry of a joined list is anchored.
+        if (*section, *key) == PATH_LIST_KEY
+            && let ValueKind::String(raw) = &value.kind
+        {
+            // A refused list stays as written, for validation to report.
+            let Some(entries) = split_path_list(raw) else {
+                continue;
+            };
+            let origin = value.origin().map(str::to_owned);
+            value.kind = ValueKind::Array(
+                entries
+                    .into_iter()
+                    .map(|entry| Value::new(origin.as_ref(), ValueKind::String(entry)))
+                    .collect(),
+            );
+        }
         match &mut value.kind {
             ValueKind::String(raw) => *raw = anchor(raw, base),
             ValueKind::Array(items) => {
@@ -261,6 +280,33 @@ fn anchor_paths(table: &mut Map<String, Value>, base: &Path) {
             | ValueKind::Table(_) => {}
         }
     }
+}
+
+/// Splits a path list as the platform splits `PATH`: on `:`, or on `;` on
+/// Windows, where a drive letter keeps its colon.
+///
+/// Empty entries are dropped, so that none of them names the working
+/// directory.
+///
+/// # Arguments
+///
+/// * `raw` - The joined list.
+///
+/// # Returns
+///
+/// The entries, or `None` when `raw` is written as an array (`["…"]`), which
+/// would otherwise read as one relative path.
+pub(crate) fn split_path_list(raw: &str) -> Option<Vec<String>> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        return None;
+    }
+    Some(
+        std::env::split_paths(raw)
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+    )
 }
 
 /// Joins a relative `raw` onto `base`.

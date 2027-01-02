@@ -303,7 +303,44 @@ struct RawImportSection {
 struct RawPluginsSection {
     /// Additional plugin directories, searched in order.
     #[serde(default)]
-    dirs: Vec<String>,
+    dirs: RawDirList,
+}
+
+/// `plugins.dirs` as a TOML array or one string holding a platform path list.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+enum RawDirList {
+    /// A TOML array of directories.
+    List(Vec<String>),
+    /// Directories joined as `PATH` is, as `BC_PLUGINS__DIRS` gives them.
+    Joined(String),
+}
+
+impl Default for RawDirList {
+    #[inline]
+    fn default() -> Self {
+        Self::List(Vec::new())
+    }
+}
+
+impl RawDirList {
+    /// Returns the directories, splitting a joined string.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Validation`] for a string written as an array.
+    fn entries(self) -> Result<Vec<String>, ConfigError> {
+        match self {
+            Self::List(list) => Ok(list),
+            Self::Joined(joined) => source::split_path_list(&joined).ok_or_else(|| {
+                let separator = if cfg!(windows) { ';' } else { ':' };
+                ConfigError::Validation(format!(
+                    "invalid plugins.dirs: separate directories with '{separator}', without \
+                     brackets or quotes"
+                ))
+            }),
+        }
+    }
 }
 
 /// Raw deserialized `[server]` settings. No `Debug`: it holds the token as text.
@@ -908,6 +945,9 @@ impl Settings {
     ///    table and its key (`BC_DB__PATH`, `BC_BACKUP__RETAIN_COUNT`)
     /// 6. `BC_SERVER` and `BC_TOKEN`, which set `[remote]` `url` and `token`
     ///
+    /// A list is one string in the environment: `BC_SERVER__ALLOWED_HOSTS` is
+    /// comma-separated, and `BC_PLUGINS__DIRS` is separated as `PATH` is.
+    ///
     /// Keys are kebab-case; `snake_case` is accepted. A relative path in a
     /// file resolves against the directory of that file's canonical path; one
     /// from the environment resolves against the working directory.
@@ -1050,7 +1090,7 @@ impl Settings {
             .map(source::expand_home);
         tracing::debug!(documents_root = ?documents_root, "config: import.documents-root");
 
-        let plugin_dirs = resolve_plugin_dirs(&raw.plugins.dirs);
+        let plugin_dirs = resolve_plugin_dirs(&raw.plugins.dirs.entries()?);
 
         let cli = CliSection {
             json: raw.cli.json,
@@ -1489,7 +1529,7 @@ mod tests {
             import: RawImportSection {
                 documents_root: None,
             },
-            plugins: RawPluginsSection { dirs: Vec::new() },
+            plugins: RawPluginsSection::default(),
             cli: RawCliSection {
                 json: false,
                 log: None,
@@ -1659,6 +1699,65 @@ mod tests {
     fn relative_env_path_stays_relative_to_cwd() {
         let s = Settings::load_from(&[], env(&[("BC_DB__PATH", "rel/db.sqlite")])).expect("load");
         assert_eq!(s.db_path(), PathBuf::from("rel/db.sqlite"));
+    }
+
+    /// The plugin directories that precede the built-in default.
+    fn configured_plugin_dirs(s: &Settings) -> Vec<PathBuf> {
+        let default = user_plugin_dir();
+        s.plugin_paths()
+            .iter()
+            .filter(|dir| Some(*dir) != default.as_ref())
+            .cloned()
+            .collect()
+    }
+
+    #[rstest]
+    #[case::one(&["/env/a"], &["/env/a"])]
+    #[case::list(&["/env/a", "rel/b"], &["/env/a", "rel/b"])]
+    #[case::empty_entries(&["", "/env/a", ""], &["/env/a"])]
+    #[case::empty(&[""], &[])]
+    #[case::comma(&["/env/a,b"], &["/env/a,b"])]
+    fn env_splits_plugin_dirs_as_a_path_list(#[case] entries: &[&str], #[case] expected: &[&str]) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            dir.path(),
+            "c.toml",
+            "[plugins]\ndirs = [\"/file/plugins\"]\n",
+        );
+        let joined = std::env::join_paths(entries).expect("join");
+        let vars = env(&[("BC_PLUGINS__DIRS", joined.to_str().expect("utf-8"))]);
+        let s = Settings::load_from(&[file], vars).expect("load");
+        let dirs: Vec<PathBuf> = expected.iter().map(PathBuf::from).collect();
+        assert_eq!(configured_plugin_dirs(&s), dirs);
+    }
+
+    #[test]
+    fn joined_plugin_dirs_in_a_file_resolve_beside_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = std::fs::canonicalize(dir.path()).expect("canonical");
+        let joined = std::env::join_paths(["a", "b"]).expect("join");
+        let text = format!("[plugins]\ndirs = {:?}\n", joined.to_string_lossy());
+        let file = write(dir.path(), "c.toml", &text);
+        let s = Settings::load_from(&[file], env(&[])).expect("load");
+        assert_eq!(configured_plugin_dirs(&s), [base.join("a"), base.join("b")]);
+    }
+
+    #[rstest]
+    #[case::env_array(None, &[("BC_PLUGINS__DIRS", "[\"/env/a\"]")])]
+    #[case::file_string_array(Some("[plugins]\ndirs = '[\"/a\"]'\n"), &[])]
+    #[case::file_number(Some("[plugins]\ndirs = 5\n"), &[])]
+    #[case::file_nested(Some("[plugins]\ndirs = [[\"/a\"]]\n"), &[])]
+    fn malformed_plugin_dirs_name_the_key(
+        #[case] file: Option<&str>,
+        #[case] vars: &[(&str, &str)],
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files: Vec<PathBuf> = file
+            .map(|t| write(dir.path(), "c.toml", t))
+            .into_iter()
+            .collect();
+        let err = Settings::load_from(&files, env(vars)).expect_err("malformed");
+        assert!(err.to_string().contains("plugins.dirs"), "{err}");
     }
 
     #[test]
