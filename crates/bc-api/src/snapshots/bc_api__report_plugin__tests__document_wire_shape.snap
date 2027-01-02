@@ -1,0 +1,137 @@
+---
+source: crates/bc-api/src/report_plugin.rs
+expression: round_trip(&dto)
+---
+{
+  "sections": [
+    {
+      "blocks": [
+        {
+          "stats": [
+            {
+              "label": "Share",
+              "tone": "good",
+              "value": {
+                "percent": "0.25"
+              }
+            }
+          ]
+        },
+        {
+          "table": {
+            "columns": [
+              {
+                "align": "start",
+                "label": "Person"
+              },
+              {
+                "align": "end",
+                "label": "Owes"
+              }
+            ],
+            "footer": {
+              "cells": [
+                {
+                  "text": "Total"
+                },
+                "empty"
+              ],
+              "target": null,
+              "tone": "neutral"
+            },
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "text": "Alex"
+                  },
+                  {
+                    "amount": {
+                      "currency_code": "AUD",
+                      "value": "55.00"
+                    }
+                  }
+                ],
+                "target": "alex",
+                "tone": "warn"
+              }
+            ],
+            "title": "Owed"
+          }
+        },
+        {
+          "chart": {
+            "kind": "stacked_bar",
+            "series": [
+              {
+                "label": "Food",
+                "points": [
+                  {
+                    "x": {
+                      "date": "2026-07-01"
+                    },
+                    "y": "12.50"
+                  }
+                ]
+              }
+            ],
+            "title": null,
+            "unit": "AUD"
+          }
+        },
+        {
+          "transactions": {
+            "groups": [
+              {
+                "items": [
+                  {
+                    "amount": {
+                      "currency_code": "AUD",
+                      "value": "55.00"
+                    },
+                    "note": "Half each",
+                    "postings": [
+                      "posting_1"
+                    ],
+                    "transaction": {
+                      "audit": [],
+                      "balanced": true,
+                      "date": "2026-07-15",
+                      "description": "Haircut",
+                      "id": "transaction_1",
+                      "metadata": [],
+                      "postings": [],
+                      "reconciliation": "Reconciled",
+                      "reverses": null,
+                      "tags": []
+                    }
+                  }
+                ],
+                "key": "alex",
+                "label": "Alex",
+                "total": {
+                  "currency_code": "AUD",
+                  "value": "55.00"
+                }
+              }
+            ],
+            "title": null
+          }
+        },
+        {
+          "note": {
+            "text": "Settled monthly.",
+            "tone": "neutral"
+          }
+        }
+      ],
+      "collapsed": true,
+      "title": "Summary"
+    }
+  ],
+  "subtitle": "July 2026",
+  "title": "Card split",
+  "warnings": [
+    "One transaction has no tag."
+  ]
+}

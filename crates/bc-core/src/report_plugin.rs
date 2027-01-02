@@ -6,6 +6,8 @@
 //! `bc-models` types. Accounts and tags are named by path, segments joined by
 //! `:`.
 
+#[cfg(feature = "api")]
+pub(crate) mod api;
 mod definition;
 mod document;
 mod params;
