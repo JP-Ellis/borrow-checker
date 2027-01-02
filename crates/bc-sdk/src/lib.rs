@@ -46,6 +46,26 @@ pub mod __bindings {
     });
 }
 
+// Guest bindings of the `report` world. The shared interfaces map onto
+// `__bindings`, so that both worlds have one wire type each.
+#[doc(hidden)]
+#[expect(
+    warnings,
+    clippy::all,
+    reason = "generated code from wit-bindgen may not conform to workspace lint rules"
+)]
+pub mod __report_bindings {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "report",
+        pub_export_macro: true,
+        with: {
+            "borrow-checker:sdk/types@0.1.0": crate::__bindings::borrow_checker::sdk::types,
+            "borrow-checker:sdk/logger@0.1.0": crate::__bindings::borrow_checker::sdk::logger,
+        },
+    });
+}
+
 // Re-export the `export!` macro for use by the #[importer] proc-macro.
 #[doc(hidden)]
 pub use __bindings::export;
@@ -54,11 +74,15 @@ pub use __bindings::export;
 ///
 /// `0` marks the pre-public contract, which may change without notice; `1`
 /// will be the first stable ABI. Plugins embed this value via the
-/// `#[bc_sdk::importer]` macro so the host can cross-check the binary.
+/// `#[bc_sdk::importer]` or `#[bc_sdk::reporter]` macro so the host can
+/// cross-check the binary.
 pub const SDK_ABI: u32 = 0;
 /// The `#[importer]` attribute macro — apply to `impl Importer for YourType`.
 /// `#[importer(exporter)]` also exports `YourType`'s [`Exporter`] impl.
 pub use bc_sdk_macros::importer;
+/// The `#[reporter]` attribute macro — apply to
+/// `impl Reporter for YourType`, the trait being [`report::Reporter`].
+pub use bc_sdk_macros::reporter;
 
 /// Structured logging macros for plugin authors.
 ///

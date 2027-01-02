@@ -2,6 +2,7 @@
 //!
 //! Provides the `#[importer]` attribute macro that generates WIT export glue
 //! for types implementing `bc_sdk::Importer`, and optionally `bc_sdk::Exporter`.
+//! `#[reporter]` does the same for `bc_sdk::report::Reporter`.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
@@ -11,6 +12,7 @@ use quote::quote;
 use syn::Ident;
 use syn::ItemImpl;
 use syn::Type;
+use syn::parse::Nothing;
 use syn::parse_macro_input;
 use syn::parse2;
 
@@ -220,6 +222,119 @@ fn generate_importer_export(item_impl: &ItemImpl, glue: ExporterGlue) -> syn::Re
     Ok(expanded)
 }
 
+/// Generates WASM Component Model export glue for an `impl Reporter` block.
+///
+/// Apply this attribute to an `impl bc_sdk::report::Reporter for YourType`
+/// block. It takes no arguments. Each call makes a fresh `YourType` with
+/// [`Default`].
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use bc_sdk::report::{Ledger, Params, Report, ReportError, ReportInfo, Reporter};
+///
+/// #[derive(Default)]
+/// struct Spending;
+///
+/// #[bc_sdk::reporter]
+/// impl Reporter for Spending {
+///     fn name(&self) -> &str { "spending" }
+///     fn validate(&self, config: &str) -> Result<(), ReportError> { Ok(()) }
+///     fn describe(&self, ledger: &dyn Ledger, config: &str) -> Result<ReportInfo, ReportError> {
+///         Ok(ReportInfo::builder().title("Spending").description("Where money went.").build())
+///     }
+///     fn run(
+///         &self,
+///         ledger: &dyn Ledger,
+///         config: &str,
+///         params: &Params,
+///     ) -> Result<Report, ReportError> {
+///         Ok(Report::builder().title("Spending").build())
+///     }
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn reporter(attr: TokenStream, item: TokenStream) -> TokenStream {
+    parse_macro_input!(attr as Nothing);
+    let item_impl = parse_macro_input!(item as ItemImpl);
+    match generate_reporter_export(&item_impl) {
+        Ok(tokens) => tokens.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+/// Generates the token stream for WIT export glue from an `impl Reporter` block.
+///
+/// # Errors
+///
+/// Returns a [`syn::Error`] if the input is not a trait impl block.
+fn generate_reporter_export(item_impl: &ItemImpl) -> syn::Result<TokenStream2> {
+    let self_ty = &item_impl.self_ty;
+
+    if item_impl.trait_.is_none() {
+        return Err(syn::Error::new_spanned(
+            item_impl,
+            "#[reporter] must be applied to `impl Reporter for YourType`",
+        ));
+    }
+
+    let wit = quote! { ::bc_sdk::__report_bindings::borrow_checker::sdk::report_types };
+
+    Ok(quote! {
+        #item_impl
+
+        #[doc(hidden)]
+        struct __BcReporterExport;
+
+        impl ::bc_sdk::__report_bindings::exports::borrow_checker::sdk::reporter::Guest
+            for __BcReporterExport
+        {
+            fn sdk_abi() -> u32 {
+                ::bc_sdk::SDK_ABI
+            }
+
+            fn name() -> ::std::string::String {
+                <#self_ty as ::bc_sdk::report::Reporter>::name(
+                    &<#self_ty as ::std::default::Default>::default()
+                ).to_owned()
+            }
+
+            fn validate(
+                config: ::std::string::String,
+            ) -> ::std::result::Result<(), #wit::ReportError> {
+                ::bc_sdk::report::__validate(
+                    &<#self_ty as ::std::default::Default>::default(),
+                    &config,
+                )
+            }
+
+            fn describe(
+                config: ::std::string::String,
+            ) -> ::std::result::Result<#wit::ReportInfo, #wit::ReportError> {
+                ::bc_sdk::report::__describe(
+                    &<#self_ty as ::std::default::Default>::default(),
+                    &config,
+                )
+            }
+
+            fn run(
+                config: ::std::string::String,
+                params: ::std::vec::Vec<#wit::ParamValue>,
+            ) -> ::std::result::Result<#wit::Report, #wit::ReportError> {
+                ::bc_sdk::report::__run(
+                    &<#self_ty as ::std::default::Default>::default(),
+                    &config,
+                    params,
+                )
+            }
+        }
+
+        ::bc_sdk::__report_bindings::export!(
+            __BcReporterExport with_types_in ::bc_sdk::__report_bindings
+        );
+    })
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -355,5 +470,29 @@ mod tests {
             parse_attr(quote! { exporter, exporter }).is_err(),
             "a second argument should be a syn error"
         );
+    }
+
+    fn reporter_impl() -> ItemImpl {
+        parse_str("impl Reporter for MyReport {}").expect("test input is valid syn")
+    }
+
+    #[test]
+    fn reporter_glue_exports_the_report_world() {
+        let generated = generate_reporter_export(&reporter_impl())
+            .expect("trait impl should generate")
+            .to_string();
+        for export in [
+            "fn sdk_abi",
+            "fn name",
+            "fn validate",
+            "fn describe",
+            "fn run",
+            ":: bc_sdk :: __report_bindings :: export !",
+        ] {
+            assert!(
+                generated.contains(export),
+                "generated reporter glue is missing {export}"
+            );
+        }
     }
 }
