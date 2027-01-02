@@ -20,9 +20,22 @@ use bc_sdk::report::Reporter;
 mod calendar;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "the report that classifies rows is not built")
+)]
+mod classify;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the report that reads the config is not built")
 )]
 mod config;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the report that places rows is not built")
+)]
+mod placement;
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod testing;
 
 use config::Config;
 
