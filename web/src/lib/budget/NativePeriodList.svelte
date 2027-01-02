@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { NativePeriodRow } from '#lib/api/generated/contract.ts';
 import StatusPill from '#lib/components/StatusPill.svelte';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
 import { fill } from './bar.ts';
-import type { Loaded } from './requests.svelte.ts';
 import { moneyText, unvaluedLabel, verdictColour } from './text.ts';
 
 interface Props {

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { BudgetOverview } from '#lib/api/generated/contract.ts';
 import PeriodNav from '#lib/components/PeriodNav.svelte';
-import type { Loaded } from './requests.svelte.ts';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import { verdictLine } from './text.ts';
 import { useBudgetView } from './view.svelte.ts';
 

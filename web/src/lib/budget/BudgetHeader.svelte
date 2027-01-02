@@ -2,8 +2,8 @@
 import type { BudgetOverview } from '#lib/api/generated/contract.ts';
 import PeriodNav from '#lib/components/PeriodNav.svelte';
 import StatusPill from '#lib/components/StatusPill.svelte';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import { useCurrencies } from '#lib/stores/currencies.svelte.ts';
-import type { Loaded } from './requests.svelte.ts';
 import { moneyText, unbudgetedByRoot, verdictColour, verdictCounts, verdictLine } from './text.ts';
 import { useBudgetView } from './view.svelte.ts';
 

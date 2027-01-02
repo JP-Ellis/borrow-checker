@@ -2,12 +2,12 @@
 import type { BudgetOverview } from '#lib/api/generated/contract.ts';
 import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 import { loadErrorText } from '#lib/load-error.ts';
+import type { Loaded } from '#lib/requests.svelte.ts';
 import BudgetBar from './BudgetBar.svelte';
 import BudgetHeader from './BudgetHeader.svelte';
 import BudgetTree from './BudgetTree.svelte';
 import CreateBudget from './CreateBudget.svelte';
 import { budgetFilter, inertHint } from './query.ts';
-import type { Loaded } from './requests.svelte.ts';
 
 interface Props {
   overview: Loaded<BudgetOverview>;

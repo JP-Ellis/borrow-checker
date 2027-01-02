@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { BudgetTreeNode } from '#lib/api/generated/contract.ts';
+import { allTags } from '#lib/requests.svelte.ts';
 import BudgetRevisions from './BudgetRevisions.svelte';
-import { allTags, budgetRevisions } from './requests.svelte.ts';
+import { budgetRevisions } from './requests.svelte.ts';
 import { useBudgetView } from './view.svelte.ts';
 import { budgetWrite } from './write.svelte.ts';
 
