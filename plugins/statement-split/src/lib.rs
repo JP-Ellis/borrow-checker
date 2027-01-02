@@ -38,6 +38,11 @@ mod ownership;
     expect(dead_code, reason = "the report that places rows is not built")
 )]
 mod placement;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the report that shows the split is not built")
+)]
+mod split;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod testing;
