@@ -86,6 +86,18 @@ pub struct PurchaseLine {
     pub shared: bool,
 }
 
+/// One payment of a statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentLine {
+    /// The transaction's id.
+    pub transaction: String,
+    /// The transaction's date.
+    pub date: Date,
+    /// What placed the payment in the range of the statement after the one it
+    /// pays.
+    pub placed_by: PlacedBy,
+}
+
 /// One owner's side of a statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnerShare {
@@ -133,9 +145,8 @@ pub struct StatementSplit {
     pub conflict: Option<OwnerShare>,
     /// What was paid from elsewhere, in the order of the payments.
     pub other: Vec<OtherRow>,
-    /// The id and date of each payment, in date order. Empty when the statement
-    /// is not yet paid.
-    pub payments: Vec<(String, Date)>,
+    /// The payments, in date order. Empty when the statement is not yet paid.
+    pub payments: Vec<PaymentLine>,
     /// What earlier statements left unpaid, negative when they were overpaid.
     pub carried: Decimal,
     /// The id of each transaction to look at with each cause, in date order.
@@ -183,6 +194,7 @@ enum Figures {
     /// A payment or an outside payment.
     Payment {
         card_amount: Decimal,
+        placed_by: PlacedBy,
         /// What each posting off the card drew from its account.
         drawn: Vec<(String, Decimal)>,
     },
@@ -333,8 +345,14 @@ impl History {
                         });
                     }
                 }
-                Figures::Payment { drawn, .. } => {
-                    split.payments.push((row.transaction.clone(), row.date));
+                Figures::Payment {
+                    placed_by, drawn, ..
+                } => {
+                    split.payments.push(PaymentLine {
+                        transaction: row.transaction.clone(),
+                        date: row.date,
+                        placed_by: *placed_by,
+                    });
                     for (account, amount) in drawn {
                         match drawn_from.iter_mut().find(|(known, _)| known == account) {
                             Some((_, total)) => *total += *amount,
@@ -506,6 +524,7 @@ fn row(
             }
             Figures::Payment {
                 card_amount: payment.card_amount,
+                placed_by: placement.by,
                 drawn,
             }
         }
@@ -628,7 +647,11 @@ mod tests {
                 "the totals differ by what the rows differ by"
             );
 
-            let paid: Decimal = split.payments.iter().map(|(id, _)| self.paid_by(id)).sum();
+            let paid: Decimal = split
+                .payments
+                .iter()
+                .map(|payment| self.paid_by(&payment.transaction))
+                .sum();
             let next = self
                 .history
                 .split(statement.next(config.close_day), &config);
@@ -875,7 +898,11 @@ mod tests {
 
         assert_eq!(
             split.payments,
-            [("transaction_payment".to_owned(), Date::new(2026, 12, 29))]
+            [PaymentLine {
+                transaction: "transaction_payment".to_owned(),
+                date: Date::new(2026, 12, 29),
+                placed_by: PlacedBy::TransactionDate,
+            }]
         );
         assert_eq!(
             causes(&split, "payment"),
