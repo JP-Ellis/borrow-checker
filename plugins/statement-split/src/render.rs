@@ -243,7 +243,7 @@ impl Figures<'_> {
         Block::Stats(stats)
     }
 
-    /// Charts the owners' parts of the statement.
+    /// Charts the parts of the owners and of the conflict.
     ///
     /// # Returns
     ///
@@ -254,6 +254,7 @@ impl Figures<'_> {
             .split
             .owners
             .iter()
+            .chain(&self.split.conflict)
             .filter(|share| share.expected > Decimal::ZERO)
             .map(|share| {
                 Point::builder()
@@ -987,8 +988,8 @@ mod tests {
             .expect("the table has the row")
     }
 
-    /// The owners the chart divides the statement between, or `None` when there
-    /// is no chart.
+    /// The names of the parts the chart divides the statement into, or `None`
+    /// when there is no chart.
     fn charted(report: &Report) -> Option<Vec<Cell>> {
         blocks(report).find_map(|block| match block {
             Block::Chart(chart) => {
@@ -1281,6 +1282,23 @@ mod tests {
             report.warnings,
             ["a credit of 20.00 AUD was carried from earlier statements"]
         );
+    }
+
+    #[rstest]
+    #[case::a_disputed_purchase("50.00", &["Alex", "Sam", "Joint", "Conflict"])]
+    #[case::a_disputed_refund("-50.00", &["Alex", "Sam", "Joint"])]
+    fn the_chart_has_a_part_for_a_positive_conflict(
+        #[case] amount: &str,
+        #[case] expected: &[&str],
+    ) {
+        let disputed = buying(processed((2026, 12, 3), "shop"), amount)
+            .tag("alex")
+            .tag("sam");
+
+        let report = report(december().into_iter().chain([disputed]), "2026-12");
+
+        let expected: Vec<Cell> = expected.iter().map(|label| text(label)).collect();
+        assert_eq!(charted(&report), Some(expected));
     }
 
     // MARK: Needs attention
