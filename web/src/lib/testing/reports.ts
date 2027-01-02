@@ -2,8 +2,10 @@
 import type {
   IsoDate,
   ReportCell,
+  ReportDefinitionInfo,
   ReportDocument,
   ReportGroup,
+  ReportInfo,
   ReportItem,
   ReportRow,
   ReportTone,
@@ -265,4 +267,44 @@ export function transactionBlocks(): ReportTransactionGroups[] {
   return statementDocument()
     .sections.flatMap(({ blocks }) => blocks)
     .flatMap((block) => ('transactions' in block ? [block.transactions] : []));
+}
+
+// MARK: Definitions
+
+/** A saved report of the `statement-split` plugin. */
+export function definition(
+  name: string,
+  fields: Partial<ReportDefinitionInfo> = {},
+): ReportDefinitionInfo {
+  return {
+    id: `report_${name}`,
+    name,
+    reporter: 'statement-split',
+    installed: true,
+    created_at: '2026-12-16T09:00:00Z',
+    ...fields,
+  };
+}
+
+/** What that plugin says of itself on a card with two statements. */
+export function statementInfo(): ReportInfo {
+  return {
+    title: 'Card split',
+    description: "Each owner's share of a card statement, against the payment",
+    params: [
+      {
+        key: 'statement',
+        label: 'Statement',
+        required: false,
+        kind: {
+          choice: [
+            { value: 'overview', label: 'Every statement' },
+            { value: '2026-12', label: '16 Nov to 15 Dec' },
+            { value: '2026-11', label: '16 Oct to 15 Nov' },
+          ],
+        },
+        default: { choice: '2026-12' },
+      },
+    ],
+  };
 }

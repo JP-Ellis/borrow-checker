@@ -1002,10 +1002,11 @@ Backup (`backup create`, or `backup` alone, `backup list`, `backup delete`, `bac
 
 Layout: **a top bar over one page**. The top bar holds the page tabs, the filter chips, the new-transaction button and the command palette. The filter and the period are in the URL and follow the user from page to page (see §4.5).
 
-- **Dashboard** (`/`) and **Reports** (`/reports`) are placeholders. The dashboard is planned as the home screen: net worth, spend this month, budget remaining and recent transactions
+- **Dashboard** (`/`) is a placeholder. It is planned as the home screen: net worth, spend this month, budget remaining and recent transactions
 - **Accounts** (`/accounts`): the account tree on the left. On the right, the figures and chart of the selected account above its register. A transaction opens in place, below its row, for reading and editing
 - **Budget** (`/budget`): the budget tree for one period. A row opens its transactions and its revisions
 - **Import** (`/import`): upload, preview and run each import profile, and undo an earlier run
+- **Reports** (`/reports`): the saved reports. Each opens as a page with its parameters in the address. Its transactions open in place for editing (see §6.3)
 - **Plugins** (`/plugins`): the loaded plugins
 - **Settings** (`/settings`):
   - General: the configuration, read-only
