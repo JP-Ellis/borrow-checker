@@ -10,7 +10,7 @@ would store    new/july.csv
 dry run — profile 'fresh', importer 'csv'
 nothing was written
 
-warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+warnings (0) — lower bound: a dry run does not check postings against the dates and commodities of their accounts; a real run may report more
 
 unresolved accounts (1)
   Assets:Fresh

@@ -14,7 +14,7 @@ nothing was written
   Everyday/broken.csv: bad value for field 'Date': row 1: '01/07/2026' does not match "%Y-%m-%d": strptime parsing failed: expected to match literal byte `-` from format string, but found byte `/` in input
 their rows are missing from everything below
 
-warnings (0) — lower bound: a dry run opens no database connection, so it cannot check postings against their accounts; a real run may report more
+warnings (0) — lower bound: a dry run does not check postings against the dates and commodities of their accounts; a real run may report more
 
 would create 0 new transactions, attach 0 postings to existing
 ----- stderr -----
