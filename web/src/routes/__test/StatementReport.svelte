@@ -22,11 +22,11 @@ let values = $state.raw<ReportParam[]>([]);
 <ReportView
   name="split"
   info={{ value: statementInfo(), error: undefined, busy: false }}
-  report={{ value: DOCUMENT, answers: true, error: undefined, busy: false }}
+  report={{ value: DOCUMENT, answers: true, withheld: false, error: undefined, busy: false }}
   {values}
   ignored={[]}
-  nodes={NODES}
-  tags={[]}
+  accounts={{ value: NODES, error: undefined, busy: false }}
+  tags={{ value: [], error: undefined, busy: false }}
   listHref="#list"
   resetHref="#reset"
   onparams={(changed) => (values = changed)}

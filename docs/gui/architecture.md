@@ -144,13 +144,12 @@ definitions.
 - The list asks `describe_report` for each installed report. A report that cannot describe itself
   says why on its card. One whose plugin is not loaded is no link.
 - A parameter is `p.<key>` in the address, so that no key meets one of the shell's. A missing key
-  takes the report's default. The page names a key whose value it could not read, and does not send
-  that value.
+  takes the report's default. The page names a key that gives a value the report did not use.
 - The page runs the report again after a write and when the window regains focus. It loads the
   parameters again at the same times, because a write can add a choice or move a default.
 - The last document stays, dimmed, while a run is under way. An editor open in it stays open. A run
-  that fails for other parameters hides the document, and one that fails for the same parameters
-  leaves it under the error.
+  that fails for other parameters hides the document until a run answers, and an unsaved edit in it
+  is kept. A run that fails for the same parameters leaves the document under the error.
 - What the reader folded and opened follows the title of a section and the key of a group to the next
   document.
 

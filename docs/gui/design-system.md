@@ -67,7 +67,7 @@ A report plugin returns a document of typed blocks, and a component in `web/src/
 
 **Report list** — a grid of cards on `--bc-surface`, one per saved report, with its title, its name and its description. The whole card is the link. Implemented: `web/src/lib/reports/ReportList.svelte`.
 
-**Report page** — a link to the list, the title, the parameters, the warnings and then the sections. A key in the address that the report did not use is named above the document. Implemented: `web/src/lib/reports/ReportView.svelte`.
+**Report page** — a link to the list, the title, the parameters, the warnings and then the sections. A key in the address that the report did not use is named above the document. A hidden status line tells a screen reader the title after each run. Implemented: `web/src/lib/reports/ReportView.svelte`.
 
 **Report stats** — a stat card per headline figure. A missing figure is a dash, and an attention mark follows a `warn` or `bad` one. Implemented: `web/src/lib/reports/ReportStats.svelte`.
 
