@@ -892,7 +892,7 @@ fn render_account_totals(plan: &bc_api::ImportPreview) -> Vec<String> {
 
 /// Renders the dry run's warnings block, always.
 ///
-/// The count is a lower bound: a dry run cannot check a posting against its
+/// The count is a lower bound: a dry run does not check a posting against its
 /// account's dates and commodities. A reader who took an absent block for
 /// "nothing to worry about" would be surprised by the real run.
 ///
@@ -905,8 +905,8 @@ fn render_account_totals(plan: &bc_api::ImportPreview) -> Vec<String> {
 /// The block's lines, not yet joined with the rest of the report.
 fn render_warnings(plan: &bc_api::ImportPreview) -> Vec<String> {
     let mut lines = vec![format!(
-        "warnings ({}) — lower bound: a dry run opens no database connection, so it cannot \
-         check postings against their accounts; a real run may report more",
+        "warnings ({}) — lower bound: a dry run does not check postings against the \
+         dates and commodities of their accounts; a real run may report more",
         plan.warnings.len()
     )];
     lines.extend(
