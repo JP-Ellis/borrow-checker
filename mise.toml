@@ -266,7 +266,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   run = "cargo llvm-cov nextest --workspace --all-features --lcov --output-path coverage.lcov"
 
   [tasks."build-plugins"]
-  description = "Compile WASM importer plugins and stage them under target/plugins/"
+  description = "Compile the WASM plugins and the test fixture, and stage them under target/"
   depends = ["install:wasm-targets"]
   # bc-sdk is compiled into every plugin and bc-expr into the Beancount one, so
   # a WIT, SDK or evaluator change must invalidate the staged .wasm artifacts.
@@ -275,6 +275,9 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
   sources = [
     "plugins/*/src/**/*.rs",
     "plugins/*/Cargo.toml",
+    "plugins/scripts/build.sh",
+    "crates/bc-plugins/tests/fixtures/report/src/**/*.rs",
+    "crates/bc-plugins/tests/fixtures/report/Cargo.toml",
     "crates/bc-expr/src/**/*.rs",
     "crates/bc-expr/Cargo.toml",
     "crates/bc-sdk/src/**/*.rs",
@@ -285,7 +288,7 @@ $BIN --db-path target/bench-fixtures/t2.db --force generate --months 120 --tx-pe
     "Cargo.toml",
     "Cargo.lock"
   ]
-  outputs = ["target/plugins/*.wasm"]
+  outputs = ["target/plugins/*.wasm", "target/plugin-fixtures/*.wasm"]
   shell = "bash -c"
   run = "plugins/scripts/build.sh"
 

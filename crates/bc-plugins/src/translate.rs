@@ -425,7 +425,7 @@ impl From<wt::ImportError> for bc_core::ImportError {
 // MARK: Export direction
 
 /// Converts a civil date to its wire form.
-fn date_to_wit(d: jiff::civil::Date) -> wt::Date {
+pub(crate) fn date_to_wit(d: jiff::civil::Date) -> wt::Date {
     wt::Date {
         year: i32::from(d.year()),
         // A valid civil date has month 1..=12 and day 1..=31.
@@ -435,7 +435,7 @@ fn date_to_wit(d: jiff::civil::Date) -> wt::Date {
 }
 
 /// Converts an amount to its wire form, keeping the stated scale.
-fn amount_to_wit(a: &Amount) -> wt::Amount {
+pub(crate) fn amount_to_wit(a: &Amount) -> wt::Amount {
     wt::Amount {
         value: a.value().to_string(),
         commodity: a.commodity().as_str().to_owned(),
@@ -443,7 +443,7 @@ fn amount_to_wit(a: &Amount) -> wt::Amount {
 }
 
 /// Converts a price or cost figure to its wire form, keeping its form.
-fn quote_to_wit(q: &bc_models::Quote) -> wt::Quote {
+pub(crate) fn quote_to_wit(q: &bc_models::Quote) -> wt::Quote {
     match *q {
         bc_models::Quote::PerUnit(ref a) => wt::Quote::PerUnit(amount_to_wit(a)),
         bc_models::Quote::Total(ref a) => wt::Quote::Total(amount_to_wit(a)),
@@ -451,7 +451,7 @@ fn quote_to_wit(q: &bc_models::Quote) -> wt::Quote {
 }
 
 /// Converts a cost basis to its wire form.
-fn cost_to_wit(c: &bc_models::Cost) -> wt::Cost {
+pub(crate) fn cost_to_wit(c: &bc_models::Cost) -> wt::Cost {
     wt::Cost {
         basis: quote_to_wit(c.basis()),
         date: c.date().map(date_to_wit),
@@ -460,7 +460,7 @@ fn cost_to_wit(c: &bc_models::Cost) -> wt::Cost {
 }
 
 /// Converts a reconciliation state to its wire form.
-fn reconciliation_to_wit(r: bc_models::Reconciliation) -> wt::Reconciliation {
+pub(crate) fn reconciliation_to_wit(r: bc_models::Reconciliation) -> wt::Reconciliation {
     match r {
         bc_models::Reconciliation::Flagged => wt::Reconciliation::Flagged,
         bc_models::Reconciliation::Reconciled => wt::Reconciliation::Reconciled,
@@ -510,7 +510,7 @@ fn meta_entry_to_wit(e: &bc_core::RawMetaEntry) -> Result<wt::MetaEntry, bc_core
 }
 
 /// Converts a metadata list to its wire form, in order.
-fn metadata_to_wit(
+pub(crate) fn metadata_to_wit(
     entries: &[bc_core::RawMetaEntry],
 ) -> Result<Vec<wt::MetaEntry>, bc_core::ExportError> {
     entries.iter().map(meta_entry_to_wit).collect()

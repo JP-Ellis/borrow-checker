@@ -12,6 +12,7 @@ members = [
   "crates/bc-otel",
   "crates/bc-period",
   "crates/bc-plugins",
+  "crates/bc-plugins/tests/fixtures/report",
   "crates/bc-query",
   "crates/bc-sdk",
   "crates/bc-sdk-macros",

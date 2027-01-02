@@ -1,0 +1,26 @@
+#:schema https://json.schemastore.org/cargo.json
+
+[package]
+name = "bc-plugin-fixture-report"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+publish = false
+
+[lib]
+# rlib only, as the shipped plugins are: plugins/scripts/build.sh asks for the
+# `cdylib`, whose export symbols a native linker refuses.
+crate-type = ["rlib"]
+
+[dependencies]
+bc-sdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints.rust]
+# cargo-llvm-cov sets this cfg; every other build leaves it unset.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)"] }
