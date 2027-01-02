@@ -1,11 +1,6 @@
 //! What a plugin that does not load does to each command, and what a hostile
 //! plugin name does.
 
-#![expect(
-    clippy::tests_outside_test_module,
-    reason = "integration test file — tests/ directory is implicitly cfg(test)"
-)]
-
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
@@ -165,10 +160,15 @@ fn installing_replaces_any_file_but_a_plugin_of_the_other_kind(
     );
 }
 
-#[test]
-fn listing_a_plugin_drops_the_control_characters_of_its_name() {
+#[rstest]
+#[case::importer("beancount", "\u{1b}[31mevil")]
+#[case::reporter("fixture", "\u{1b}[31mab")]
+fn listing_skips_a_plugin_whose_name_holds_a_control_character(
+    #[case] plugin: &str,
+    #[case] name: &str,
+) {
     let ctx = TestContext::new();
-    let file = stage_renamed(&ctx, "beancount", "\u{1b}[31mevil");
+    let file = stage_renamed(&ctx, plugin, name);
 
     let output = ctx
         .command()
@@ -180,6 +180,11 @@ fn listing_a_plugin_drops_the_control_characters_of_its_name() {
         .output()
         .expect("command ran");
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.starts_with("[31mevil  [importer]"), "{stdout:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "No plugins installed.\n",
+        "{stderr}"
+    );
+    assert!(stderr.contains(BROKEN), "{stderr}");
 }
