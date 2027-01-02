@@ -130,7 +130,7 @@ const ontarget = (key: string) => {
     <ReportTable table={TONED} {ontarget} />
   </Specimen>
 
-  <Specimen caption="eight columns — scrolls sideways, and the mark stays in view">
+  <Specimen caption="eight columns — scrolls sideways, with a shadow on the edge that hides more">
     <ReportTable table={WIDE} {ontarget} />
   </Specimen>
 
