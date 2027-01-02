@@ -497,6 +497,17 @@ When a bank exports the full history each time, set `files_overlap = true` in th
 Rows that several files hold are then imported once. Each file must list every
 row of the days it covers.
 
+A column that you map to a metadata key after an import does not reach the rows
+already imported. Add it with `--fill-metadata`, and look at the dry run first:
+
+```sh
+borrow-checker import run --profile 'Everyday account' --fill-metadata --dry-run
+```
+
+It adds the keys that a transaction lacks, and never changes or removes one. It
+skips identical rows of one day that state different values, because their order
+is all that tells them apart.
+
 A profile that reads one file accepts a new version only after you move the old
 one away. `import remove` does so once its imports are discarded.
 
